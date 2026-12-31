@@ -7,9 +7,18 @@ import { AnalysisPage } from "./Analyze";
 import { AppLock, lockApp, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
-import { actionList, runSoon, useActions, useShortcuts } from "./actions";
+import { actionList, keysOf, runSoon, useActions, useShortcuts } from "./actions";
 import { useContactUpdates } from "./addressBook";
-import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive, useSame } from "./api";
+import {
+  afterReconnect,
+  api,
+  isUnlocked,
+  setUnlockToken,
+  startEvents,
+  useAction,
+  useLive,
+  useSame,
+} from "./api";
 import { BackSwipe, goBack } from "./back";
 import { CallBar } from "./CallBar";
 import { CallsPage } from "./Calls";
@@ -22,6 +31,7 @@ import { isHiddenChat, waitingDraftsAre, workflowDraftsAre } from "./drafts";
 import { FirstSteps } from "./FirstSteps";
 import { useFont } from "./fonts";
 import {
+  AssistantLevel,
   BannerButton,
   ChangeKind,
   type Chat,
@@ -30,11 +40,13 @@ import {
   type FoundMessage,
   GetSettingsResponseSchema,
   SettingsSchema,
+  type Workflow,
 } from "./gen/tutti/v1/tutti_pb";
 import { targetOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { ImportPage, useImports } from "./Import";
 import { Gate, Welcome } from "./Login";
+import { isStopped, withLevel } from "./levels";
 import { LiveBar } from "./live";
 import { Page } from "./look";
 import { NewChatPage } from "./NewChat";
@@ -43,7 +55,7 @@ import { countBadge, readTarget, showCount, startNotifications } from "./notify"
 import { OfflineBar } from "./OfflineBar";
 import { Palette } from "./Palette";
 import { PhotosContext, usePhotoIds } from "./photos";
-import { ChatsContext, chatKey, PrefsContext, TopEmojiContext, useKept } from "./prefs";
+import { ChatsContext, changeSettings, chatKey, PrefsContext, TopEmojiContext, useKept } from "./prefs";
 import { keepPress } from "./presses";
 import { startPush } from "./push";
 import { SearchPage } from "./SearchPage";
@@ -52,13 +64,16 @@ import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
 import { everything, Spaces, SwitchBar, useSpaces } from "./Spaces";
 import { useCameraRoll } from "./saving";
-import { useShared, useShell } from "./shell";
+import { hasGlobalKeys, useGlobalKeys, useShared, useShell } from "./shell";
 import { possibleVoice } from "./speech";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installOwnCSS, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { deviceZone, setClock } from "./time";
+import { offerUndo } from "./undo";
 import { update } from "./update";
+import { needsFiles } from "./viewRule";
 import { WorkflowsPage } from "./Workflows";
+import { startsByAnyone } from "./workflow";
 
 const noSettings = create(SettingsSchema);
 
@@ -182,8 +197,11 @@ function Main(props: {
   const spaces = useSpaces();
   const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
   const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], (hub) => hub.listTopics({}));
-  const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
-    hub.listChats({}),
+  const files = settings.settings?.views.some((v) => needsFiles(v.query));
+  const { data: loaded, error } = useLive(
+    files ? "chats with files" : "chats",
+    [ChangeKind.CHAT, ChangeKind.DIRECTORY],
+    (hub) => hub.listChats({ files }),
   );
   const imports = useImports();
   const { data: workflows } = useWorkflows();
@@ -310,7 +328,12 @@ function Main(props: {
   // Each new list also comes after the hub was away, so a press that waits gets
   // its next try here.
   useEffect(() => gestures.presses(), [loaded]);
-  const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
+  const { keySet, enterIsSend } = options;
+  const actions = useMemo(
+    () => actionList(networks?.networks ?? [], { keySet, enterIsSend, wide, computer: hasGlobalKeys() }),
+    [networks, keySet, enterIsSend, wide],
+  );
+  useGlobalKeys(actions, options.shortcuts, () => setSheet("palette"));
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
   const groups = useGroups(chats, sections, open && chat, options.keepOrder && looks);
   const visible = groups.filter((g) => g.id !== "archived").flatMap((g) => g.chats);
@@ -348,17 +371,35 @@ function Main(props: {
     { id: "starred", run: () => setSheet("starred") },
     { id: "assistant", run: () => go("assistant") },
     ...(wide ? [{ id: "fold", run: () => setFolded(!folded) }] : []),
-    ...(unlocked
-      ? [{ id: "lock", run: lockNow }]
-      : settings.hasPassphrase
-        ? [{ id: "unlock", run: () => setSheet("unlock") }]
-        : []),
+    ...(settings.hasPassphrase ? [{ id: "unlock", run: unlocked ? lockNow : () => setSheet("unlock") }] : []),
+    ...(options && !isStopped(options) ? [{ id: "stop-assistant", run: () => void stopAssistant() }] : []),
+    { id: "next-unread", run: () => gestures.act(ChatAction.NEXT_UNREAD, chat) },
     ...(settings.hasPassphrase ? [{ id: "lock-app", run: lockApp }] : []),
   ]);
+  const { run, error: problem } = useAction();
+  const stopAssistant = () =>
+    run(async () => {
+      const before = options.assistant?.level ?? AssistantLevel.UNSPECIFIED;
+      await changeSettings(withLevel(AssistantLevel.OFF));
+      const back = () => changeSettings(withLevel(before));
+      offerUndo({
+        text: "The assistant is stopped",
+        label: "Start the assistant again",
+        run: back,
+        always: true,
+      });
+    });
+  const runWorkflow = (w: Workflow) =>
+    run(async () => {
+      offerUndo(undefined); // A problem needs the place of the last text.
+      await api.runWorkflow({ workflowId: w.id });
+      offerUndo({ text: `${w.name} runs now`, always: true });
+    });
   const gestures = useChatGestures({
     chats: visible,
     selected: chat && chatKey(chat),
     onOpen: openChat,
+    problem,
   });
   /** A click on a notification, or on one of its buttons. */
   const openTarget = (text: string) => {
@@ -426,6 +467,10 @@ function Main(props: {
       setTab("spaces");
     },
     onPalette: () => setSheet("palette"),
+    paletteKeys: actions
+      .filter((a) => a.id === "palette")
+      .map((a) => keysOf(a, options.shortcuts))
+      .join(),
     onLook: setLooks,
   };
   const common = {
@@ -635,7 +680,7 @@ function Main(props: {
   const content = <ChatsContext value={chats}>{page}</ChatsContext>;
   const side =
     place === "settings" ? (
-      <SettingsMenu settings={options} wide={wide} tab={shownTab} commands={actions.length} onTab={setTab} />
+      <SettingsMenu settings={options} wide={wide} tab={shownTab} actions={actions} onTab={setTab} />
     ) : wide && folded ? null : (
       <ChatList {...list} wide={wide} error={error} />
     );
@@ -705,7 +750,10 @@ function Main(props: {
           chats={chats}
           networks={nets}
           actions={actions}
-          onChat={(c) => openChat(c.target)}
+          workflows={(workflows?.workflows ?? []).filter((w) => !startsByAnyone(w))}
+          onChat={(c, target) => openChat(c.target, { target })}
+          onAction={gestures.act}
+          onRun={(w) => void runWorkflow(w)}
           onClose={() => setSheet(undefined)}
         />
       )}

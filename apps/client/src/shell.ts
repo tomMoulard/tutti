@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { type ActionInfo, isGlobal, keysOf } from "./actions";
 import type { CameraRollPhoto, LoginWindow } from "./gen/tutti/v1/tutti_pb";
 
 /**
@@ -131,6 +132,7 @@ type Hooks = {
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
   tuttiServer?: (problem: string) => void;
+  tuttiGlobalKey?: (id: string) => void;
 };
 /** What page.js of the Mac app and the iPhone app (apps/apple) gives to this page. It can be older too. */
 type MacApp = {
@@ -141,6 +143,8 @@ type MacApp = {
   tuttiCloseLogin?: () => void;
   /** Only in the iPhone app. */
   tuttiApplePush?: { start: () => Promise<PushAnswer>; stop: () => void };
+  /** Only in the Mac app: takes these keys from all the apps of the computer. */
+  tuttiGlobalKeys?: (keys: Record<string, string>) => void;
   webkit?: { messageHandlers?: { tutti?: object } };
 };
 const hooks = globalThis as typeof globalThis & Hooks & MacApp & { TuttiShell?: Shell };
@@ -170,6 +174,29 @@ export function useShell(back: () => boolean, open: (target: string) => void) {
       }
     };
     hooks.tuttiOpen(); // The notification can start the app.
+  }, []);
+}
+
+/** True in the Mac app, whose keys also work while a different app is in front. */
+export const hasGlobalKeys = () => hooks.tuttiGlobalKeys !== undefined;
+
+/** Gives the global keys to the Mac app, which shows its window when the user presses one of them. */
+export function useGlobalKeys(
+  list: ActionInfo[],
+  changed: Record<string, string>,
+  onQuickMessage: () => void,
+) {
+  const keys = JSON.stringify(
+    Object.fromEntries(list.filter(isGlobal).map((a) => [a.id, keysOf(a, changed)])),
+  );
+  useEffect(() => void hooks.tuttiGlobalKeys?.(JSON.parse(keys)), [keys]);
+  const quick = useRef(onQuickMessage);
+  quick.current = onQuickMessage;
+  useEffect(() => {
+    hooks.tuttiGlobalKey = (id) => id === "quick-message" && quick.current();
+    return () => {
+      hooks.tuttiGlobalKey = undefined;
+    };
   }, []);
 }
 

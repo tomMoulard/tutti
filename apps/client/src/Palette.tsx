@@ -1,10 +1,14 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, type TextInputKeyPressEvent, View } from "react-native";
 import { type ActionInfo, findAction, keyLabels, keysOf } from "./actions";
-import type { Chat, Network } from "./gen/tutti/v1/tutti_pb";
-import { Next, Search } from "./icons";
+import { useLive } from "./api";
+import { type Chat, ChatAction, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
+import { Archive, Draft, type Icon, Next, Phone, Search, Workflow as WorkflowIcon } from "./icons";
 import { Avatar, Input, Net, T, Tap, TopDialog } from "./kit";
-import { usePrefs } from "./prefs";
+import { useDrafts } from "./Models";
+import { folded } from "./match";
+import { chatKey, usePrefs } from "./prefs";
+import { networksOf, offered, placeName, targetId, targetsOf } from "./targets";
 import { useTheme } from "./theme";
 
 /** The keys of a shortcut, as small keyboard keys. */
@@ -38,8 +42,8 @@ export function Keys(props: { keys: string }) {
 
 /** A lower score is better. Undefined means that the text does not match. */
 export function match(text: string, query: string): number | undefined {
-  const a = text.toLowerCase();
-  const b = query.toLowerCase().trim();
+  const a = folded(text);
+  const b = folded(query).trim();
   if (!b) return 0;
   const at = a.indexOf(b);
   if (at === 0) return 0;
@@ -50,50 +54,154 @@ export function match(text: string, query: string): number | undefined {
   return i === b.length ? 3 : undefined;
 }
 
-type Item = { id: string; label: string; detail: string; chat?: Chat; action?: ActionInfo; run: () => void };
+type Item = {
+  id: string;
+  label: string;
+  detail?: string;
+  /** The action whose keys the row shows. */
+  action?: string;
+  icon?: Icon;
+  network?: string;
+  /** The next message goes to this network. */
+  next?: boolean;
+  chat?: Chat;
+  run: () => void;
+};
+type Group = { title: string; items: Item[] };
 
-/** Opens a chat or runs an action from the keyboard. */
-export function Palette(props: {
-  chats: Chat[];
-  networks: Network[];
-  actions: ActionInfo[];
-  onChat: (c: Chat) => void;
-  onClose: () => void;
-}) {
+const mostItems = 30;
+
+/** The items that match, and the best score of them. */
+function search(title: string, items: Item[], query: string): Group & { score: number } {
+  const found = items
+    .flatMap((item) => {
+      const score = match(item.label, query);
+      return score === undefined ? [] : [{ item, score }];
+    })
+    .sort((a, b) => a.score - b.score);
+  return { title, items: found.slice(0, mostItems).map((x) => x.item), score: found[0]?.score ?? 9 };
+}
+
+type Does = {
+  /** Opens a chat. The next message goes to `target`, and nothing leaves. */
+  onChat: (c: Chat, target?: string) => void;
+  onAction: (action: ChatAction, c: Chat) => void;
+};
+
+/** What the user can do with one person. Until the hub answers, the person has only their chat. */
+function usePersonItems(chat: Chat | undefined, networks: Network[], does: Does): Item[] {
+  const personId = chat?.target.case === "personId" ? chat.target.value : "";
+  const { data } = useLive(`palette/${personId}`, [], async (hub) =>
+    personId ? hub.getPersonChat({ personId, limit: 1 }) : undefined,
+  );
+  const canDraft = useDrafts();
+  if (!chat || !data) return [];
+  const addresses = data.person?.identities.filter((i) => !i.noReply) ?? [];
+  const usual = targetId(
+    networks.find((n) => n.id === data.defaultNetwork),
+    data.defaultAccounts[data.defaultNetwork],
+  );
+  const reached = networksOf(networks, data.person).filter((n) => addresses.some((i) => i.network === n.id));
+  const targets = targetsOf(offered(reached, [data.defaultNetwork]), (n) => ({
+    detail: placeName(addresses.find((i) => i.network === n.id)),
+  })).sort((a, b) => Number(b.id === usual) - Number(a.id === usual));
+  const act = (action: ChatAction, id: string, label: string, icon: Icon): Item => ({
+    id,
+    label,
+    icon,
+    action: id,
+    run: () => does.onAction(action, chat),
+  });
+  return [
+    ...targets.map((x) => ({
+      id: `send:${x.id}`,
+      label: `Send by ${x.label}`,
+      detail: [x.detail, x.from && `from ${x.from}`].filter(Boolean).join(", "),
+      action: `send:${x.network}`,
+      network: x.network,
+      next: x.id === usual,
+      run: () => does.onChat(chat, x.id),
+    })),
+    ...(data.callOptions.length > 0 ? [act(ChatAction.CALL, "call", "Call", Phone)] : []),
+    ...(canDraft && targets.length > 0 ? [act(ChatAction.DRAFT, "draft", "Draft a reply", Draft)] : []),
+    act(
+      ChatAction.ARCHIVE,
+      "archive",
+      chat.flags?.archived ? "Unarchive this chat" : "Archive this chat",
+      Archive,
+    ),
+  ];
+}
+
+/** Opens a chat, or does something with its person, from the keyboard. */
+export function Palette(
+  props: Does & {
+    chats: Chat[];
+    networks: Network[];
+    actions: ActionInfo[];
+    /** The ones that need no message to start. */
+    workflows: Workflow[];
+    onRun: (w: Workflow) => void;
+    onClose: () => void;
+  },
+) {
   const t = useTheme();
   const { shortcuts } = usePrefs();
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
-  const { chats, networks, actions, onChat } = props;
+  const { networks, actions } = props;
   // The dialog must not take its own actions into the list, so read them once.
   const [ready] = useState(() =>
-    actions.flatMap((info) => {
-      const run = info.id === "palette" ? undefined : findAction(info.id)?.run;
-      return run ? [{ info, run }] : [];
+    actions.flatMap(({ id, label, network }): Item[] => {
+      // The filters are above the chat list, and only their keys have a number.
+      const run = id === "palette" || id === "filter" ? undefined : findAction(id)?.run;
+      return run ? [{ id, label, network, action: id, run: () => run() }] : [];
     }),
   );
-  const items = useMemo(() => {
-    const all: Item[] = [
-      ...chats.map((c) => ({
-        id: `${c.target.value}`,
-        label: c.title,
-        detail: c.networks.map((n) => networks.find((x) => x.id === n)?.label ?? n).join(", "),
-        chat: c,
-        run: () => onChat(c),
-      })),
-      ...ready.map(({ info, run }) => ({ id: info.id, label: info.label, detail: "", action: info, run })),
-    ];
-    if (!query.trim()) return [...all.filter((x) => x.chat).slice(0, 5), ...all.filter((x) => x.action)];
-    return all
-      .flatMap((item) => {
-        const score = match(item.label, query);
-        return score === undefined ? [] : [{ item, score }];
-      })
-      .sort((a, b) => a.score - b.score)
-      .map((x) => x.item)
-      .slice(0, 30);
-  }, [chats, networks, ready, query, onChat]);
+  const chats = props.chats.map((c) => ({
+    id: chatKey(c),
+    label: c.title,
+    detail: c.networks.map((n) => networks.find((x) => x.id === n)?.label ?? n).join(", "),
+    chat: c,
+    run: () => props.onChat(c),
+  }));
+  const workflows = props.workflows.map((w) => ({
+    id: w.id,
+    label: `Run ${w.name} now`,
+    icon: WorkflowIcon,
+    of: w.target.value,
+    run: () => props.onRun(w),
+  }));
+  const foundChats = search("Chats", chats, query);
+  const foundActions = search("Commands", ready, query);
+  const [best, ...others] = foundChats.items;
+  const person = query.trim() && foundChats.score <= foundActions.score ? best?.chat : undefined;
+  const does = usePersonItems(person, networks, props);
+  const ofPerson = does.length > 0 ? person : undefined;
+  const groups: Group[] = query.trim()
+    ? [
+        ...(ofPerson ? [{ title: ofPerson.title, items: does }] : []),
+        ...[{ ...foundChats, items: ofPerson ? others : foundChats.items }, foundActions].sort(
+          (a, b) => a.score - b.score,
+        ),
+        {
+          title: "Workflows",
+          items: workflows.filter(
+            (w) => match(w.label, query) !== undefined || (ofPerson && w.of === ofPerson.target.value),
+          ),
+        },
+      ]
+    : [
+        { title: "Chats", items: chats.slice(0, 5) },
+        { title: "Commands", items: ready },
+        { title: "Workflows", items: workflows },
+      ];
+  const items = groups.flatMap((g) => g.items);
   const selected = Math.min(at, items.length - 1);
+  const keysFor = (id?: string) => {
+    const info = actions.find((a) => a.id === id);
+    return info ? keysOf(info, shortcuts) : "";
+  };
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -119,7 +227,7 @@ export function Palette(props: {
     }
   };
   return (
-    <TopDialog title="Quick access" onClose={props.onClose}>
+    <TopDialog title="Command palette" onClose={props.onClose}>
       <View
         style={{
           flexDirection: "row",
@@ -152,58 +260,29 @@ export function Palette(props: {
         <Keys keys="escape" />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 8 }}>
-        {items.map((item, i) => (
-          <Fragment key={item.id}>
-            {/* The best match is first, so a search has no groups. */}
-            {!query.trim() && Boolean(item.chat) !== Boolean(items[i - 1]?.chat) && (
-              <T size={13} muted style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
-                {item.chat ? "Chats" : "Actions"}
-              </T>
-            )}
-            <Tap
-              id={`palette-${i}`}
-              kind="list"
-              corner="control"
-              label={item.label}
-              aria-current={i === selected ? "true" : undefined}
-              onPress={() => choose(item)}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                minHeight: 52,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-              }}
-            >
-              <View style={{ width: 32, alignItems: "center" }}>
-                {item.chat ? (
-                  <Avatar
-                    name={item.label}
-                    of={item.chat.target}
-                    group={item.chat.target.case === "teamId"}
-                    size={32}
-                  />
-                ) : item.action?.network ? (
-                  <Net network={item.action.network} />
-                ) : (
-                  <Next size={16} color={t.muted} />
-                )}
-              </View>
-              <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 10 }}>
-                <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
-                  {item.label}
+        {groups.map(
+          (g) =>
+            g.items.length > 0 && (
+              <View key={g.title} role="group" aria-label={g.title}>
+                <T size={13} muted style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
+                  {g.title}
                 </T>
-                {item.detail !== "" && (
-                  <T size={14} muted lines={1} style={{ flexShrink: 1000 }}>
-                    {item.detail}
-                  </T>
-                )}
+                {g.items.map((item) => {
+                  const i = items.indexOf(item);
+                  return (
+                    <ItemRow
+                      key={item.id}
+                      id={`palette-${i}`}
+                      item={item}
+                      keys={i === selected ? "enter" : keysFor(item.action)}
+                      selected={i === selected}
+                      onPress={() => choose(item)}
+                    />
+                  );
+                })}
               </View>
-              {item.action && <Keys keys={keysOf(item.action, shortcuts)} />}
-            </Tap>
-          </Fragment>
-        ))}
+            ),
+        )}
         {items.length === 0 && (
           <View style={{ padding: 20, alignItems: "center" }}>
             <T muted>No person and no action has this name.</T>
@@ -211,5 +290,55 @@ export function Palette(props: {
         )}
       </ScrollView>
     </TopDialog>
+  );
+}
+
+function ItemRow(props: { id: string; item: Item; keys: string; selected: boolean; onPress: () => void }) {
+  const t = useTheme();
+  const { item } = props;
+  const Mark = item.icon ?? Next;
+  return (
+    <Tap
+      id={props.id}
+      kind="list"
+      corner="control"
+      label={item.label}
+      aria-current={props.selected ? "true" : undefined}
+      onPress={props.onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        minHeight: 52,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+      }}
+    >
+      <View style={{ width: item.chat ? 32 : 22, alignItems: "center" }}>
+        {item.chat ? (
+          <Avatar
+            name={item.label}
+            of={item.chat.target}
+            group={item.chat.target.case === "teamId"}
+            size={32}
+          />
+        ) : item.network ? (
+          <Net network={item.network} next={item.next} />
+        ) : (
+          <Mark size={item.icon ? undefined : 16} color={item.icon ? t.ink : t.muted} />
+        )}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 10 }}>
+        <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
+          {item.label}
+        </T>
+        {item.detail && (
+          <T size={14} muted lines={1} style={{ flexShrink: 1000 }}>
+            {item.detail}
+          </T>
+        )}
+      </View>
+      <Keys keys={props.keys} />
+    </Tap>
   );
 }

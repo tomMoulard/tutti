@@ -113,6 +113,10 @@
       stop: () => send("pushStop"),
     };
     window.tuttiPushed = (values) => answer(JSON.parse(values));
+  } else {
+    // The keys that the Mac app takes from all the apps. It calls tuttiGlobalKey of the page.
+    window.tuttiGlobalKeys = (keys) => send("globalKeys", { keys });
+    window.tuttiGlobalKeys({}); // The page before had a user, and this one possibly has none.
   }
 
   window.tuttiAllowed = (permission) => {

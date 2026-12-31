@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { kindNames } from "./Activity";
 import { useAction } from "./api";
@@ -41,12 +41,13 @@ import {
   Tap,
 } from "./kit";
 import { askToNotify, events, notifyState, type Part, parts, partsOf, play, uses } from "./notify";
+import { PushDevices } from "./PushDevices";
 import { changeChat, chatKey } from "./prefs";
-import { canPush, hasPush, pushWay, setPush, startPush, usablePushes, wantsPush } from "./push";
+import { canPush } from "./push";
 import { ChatsSheet, useReach } from "./Reach";
 import { type Common, notifications, QuietSelect } from "./Rules";
 import { useSpaces } from "./Spaces";
-import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
+import { shell } from "./shell";
 import { useTheme } from "./theme";
 import { clock, endOfDay, time, whenLater } from "./time";
 import { isVip, VipMark } from "./Vip";
@@ -325,78 +326,6 @@ const buttonSets: Choice<BannerButton[]>[] = [
   { label: "Read", value: [READ], old: true },
 ];
 
-const wayNotes: Record<PhonePush["by"], string> = {
-  Apple: "The notifications go through Apple. It cannot read them.",
-  Firebase: "The notifications go through Firebase, a service of Google. It cannot read them.",
-  connection:
-    "The app keeps a connection to your server. Android shows a small notification for it. No other service is in between.",
-};
-
-/** The choice of this device for the time when no page of Tutti is open. */
-function WhenClosed() {
-  const [{ on, by }, setNow] = useState({ on: wantsPush() && hasPush(), by: pushWay() });
-  const look = () => setNow({ on: hasPush(), by: pushWay() });
-  const isPhone = phonePushes().length > 0;
-  const [usable, setUsable] = useState(phonePushes);
-  const { run, error, busy } = useAction();
-  useEffect(() => {
-    void startPush().then(look);
-    void usablePushes().then(setUsable, () => undefined);
-  }, []);
-  if (isPhone && usable.length === 0)
-    return (
-      <Section title="This device">
-        <Card padded>
-          <T>
-            {phonePushes()[0]?.by === "Apple"
-              ? "This server has no key of Apple, so nothing arrives after the iPhone stops Tutti. The person who operates the server can add it."
-              : "This server has no Firebase, and this app is too old to keep its own connection. So nothing arrives after Android stops Tutti. Install the new version of the app, or open Tutti in Chrome and permit its notifications."}
-          </T>
-        </Card>
-      </Section>
-    );
-  const way = by ?? usable[0]?.by;
-  return (
-    <Section
-      title="This device"
-      note={
-        way
-          ? wayNotes[way]
-          : "The notifications go through the service of your browser, for example Google or Apple. It cannot read them."
-      }
-    >
-      <ErrorText text={error} />
-      <Card>
-        <SwitchRow
-          title="Also when Tutti is closed"
-          subtitle="A log out ends it"
-          on={on}
-          onChange={(wanted) => !busy && void run(() => setPush(wanted)).then(look)}
-        />
-      </Card>
-      {on && way === "connection" && <StayAwake />}
-    </Section>
-  );
-}
-
-/** Android gives a connection to an app only at times while the phone sleeps, if the user does not permit more. */
-function StayAwake() {
-  const [sleeps, setSleeps] = useState(() => shell()?.directSleeps?.() ?? false);
-  if (!sleeps) return null;
-  const ask = () => askToStayAwake().then(() => setSleeps(shell()?.directSleeps?.() ?? false));
-  return (
-    <Card padded>
-      <T>
-        To save the battery, Android can hold your messages back while the phone sleeps. Permit Tutti to run
-        in the background, and they arrive at once.
-      </T>
-      <Row>
-        <Button label="Permit it" onPress={() => void ask()} />
-      </Row>
-    </Card>
-  );
-}
-
 /** An iPhone gives notifications only to an app of the home screen. */
 const isIPhonePage = () =>
   typeof navigator !== "undefined" && /iphone|ipad/i.test(navigator.userAgent) && notifyState() === "none";
@@ -458,7 +387,6 @@ export function NotifyPage(
             </T>
           </Card>
         )}
-        {permission === "granted" && canPush() && <WhenClosed />}
         <Section
           title="What tells you, and how"
           note={
@@ -477,6 +405,7 @@ export function NotifyPage(
           onInQuiet={(on) => set({ noVipInQuiet: !on })}
           onAdd={() => setSheet("vips")}
         />
+        <PushDevices permitted={permission === "granted"} />
         <Section title="Quiet hours" note="A message that you could not send always tells you.">
           <Card>
             {spacesWithHours(spaces).map((x) => (

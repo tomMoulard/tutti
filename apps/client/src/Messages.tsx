@@ -34,7 +34,7 @@ import {
   type Topic,
   TopicSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { twoFingers } from "./gestures";
+import { messageEvent } from "./gestures";
 import { FailMenu, NewMessages, ThreadMenu } from "./InPlace";
 import {
   Back,
@@ -769,22 +769,22 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const { run, error, busy } = useAction();
   const user = useUser()?.name ?? "";
   const photos = useHasPhotos(m.teamId !== "");
-  const onTwoFingers = useRef(() => {});
+  const onAct = useRef((_?: MessageAction) => {});
   const onDoubleClick = useRef((_: number) => {});
   useEffect(() => {
     const node = article.current as unknown as HTMLElement | null;
-    const go = () => onTwoFingers.current();
+    const go = (e: Event) => onAct.current((e as CustomEvent<MessageAction | undefined>).detail);
     // A double click has the time of its call, so the time comes from its second click.
     let clicked = 0;
     const click = (e: Event) => {
       clicked = e.timeStamp;
     };
     const double = () => onDoubleClick.current(clicked);
-    node?.addEventListener?.(twoFingers, go);
+    node?.addEventListener?.(messageEvent, go);
     node?.addEventListener?.("click", click);
     node?.addEventListener?.("dblclick", double);
     return () => {
-      node?.removeEventListener?.(twoFingers, go);
+      node?.removeEventListener?.(messageEvent, go);
       node?.removeEventListener?.("click", click);
       node?.removeEventListener?.("dblclick", double);
     };
@@ -941,7 +941,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       });
     }
   };
-  onTwoFingers.current = () => act(onMessage.twoFingers);
+  onAct.current = (action) => act(action ?? onMessage.twoFingers);
   const onTap = (e: GestureResponderEvent) => {
     const now = (e.nativeEvent as unknown as Event).timeStamp;
     // Two clicks of a mouse select a word, and the other person sees a thumb.

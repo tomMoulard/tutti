@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { View } from "react-native";
+import { useActions } from "./actions";
 import { api, useAction, useLive } from "./api";
 import {
   ChangeKind,
@@ -54,6 +55,9 @@ export function Approval(props: {
   const { run, error, busy } = useAction();
   const by = props.networks.find((n) => n.id === network)?.label ?? network;
   const body = edited ?? r.body;
+  const canSend = !busy && body.trim() !== "";
+  const send = () => void run(() => api.approveRun({ runId: r.id, body }));
+  useActions(canSend ? [{ id: "approve", alone: true, run: send }] : []);
   return (
     <View
       role="region"
@@ -92,8 +96,8 @@ export function Approval(props: {
           network={network}
           next
           label={team ? "Send to the team" : `Send by ${by}`}
-          disabled={busy || !body.trim()}
-          onPress={() => void run(() => api.approveRun({ runId: r.id, body }))}
+          disabled={!canSend}
+          onPress={send}
         />
       </Row>
       <ErrorText text={error} />

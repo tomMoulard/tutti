@@ -37,7 +37,7 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   /// Shows the login page of a network in a window of its own.
   func show(_: LoginPage) {}
   /// A message of page.js for one system only.
-  func other(_ kind: String) {}
+  func other(_ kind: String, _: [String: Any]) {}
 
   // MARK: the page
 
@@ -204,7 +204,7 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
       content.add(buttons: buttons) {
         self.center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
       }
-    default: other(kind)
+    default: other(kind, d)
     }
   }
 

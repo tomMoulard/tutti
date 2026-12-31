@@ -1,11 +1,12 @@
 import { create, equals } from "@bufbuild/protobuf";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Account } from "./Account";
 import { AdvancedPage } from "./Advanced";
 import { AssistantOptions } from "./AssistantOptions";
-import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
+import type { ActionInfo } from "./actions";
 import { api, useAction } from "./api";
+import { ChangesSheet, type OneChange } from "./Changes";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { isAnyChanged, ResetAll } from "./ConfigEditor";
@@ -26,6 +27,7 @@ import {
   type GetSettingsResponse,
   type GetStorageResponse,
   HiddenForward,
+  KeySet,
   MessageAction,
   type Network,
   NetworkIcons,
@@ -69,7 +71,6 @@ import {
   Header,
   ListRow,
   MenuRow,
-  Net,
   Page,
   Section,
   T,
@@ -80,11 +81,11 @@ import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./Networks
 import { NotifyPage, PauseButton, pausedUntil } from "./NotifyPage";
 import { allOptions, showOption, type Tab } from "./options";
 import { firstOnes } from "./order";
-import { Keys } from "./Palette";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { changeSettings, chatKey } from "./prefs";
 import { clearAssistant, clearRules, hasAssistant, hasRules, NetworkTable, rulesWidth } from "./Rules";
+import { KeyControls, ShortcutsPage } from "./ShortcutsPage";
 import { useSpaces } from "./Spaces";
 import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
@@ -261,16 +262,24 @@ function networksText(connected: OneNetwork[]): string {
   return broken > 0 ? `${count}, ${broken} ${broken === 1 ? "needs" : "need"} you` : count;
 }
 
+/** Saves a change. `run` shows its problem. */
+const setWith =
+  (run: ReturnType<typeof useAction>["run"]): SetOptions =>
+  (change) =>
+    void run(() => changeSettings(typeof change === "function" ? change : () => change));
+
 /** The list of the pages. It takes the place of the chat list. */
 export function SettingsMenu(props: {
   settings: Settings;
   wide: boolean;
   tab?: Tab;
-  commands: number;
+  actions: ActionInfo[];
   onTab: (tab: Tab) => void;
 }) {
   const t = useTheme();
-  const changes = countChanges(props.settings);
+  const changes = changesOf(props.settings);
+  const [listed, setListed] = useState(false);
+  const { run, error } = useAction();
   const { networks } = useAccounts();
   const { found: newest } = useLastLook();
   const { spaces } = useSpaces();
@@ -281,7 +290,7 @@ export function SettingsMenu(props: {
   };
   const details: Partial<Record<Tab, string>> = {
     spaces: spaces.map((x) => x.name).join(", "),
-    keys: `${props.commands} commands`,
+    keys: `${props.actions.length} commands`,
   };
   const textOf = (p: PageInfo) => states[p.id] || details[p.id] || p.text;
   const [search, setSearch] = useState("");
@@ -321,10 +330,26 @@ export function SettingsMenu(props: {
         <T bold size={props.wide ? 20 : 26} heading>
           Settings
         </T>
-        {changes > 0 && (
-          <T size={14} weight="medium">
-            {props.wide ? `Changed by you, ${changes}` : `Changed, ${changes}`}
-          </T>
+        {changes.length > 0 && (
+          <Button
+            kind="quiet"
+            small
+            label={`${props.wide ? "Changed by you" : "Changed"}, ${changes.length}`}
+            onPress={() => setListed(true)}
+          />
+        )}
+        {listed && (
+          <ChangesSheet
+            changes={changes}
+            set={setWith(run)}
+            error={error}
+            pageName={titleOf}
+            entryName={(id) =>
+              props.actions.find((a) => a.id === id)?.label ?? networks.find((n) => n.id === id)?.label ?? ""
+            }
+            onTab={props.onTab}
+            onClose={() => setListed(false)}
+          />
         )}
       </View>
       <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
@@ -567,7 +592,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     noPageSwipe: false,
     pullDown: PullAction.UNSPECIFIED,
   },
-  keys: { shortcuts: {} },
+  keys: { shortcuts: {}, keySet: KeySet.UNSPECIFIED },
   privacy: {
     autoLockMinutes: 5,
     lockMinutes: 0,
@@ -591,22 +616,39 @@ const defaults: Partial<Record<Tab, Change>> = {
 
 const none = create(NotificationSettingsSchema);
 
+/** These options have one value for each network, each command, or each section. */
+const withEntries = ["networkRules", "shortcuts", "sectionOrders"] as const;
+type Entries = (typeof withEntries)[number];
+const hasEntries = (name: string): name is Entries => (withEntries as readonly string[]).includes(name);
+
+const without = (s: Settings, name: Entries, entry: string) => ({
+  [name]: Object.fromEntries(Object.entries(s[name]).filter(([key]) => key !== entry)),
+});
+
 /** The options of a page that differ from their default. */
-function changedOf(s: Settings, start: Change): string[] {
-  return Object.entries(start).flatMap(([name, value]) => {
+function changedOf(s: Settings, tab: Tab, start: Change): OneChange[] {
+  return Object.entries(start).flatMap(([name, value]): OneChange[] => {
+    if (hasEntries(name))
+      return Object.keys(s[name]).map((entry) => ({
+        tab,
+        name,
+        entry,
+        // Without its rule, a network can lose old messages.
+        back: name === "networkRules" ? undefined : (now: Settings) => without(now, name, entry),
+      }));
     const now = s[name as keyof Settings];
-    if (name === "notifications")
-      return now && !equals(NotificationSettingsSchema, s.notifications ?? none, none) ? [name] : [];
-    if (Array.isArray(now)) return now.length > 0 ? [name] : [];
-    // Each network, each shortcut, and each section is a choice.
-    if (name === "networkRules" || name === "shortcuts" || name === "sectionOrders")
-      return Object.keys(now ?? {});
-    return now !== value ? [name] : [];
+    const same =
+      name === "notifications"
+        ? equals(NotificationSettingsSchema, s.notifications ?? none, none)
+        : Array.isArray(now)
+          ? now.length === 0
+          : now === value;
+    return same ? [] : [{ tab, name, back: () => ({ [name]: value }) }];
   });
 }
-/** The number of the options that differ from their default. */
-const countChanges = (s: Settings) =>
-  Object.values(defaults).reduce((n, start) => n + changedOf(s, start).length, 0);
+/** All the options that differ from their default. */
+const changesOf = (s: Settings) =>
+  Object.entries(defaults).flatMap(([tab, start]) => changedOf(s, tab as Tab, start));
 
 /** What "Reset this page" does. The rules of a network belong to more than one page. */
 const resets: Partial<Record<Tab, { isChanged: (s: Settings) => boolean; clear: (s: Settings) => Change }>> =
@@ -614,7 +656,7 @@ const resets: Partial<Record<Tab, { isChanged: (s: Settings) => boolean; clear: 
     ...Object.fromEntries(
       Object.entries(defaults).map(([tab, start]) => [
         tab,
-        { isChanged: (s: Settings) => changedOf(s, start).length > 0, clear: () => start },
+        { isChanged: (s: Settings) => changedOf(s, tab as Tab, start).length > 0, clear: () => start },
       ]),
     ),
     rules: { isChanged: hasRules, clear: clearRules },
@@ -638,14 +680,14 @@ export function SettingsPage(props: {
   const [sheet, setSheet] = useState<Chat>();
   const [loss, setLoss] = useState<GetStorageResponse>();
   const [resetsAll, setResetsAll] = useState(false);
+  const [allKeys, setAllKeys] = useState(false);
   const { width } = useWindowDimensions();
   const { scale } = useTheme();
   const phone = width < 600;
   const s = props.current.settings;
   const info = tab === "fonts" ? fontsInfo : pages.find((p) => p.id === tab);
   if (!s || !info) return null;
-  const set: SetOptions = (change) =>
-    void run(() => changeSettings(typeof change === "function" ? change : () => change));
+  const set = setWith(run);
   if (tab === "networks")
     return (
       <NetworksPage
@@ -678,6 +720,9 @@ export function SettingsPage(props: {
   const paused = tab === "notifications" && phone ? pausedUntil(s) : undefined;
   const pause = tab === "notifications" && <PauseButton settings={s} set={set} small={phone} />;
   const toLook = () => props.onTab("look");
+  const keyControls = tab === "keys" && (
+    <KeyControls settings={s} set={set} count={props.actions.length} all={allKeys} onAll={setAllKeys} />
+  );
   const clear = () => start && set(start.clear);
   const reset = async () => {
     if (tab === "rules") {
@@ -708,6 +753,7 @@ export function SettingsPage(props: {
         }
       >
         {pause}
+        {!phone && keyControls}
       </Header>
       {loss && <KeepQuestion loss={loss} onClose={() => setLoss(undefined)} onAgree={clear} />}
       {resetsAll && <ResetAll onClose={() => setResetsAll(false)} />}
@@ -784,7 +830,10 @@ export function SettingsPage(props: {
             error={error}
           />
         ) : tab === "keys" ? (
-          <Shortcuts settings={s} actions={props.actions} set={set} error={error} />
+          <>
+            <ShortcutsPage settings={s} actions={props.actions} all={allKeys} set={set} error={error} />
+            {phone && keyControls}
+          </>
         ) : (
           <Column width={432} grow={1.35}>
             <ErrorText text={error} />
@@ -827,134 +876,5 @@ export function SettingsPage(props: {
         />
       )}
     </View>
-  );
-}
-
-/** The commands of each card. Each other command is in "Move around", or has a network. */
-const commandGroups: Record<string, string[]> = {
-  Chats: [
-    ...["call", "more", "person", "pin", "mute", "archive", "hide", "new-chat", "new-contact", "new-team"],
-    ...["unlock", "lock"],
-  ],
-  "Write and send": ["write", "next-target", "attach", "send-later"],
-  Assistant: ["draft", "analyze", "assistant"],
-};
-const groupOf = (a: ActionInfo) =>
-  a.network
-    ? "Networks"
-    : (Object.entries(commandGroups).find(([, ids]) => ids.includes(a.id))?.[0] ?? "Move around");
-
-function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetOptions; error: string }) {
-  const t = useTheme();
-  const phone = useWindowDimensions().width < 600;
-  const { settings: s, actions, set } = props;
-  const [recording, setRecording] = useState<string>();
-  const [problem, setProblem] = useState("");
-  const { shortcuts } = s;
-  // The effect reads the latest values without a new listener for each render.
-  const save = (id: string, keys: string) => {
-    const other = actions.find((a) => a.id !== id && keys && keysOf(a, shortcuts) === keys);
-    setRecording(undefined);
-    if (other) return setProblem(`"${other.label}" uses these keys. Change or remove them first.`);
-    setProblem("");
-    const next = { ...shortcuts, [id]: keys };
-    if (actions.find((a) => a.id === id)?.keys === keys) delete next[id];
-    set({ shortcuts: next });
-  };
-  useEffect(() => {
-    if (!recording) return;
-    pauseShortcuts(true);
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const keys = keysOfEvent(e);
-      if (keys === "escape") setRecording(undefined);
-      else if (keys) save(recording, keys === "backspace" || keys === "delete" ? "" : keys);
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      pauseShortcuts(false);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  });
-  const line = (a: ActionInfo) => {
-    const keys = keysOf(a, shortcuts);
-    const waits = recording === a.id;
-    return (
-      <Tap
-        key={a.id}
-        label={`Change the keys of ${a.label}`}
-        selected={waits}
-        // A second press keeps the keys, as Escape does.
-        onPress={() => setRecording(waits ? undefined : a.id)}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          minHeight: 60,
-          paddingLeft: 16,
-          paddingRight: phone ? 16 : 26,
-          paddingVertical: 8,
-        }}
-      >
-        {a.network && <Net network={a.network} />}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium" lines={waits ? 1 : 2}>
-            {a.label}
-          </T>
-        </View>
-        {waits ? (
-          <View
-            style={{
-              minHeight: 40,
-              justifyContent: "center",
-              paddingHorizontal: 12,
-              borderRadius: 12,
-              borderWidth: 2,
-              borderColor: t.ink,
-              backgroundColor: t.surface,
-            }}
-          >
-            <T size={14}>Press the new keys</T>
-          </View>
-        ) : keys ? (
-          <Keys keys={keys} />
-        ) : (
-          <T size={13} muted>
-            None
-          </T>
-        )}
-        {!phone && (
-          <T weight="medium" style={{ paddingLeft: 10 }}>
-            {waits ? "Cancel" : "Change"}
-          </T>
-        )}
-      </Tap>
-    );
-  };
-  const card = (title: string) => (
-    <Section title={title}>
-      <Card>{actions.filter((a) => groupOf(a) === title).map(line)}</Card>
-    </Section>
-  );
-  return (
-    <>
-      <View style={{ width: "100%", gap: 8 }}>
-        <T size={14} muted>
-          {phone ? "For a keyboard connected to this phone. " : ""}
-          Select a line, then press the new keys. Press Backspace to remove them, or Escape to keep them.
-        </T>
-        <ErrorText text={problem || props.error} />
-      </View>
-      <Column width={400}>
-        {card("Move around")}
-        {card("Chats")}
-      </Column>
-      <Column width={400}>
-        {card("Write and send")}
-        {card("Assistant")}
-        {actions.some((a) => a.network) && card("Networks")}
-      </Column>
-    </>
   );
 }

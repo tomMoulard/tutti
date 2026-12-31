@@ -35,7 +35,7 @@ export async function usablePushes(): Promise<PhonePush[]> {
 }
 
 /** The user can turn it off for one device. */
-export const wantsPush = () => localStorage.getItem(choice()) !== "off";
+const wantsPush = () => localStorage.getItem(choice()) !== "off";
 
 const same = (a: ArrayBuffer | null | undefined, b: Uint8Array) =>
   !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i]);
@@ -51,11 +51,23 @@ const limit = { timeoutMs: 10_000 };
  */
 const inTurn = makeQueue();
 
-/** Returns false when the user turned the push off before the end. */
+/** Ends it on this device, until the user asks for it again. */
+function stop() {
+  for (const phone of phonePushes()) phone.stop();
+  on = false;
+  way = undefined;
+  localStorage.setItem(choice(), "off");
+}
+
+/** Returns false when the user turned the push off before the end, here or on another device. */
 const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: number, phone?: PhonePush) =>
   inTurn(async () => {
     if (mine !== turn) return false;
-    await api.savePush(device, limit);
+    const { removed } = await api.savePush(device, limit);
+    if (removed) {
+      stop();
+      return false;
+    }
     phone?.saved?.();
     way = phone?.by;
     on = true;
@@ -77,13 +89,13 @@ const inTime = <T>(work: Promise<T>) =>
   ]);
 
 /** Takes the first way that works: a phone can have no services of Google. */
-async function subscribePhone(phones: PhonePush[]): Promise<boolean> {
+async function subscribePhone(phones: PhonePush[], asked = false): Promise<boolean> {
   const mine = turn;
   let problem: unknown = new Error("This server cannot send to this app.");
   for (const phone of phones) {
     try {
       const { id, ...keys } = await inTime(phone.start());
-      const saved = await save({ ...keys, phone: true, [fields[phone.by]]: id }, mine, phone);
+      const saved = await save({ ...keys, asked, phone: true, [fields[phone.by]]: id }, mine, phone);
       if (saved) tried = names(phones);
       return saved;
     } catch (e) {
@@ -100,8 +112,8 @@ async function followServer() {
 }
 
 /** Returns false when the user turned the push off before the end. */
-async function subscribe(): Promise<boolean> {
-  if (phonePushes().length > 0) return subscribePhone(await usablePushes());
+async function subscribe(asked = false): Promise<boolean> {
+  if (phonePushes().length > 0) return subscribePhone(await usablePushes(), asked);
   const mine = turn;
   await navigator.serviceWorker.register("/notify.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -116,7 +128,8 @@ async function subscribe(): Promise<boolean> {
     old ??
     (await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: new Uint8Array(key) }));
   const bytes = (name: PushEncryptionKeyName) => new Uint8Array(s.getKey(name) ?? []);
-  const device = { endpoint: s.endpoint, key: bytes("p256dh"), auth: bytes("auth"), phone: onlyTouch() };
+  const keys = { key: bytes("p256dh"), auth: bytes("auth") };
+  const device = { ...keys, asked, endpoint: s.endpoint, phone: onlyTouch() };
   return save(device, mine);
 }
 
@@ -144,15 +157,12 @@ export function startPush(): Promise<void> {
 /** Changes the choice of the user for this device. */
 export async function setPush(wanted: boolean) {
   if (wanted) {
-    if (await subscribe()) localStorage.removeItem(choice());
+    if (await subscribe(true)) localStorage.removeItem(choice());
     return;
   }
   turn++;
   await inTurn(async () => {
     await api.removePush({}, limit);
-    for (const phone of phonePushes()) phone.stop();
-    on = false;
-    way = undefined;
-    localStorage.setItem(choice(), "off");
+    stop();
   });
 }

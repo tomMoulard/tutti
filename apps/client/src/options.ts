@@ -116,7 +116,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Languages you read: translate",
   ],
   notifications: [
-    "Also when Tutti is closed: push",
+    "Devices that get notifications: push closed test remove phone",
     "Also in quiet hours: VIP important star person",
     "Follow Do Not Disturb and Focus: quiet silent",
     "Also every night: quiet hours",

@@ -213,6 +213,6 @@ The hub does not start with a value that is wrong, and it tells the reason in it
 ### Test it
 
 1. Open the app on the phone, then Settings, Notifications. Permit the notifications.
-2. The switch "Also when Tutti is closed" must be on. The text below it must tell that the notifications go through Firebase. If it tells that the app keeps a connection, then the server or the app does not have its value, their projects are different, or the phone has no services of Google.
+2. The list "Devices that get notifications" must have the phone, with "You are here". The text below it must tell that the notifications go through Firebase. If it tells that the app keeps a connection, then the server or the app does not have its value, their projects are different, or the phone has no services of Google.
 3. Remove Tutti from the list of the open apps. Do not use "Force stop" in the settings of the phone, because Android then gives nothing to an app until you open it again.
 4. Ask a person to write to you.

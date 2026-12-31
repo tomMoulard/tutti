@@ -1152,7 +1152,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <Shown name="Without a title bar">
           <Opens name="top dialog">
             {(close) => (
-              <TopDialog title="Quick access" onClose={close}>
+              <TopDialog title="Command palette" onClose={close}>
                 <ListRow title="Next chat" onPress={close} />
               </TopDialog>
             )}

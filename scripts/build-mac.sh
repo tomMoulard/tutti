@@ -24,7 +24,7 @@ iconutil -c icns "$out/icon.iconset" -o "$app/Resources/icon.icns"
 
 jobs=()
 for cpu in arm64 x86_64; do
-  swiftc -O ${CHECK:+-D CHECK} -target $cpu-apple-macos14.0 -o "$out/$cpu" apps/mac/main.swift apps/apple/*.swift apps/apple/shared/Notices.swift &
+  swiftc -O ${CHECK:+-D CHECK} -target $cpu-apple-macos14.0 -o "$out/$cpu" apps/mac/*.swift apps/apple/*.swift apps/apple/shared/Notices.swift &
   jobs[${#jobs[@]}]=$!
 done
 for job in "${jobs[@]}"; do wait "$job"; done

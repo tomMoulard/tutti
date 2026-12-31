@@ -38,7 +38,7 @@ export const events = [
   { id: "team", title: "A team writes", start: "badge" },
   {
     id: "mention",
-    title: "Someone names you",
+    title: "Someone mentions you",
     note: "Also in a muted chat",
     start: "banner sound badge phone watch",
   },

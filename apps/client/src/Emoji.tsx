@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
+import { useActions } from "./actions";
 import { onlyTouch } from "./device";
 import { Emoji, Search } from "./icons";
 import { EmojiButton, Field, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
@@ -54,6 +55,8 @@ export function EmojiMenu(props: {
   label?: string;
   size?: number;
   width?: number;
+  /** The action of the keyboard that opens it. */
+  action?: string;
   /** A different button. */
   children?: (open: () => void) => ReactNode;
 }) {
@@ -63,6 +66,7 @@ export function EmojiMenu(props: {
     close();
     props.onPick(emoji);
   };
+  useActions(props.action ? [{ id: props.action, run: open }] : []);
   return (
     <>
       <View ref={ref}>

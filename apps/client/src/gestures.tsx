@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { runSoon } from "./actions";
+import { type Action, runSoon } from "./actions";
 import { api, useAction, useLive } from "./api";
 import type { Focus } from "./ChatScreen";
 import { summary } from "./change";
 import { goneText } from "./Deletion";
 import { hasDraft } from "./drafts";
-import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Chat, ChatAction, type Message, MessageAction } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
 import { Button, ErrorText, Net, Sheet, SheetButtons, T } from "./kit";
 import { useDrafts } from "./Models";
@@ -42,8 +42,32 @@ type Target = Chat["target"];
 const windowName = "chat";
 /** The start of the ID of a row in the chat list. */
 export const rowPrefix = "chat-row-";
-/** A message gets this event when two fingers go up on it. */
-export const twoFingers = "twofingers";
+/**
+ * Tells a message on the screen what to do. Without an action, it does the one
+ * of two fingers.
+ */
+export const messageEvent = "messageaction";
+const tellMessage = (message: Element, action?: MessageAction) =>
+  message.dispatchEvent(new CustomEvent(messageEvent, { detail: action }));
+
+/** The message below the pointer or with the focus. Without one, the newest message of the chat. */
+function chosenMessage() {
+  const all = [...document.querySelectorAll('[role="log"] [role="article"]')];
+  return all.find((m) => m.matches(":hover, :focus-within")) ?? all.at(-1);
+}
+
+/** What the keyboard does with a message of the open chat. */
+export const messageActions: Action[] = Object.entries({
+  react: MessageAction.MENU,
+  forward: MessageAction.FORWARD,
+  remind: MessageAction.REMIND,
+}).map(([id, action]) => ({
+  id,
+  run: () => {
+    const message = chosenMessage();
+    if (message) tellMessage(message, action);
+  },
+}));
 
 /**
  * The chat in the address of a new window, as text for readTarget of notify.ts.
@@ -69,6 +93,8 @@ export function useChatGestures(props: {
   chats: Chat[];
   selected?: string;
   onOpen: (target: Target, at?: Focus) => void;
+  /** The problem of a different action, for the same bar. */
+  problem?: string;
 }): {
   /** `at` is the place in the chat where a draft or a call starts. */
   act: (action: ChatAction, chat?: Chat, at?: Focus) => void;
@@ -169,7 +195,7 @@ export function useChatGestures(props: {
       from = undefined;
       const on = (e.target as Element | null)?.closest?.('[role="log"] [role="article"], [role="checkbox"]');
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
-      if (on) on.dispatchEvent(new Event(twoFingers));
+      if (on) tellMessage(on);
       else latest.current.act(latest.current.onChat.twoFingers);
     };
     document.addEventListener("click", onClick, true);
@@ -186,7 +212,7 @@ export function useChatGestures(props: {
 
   const view = (
     <>
-      <UndoBar error={error} />
+      <UndoBar error={error || props.problem} />
       {peek && (
         <PeekSheet
           chat={peek}

@@ -69,7 +69,7 @@ final class Window: Page, UIWindowSceneDelegate {
   /// Apple brings the same notification, also a short time after the user left the app.
   override func mayNotify() -> Bool { !hasPush }
 
-  override func other(_ kind: String) {
+  override func other(_ kind: String, _: [String: Any]) {
     switch kind {
     case "push":
       App.answer = { self.answer($0) }

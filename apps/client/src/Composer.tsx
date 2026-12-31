@@ -783,11 +783,15 @@ export function Composer(props: {
   useActions([
     { id: "write", run: () => input.current?.focus() },
     ...(many && !onWay ? [{ id: "next-target", run: () => nextTarget(1) }] : []),
+    ...(ready && !onWay ? [{ id: "send", run: () => void send() }] : []),
     ...(target && !onWay ? [{ id: "send-later", run: () => setLater(true) }] : []),
     ...(target && canPickFiles && !voice && !onWay ? [{ id: "attach", run: () => setAttach(true) }] : []),
     ...(target && !onWay ? [{ id: "location", run: () => setLocates("place") }] : []),
     ...(target && onDraft && !voice && !onWay
-      ? [{ id: "draft", run: (messageId?: string) => draft("", messageId) }]
+      ? [
+          { id: "draft", run: (messageId?: string) => draft("", messageId) },
+          ...(written ? [{ id: "redraft", run: () => draft("") }] : []),
+        ]
       : []),
     // A team can have two groups on one network. The first one wins.
     ...(onWay ? [] : props.targets)
@@ -1232,7 +1236,7 @@ export function Composer(props: {
               {!phone && canPickFiles && !voice && (
                 <IconButton label="Attach" icon={Attach} width={width} onPress={() => setAttach(true)} />
               )}
-              {!phone && !voice && <EmojiMenu width={width} onPick={addEmoji} />}
+              {!phone && !voice && <EmojiMenu action="emoji" width={width} onPick={addEmoji} />}
               {canRecord() && !voice && !(phone && written) && target && (target.files || voiceText) && (
                 <IconButton
                   label="Record a voice message"

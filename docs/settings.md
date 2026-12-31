@@ -9,7 +9,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Compact lists, hidden message previews | Done |
 | Hidden chats with a passphrase and auto-lock | Done |
 | Hidden chats with a face, a fingerprint, or a PIN | Done. A browser uses a passkey. The Android app uses a key in the secure chip of the phone, because its window has no passkeys. |
-| Notifications, sounds, quiet hours, mute a chat | Done, also while Tutti is closed in a browser. The Android app gets them while it is closed with its own connection to the server, or through Firebase when the server and the app have the values of a project (`docs/human-steps.md`). The Mac app must be open. |
+| Notifications, sounds, quiet hours, mute a chat | Done, also while Tutti is closed in a browser. The Android app gets them while it is closed with its own connection to the server, or through Firebase when the server and the app have the values of a project (`docs/human-steps.md`). The Mac app must be open. The page "Notifications" lists the devices that get them, sends a test to each one, and removes it. |
 | Photos, files, voice messages, reactions, replies | Done, on each network that has them |
 | Read receipts, typing signal | Done, on each network that has them. Off at the start. When they are off, some networks also hide what other people read. |
 | Link previews, export of the chats | Done. The export is on the page "Privacy and data". |
@@ -40,9 +40,12 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 
 | Option | Default |
 |---|---|
-| Quick access: find a person or an action from the keyboard | `mod+k` |
+| Command palette: open a chat, select the network of the next message to a person, or start an action or a workflow from the keyboard | `mod+k` |
 | Search in people, messages, and files. The filters are `from:`, `network:`, `has:file`, and `since:` | `alt+shift+f` |
-| A shortcut for each action, which the user can change | See the Shortcuts page |
+| A shortcut for each action, which the user can change. The page tells when two actions have the same keys | See the Shortcuts page |
+| Key set: the keys to start from, of Tutti, Slack, or Gmail, or none | Tutti keys |
+| Keys that work while a different app is in front, in the Mac app only: open Tutti, and a quick message | `alt+space`, `alt+shift+space` |
+| Filters of the chat list, such as `unread or asks:me` and `has:file since:1st`. They show while the search is open | None |
 | Swipe right on a chat, short and long | Draft a reply, pin |
 | Swipe left on a chat, short and long | Archive, hide |
 | Double tap, hold, and two fingers up on a chat | Call, preview, next unread |

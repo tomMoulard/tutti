@@ -411,7 +411,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                   { label: "Search", value: PullAction.UNSPECIFIED },
                   { label: "Refresh", value: PullAction.REFRESH },
                   { label: "Nothing", value: PullAction.NONE },
-                  { label: "Quick access", value: PullAction.QUICK_ACCESS, old: true },
+                  { label: "Command palette", value: PullAction.QUICK_ACCESS, old: true },
                 ]}
                 value={s.pullDown}
                 onChange={(pullDown) => set({ pullDown })}

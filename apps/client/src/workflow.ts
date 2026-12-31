@@ -127,6 +127,9 @@ export function toForm(w: Workflow): Form {
 export const startsByMessage = (f: Form) =>
   f.trigger === TriggerKind.MESSAGE || f.trigger === TriggerKind.NO_ANSWER;
 
+/** Without a message, it has no person to write to. */
+export const startsByAnyone = (w: Workflow) => !w.target.case && startsByMessage(toForm(w));
+
 /** A workflow that reads many chats has no chat to write to. */
 export const writesOnlyToMe = (f: Form) => f.chat === anyone && !startsByMessage(f);
 

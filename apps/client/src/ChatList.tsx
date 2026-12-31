@@ -47,7 +47,6 @@ import {
   Avatar,
   Badge,
   Button,
-  Chip,
   ErrorText,
   FailedMark,
   Field,
@@ -78,6 +77,7 @@ import { plural } from "./Topics";
 import { corners, spaces, type Theme, textFont, useTheme } from "./theme";
 import { dayKey, whenShort } from "./time";
 import { LastOrTyping } from "./typing";
+import { useView, ViewChips } from "./Views";
 import { isVip, VipMark } from "./Vip";
 import { readView } from "./viewRule";
 
@@ -187,6 +187,7 @@ type ListProps = Nav & {
   /** Opens the page of the spaces. */
   onSpaces: () => void;
   onPalette: () => void;
+  paletteKeys: string;
   /** The user looks at the list now, so it must not move. */
   onLook?: (looks: boolean) => void;
 };
@@ -337,17 +338,27 @@ function keysFit(keys: string, listWidth: number, t: Theme): boolean {
 
 export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const t = useTheme();
-  const { shortcuts, views, findHidden } = usePrefs();
+  const { views, findHidden } = usePrefs();
   const { listWidth, emptySections } = useContext(PrefsContext);
-  const [viewName, setViewName] = useKept("view", "");
-  const view = views.find((v) => v.name === viewName);
+  const [view, setView] = useView();
+  // True while the focus is on the search or on one of the filters below it.
+  const [finds, setFinds] = useState(false);
   const [search, setSearch] = useState("");
   const [closed, setClosed] = useKept<Record<string, boolean>>("closed-sections", { archived: true });
   const field = useRef<ComponentRef<typeof Field>>(null);
   const { run, error } = useAction();
   // A phone has a button for the search in place of the field.
-  useActions(props.wide ? [{ id: "search", run: () => field.current?.focus() }] : []);
-  const keys = shortcuts.palette ?? "mod+k";
+  useActions([
+    ...(props.wide ? [{ id: "search", run: () => field.current?.focus() }] : []),
+    {
+      id: "filter",
+      run: (number) => {
+        const to = views[Number(number) - 1];
+        if (to) setView(to === view ? undefined : to);
+      },
+    },
+  ]);
+  const keys = props.paletteKeys;
   const text = props.wide ? search.trim().toLowerCase() : "";
   const byNumber = isNumber(text) && props.networks.some((n) => n.canFindNumbers);
   const add = useAnchor();
@@ -594,7 +605,14 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         )}
         {props.onFold && <IconButton label="Fold the chat list" icon={Fold} onPress={props.onFold} />}
       </View>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 10, gap: 8 }}>
+      <View
+        style={{ paddingHorizontal: 16, paddingBottom: 10, gap: 8 }}
+        onFocus={() => setFinds(true)}
+        onBlur={(e) => {
+          const { currentTarget, relatedTarget } = e as unknown as FocusEvent;
+          setFinds((currentTarget as Node).contains(relatedTarget as Node | null));
+        }}
+      >
         {props.wide && (
           <Field
             ref={field}
@@ -606,28 +624,15 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             onChangeText={setSearch}
             onSubmitEditing={() => text && props.onSearch(search.trim())}
             right={
-              <Tap kind="bare" label="Quick access" onPress={props.onPalette} hitSlop={8}>
+              <Tap kind="bare" label="Command palette" onPress={props.onPalette} hitSlop={8}>
                 {/* The user can remove the shortcut. */}
                 {keys && keysFit(keys, listWidth || 344, t) ? <Keys keys={keys} /> : <More color={t.muted} />}
               </Tap>
             }
           />
         )}
-        {views.length > 0 && !text && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
-            <View role="group" aria-label="Filters" style={{ flexDirection: "row", gap: 6 }}>
-              <Chip label="All" selected={!view} onPress={() => setViewName("")} />
-              {views.map((v, i) => (
-                <Chip
-                  // Two filters can have the same name.
-                  key={`${i}/${v.name}`}
-                  label={v.name}
-                  selected={v === view}
-                  onPress={() => setViewName(v === view ? "" : v.name)}
-                />
-              ))}
-            </View>
-          </ScrollView>
+        {views.length > 0 && !text && (view || (props.wide && finds)) && (
+          <ViewChips view={view} onView={setView} />
         )}
         <ErrorText text={props.error ?? error} />
       </View>

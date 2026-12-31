@@ -21,6 +21,7 @@ import {
   TeamMode,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
+import { messageActions } from "./gestures";
 import { FixedNetwork, useFitsBeside } from "./InPlace";
 import { More, Phone, Tag } from "./icons";
 import { Avatar, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
@@ -358,6 +359,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           run: () => setNetworks(toggle(networks, n.id)),
         }))
       : []),
+    { id: "search-chat", run: () => openPage("search") },
+    ...messageActions,
     ...flagActions(props.chat, run),
   ]);
   const name = props.chat?.title ?? known.person?.name ?? "";
@@ -800,6 +803,8 @@ function TeamView(props: Common & { teamId: string }) {
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: () => openPage("workflows") },
     ...(only.length > 0 ? [{ id: "clear-filters", run: () => setOnly([]) }] : []),
+    { id: "search-chat", run: () => openPage("search") },
+    ...messageActions,
     ...flagActions(props.chat, run),
   ]);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;

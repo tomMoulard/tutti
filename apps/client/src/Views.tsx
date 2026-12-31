@@ -1,21 +1,55 @@
 import { create } from "@bufbuild/protobuf";
 import { useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useLive } from "./api";
 import { type Chat, type ChatView, ChatViewSchema } from "./gen/tutti/v1/tutti_pb";
 import { Up } from "./icons";
 import { Button, Chip, ErrorText, Field, Row, Sheet, T } from "./kit";
+import { useKept, usePrefs } from "./prefs";
 import { useSections } from "./Sections";
 import { readView, viewHelp } from "./viewRule";
 
 const examples = [
-  { name: "Needs an answer", query: "waiting unread" },
+  { name: "Needs an answer", query: "unread or asks:me" },
   { name: "Work", query: "network:slack,teams not:muted" },
-  { name: "This week", query: "since:7d" },
+  { name: "Files this month", query: "has:file since:1st" },
 ];
 
 /** Counts the chats of a filter. */
 export function useViewCount(chats: Chat[]) {
   const { sections } = useSections();
-  return (query: string) => chats.filter((c) => c.lastAt && readView(query).test(c, sections)).length;
+  const { data } = useLive("chats-files", [], (hub) => hub.listChats({ files: true }));
+  return (query: string) =>
+    (data?.chats ?? chats).filter((c) => c.lastAt && readView(query).test(c, sections)).length;
+}
+
+/** The filter that the chat list uses now. This device keeps it. */
+export function useView(): [ChatView | undefined, (v?: ChatView) => void] {
+  const { views } = usePrefs();
+  const [name, setName] = useKept("view", "");
+  return [views.find((v) => v.name === name), (v) => setName(v?.name ?? "")];
+}
+
+/** The filters as buttons. A second press on one shows all the chats again. */
+export function ViewChips(props: { view?: ChatView; onView: (v?: ChatView) => void }) {
+  const { views } = usePrefs();
+  const { view, onView } = props;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
+      <View role="group" aria-label="Filters" style={{ flexDirection: "row", gap: 6 }}>
+        <Chip label="All" selected={!view} onPress={() => onView()} />
+        {views.map((v, i) => (
+          <Chip
+            // Two filters can have the same name.
+            key={`${i}/${v.name}`}
+            label={v.name}
+            selected={v === view}
+            onPress={() => onView(v === view ? undefined : v)}
+          />
+        ))}
+      </View>
+    </ScrollView>
+  );
 }
 
 /** One saved filter. A place after the last one makes a new filter. */

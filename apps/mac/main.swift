@@ -5,6 +5,7 @@ import WebKit
 
 final class App: Page, NSApplicationDelegate, NSWindowDelegate {
   var window: NSWindow!
+  let globalKeys = GlobalKeys()
   // Without it, macOS slows the app down while its window is closed, and the
   // notifications arrive late.
   var awake: NSObjectProtocol?
@@ -14,6 +15,10 @@ final class App: Page, NSApplicationDelegate, NSWindowDelegate {
       options: .userInitiatedAllowingIdleSystemSleep, reason: "Tutti receives messages")
     center.delegate = self
     NSApp.mainMenu = menu()
+    globalKeys.onPress = { [weak self] id in
+      self?.show()
+      self?.page.evaluateJavaScript("window.tuttiGlobalKey?.(\"\(id)\")")
+    }
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -82,6 +87,10 @@ final class App: Page, NSApplicationDelegate, NSWindowDelegate {
     login.dismiss = { new.delegate = nil; new.close() }
     new.center()
     new.makeKeyAndOrderFront(nil)
+  }
+
+  override func other(_ kind: String, _ values: [String: Any]) {
+    if kind == "globalKeys" { globalKeys.use(values["keys"] as? [String: String] ?? [:]) }
   }
 
   // MARK: the window

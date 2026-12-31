@@ -244,7 +244,7 @@ export function ChatsPage(props: {
         </Section>
         <Section
           title="Your filters"
-          note="A filter is a search that you keep. It gets a tab above the chat list."
+          note="A filter is a search that you keep. It shows when you open the search."
         >
           {s.views.length > 0 && (
             <Card>

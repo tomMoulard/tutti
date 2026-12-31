@@ -1,77 +1,195 @@
 import { useEffect, useRef } from "react";
-import type { Network } from "./gen/tutti/v1/tutti_pb";
+import { KeySet, type Network } from "./gen/tutti/v1/tutti_pb";
 
 /**
  * An action is something that the user can do from the keyboard and from
- * quick access. Each screen gives the actions that work at this moment.
+ * the command palette. Each screen gives the actions that work at this moment.
  */
 export type Action = {
   id: string;
-  /** The draft can answer one message, and its ID is then the argument. */
-  run: (messageId?: string) => void;
+  /** The argument is the message that a draft answers, or the number of a filter. */
+  run: (what?: string) => void;
+  /** Works only when one part of the screen has it, because the user must see what it does. */
+  alone?: boolean;
 };
 
 /** The name and the default keys of an action. */
-export type ActionInfo = { id: string; label: string; keys: string; network?: string };
+export type ActionInfo = {
+  id: string;
+  label: string;
+  keys: string;
+  group: Group;
+  /** The page of the shortcuts shows it only with all the commands. */
+  rare?: boolean;
+  network?: string;
+};
 
-/** All the actions, in the order of the settings screen. */
-export function actionList(networks: Network[]): ActionInfo[] {
+export type Group =
+  "Move around" | "Chats" | "Write and send" | "Assistant" | "Everywhere on this computer" | "Networks";
+
+type Line = [id: string, label: string, keys: string];
+
+const main: Partial<Record<Group, Line[]>> = {
+  "Move around": [
+    ["palette", "Command palette", "mod+k"],
+    ["threads", "Threads", "alt+d"],
+    ["activity", "Activity", "alt+a"],
+    ["space", "Change space", "mod+shift+s"],
+    ["fold", "Fold the chat list", "alt+b"],
+    ["next-chat", "Next chat", "alt+arrowdown"],
+    ["previous-chat", "Previous chat", "alt+arrowup"],
+    ["next-unread", "Next unread", "alt+shift+arrowdown"],
+    ["filter", "Go to filter 1 to 9", "mod+1-9"],
+    ["search-chat", "Search in this chat", "mod+f"],
+    ["person", "Person page", "alt+i"],
+  ],
+  Chats: [
+    ["archive", "Archive", "alt+e"],
+    ["pin", "Pin", "alt+p"],
+    ["merge", "Merge with another chat", "alt+shift+m"],
+    ["remind", "Remind me", "h"],
+    ["unlock", "Show or lock hidden chats", "alt+u"],
+  ],
+  "Write and send": [
+    ["send", "Send", "enter"],
+    ["send-later", "Send later", "alt+l"],
+    ["next-target", "Next network", "alt+n"],
+    ["attach", "Attach a file", "alt+f"],
+    ["forward", "Forward", "mod+shift+f"],
+    ["emoji", "Emoji", "alt+shift+e"],
+    ["react", "React", "e"],
+  ],
+  Assistant: [
+    ["draft", "Draft a reply", "alt+r"],
+    ["redraft", "Another draft", "mod+shift+j"],
+    ["approve", "Approve and send", "mod+enter"],
+    ["stop-assistant", "Stop the assistant", "mod+."],
+  ],
+  "Everywhere on this computer": [
+    ["open-tutti", "Open Tutti", "alt+space"],
+    ["quick-message", "Quick message", "alt+shift+space"],
+  ],
+};
+
+const rare: Partial<Record<Group, Line[]>> = {
+  "Move around": [
+    ["search", "Find a chat or a message", "/"],
+    ["search-all", "Search messages and files", "alt+shift+f"],
+    ["clear-filters", "Show all messages", "alt+0"],
+    ["chats", "Show the chats", "alt+g"],
+    ["starred", "Starred messages", "alt+shift+s"],
+    ["calls", "Calls", "alt+shift+c"],
+    ["workflows", "Workflows", "alt+w"],
+    ["settings", "Settings", "mod+,"],
+    ["lock-app", "Lock Tutti now", "alt+shift+k"],
+  ],
+  Chats: [
+    ["call", "Call", "alt+c"],
+    ["more", "Chat options", "alt+o"],
+    ["mute", "Mute or unmute the chat", "alt+s"],
+    ["hide", "Hide or show the chat", "alt+h"],
+    ["timers", "Messages that delete themselves", "alt+shift+t"],
+    ["new-chat", "New chat", "alt+j"],
+    ["new-contact", "New contact", "alt+shift+n"],
+    ["new-team", "New team", "alt+t"],
+  ],
+  "Write and send": [
+    ["write", "Write a message", "alt+m"],
+    ["location", "Send a location", "alt+shift+g"],
+  ],
+  Assistant: [
+    ["assistant", "Assistant", "alt+x"],
+    ["analyze", "Analyze with AI", "alt+y"],
+  ],
+};
+
+/** The keys that are not the ones of Tutti. A command that a set does not name keeps its keys of Tutti. */
+const keySets: Partial<Record<KeySet, Record<string, string>>> = {
+  [KeySet.SLACK]: {
+    threads: "mod+shift+t",
+    activity: "mod+shift+m",
+    space: "",
+    fold: "mod+shift+d",
+    starred: "mod+shift+s",
+    attach: "mod+u",
+    react: "r",
+    forward: "f",
+    remind: "m",
+  },
+  [KeySet.GMAIL]: {
+    "next-chat": "j",
+    "previous-chat": "k",
+    archive: "e",
+    mute: "m",
+    remind: "b",
+    write: "r",
+    react: "alt+shift+r",
+    forward: "f",
+    "new-chat": "c",
+  },
+};
+
+/** The actions of this device, in the order of the settings screen. */
+export function actionList(
+  networks: Network[],
+  options: { keySet?: KeySet; enterIsSend?: boolean; wide?: boolean; computer?: boolean } = {},
+): ActionInfo[] {
+  const { keySet = KeySet.UNSPECIFIED, enterIsSend = true, wide, computer } = options;
+  const keysIn = (id: string, keys: string) =>
+    keySet === KeySet.NONE ? "" : (keySets[keySet]?.[id] ?? keys);
+  const lines = (from: typeof main, isRare?: boolean) =>
+    Object.entries(from).flatMap(([group, list]) =>
+      list.map(([id, label, keys]) => ({
+        id,
+        label,
+        keys: id === "send" ? (enterIsSend ? "enter" : "mod+enter") : keysIn(id, keys),
+        group: group as Group,
+        rare: isRare,
+      })),
+    );
+  const ofNetworks = (id: string, verb: string, keys: string) =>
+    networks.map((n, i) => ({
+      id: `${id}:${n.id}`,
+      label: `${verb} ${n.label}`,
+      keys: i < 9 ? keysIn(`${id}:${n.id}`, `${keys}+${i + 1}`) : "",
+      group: "Networks" as const,
+      rare: true,
+      network: n.id,
+    }));
   return [
-    { id: "palette", label: "Quick access", keys: "mod+k" },
-    { id: "search", label: "Find a chat or a message", keys: "/" },
-    { id: "search-all", label: "Search messages and files", keys: "alt+shift+f" },
-    { id: "next-chat", label: "Next chat", keys: "alt+arrowdown" },
-    { id: "previous-chat", label: "Previous chat", keys: "alt+arrowup" },
-    { id: "write", label: "Write a message", keys: "alt+m" },
-    { id: "next-target", label: "Send with the next network", keys: "alt+n" },
-    { id: "attach", label: "Attach a file", keys: "alt+f" },
-    { id: "location", label: "Send a location", keys: "alt+shift+g" },
-    { id: "draft", label: "Draft a reply", keys: "alt+r" },
-    { id: "send-later", label: "Send later", keys: "alt+l" },
-    { id: "call", label: "Call", keys: "alt+c" },
-    { id: "more", label: "Chat options", keys: "alt+o" },
-    { id: "person", label: "About this chat", keys: "alt+i" },
-    { id: "merge", label: "Merge with another chat", keys: "alt+shift+m" },
-    { id: "timers", label: "Messages that delete themselves", keys: "alt+shift+t" },
-    { id: "analyze", label: "Analyze with AI", keys: "alt+y" },
-    { id: "workflows", label: "Workflows", keys: "alt+w" },
-    { id: "clear-filters", label: "Show all messages", keys: "alt+0" },
-    { id: "pin", label: "Pin or unpin the chat", keys: "alt+p" },
-    { id: "mute", label: "Mute or unmute the chat", keys: "alt+s" },
-    { id: "archive", label: "Archive or unarchive the chat", keys: "alt+e" },
-    { id: "hide", label: "Hide or show the chat", keys: "alt+h" },
-    { id: "space", label: "Change space", keys: "mod+shift+s" },
-    { id: "chats", label: "Show the chats", keys: "alt+g" },
-    { id: "activity", label: "Activity", keys: "alt+a" },
-    { id: "starred", label: "Starred messages", keys: "alt+shift+s" },
-    { id: "calls", label: "Calls", keys: "alt+shift+c" },
-    { id: "threads", label: "Threads", keys: "alt+d" },
-    { id: "assistant", label: "Assistant", keys: "alt+x" },
-    { id: "fold", label: "Fold or open the chat list", keys: "alt+b" },
-    { id: "new-chat", label: "New chat", keys: "alt+j" },
-    { id: "new-contact", label: "New contact", keys: "alt+shift+n" },
-    { id: "new-team", label: "New team", keys: "alt+t" },
-    { id: "settings", label: "Settings", keys: "mod+," },
-    { id: "unlock", label: "Show the hidden chats", keys: "alt+u" },
-    { id: "lock", label: "Lock the hidden chats", keys: "alt+shift+l" },
-    { id: "lock-app", label: "Lock Tutti now", keys: "alt+shift+k" },
-    ...networks.map((n, i) => ({
-      id: `send:${n.id}`,
-      label: `Send with ${n.label}`,
-      keys: `alt+${i + 1}`,
-      network: n.id,
-    })),
-    ...networks.map((n, i) => ({
-      id: `show:${n.id}`,
-      label: `Show only ${n.label}`,
-      keys: `alt+shift+${i + 1}`,
-      network: n.id,
-    })),
-  ];
+    ...lines(main),
+    ...lines(rare, true),
+    ...ofNetworks("send", "Send with", "alt"),
+    ...ofNetworks("show", "Show only", "alt+shift"),
+  ].filter((a) => (wide || a.id !== "fold") && (computer || !isGlobal(a)));
 }
+
+/** True for a command that works while a different app is in front. */
+export const isGlobal = (a: ActionInfo) => a.group === "Everywhere on this computer";
 
 export function keysOf(action: ActionInfo, changed: Record<string, string>): string {
   return changed[action.id] ?? action.keys;
+}
+
+/** The keys of the message field. They do nothing outside it, so another command can have them too. */
+export const isFieldKey = (id: string, keys: string) => id === "send" && /^(mod\+)?enter$/.test(keys);
+
+const digits = "1-9";
+/** The text that a command keeps for the pressed keys. A command with a number takes each digit. */
+export const keptKeys = (id: string, keys: string) =>
+  id === "filter" ? keys.replace(/[1-9]$/, digits) : keys;
+/** True when the pressed keys start the command. "mod+3" also starts the one with "mod+1-9". */
+const starts = (keys: string, pressed: string) =>
+  keys === pressed || (keys.endsWith(digits) && keys === pressed.replace(/[1-9]$/, digits));
+
+/** The other command that has the same keys. */
+export function sharesKeys(a: ActionInfo, all: ActionInfo[], changed: Record<string, string>) {
+  const keys = keysOf(a, changed);
+  if (!keys || isFieldKey(a.id, keys)) return undefined;
+  return all.find((b) => {
+    const other = keysOf(b, changed);
+    return b.id !== a.id && !isFieldKey(b.id, other) && (starts(keys, other) || starts(other, keys));
+  });
 }
 
 // The screens on top of each other. The newest one wins.
@@ -88,10 +206,11 @@ export function useActions(actions: Action[]) {
 }
 
 export function findAction(id: string): Action | undefined {
-  return [...screens]
+  const found = [...screens]
     .reverse()
     .flatMap((s) => s.current)
-    .find((a) => a.id === id);
+    .filter((a) => a.id === id);
+  return found[0]?.alone && found.length > 1 ? undefined : found[0];
 }
 
 /** Runs an action of a screen that is not open yet. */
@@ -193,11 +312,17 @@ export function useShortcuts(list: ActionInfo[], changed: Record<string, string>
       if (!keys || (typing && !/^(mod|alt)\+/.test(keys))) return;
       // On a Mac, Alt and a key write a character such as "@" or an accent.
       if (typing && isMac && keys.startsWith("alt+") && writesText(e, keys)) return;
-      const info = ref.current.list.find((a) => keysOf(a, ref.current.changed) === keys);
-      const action = info && findAction(info.id);
-      if (!action) return;
-      e.preventDefault();
-      action.run();
+      // In a text, these keys send the text and nothing else.
+      if (typing && keys === "mod+enter") return;
+      const { list, changed } = ref.current;
+      // Two commands can have the same keys. The first one that works now wins.
+      for (const a of list) {
+        const own = keysOf(a, changed);
+        const action = !isFieldKey(a.id, own) && starts(own, keys) && findAction(a.id);
+        if (!action) continue;
+        e.preventDefault();
+        return action.run(own === keys ? undefined : keys.slice(-1));
+      }
     };
     // Listen first, because a text field stops the event.
     document.addEventListener("keydown", onKey, true);

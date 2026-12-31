@@ -31,7 +31,7 @@ import {
   newForm,
   resultText,
   sentence,
-  startsByMessage,
+  startsByAnyone,
   toForm,
   whenLine,
 } from "./workflow";
@@ -168,7 +168,6 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
   const runs = w.recentRuns.filter((r) => r.status !== RunStatus.WAITING);
   const form = toForm(w);
   const chat = chatName(form, props.chats);
-  const startsByAnyone = !w.target.case && startsByMessage(form);
   return (
     <View role="region" aria-label={w.name}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 16, gap: 12 }}>
@@ -205,8 +204,7 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
         <View style={{ padding: 16, paddingTop: 6, gap: 14 }}>
           <T>{w.instructions}</T>
           <Row>
-            {/* Without a message, it has no person to write to. */}
-            {!startsByAnyone && (
+            {!startsByAnyone(w) && (
               <Button
                 kind="solid"
                 label={busy ? "Please wait" : "Run now"}

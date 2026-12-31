@@ -27,6 +27,7 @@ import { chatKey, usePrefs } from "./prefs";
 import { everything, useSpaces } from "./Spaces";
 import { sizes, useTheme } from "./theme";
 import { whenShort } from "./time";
+import { useView, ViewChips } from "./Views";
 
 type Tab = "all" | "people" | "messages" | "files";
 
@@ -64,7 +65,8 @@ export function SearchPage(props: {
 }) {
   const t = useTheme();
   const { wide, only, chats: onScreen = noChats, onNumber, onAssistant, onPalette } = props;
-  const { findHidden } = usePrefs();
+  const { findHidden, views } = usePrefs();
+  const [view, setView] = useView();
   const query = props.query.trim();
   const field = useRef<ComponentRef<typeof Field>>(null);
   const [tab, setTab] = useState<Tab>("all");
@@ -253,6 +255,17 @@ export function SearchPage(props: {
       >
         <View style={{ width: "100%", maxWidth: 760, alignSelf: "center", gap: wide ? 22 : 20 }}>
           <ErrorText text={error} />
+          {query === "" && !wide && !only && views.length > 0 && (
+            <View style={{ paddingHorizontal: 14 }}>
+              <ViewChips
+                view={view}
+                onView={(v) => {
+                  setView(v);
+                  props.onClose();
+                }}
+              />
+            </View>
+          )}
           {query === "" && (
             <View style={{ gap: 4 }}>
               <T size={13} weight="medium" muted style={{ paddingHorizontal: 14, paddingBottom: 6 }}>
@@ -274,9 +287,9 @@ export function SearchPage(props: {
               {/* On a computer, it is in the field of the chat list. */}
               {!wide && onPalette && (
                 <Result
-                  label="Quick access"
+                  label="Command palette"
                   left={<More color={t.ink} />}
-                  title={<T weight="medium">Quick access</T>}
+                  title={<T weight="medium">Command palette</T>}
                   text="Find a person or an action"
                   onPress={onPalette}
                 />
