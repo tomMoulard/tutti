@@ -56,7 +56,7 @@ func (driver) Renew(_ context.Context, login json.RawMessage) (*connector.Pendin
 		return nil, err
 	}
 	if len(old.Cookies) == 0 { // An older login with a QR code.
-		return nil, fmt.Errorf("%w: Tutti has no Google session of this phone, so copy a request", connector.ErrLogin)
+		return nil, fmt.Errorf("%w: Tutti has no Google session of this phone, so log in again", connector.ErrLogin)
 	}
 	return startGoogle(old.CopyForRepair()), nil
 }

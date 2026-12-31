@@ -42,11 +42,14 @@ type login struct {
 }
 
 func (d driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
-	now, err := fromForm(fields)
+	now, err := readSession(fields["request"])
 	if err != nil {
 		return nil, err
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
+		if now.Key, err = pageKey(ctx, d.web); err != nil {
+			return connector.Step{}, err
+		}
 		return connect(ctx, newClient(now, func(session) error { return nil }, d.web))
 	}), nil
 }
@@ -59,14 +62,14 @@ func connect(ctx context.Context, c *client) (connector.Step, error) {
 	var self pb.GetSelfUserStatusResponse
 	err := c.call(ctx, "get_self_user_status", &pb.GetSelfUserStatusRequest{}, &self)
 	if is(err, http.StatusForbidden) {
-		err = fmt.Errorf("%w: Google refused the key of the page, so copy it again", connector.ErrLogin)
+		err = fmt.Errorf("%w: Google refused the key of its page: get a new version of Tutti", connector.ErrLogin)
 	}
 	if err != nil {
 		return connector.Step{}, err
 	}
 	me := self.GetUserStatus().GetUserId().GetId()
 	if me == "" {
-		return connector.Step{}, errors.New("the server of Google Chat does not tell who you are: copy the request again")
+		return connector.Step{}, errors.New("the server of Google Chat does not tell who you are: log in again")
 	}
 	var members pb.GetMembersResponse
 	if err := c.call(ctx, "get_members", &pb.GetMembersRequest{MemberIds: []*pb.MemberId{gchatmeow.UserMemberID(me)}}, &members); err != nil {

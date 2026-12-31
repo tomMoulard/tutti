@@ -1,0 +1,12 @@
+# The only logins that the window of an app can take. Each line has the address whose
+# cookies are the login, the websites that the window can open, and the names of the
+# cookies. A hub asks for a part of a line, and the app refuses all the rest. So a wrong
+# hub never gets the cookies of a different website. internal/connector/bridge/windows.go
+# has what the hub asks for.
+https://www.linkedin.com/ linkedin.com li_at,JSESSIONID,bcookie,bscookie,lidc,liap,li_rm,li_gc,li_mc,li_theme,li_theme_set,lang,timezone,dfpfpt,fptctx2,UserMatchHistory,AnalyticsSyncHistory,__cf_bm
+https://www.instagram.com/ instagram.com,facebook.com sessionid,csrftoken,ds_user_id,mid,ig_did,rur,datr
+https://www.facebook.com/ facebook.com,messenger.com c_user,xs,datr,sb,fr
+https://x.com/ x.com,twitter.com auth_token,ct0,twid,kdt,guest_id
+https://messages.google.com/web/config google.com,accounts.youtube.com,accounts.google.* SID,HSID,SSID,OSID,APISID,SAPISID,SIDCC,__Secure-1PSID,__Secure-3PSID,__Secure-1PAPISID,__Secure-3PAPISID,__Secure-1PSIDTS,__Secure-3PSIDTS,__Secure-1PSIDCC,__Secure-3PSIDCC,__Secure-OSID
+https://voice.google.com/ google.com,accounts.youtube.com,accounts.google.* SID,HSID,SSID,OSID,APISID,SAPISID,SIDCC,__Secure-1PSID,__Secure-3PSID,__Secure-1PAPISID,__Secure-3PAPISID,__Secure-1PSIDTS,__Secure-3PSIDTS,__Secure-1PSIDCC,__Secure-3PSIDCC,__Secure-OSID,COMPASS
+https://chat.google.com/ google.com,accounts.youtube.com,accounts.google.* SID,HSID,SSID,OSID,COMPASS,APISID,SAPISID,SIDCC,__Secure-1PSID,__Secure-3PSID,__Secure-1PAPISID,__Secure-3PAPISID,__Secure-1PSIDTS,__Secure-3PSIDTS,__Secure-1PSIDCC,__Secure-3PSIDCC,__Secure-OSID

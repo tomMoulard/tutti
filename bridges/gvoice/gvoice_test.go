@@ -467,7 +467,7 @@ func TestSendsOnlyOnce(t *testing.T) {
 		}
 		return n
 	}
-	for status, want := range map[int]string{http.StatusBadGateway: errLost.Error(), http.StatusTooManyRequests: "too many messages", http.StatusUnauthorized: "copy the request again", http.StatusBadRequest: "400"} {
+	for status, want := range map[int]string{http.StatusBadGateway: errLost.Error(), http.StatusTooManyRequests: "too many messages", http.StatusUnauthorized: "log in again", http.StatusBadRequest: "400"} {
 		g.requests, g.fail["/sendsms"] = nil, status
 		if err := send(); err == nil || !strings.Contains(err.Error(), want) || count() != 1 {
 			t.Errorf("status %d = %v, and %d requests", status, err, count())

@@ -481,7 +481,7 @@ func TestLogin(t *testing.T) {
 	if _, err := (driver{}).Start(t.Context(), nil); err == nil {
 		t.Error("a login without a request works")
 	}
-	now, err := fromCurl(copied)
+	now, err := readSession(copied)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,13 +548,13 @@ const copied = `curl 'https://www.linkedin.com/voyager/api/voyagerMessagingGraph
   -H 'x-li-page-instance: urn:li:page:d_flagship3_messaging;a==' \
   -H 'x-li-track: {"mpName":"voyager-web","mpVersion":"1.2"}' --compressed`
 
-func TestFromCurl(t *testing.T) {
+func TestReadSession(t *testing.T) {
 	t.Parallel()
 	firefox := strings.NewReplacer("-b '", "-H 'Cookie: ").Replace(copied)
 	for name, command := range map[string]string{
 		"Chrome": copied, "Firefox": firefox, "one line": strings.ReplaceAll(copied, "\n", ""),
 	} {
-		s, err := fromCurl(command)
+		s, err := readSession(command)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -567,12 +567,20 @@ func TestFromCurl(t *testing.T) {
 		"no command":       "li_at=AQE",
 		"a different site": strings.Replace(copied, "www.linkedin.com", "example.com", 1),
 		"no session":       strings.Replace(copied, "li_at=AQE; ", "", 1),
-		"a wrong request":  strings.Replace(copied, "x-li-track", "x-other", 1),
 		"no value":         "curl 'https://www.linkedin.com/' -b",
 	} {
-		if s, err := fromCurl(command); err == nil {
+		if s, err := readSession(command); err == nil {
 			t.Errorf("%s = %+v", name, s)
 		}
+	}
+}
+
+// The window of an app gives no header of the page of LinkedIn.
+func TestReadSessionOfAWindow(t *testing.T) {
+	t.Parallel()
+	s, err := readSession("Cookie: li_at=AQE; JSESSIONID=\"ajax:123\"\nUser-Agent: Mozilla/5.0 (Linux; wv)")
+	if err != nil || s.Cookies.GetCookie("JSESSIONID") != "ajax:123" || s.Page != "" || s.Track != "" || s.Browser.Get("User-Agent") != "Mozilla/5.0 (Linux; wv)" {
+		t.Errorf("session = %+v, %v", s, err)
 	}
 }
 

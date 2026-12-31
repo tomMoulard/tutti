@@ -1341,7 +1341,7 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("step = %+v, %v", step, err)
 	}
 	for want, change := range map[string]func(){
-		"copy the request again": func() { s.err, s.owner = nil, 0 }, "gave no cookies": func() { s.err = errors.New("gave no cookies") },
+		"log in again": func() { s.err, s.owner = nil, 0 }, "gave no cookies": func() { s.err = errors.New("gave no cookies") },
 		"has a question": func() { s.err = httpclient.ErrCheckpointRequired }, "closed the session": func() { s.err = httpclient.ErrTokenInvalidated },
 	} {
 		change()

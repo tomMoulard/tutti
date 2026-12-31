@@ -41,7 +41,7 @@ func newClient(l login, h linkedingo.Handlers) site {
 }
 
 func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
-	now, err := fromCurl(fields["request"])
+	now, err := readSession(fields["request"])
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func connect(ctx context.Context, now session, s site) (connector.Step, error) {
 	}
 	me := p.MiniProfile
 	if me.EntityURN.ID() == "" {
-		return connector.Step{}, errors.New("LinkedIn does not tell who you are: copy the request again")
+		return connector.Step{}, errors.New("LinkedIn does not tell who you are: log in again")
 	}
 	text, err := json.Marshal(login{session: now, Me: me.EntityURN.ID()})
 	return connector.Step{Kind: connector.StepDone, Login: text, Address: strings.TrimSpace(me.FirstName + " " + me.LastName)}, err

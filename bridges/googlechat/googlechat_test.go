@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -27,13 +28,19 @@ func TestContract(t *testing.T) {
 	contracttest.Run(t, s.connector(), alice)
 }
 
+// key is the line of the library with the key of the page.
+const key = `	apiKey = "key"`
+
 const copied = `curl 'https://chat.google.com/u/0/app' -H 'User-Agent: Firefox' -H 'Cookie: SID=a; HSID=b; SSID=c; OSID=d; COMPASS=page=1; __Secure-1PSIDTS=old; COMPASS=general=2'`
 
 func TestLogin(t *testing.T) {
 	t.Parallel()
 	s := start(t)
 	log := func(request, key string) (connector.Step, error) {
-		p, err := driver{s.web()}.Start(t.Context(), map[string]string{"request": request, "key": key})
+		s.mu.Lock()
+		s.source = key
+		s.mu.Unlock()
+		p, err := driver{s.web()}.Start(t.Context(), map[string]string{"request": request})
 		if err != nil {
 			return connector.Step{}, err
 		}
@@ -41,16 +48,16 @@ func TestLogin(t *testing.T) {
 		return p.Next(t.Context(), connector.Step{})
 	}
 	for name, x := range map[string]struct{ request, key, want string }{
-		"no request":  {"SID=a", "key", "Copy as cURL"},
-		"no session":  {strings.Replace(copied, "OSID=d", "a=b", 1), "key", "no cookie OSID"},
-		"no key":      {copied, " ", "the key of the page is missing"},
-		"a wrong key": {copied, "other", "refused the key"},
+		"no request":  {"SID", key, "Copy as cURL"},
+		"no session":  {strings.Replace(copied, "OSID=d", "a=b", 1), key, "no cookie OSID"},
+		"no key":      {copied, "", "the key of the page of Google Chat is not available"},
+		"a wrong key": {copied, `apiKey = "other"`, "refused the key"},
 	} {
 		if _, err := log(x.request, x.key); err == nil || !strings.Contains(err.Error(), x.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	step, err := log(copied, "key")
+	step, err := log("Cookie: SID=a; HSID=b; SSID=c; OSID=d; COMPASS=general=2; __Secure-1PSIDTS=old\nUser-Agent: Firefox", key)
 	if err != nil || step.Address != "ada@example.com" {
 		t.Fatalf("login = %+v, %v", step, err)
 	}
@@ -58,16 +65,20 @@ func TestLogin(t *testing.T) {
 	if err := json.Unmarshal(step.Login, &l); err != nil || l.Me != me || l.Cookies["COMPASS"] != "general=2" {
 		t.Errorf("login = %+v, %v", l, err)
 	}
+	s.fail(path.Base(keySource), -1)
+	if _, err := log(copied, key); err == nil || !strings.Contains(err.Error(), "is not available") {
+		t.Errorf("a source without an answer = %v", err)
+	}
 	s.mu.Lock()
 	s.page = `<script>window.WIZ_global_data = {"qwAQke":"AccountsSignInUi"};</script>`
 	s.mu.Unlock()
-	if _, err := log(copied, "key"); !errors.Is(err, connector.ErrLogin) {
+	if _, err := log(copied, key); !errors.Is(err, connector.ErrLogin) {
 		t.Errorf("an ended session = %v", err)
 	}
 	s.mu.Lock()
 	s.page = "something else"
 	s.mu.Unlock()
-	if _, err := log(copied, "key"); err == nil || errors.Is(err, connector.ErrLogin) {
+	if _, err := log(copied, key); err == nil || errors.Is(err, connector.ErrLogin) {
 		t.Errorf("a new page = %v", err)
 	}
 }
@@ -404,7 +415,7 @@ func TestAProblemOfTheConnectionEndsTheRun(t *testing.T) {
 		after  func(*server)
 		want   string
 	}{
-		"an ended session": {before: func(s *server) { s.page = `>window.WIZ_global_data = {"qwAQke":"AccountsSignInUi"};</script>` }, want: "copy the request again"},
+		"an ended session": {before: func(s *server) { s.page = `>window.WIZ_global_data = {"qwAQke":"AccountsSignInUi"};</script>` }, want: "log in again"},
 		"no list":          {before: func(s *server) { s.status["paginated_world"] = 500 }, want: "answers 500"},
 		"no messages": {before: func(s *server) {
 			s.put(space, "", bob, "Hi", nil)

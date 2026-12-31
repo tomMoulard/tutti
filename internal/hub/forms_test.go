@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -32,6 +33,11 @@ func (*scanDriver) Form() connector.Form {
 	return connector.Form{
 		Help: "help", Warning: "warning", Action: "Go", Links: []connector.Link{{Label: "page", URL: "https://example.com"}},
 		Fields: []connector.Field{{Key: "token", Label: "Token", Secret: true}, {Key: "team", Label: "Team", Optional: true}},
+		Copy:   "copy",
+		Window: &connector.Window{
+			Name: "Slack", Start: "https://slack.example/login", Site: "https://slack.example/", Domains: []string{"slack.example"},
+			Needed: []string{"d"}, Optional: []string{"b"}, Unfinished: []string{"/login"}, Field: "token",
+		},
 	}
 }
 
@@ -94,6 +100,13 @@ func TestFormLogin(t *testing.T) {
 	f := account().LoginForm
 	if f.GetHelp() != "help" || f.Warning != "warning" || f.Action != "Go" || len(f.Links) != 1 || len(f.Fields) != 2 || !f.Fields[0].Secret || !f.Fields[1].Optional {
 		t.Errorf("form = %v", f)
+	}
+	window := &v1.LoginWindow{
+		Name: "Slack", Start: "https://slack.example/login", Site: "https://slack.example/", Domains: []string{"slack.example"},
+		Needed: []string{"d"}, Optional: []string{"b"}, Unfinished: []string{"/login"}, Field: "token",
+	}
+	if f.Copy != "copy" || !proto.Equal(f.Window, window) {
+		t.Errorf("window = %v", f.Window)
 	}
 	for name, token := range map[string]string{"an empty value": " ", "a wrong value": "wrong"} {
 		if _, err := do(token, false); err == nil {

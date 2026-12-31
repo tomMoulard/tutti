@@ -48,7 +48,7 @@ func (d driver) Start(_ context.Context, fields map[string]string) (*connector.P
 	}
 	client := d.client(jar)
 	if _, err := strconv.ParseUint(client.GetCurrentUserID(), 10, 64); err != nil {
-		return nil, errors.New("this request does not have the number of your account in its cookie twid: load the page again, and copy the request again")
+		return nil, errors.New("this login does not have the number of your account in its cookie twid: log in again")
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
 		me, err := client.GetCurrentUserProfile(ctx)
@@ -84,11 +84,11 @@ var (
 func explain(err error) error {
 	switch {
 	case errors.Is(err, twittermeow.ErrAccountTemporarilyLocked) || errors.Is(err, twittermeow.ErrAccountSuspended):
-		return fmt.Errorf("%w: X locked this account. Open x.com and do what it asks, then copy a request again", connector.ErrLogin)
+		return fmt.Errorf("%w: X locked this account. Open x.com and do what it asks, then log in again", connector.ErrLogin)
 	case errors.Is(err, twittermeow.ErrNotActive):
 		return errors.New("X accepts only encrypted messages for this account, and Tutti cannot write them: use the app of X") //nolint:staticcheck // X is a name.
 	case twittermeow.IsAuthError(err) || errors.Is(err, twittermeow.ErrCSRFMismatch):
-		return fmt.Errorf("%w: X closed the session, so copy the request again", connector.ErrLogin)
+		return fmt.Errorf("%w: X closed the session, so log in again", connector.ErrLogin)
 	case errors.Is(err, twittermeow.ErrRatelimitExceeded):
 		return errors.New("X refuses more requests for now: wait 15 minutes") //nolint:staticcheck // X is a name.
 	}

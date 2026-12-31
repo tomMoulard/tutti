@@ -43,7 +43,7 @@ func cookiesOf(command string) (map[string]string, error) {
 	}
 	out := curl.Cookies(header)
 	if slices.ContainsFunc(needed, func(name string) bool { return out[name] == "" }) {
-		return nil, errors.New("this request has no session of Google: log in to Google Voice in the same window, load the page again, and copy the request again")
+		return nil, errors.New("this login has no session of Google: log in to Google Voice again")
 	}
 	return out, nil
 }
@@ -120,7 +120,7 @@ func explain(err error) error {
 	var refused *libgv.ResponseError
 	switch {
 	case libgv.IsAuthError(err):
-		return fmt.Errorf("%w: Google closed the session, so copy the request again from a new private window", connector.ErrLogin)
+		return fmt.Errorf("%w: Google closed the session, so log in again", connector.ErrLogin)
 	case errors.As(err, &refused) && refused.Resp.StatusCode == lost:
 		return errLost
 	case errors.As(err, &refused) && (refused.Resp.StatusCode == http.StatusTooManyRequests || refused.VoiceError.GetCode() == gvproto.VoiceError_TOO_MANY_MESSAGES):

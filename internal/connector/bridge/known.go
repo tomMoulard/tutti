@@ -33,7 +33,7 @@ func Capabilities(network string) connector.Capabilities {
 
 // copyRequest tells how to copy the session of a website.
 func copyRequest(name, host string) string {
-	return "Log in to " + name + " in the browser of a computer, then open the developer tools (F12), then \"Network\", and load the page again. " +
+	return "Tutti uses the session of your browser. Log in to " + name + " in the browser of a computer, then open the developer tools (F12), then \"Network\", and load the page again. " +
 		"Click the first request to " + host + " with the right button, and select \"Copy as cURL\". Then paste the text here. The text of its header \"Cookie\" is also good."
 }
 
@@ -56,12 +56,14 @@ var all = []Driver{
 		Login: connector.Form{
 			Help: "For an Android phone with Google Messages. The phone sends and receives the messages, so it must stay online. " +
 				"First, on the phone, open Google Messages, then your picture, then \"Device pairing\", and use your Google account there. " +
-				"Then, on a computer, open the page below in a private window and log in with the same account. The page shows only code. " +
+				"Then log in to Google here with the same account. Tutti then shows an emoji, and you select the same one on the phone.",
+			Copy: "On a computer, open the page below in a private window and log in with the same account. The page shows only code. " +
 				"If it shows something else, open messages.google.com/web/config in the same window. " +
 				"Open the developer tools (F12), then \"Network\", select \"All\", and load the page again. The list then has one request with the name \"config\". " +
 				"Click it with the right button, and select \"Copy as cURL\". " +
-				"Then close the private window without a log out, and paste the text here. Tutti then shows an emoji, and you select the same one on the phone.",
-			Warning: "This connection is not official. Google can change it at any time. The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
+				"Then close the private window without a log out, and paste the text here.",
+			Window:  windows["sms"],
+			Warning: "This connection is not official. Google can change it at any time. The login opens your complete Google account, so give it only to a Tutti that you trust.",
 			Links:   []connector.Link{{Label: "Open Google", URL: "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"}},
 			Fields: []connector.Field{
 				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://messages.google.com/web/config'...", Secret: true},
@@ -86,9 +88,10 @@ var all = []Driver{
 	{
 		Name: "linkedin",
 		Login: connector.Form{
-			Help: "Tutti uses a session of your browser. Open a private window and log in to LinkedIn there. Open the developer tools (F12), then \"Network\", then the messages of LinkedIn. " +
+			Copy: "Tutti uses a session of your browser. Open a private window and log in to LinkedIn there. Open the developer tools (F12), then \"Network\", then the messages of LinkedIn. " +
 				"Find a request with \"graphql\" in its name, click it with the right button, and select \"Copy as cURL\". " +
 				"Then close the private window without a log out, and paste the text here. Two programs cannot share one session.",
+			Window:  windows["linkedin"],
 			Warning: "LinkedIn does not permit this. It can restrict or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open LinkedIn", URL: "https://www.linkedin.com/messaging/"}},
 			Fields: []connector.Field{
@@ -101,7 +104,8 @@ var all = []Driver{
 	{
 		Name: "instagram",
 		Login: connector.Form{
-			Help:    "Tutti uses the session of your browser. " + copyRequest("Instagram", "www.instagram.com"),
+			Copy:    copyRequest("Instagram", "www.instagram.com"),
+			Window:  windows["instagram"],
 			Warning: "Instagram does not permit this. It can restrict or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open Instagram", URL: "https://www.instagram.com/direct/inbox/"}},
 			Fields: []connector.Field{
@@ -117,8 +121,9 @@ var all = []Driver{
 	{
 		Name: "messenger",
 		Login: connector.Form{
-			Help: "Tutti uses the session of your browser. " + copyRequest("Messenger", "www.facebook.com") + " " +
-				"Tutti becomes a new device of your account for the chats with end-to-end encryption. A new device cannot read the older messages of these chats.",
+			Copy:   copyRequest("Messenger", "www.facebook.com"),
+			Window: windows["messenger"],
+			Help:   "Tutti becomes a new device of your account for the chats with end-to-end encryption. A new device cannot read the older messages of these chats.",
 			Warning: "Meta does not permit this. It can restrict or close your account, on Facebook too. Tutti reads slowly to reduce the danger, but it cannot remove it. " +
 				"The keys of the encrypted chats are in a folder on the computer of Tutti, without encryption.",
 			Links: []connector.Link{{Label: "Open Messenger", URL: "https://www.facebook.com/messages/"}},
@@ -137,12 +142,13 @@ var all = []Driver{
 		Name: "gvoice",
 		Login: connector.Form{
 			Help: "For a Google account that has a Google Voice number. This is a number of the United States, and it reaches only numbers of the United States and Canada. " +
-				"A message can have one picture of 2 MB at most, and Tutti sends no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice. " +
-				"On a computer, open the page below in a private window of Firefox, and log in to Google there. In Chrome, Google can bind the session to that computer, and it then ends soon. " +
+				"A message can have one picture of 2 MB at most, and Tutti sends no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice.",
+			Window: windows["gvoice"],
+			Copy: "On a computer, open the page below in a private window of Firefox, and log in to Google there. In Chrome, Google can bind the session to that computer, and it then ends soon. " +
 				"Open the developer tools (F12), then \"Network\", select \"All\", and load the page again. " +
 				"Click the first request to voice.google.com with the right button, and select \"Copy as cURL\". " +
 				"Then close the private window without a log out, and paste the text here.",
-			Warning: "This connection is not official. Google can change it, or refuse messages that do not come from its website. The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
+			Warning: "This connection is not official. Google can change it, or refuse messages that do not come from its website. The login opens your complete Google account, so give it only to a Tutti that you trust.",
 			Links:   []connector.Link{{Label: "Open Google Voice", URL: "https://voice.google.com/messages"}},
 			Fields: []connector.Field{
 				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://voice.google.com/...", Secret: true},
@@ -157,8 +163,9 @@ var all = []Driver{
 			Help: "Tutti reads and answers the direct messages that X does not encrypt. These are the message requests, the chats with a person who has no X Chat, and the older messages. " +
 				"X encrypts the other chats from January 2027, and their keys need your passcode. Tutti never asks for it. It shows that a new encrypted message is there, and you read it in the app of X. " +
 				"A new message can arrive two minutes late. " +
-				"A message can have one JPEG, PNG, or WebP picture of 5 MB at most. Tutti sends no GIF, no video, and no voice message to X, and it cannot create a group there. " +
-				"Tutti uses the session of your browser. " + copyRequest("X", "x.com"),
+				"A message can have one JPEG, PNG, or WebP picture of 5 MB at most. Tutti sends no GIF, no video, and no voice message to X, and it cannot create a group there.",
+			Copy:    copyRequest("X", "x.com"),
+			Window:  windows["x"],
 			Warning: "X does not permit this. It can lock or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open X", URL: "https://x.com/messages"}},
 			Fields: []connector.Field{
@@ -171,21 +178,17 @@ var all = []Driver{
 	{
 		Name: "googlechat",
 		Login: connector.Form{
-			Help: "Tutti shows the newest messages of your chats, and it cannot load older ones. " +
-				"Tutti uses a session of your browser. Open a private window of Firefox and log in to Google Chat there, because Chrome can bind a session to one computer. " +
+			Help:   "Tutti shows the newest messages of your chats, and it cannot load older ones.",
+			Window: windows["googlechat"],
+			Copy: "Tutti uses a session of your browser. Open a private window of Firefox and log in to Google Chat there, because Chrome can bind a session to one computer. " +
 				"Open the developer tools (F12), then \"Network\", and load the page again. " +
 				"Click the first request to chat.google.com with the right button, and select \"Copy as cURL\". " +
-				"Then close the private window without a log out, and paste the text here. Two programs cannot share one session. " +
-				"The key of the page is the same for everybody. Open it with the second link, and copy the value of \"apiKey\".",
+				"Then close the private window without a log out, and paste the text here. Two programs cannot share one session.",
 			Warning: "This connection is not official. Google can change it at any time. It can end the session, and it can restrict your account. " +
-				"The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
-			Links: []connector.Link{
-				{Label: "Open Google Chat", URL: "https://chat.google.com/"},
-				{Label: "Open the key of the page", URL: "https://github.com/Deniel9204/mautrix-googlechat/blob/v0.2609.2/pkg/gchatmeow/api.go"},
-			},
+				"The login opens your complete Google account, so give it only to a Tutti that you trust.",
+			Links: []connector.Link{{Label: "Open Google Chat", URL: "https://chat.google.com/"}},
 			Fields: []connector.Field{
 				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://chat.google.com/...", Secret: true},
-				{Key: "key", Label: "The key of the page", Secret: true},
 			},
 			Action: "Connect Google Chat",
 		},

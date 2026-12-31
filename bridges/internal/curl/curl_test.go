@@ -21,12 +21,27 @@ func TestRead(t *testing.T) {
 		}
 	}
 	for name, command := range map[string]string{
-		"nothing": "", "no command": "SID=a b", "a different site": strings.Replace(copied, "example.com", "example.org", 1),
+		"nothing": "", "no command": "SID a=b", "a different site": strings.Replace(copied, "example.com", "example.org", 1),
 		"no address": "curl -b", "a wrong address": "curl 'https://%'",
 	} {
 		if _, ok := Read(command, "example.com"); ok {
 			t.Errorf("%s works", name)
 		}
+	}
+}
+
+// An app of Tutti gives the cookies of its login window as headers.
+func TestReadOfHeaders(t *testing.T) {
+	t.Parallel()
+	h, ok := Read("Cookie: SID=a:b; HSID=c\nUser-Agent: Mozilla/5.0 (Linux; wv)\n", "example.com")
+	if !ok || h.Get("Cookie") != "SID=a:b; HSID=c" || h.Get("User-Agent") != "Mozilla/5.0 (Linux; wv)" {
+		t.Errorf("headers = %v, %v", h, ok)
+	}
+	if h, ok := Read("SID=a:b; HSID=c"); !ok || h.Get("Cookie") != "SID=a:b; HSID=c" {
+		t.Errorf("cookies without a name = %v, %v", h, ok)
+	}
+	if h, ok := Read("User-Agent: Mozilla/5.0"); ok {
+		t.Errorf("headers without cookies = %v", h)
 	}
 }
 

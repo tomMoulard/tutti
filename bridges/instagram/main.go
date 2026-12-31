@@ -55,7 +55,7 @@ func connect(ctx context.Context, jar *cookies.Cookies, s site) (connector.Step,
 	}
 	me := s.GetOwnFBID()
 	if me == 0 {
-		return connector.Step{}, errors.New("the page of Instagram does not tell who you are: copy the request again")
+		return connector.Step{}, errors.New("the page of Instagram does not tell who you are: log in again")
 	}
 	text, err := json.Marshal(login{me, jar})
 	return connector.Step{Kind: connector.StepDone, Login: text, Address: "@" + viewer.GetUsername()}, err
@@ -67,7 +67,7 @@ func (driver) Open(data json.RawMessage, save func(json.RawMessage) error) (conn
 		return nil, err
 	}
 	if l.Me == 0 || !l.Cookies.IsLoggedIn() {
-		return nil, fmt.Errorf("%w: copy a request again", connector.ErrLogin)
+		return nil, fmt.Errorf("%w: log in again", connector.ErrLogin)
 	}
 	c := newConnector(l.Me, func(h handler) site { return newClient(l.Cookies, h, meta.Transport()) })
 	c.save = meta.Saver(l, string(data), save)

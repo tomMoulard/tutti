@@ -193,7 +193,7 @@ func (c *client) signIn(ctx context.Context) error {
 		return errors.New("the page of Google Chat changed, so Tutti cannot read it")
 	}
 	if x.App == "AccountsSignInUi" || x.Token == "" {
-		return fmt.Errorf("%w: Google ended the session, so copy the request again", connector.ErrLogin)
+		return fmt.Errorf("%w: Google ended the session, so log in again", connector.ErrLogin)
 	}
 	c.token.Store(x.Token)
 	return nil

@@ -27,7 +27,7 @@ func cookiesOf(command string) (map[string]string, error) {
 	}
 	out := curl.Cookies(header)
 	if slices.ContainsFunc(needed, func(name string) bool { return out[name] == "" }) {
-		return nil, errors.New("this request has no session of Google: log in to Google in the same window, load the page again, and copy the request again")
+		return nil, errors.New("this login has no session of Google: log in to Google again")
 	}
 	return out, nil
 }
@@ -69,7 +69,7 @@ func pairGoogle(ctx context.Context, cli google, auth *libgm.AuthData, show func
 // reason tells the user what to do after an error of the pairing.
 func reason(err error) error {
 	if errors.Is(err, events.ErrInvalidCredentials) {
-		return fmt.Errorf("%w: Google ended the session, so copy the request again from a new private window", connector.ErrLogin)
+		return fmt.Errorf("%w: Google ended the session, so log in again", connector.ErrLogin)
 	}
 	for _, x := range []struct {
 		is   error
@@ -78,7 +78,7 @@ func reason(err error) error {
 		// The first one, because it is also a "no permission" for the library.
 		{events.ErrAttestationRequired, "Google asks for an additional security check that Tutti cannot do: open Google Messages on the phone, and try again later"},
 		{libgm.ErrNoDevicesFound, "Google knows no phone for this account: on the phone, open Google Messages, then your picture, then \"Device pairing\", and use the same Google account"},
-		{libgm.ErrPhoneNotFound, "Google does not find the phone of the last pairing: open Google Messages on it, and start again. For a different phone, copy a new request"},
+		{libgm.ErrPhoneNotFound, "Google does not find the phone of the last pairing: open Google Messages on it, and start again. For a different phone, use a new login"},
 		{libgm.ErrPairingInitTimeout, "the phone does not answer: open Google Messages on the phone, make sure that it is online, and start again"},
 		{libgm.ErrIncorrectEmoji, "you selected a different emoji on the phone: start again"},
 		{libgm.ErrPairingCancelled, "you refused the pairing on the phone"},

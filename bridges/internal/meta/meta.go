@@ -38,7 +38,7 @@ func Explain(network string, err error) error {
 	}
 	switch {
 	case is(httpclient.ErrTokenInvalidated):
-		return fmt.Errorf("%w: %s closed the session, so copy the request again", connector.ErrLogin, network)
+		return fmt.Errorf("%w: %s closed the session, so log in again", connector.ErrLogin, network)
 	case is(httpclient.ErrChallengeRequired, httpclient.ErrCheckpointRequired, httpclient.ErrConsentRequired):
 		return fmt.Errorf("%w: %[2]s has a question for you. Open %[2]s in the browser and answer it, then connect again", connector.ErrLogin, network)
 	case is(httpclient.ErrAccountSuspended):

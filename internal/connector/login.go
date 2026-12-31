@@ -19,6 +19,11 @@ type Form struct {
 	// Links are pages where the user gets the values.
 	Links  []Link
 	Fields []Field
+	// Copy tells how to get the values from a browser. The client shows it only
+	// where it cannot open the Window.
+	Copy string
+	// Window is the login page of the network, or nil.
+	Window *Window
 	// Action is the text of the button, for example "Show the QR code".
 	Action string
 	// Single is true when the user can have one account only.
@@ -26,6 +31,25 @@ type Form struct {
 	// Renew tells how a signed out account signs in again with its stored login.
 	// It is empty when the Driver is not a Renewer.
 	Renew string
+}
+
+// Window is the login page of a network. The apps of Tutti open it in a window
+// of its own and take the cookies after the login, so the user copies nothing
+// and Tutti never sees the password. apps/apple/logins.txt limits what an app takes.
+type Window struct {
+	// Name is the name of the website, for the button.
+	Name string
+	// Start is the first address, and Site is the address whose cookies are the login.
+	Start, Site string
+	// Domains are the only websites that the window opens.
+	Domains []string
+	// Needed are the cookies of a complete login. Optional ones come too when they exist.
+	Needed, Optional []string
+	// Unfinished are the beginnings of the pages where the network still asks
+	// something: a path as "/checkpoint/", or a host as "accounts.".
+	Unfinished []string
+	// Field is the key of the field that takes the cookies, as the headers of a request.
+	Field string
 }
 
 // Link is a page to open in a browser.

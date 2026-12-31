@@ -104,7 +104,7 @@ func (d driver) connect(ctx context.Context, given *cookies.Cookies, open func(*
 	}
 	l := login{user.GetFBID(), uuid.NewString(), jar.Platform, jar}
 	if l.Me == 0 {
-		return connector.Step{}, errors.New("the page of Messenger does not tell who you are: copy the request again")
+		return connector.Step{}, errors.New("the page of Messenger does not tell who you are: log in again")
 	}
 	if err := os.WriteFile(d.path(l.Me, "login"), []byte(l.Session), 0o600); err != nil {
 		return connector.Step{}, err
@@ -122,7 +122,7 @@ func read(data json.RawMessage) (login, error) {
 	err := json.Unmarshal(data, &l)
 	l.Cookies.Platform = l.Platform
 	if err == nil && (l.Me == 0 || !l.Cookies.IsLoggedIn()) {
-		err = fmt.Errorf("%w: copy a request again", connector.ErrLogin)
+		err = fmt.Errorf("%w: log in again", connector.ErrLogin)
 	}
 	return l, err
 }

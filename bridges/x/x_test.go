@@ -442,7 +442,7 @@ func TestSendsOnlyOnce(t *testing.T) {
 		{http.StatusBadGateway, "", errLost, ""},
 		{http.StatusForbidden, "no reason", errLost, ""},
 		{http.StatusForbidden, `{"errors":[{"code":349,"message":"You cannot send messages to this user."}]}`, nil, "You cannot send"},
-		{http.StatusUnauthorized, `{"errors":[{"code":32}]}`, connector.ErrLogin, "copy the request again"},
+		{http.StatusUnauthorized, `{"errors":[{"code":32}]}`, connector.ErrLogin, "log in again"},
 		{http.StatusForbidden, `{"errors":[{"code":326}]}`, connector.ErrLogin, "locked"},
 		{http.StatusTooManyRequests, `x`, nil, "15 minutes"},
 	} {

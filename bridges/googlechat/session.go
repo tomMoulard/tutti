@@ -32,22 +32,19 @@ func (s session) header() string {
 	return strings.Join(all, "; ")
 }
 
-// fromForm reads the request that a browser copied as a command.
-func fromForm(fields map[string]string) (session, error) {
-	h, ok := curl.Read(fields["request"], host)
+// readSession reads a request to Google Chat, or its headers.
+func readSession(text string) (session, error) {
+	h, ok := curl.Read(text, host)
 	if !ok {
 		return session{}, errors.New("copy a request to chat.google.com with \"Copy as cURL\", and paste all of it")
 	}
 	// The browser sends COMPASS for a part of the page before the general one, and
 	// Cookies keeps the last one.
-	s := session{Cookies: curl.Cookies(h), Browser: h.Get("User-Agent"), Key: strings.TrimSpace(fields["key"])}
+	s := session{Cookies: curl.Cookies(h), Browser: h.Get("User-Agent")}
 	for _, name := range []string{"SID", "HSID", "SSID", "OSID", "COMPASS"} {
 		if s.Cookies[name] == "" {
-			return session{}, fmt.Errorf("this request has no cookie %s: log in to Google Chat, load the page again, and copy its first request to chat.google.com", name)
+			return session{}, fmt.Errorf("this login has no cookie %s of Google Chat: log in to Google Chat again", name)
 		}
-	}
-	if s.Key == "" {
-		return session{}, errors.New("the key of the page is missing")
 	}
 	return s, nil
 }

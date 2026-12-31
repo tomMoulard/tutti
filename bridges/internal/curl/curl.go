@@ -1,4 +1,5 @@
-// Package curl reads a request that a browser copied with "Copy as cURL".
+// Package curl reads the login of a website: a request that a browser copied with
+// "Copy as cURL", or the headers of a request.
 package curl
 
 import (
@@ -11,13 +12,16 @@ import (
 	"strings"
 )
 
-// Read returns the headers of a copied request. ok is false if
-// the text is not a command, or if the request goes to a different host.
-func Read(command string, hosts ...string) (header http.Header, ok bool) {
-	words := split(withoutCarets(command))
-	if len(words) < 2 || words[0] != "curl" {
-		return nil, false
+// Read returns the headers of a copied request, or of a text with its headers.
+// ok is false if the text is neither, or if the request goes to a different host.
+func Read(text string, hosts ...string) (header http.Header, ok bool) {
+	if words := split(withoutCarets(text)); len(words) > 1 && words[0] == "curl" {
+		return fromCommand(words, hosts)
 	}
+	return fromHeaders(text)
+}
+
+func fromCommand(words, hosts []string) (header http.Header, ok bool) {
 	header, address := http.Header{}, ""
 	for i := 1; i < len(words); i++ {
 		next := func() string {
@@ -50,13 +54,9 @@ func Cookies(header http.Header) map[string]string {
 	return out
 }
 
-// Session returns the cookies of a login, and no others. It reads a copied
-// request to one of the hosts, or the text of its Cookie header.
+// Session returns the cookies of a login, and no others.
 func Session[Name ~string](text string, needed, optional []Name, hosts ...string) (map[Name]string, error) {
 	header, ok := Read(text, hosts...)
-	if !ok {
-		header, ok = cookieHeader(text)
-	}
 	if !ok {
 		return nil, fmt.Errorf("copy a request to %s with \"Copy as cURL\", and paste all of it", hosts[0])
 	}
@@ -67,18 +67,24 @@ func Session[Name ~string](text string, needed, optional []Name, hosts ...string
 		}
 	}
 	if slices.ContainsFunc(needed, func(name Name) bool { return out[name] == "" }) {
-		return nil, errors.New("this request has no session: log in to the website, load the page again, and copy the request again")
+		return nil, errors.New("this login has no session: log in to the website again")
 	}
 	return out, nil
 }
 
-// cookieHeader reads "Cookie: a=b; c=d", with or without its name.
-func cookieHeader(text string) (header http.Header, ok bool) {
-	if name, value, found := strings.Cut(text, ":"); found && strings.EqualFold(strings.TrimSpace(name), "cookie") {
-		text = value
+// fromHeaders reads "Cookie: a=b; c=d", and the other headers on their own
+// lines. The cookies can also be there without a name.
+func fromHeaders(text string) (header http.Header, ok bool) {
+	header = http.Header{}
+	for line := range strings.Lines(strings.TrimSpace(text)) {
+		name, value, found := strings.Cut(line, ":")
+		if !found || strings.Contains(name, "=") {
+			name, value = "Cookie", line
+		}
+		header.Set(strings.TrimSpace(name), strings.TrimSpace(value))
 	}
-	first, _, ok := strings.Cut(strings.TrimSpace(text), "=")
-	return http.Header{"Cookie": {text}}, ok && !strings.ContainsAny(first, " \t\r\n")
+	first, _, ok := strings.Cut(header.Get("Cookie"), "=")
+	return header, ok && !strings.ContainsAny(first, " \t")
 }
 
 var caret = regexp.MustCompile(`(?s)\^(.)`)
