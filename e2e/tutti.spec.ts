@@ -762,7 +762,7 @@ test("a simulated hub accepts no real account", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^(Add|Connect) / })).toHaveCount(0);
 });
 
-test("the contacts of the computer suggest a merge", async ({ page, hub }) => {
+test("the contacts of the computer make one chat of one person", async ({ page, hub }) => {
   const message = { network: "email", fromAddress: "bob@chen.example", fromName: "R. C.", body: "See you" };
   await hub.call("Receive", message);
   await expect(page.getByRole("button", { name: /^R\. C\./ })).toBeVisible();
@@ -771,9 +771,6 @@ test("the contacts of the computer suggest a merge", async ({ page, hub }) => {
   await expect(page.getByRole("region", { name: /^Same person: Alice/ }).first()).toBeVisible();
   await expect(card).toHaveCount(0);
   await button(page, "Use my contacts").click();
-  await expect(card).toContainText("one person in your contacts: Robert Chen");
-  await card.getByRole("button", { name: "Merge", exact: true }).click();
-  await expect(card).toHaveCount(0);
   await button(page, "Remove contacts").click();
   await expect(button(page, "Use my contacts")).toBeVisible();
   await button(page, "Chats").click();

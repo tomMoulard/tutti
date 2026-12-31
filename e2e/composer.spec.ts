@@ -36,7 +36,7 @@ test("the icon says where the message goes, and words come only when it is not e
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "WhatsApp");
   await expect(place(page)).toHaveText("");
-  await expect(place(page)).toHaveAttribute("title", "WhatsApp. +33600000001");
+  await expect(place(page)).toHaveAttribute("title", "WhatsApp. Sam Rivera, +33600000001");
   expect(await box(page, "Next message: WhatsApp")).toMatchObject({ width: 44, height: 44 });
   await expect(text(page)).toHaveAttribute("placeholder", "Message to Sam");
 
@@ -253,15 +253,18 @@ test("the send menu names the person, and shows no code of a network", async ({ 
     fromName: "Lou Martin",
     body: "hello",
   });
-  const chats = (await hub.call("ListChats")).chats.map((c: Json) => c.personId && c).filter(Boolean);
+  await expect(page.getByRole("button", { name: /^Lou, WhatsApp/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Lou Martin, LinkedIn/ })).toBeVisible();
+  const { chats } = await hub.call("ListChats");
   const [keep, merge] = ["Lou", "Lou Martin"].map(
     (title) => chats.find((c: Json) => c.title === title).personId,
   );
   await hub.call("MergePersons", { keepPersonId: keep, mergePersonId: merge });
-  await page.getByRole("button", { name: /^Lou/ }).first().click();
+  await page.getByRole("button", { name: /^Lou, WhatsApp and LinkedIn/ }).click();
   await page.getByRole("button", { name: /^Next message: / }).click();
-  await expect(dialog(page)).toContainText("Lou, +33600000951");
-  await expect(dialog(page)).toContainText("Lou Martin");
+  const menu = page.getByRole("menu", { name: "Send with" });
+  await expect(menu).toContainText("Lou, +33600000951");
+  await expect(menu).toContainText("Lou Martin");
   await expect(page.getByText("ACoAAAA2ogkB3H")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("menu.png") });
   await page.keyboard.press("Escape");
