@@ -847,8 +847,8 @@ export function Composer(props: {
   const phone = useWindowDimensions().width < 600;
   // A person who wrote to you there is no surprise, also before your first answer.
   const first = Boolean(target?.first) && !props.messages?.some((m) => m.network === target?.network);
-  const to = shortName(props.to);
-  const receiver = props.thread || target?.name || target?.people ? props.to : to;
+  const to = target?.name || target?.people ? props.to : shortName(props.to);
+  const receiver = props.thread ? props.to : to;
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
   // It tells before the send that a link leaves, and when it ends.
@@ -1199,7 +1199,7 @@ export function Composer(props: {
                   ? "Reply"
                   : props.thread
                     ? "Reply in this thread"
-                    : `Message to ${receiver}`
+                    : `Message to ${to}`
             }
             style={{
               lineHeight,
@@ -1514,7 +1514,7 @@ export function Composer(props: {
             (how === "voice" ? "" : text.trim()) ||
             leaves.map((p) => (p.file.voice ? "Voice message" : p.file.name)).join(", ")
           }
-          to={props.thread ? props.to : to}
+          to={receiver}
           target={mail ? { ...target, detail: mail.list ? `To ${mail.who}` : "" } : target}
           disabled={!ready}
           error={error}
