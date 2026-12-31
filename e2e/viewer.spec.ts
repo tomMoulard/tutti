@@ -141,13 +141,18 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
     model: { name: "Claude", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
   });
   await expect(panel).toContainText("Not sent to Sam");
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_OFF" } },
+  });
   const field = panel.getByLabel("Question about Plan B.pdf");
   await field.fill("How many rooms?");
   await panel.getByRole("button", { name: "Ask Claude" }).click();
-  await expect(panel.getByRole("alert")).toContainText("the assistant is off in this chat");
+  await expect(panel.getByRole("alert")).toContainText("you stopped the assistant");
   await expect(field).toHaveValue("How many rooms?");
 
-  await turnOn(hub);
+  // It does nothing by itself, and its buttons work.
+  await hub.call("UpdateSettings", { settings: { ...settings, assistant: {} } });
   await field.press("Enter");
   // The two pages of this file, and nothing else.
   await expect(panel).toContainText("Fake answer from 1 files and 2 pictures, after 0 questions.");
