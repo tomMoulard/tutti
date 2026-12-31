@@ -505,3 +505,36 @@ test("each place has its own font, also one of Google Fonts and one of the user"
   await button(page, "Back to Geist").click();
   await expect(at("Code and numbers: JetBrains Mono")).toBeVisible();
 });
+
+test("a mark tells that a chat is pinned or archived where its section does not", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  const icons = () =>
+    list(page)
+      .getByRole("button", { name: row("Bob Chen") })
+      .locator("svg")
+      .count();
+  const search = page.getByPlaceholder("Search people and messages");
+  await search.fill("Bob");
+  await expect.poll(icons).toBeGreaterThan(0);
+  const before = await icons();
+  await hub.call("SetChatFlags", { personId, flags: { pinned: true } });
+  await expect.poll(icons).toBe(before + 1);
+  await search.fill("");
+  await expect(button(page, /^Pinned/).first()).toBeVisible();
+  await expect.poll(icons).toBe(before);
+});
+
+test("on a phone, the gestures of a chat and of a message have their own cards", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Gestures");
+  await expect(page.getByRole("heading", { name: "On a message" })).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Message swipe right: / })
+    .first()
+    .click();
+  await button(page, "Copy").click();
+  await expect
+    .poll(async () => (await hub.call("GetSettings")).settings.messageSwipe)
+    .toBe("MESSAGE_ACTION_COPY");
+});

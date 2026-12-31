@@ -216,10 +216,11 @@ const modelRows = [
   { id: "phi", label: "Phi-4 mini", detail: "Microsoft, 2.5 GB" },
 ];
 
-function PickListExample() {
+function PickListExample(props: { card?: boolean }) {
   const [picked, setPicked] = useState("llama");
   return (
     <PickList
+      card={props.card}
       label="Models"
       search="Search models"
       none="No model has this name."
@@ -1077,9 +1078,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       PickList: () => (
-        <Shown name="With a search" wide>
-          <PickListExample />
-        </Shown>
+        <>
+          <Shown name="With a search" wide>
+            <PickListExample />
+          </Shown>
+          <Shown name="On a page" wide>
+            <PickListExample card />
+          </Shown>
+        </>
       ),
       Popover: () => (
         <Shown name="Beside its button">

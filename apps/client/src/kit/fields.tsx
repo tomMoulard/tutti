@@ -257,7 +257,7 @@ export function CheckLine(props: { label: string; on: boolean; onChange: (on: bo
       aria-label={props.label}
       aria-checked={props.on}
       onPress={() => props.onChange(!props.on)}
-      style={() => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 })}
+      style={() => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: sizes.touch })}
     >
       <CheckBox on={props.on} />
       <T size={sizes.text.second}>{props.label}</T>
