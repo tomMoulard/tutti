@@ -52,11 +52,14 @@
         <data android:mimeType="*/*" />
       </intent-filter>
     </activity>
-    <!-- The login page of a network. Its own process gives it its own cookies. -->
+    <!-- The login page of a network. Its own process gives it its own cookies. In the task of Main,
+         a tap on the icon of Tutti closes it, because Main is a singleTask. -->
     <activity
         android:name=".Login"
         android:exported="false"
         android:process=":login"
+        android:taskAffinity="app.tutti.login"
+        android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection" />
     <!-- The buttons of a notification, also after Android stopped the app. -->

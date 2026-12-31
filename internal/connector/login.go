@@ -34,7 +34,8 @@ type Form struct {
 }
 
 // Window is the login page of a network. The apps of Tutti open it in a window
-// of its own and take the cookies after the login, so the user copies nothing
+// of its own and take the cookies after the login, for the first field of the
+// form, as the headers of a request. So the user copies nothing
 // and Tutti never sees the password. apps/apple/logins.txt limits what an app takes.
 type Window struct {
 	// Name is the name of the website, for the button.
@@ -48,8 +49,6 @@ type Window struct {
 	// Unfinished are the beginnings of the pages where the network still asks
 	// something: a path as "/checkpoint/", or a host as "accounts.".
 	Unfinished []string
-	// Field is the key of the field that takes the cookies, as the headers of a request.
-	Field string
 }
 
 // Link is a page to open in a browser.

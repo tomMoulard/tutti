@@ -1,6 +1,9 @@
 package app.tutti;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ActivityManager.AppTask;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -9,6 +12,7 @@ import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.os.ResultReceiver;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.webkit.CookieManager;
@@ -18,7 +22,6 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
-import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -42,11 +45,15 @@ import org.json.JSONObject;
  *
  * <p>This window has its own process, because only then Android gives it its own cookies. They are
  * empty at the start, and nothing of them stays at the end. So Tutti stays logged in, and the user
- * can add two accounts of one network.
+ * can add two accounts of one network. It also has its own task, so it stays open while the user gets
+ * a code from a different app. Main brings it back to the front.
  */
 public final class Login extends Activity {
   /** What the page asks for, as JSON: LoginWindow of the API with the name of the network. */
   static final String WISH = "wish";
+
+  /** The ResultReceiver of Main for the answer. */
+  static final String WAITS = "waits";
 
   /** What the page gets, as JSON: the cookies, an error, or nothing after a cancel. */
   static final String ANSWER = "answer";
@@ -69,8 +76,7 @@ public final class Login extends Activity {
   private TextView address;
   private TextView state;
 
-  /** Why the page does not continue. The next page removes it. */
-  private String problem;
+  private final Problem problem = new Problem();
 
   @Override
   protected void onCreate(Bundle saved) {
@@ -85,6 +91,15 @@ public final class Login extends Activity {
     } catch (JSONException | IOException e) {
       fail("The app does not understand this login. Update the app.");
     }
+  }
+
+  /** The task of the open login page, or null. */
+  static AppTask task(Context app) {
+    ComponentName login = new ComponentName(app, Login.class);
+    for (AppTask task : app.getSystemService(ActivityManager.class).getAppTasks()) {
+      if (login.equals(task.getTaskInfo().baseIntent.getComponent())) return task;
+    }
+    return null;
   }
 
   /** Removes what a login leaves in the files of the app. */
@@ -197,7 +212,7 @@ public final class Login extends Activity {
     /** A form can also lead to a different website. Android does not ask before that. */
     @Override
     public void onPageStarted(WebView v, String url, Bitmap icon) {
-      problem = null;
+      problem.pageStarted(url);
       if (Logins.isIn(url, domains)) return;
       v.stopLoading();
       refuse(url);
@@ -205,13 +220,17 @@ public final class Login extends Activity {
 
     @Override
     public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-      if (r.isForMainFrame()) problem = r.getUrl().getHost() + " did not open: " + e.getDescription();
+      if (r.isForMainFrame()) tell(r, "did not open: " + e.getDescription());
     }
 
     @Override
     public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse answer) {
       if (!r.isForMainFrame()) return;
-      problem = r.getUrl().getHost() + " answered with the error " + answer.getStatusCode() + ". It can refuse a window in an app.";
+      tell(r, "answered with the error " + answer.getStatusCode() + ". It can refuse a window in an app.");
+    }
+
+    private void tell(WebResourceRequest r, String what) {
+      problem.set(r.getUrl().toString(), r.getUrl().getHost() + " " + what);
     }
 
     @Override
@@ -224,7 +243,7 @@ public final class Login extends Activity {
   private void refuse(String to) {
     String host = Logins.host(to);
     String what = host.isEmpty() ? "This link" : host;
-    problem = what + " is not a part of this login, so Tutti did not open it. Log in with the password of the network.";
+    problem.set(to, what + " is not a part of this login, so Tutti did not open it. Log in with the password of the network.");
   }
 
   /** Looks at the address and at the names of the cookies until the login is complete. */
@@ -239,9 +258,9 @@ public final class Login extends Activity {
       end(answer("cookies", new JSONObject(found)));
       return;
     }
-    if (Logins.isRefused(at)) problem = "Google refused this window. Tutti cannot change that.";
+    if (Logins.isRefused(at)) problem.set(at, "Google refused this window. Tutti cannot change that.");
     address.setText(Logins.place(at));
-    state.setText(problem == null ? progress() : problem);
+    state.setText(problem.or(progress()));
     clock.postDelayed(this::look, PAUSE);
   }
 
@@ -278,21 +297,23 @@ public final class Login extends Activity {
     }
   }
 
+  /** Gives the answer to Main, and goes back to it from any app that the user opened before. */
+  @SuppressWarnings("deprecation") // For Android 12 and older.
   private void end(JSONObject answer) {
     clock.removeCallbacksAndMessages(null);
-    setResult(RESULT_OK, new Intent().putExtra(ANSWER, answer.toString()));
-    finish();
+    Bundle data = new Bundle();
+    data.putString(ANSWER, answer.toString());
+    ResultReceiver waits = getIntent().getParcelableExtra(WAITS);
+    waits.send(RESULT_OK, data);
+    startActivity(new Intent(this, Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    finishAndRemoveTask();
   }
 
   @Override
   protected void onDestroy() {
     clock.removeCallbacksAndMessages(null);
-    if (page != null) {
-      page.clearCache(true);
-      page.destroy();
-      WebStorage.getInstance().deleteAllData();
-      CookieManager.getInstance().removeAllCookies(null);
-    }
+    if (page != null) page.destroy();
+    forget(this);
     super.onDestroy();
     Process.killProcess(Process.myPid());
   }

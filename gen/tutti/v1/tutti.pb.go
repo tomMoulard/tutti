@@ -5211,7 +5211,8 @@ func (x *FormLogin) GetRenew() string {
 }
 
 // The login page of a network. An app of Tutti opens it in a window of its own
-// and takes these cookies after the login. A browser cannot do it.
+// and takes these cookies after the login. They go in the first field of the
+// form, as the headers "Cookie" and "User-Agent". A browser cannot do it.
 type LoginWindow struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Start string                 `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
@@ -5225,10 +5226,8 @@ type LoginWindow struct {
 	// The beginnings of the pages where the network still asks something: a path
 	// as "/checkpoint/", or a host as "accounts.".
 	Unfinished []string `protobuf:"bytes,6,rep,name=unfinished,proto3" json:"unfinished,omitempty"`
-	// The field that takes the cookies, as the headers "Cookie" and "User-Agent".
-	Field string `protobuf:"bytes,7,opt,name=field,proto3" json:"field,omitempty"`
 	// The name of the website, for the button.
-	Name          string `protobuf:"bytes,8,opt,name=name,proto3" json:"name,omitempty"`
+	Name          string `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5303,13 +5302,6 @@ func (x *LoginWindow) GetUnfinished() []string {
 		return x.Unfinished
 	}
 	return nil
-}
-
-func (x *LoginWindow) GetField() string {
-	if x != nil {
-		return x.Field
-	}
-	return ""
 }
 
 func (x *LoginWindow) GetName() string {
@@ -28922,7 +28914,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05renew\x18\xfe\r \x01(\tR\x05renew\x1a9\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcf\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb9\x01\n" +
 	"\vLoginWindow\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\tR\x05start\x12\x12\n" +
 	"\x04site\x18\x02 \x01(\tR\x04site\x12\x18\n" +
@@ -28931,9 +28923,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\boptional\x18\x05 \x03(\tR\boptional\x12\x1e\n" +
 	"\n" +
 	"unfinished\x18\x06 \x03(\tR\n" +
-	"unfinished\x12\x14\n" +
-	"\x05field\x18\a \x01(\tR\x05field\x12\x12\n" +
-	"\x04name\x18\b \x01(\tR\x04name\"\xc8\x03\n" +
+	"unfinished\x12\x12\n" +
+	"\x04name\x18\a \x01(\tR\x04name\"\xc8\x03\n" +
 	"\tLoginForm\x12\x12\n" +
 	"\x04help\x18\x01 \x01(\tR\x04help\x12\x18\n" +
 	"\awarning\x18\x02 \x01(\tR\awarning\x12.\n" +

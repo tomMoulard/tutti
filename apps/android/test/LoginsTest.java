@@ -20,7 +20,16 @@ final class LoginsTest {
       case "isRefused" -> Logins.isRefused(q[1]);
       case "place" -> Logins.place(q[1]);
       case "cookies" -> String.join(",", Logins.cookies(q[1], Logins.words(q[2])).values());
+      case "problem" -> problem(q[1], q[2]);
       default -> throw new IllegalArgumentException(q[0]);
     };
+  }
+
+  /** What the window tells when the first page has an error, and then the second page starts. */
+  private static String problem(String first, String second) {
+    Problem problem = new Problem();
+    problem.set(first, "refused");
+    problem.pageStarted(second);
+    return problem.or("log in");
   }
 }

@@ -36,7 +36,7 @@ func (*scanDriver) Form() connector.Form {
 		Copy:   "copy",
 		Window: &connector.Window{
 			Name: "Slack", Start: "https://slack.example/login", Site: "https://slack.example/", Domains: []string{"slack.example"},
-			Needed: []string{"d"}, Optional: []string{"b"}, Unfinished: []string{"/login"}, Field: "token",
+			Needed: []string{"d"}, Optional: []string{"b"}, Unfinished: []string{"/login"},
 		},
 	}
 }
@@ -103,7 +103,7 @@ func TestFormLogin(t *testing.T) {
 	}
 	window := &v1.LoginWindow{
 		Name: "Slack", Start: "https://slack.example/login", Site: "https://slack.example/", Domains: []string{"slack.example"},
-		Needed: []string{"d"}, Optional: []string{"b"}, Unfinished: []string{"/login"}, Field: "token",
+		Needed: []string{"d"}, Optional: []string{"b"}, Unfinished: []string{"/login"},
 	}
 	if f.Copy != "copy" || !proto.Equal(f.Window, window) {
 		t.Errorf("window = %v", f.Window)

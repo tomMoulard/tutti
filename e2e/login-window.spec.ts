@@ -1,45 +1,18 @@
 import { readFile } from "node:fs/promises";
-import type { Browser, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { button, dialog, expect, openNetwork, test } from "./hub.ts";
 
-type Wish = { name: string; start: string; site: string; needed: string[]; optional: string[] };
+type Wish = { name: string; start: string; needed: string[] };
 type Answer = { cookies?: Record<string, string>; error?: string };
 
-const password = "The password of the network";
-
-/** Acts as the login window: the user logs in on a simulated website, which has its own cookies. */
-async function logInThere(browser: Browser, wish: Wish, values: Record<string, string>): Promise<Answer> {
-  const context = await browser.newContext();
-  await context.route("**/*", async (route) => {
-    const sends = route.request().method() === "POST";
-    const cookies = Object.entries({ ...values, tracking: "private" }).map(
-      ([name, value]) => `${name}=${value}; Path=/; Secure; HttpOnly`,
-    );
-    await route.fulfill({
-      contentType: "text/html",
-      headers: sends ? { "set-cookie": cookies.join("\n") } : {},
-      body: sends
-        ? "Welcome"
-        : `<form method="post" action="${wish.site}"><label>Password <input type="password" name="p"></label><button>Log in</button></form>`,
-    });
-  });
-  const page = await context.newPage();
-  await page.goto(wish.start);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByText("Welcome")).toBeVisible();
-  const wanted = [...wish.needed, ...wish.optional];
-  const all = (await context.cookies(wish.site)).filter((c) => wanted.includes(c.name));
-  await context.close();
-  return { cookies: Object.fromEntries(all.map((c) => [c.name, c.value])) };
-}
-
 /** Acts as the Android app. */
-async function useAndroid(page: Page, open?: (wish: Wish) => Promise<Answer>) {
+async function useAndroid(page: Page, open?: (wish: Wish) => Promise<Answer>, close = () => {}) {
+  await page.exposeFunction("closeWindow", close);
   if (open) await page.exposeFunction("openWindow", (wish: string) => open(JSON.parse(wish)));
   await page.addInitScript((opens) => {
     const app = globalThis as unknown as {
       openWindow: (wish: string) => Promise<Answer>;
+      closeWindow: () => void;
       tuttiLoggedIn: (answer: Answer) => void;
     };
     const nothing = () => undefined;
@@ -50,7 +23,7 @@ async function useAndroid(page: Page, open?: (wish: Wish) => Promise<Answer>) {
         notifyState: () => "denied",
         takeTarget: () => "",
         colors: nothing,
-        ...(opens && { openLogin }),
+        ...(opens && { openLogin, closeLogin: () => app.closeWindow() }),
       },
     });
   }, Boolean(open));
@@ -63,8 +36,8 @@ async function useApple(page: Page, open: (wish: Wish) => Promise<Answer>) {
     JSON.stringify(await open(JSON.parse(wish))),
   );
   const app = `var tuttiPermission = "denied";
-    window.webkit = { messageHandlers: { tutti: { postMessage: ({ kind, wish }) => {
-      if (kind === "login") openWindow(wish).then((answer) => tuttiLoginEnded(answer));
+    window.webkit = { messageHandlers: { tutti: { postMessage: ({ kind, id, wish }) => {
+      if (kind === "login") openWindow(wish).then((answer) => tuttiLoginEnded(id, answer));
     } } } };`;
   await page.addInitScript({ content: app + (await readFile("../apps/apple/page.js", "utf8")) });
   await page.reload();
@@ -73,12 +46,12 @@ async function useApple(page: Page, open: (wish: Wish) => Promise<Answer>) {
 test.describe("in the apps", () => {
   test.use({ simulated: false, bridges: "bridges" });
 
-  test("the user logs in to X on its page, and Tutti gets only the cookies of the login", async ({
-    page,
-    browser,
-  }, info) => {
-    const values = { auth_token: "new", ct0: "c", twid: "u%3D1" };
-    await useAndroid(page, (wish) => logInThere(browser, wish, values));
+  test("the user logs in to X on its page, and only the hub gets the cookies", async ({ page }, info) => {
+    const wishes: Wish[] = [];
+    await useAndroid(page, async (wish) => {
+      wishes.push(wish);
+      return { cookies: { auth_token: "new", ct0: "c", twid: "u%3D1" } };
+    });
     await expect(page.getByRole("region", { name: "X", exact: true })).toContainText(
       "Log in on its own page",
     );
@@ -94,8 +67,9 @@ test.describe("in the apps", () => {
     const sent = (await connect).postData();
     expect(sent).toContain("auth_token=new; ct0=c; twid=u%3D1");
     expect(sent).toContain("User-Agent: Mozilla/5.0");
-    expect(sent).not.toContain("tracking");
-    expect(sent).not.toContain(password);
+    expect(wishes).toMatchObject([
+      { name: "X", start: "https://x.com/i/flow/login", needed: ["auth_token", "ct0", "twid"] },
+    ]);
     await expect(form).toHaveCount(0);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("auth_token");
     await openNetwork(page, "X");
@@ -127,10 +101,10 @@ test.describe("in the apps", () => {
     await expect(form).toHaveCount(0);
   });
 
-  test("the Mac app logs in to Google for the SMS, then shows the emoji", async ({ page, browser }, info) => {
+  test("the Mac app logs in to Google for the SMS, then shows the emoji", async ({ page }, info) => {
     const names = ["SID", "HSID", "SSID", "OSID", "APISID", "SAPISID"];
-    const values = Object.fromEntries(names.map((name) => [name, "1"]));
-    await useApple(page, (wish) => logInThere(browser, wish, values));
+    const cookies = Object.fromEntries(names.map((name) => [name, "1"]));
+    await useApple(page, async () => ({ cookies }));
     await button(page, "Connect SMS").click();
     const form = dialog(page);
     await expect(form).toContainText("Device pairing");
@@ -138,6 +112,54 @@ test.describe("in the apps", () => {
     await form.getByRole("button", { name: "Log in to Google" }).click();
     await expect(form).toContainText("🦊");
     await expect(form).toHaveCount(0);
+  });
+
+  test("a cancel closes the login window, and its cookies go nowhere", async ({ page }) => {
+    const { promise: answer, resolve: logIn } = Promise.withResolvers<Answer>();
+    let closed = 0;
+    let connects = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith("/ConnectAccount")) connects++;
+    });
+    await useAndroid(
+      page,
+      () => answer,
+      () => void closed++,
+    );
+    await button(page, "Connect X").click();
+    const form = dialog(page);
+    await form.getByRole("button", { name: "Log in to X" }).click();
+    await expect(form.getByRole("button", { name: "Please wait" })).toBeVisible();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+    await expect.poll(() => closed).toBe(1);
+    logIn({ cookies: { auth_token: "new", ct0: "c", twid: "u%3D1" } });
+    await openNetwork(page, "X");
+    await page.waitForTimeout(500);
+    expect(connects).toBe(0);
+  });
+
+  test("a new login on a Mac does not get the answer of the old window", async ({ page }) => {
+    await useApple(page, async () => ({}));
+    const answers = await page.evaluate(async () => {
+      type Sent = { kind: string; id: string };
+      const app = globalThis as unknown as {
+        webkit: { messageHandlers: { tutti: { postMessage: (sent: Sent) => void } } };
+        tuttiOpenLogin: (wish: string) => Promise<Answer>;
+        tuttiLoginEnded: (id: string, answer: string) => void;
+      };
+      // Page.swift closes the old window before it opens a new one.
+      const open: string[] = [];
+      app.webkit.messageHandlers.tutti.postMessage = ({ id }) => {
+        const old = open.pop();
+        if (old) app.tuttiLoginEnded(old, "{}");
+        open.push(id);
+      };
+      const logins = [app.tuttiOpenLogin("X"), app.tuttiOpenLogin("LinkedIn")];
+      app.tuttiLoginEnded(open[0] ?? "", '{"cookies":{"li_at":"1"}}');
+      return Promise.all(logins);
+    });
+    expect(answers).toEqual([{}, { cookies: { li_at: "1" } }]);
   });
 
   test("an old app and a browser tell which app opens the page", async ({ page }) => {

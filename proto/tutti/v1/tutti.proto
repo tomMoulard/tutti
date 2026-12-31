@@ -773,7 +773,8 @@ message FormLogin {
   string renew = 1790;
 }
 // The login page of a network. An app of Tutti opens it in a window of its own
-// and takes these cookies after the login. A browser cannot do it.
+// and takes these cookies after the login. They go in the first field of the
+// form, as the headers "Cookie" and "User-Agent". A browser cannot do it.
 message LoginWindow {
   string start = 1;
   // The address whose cookies are the login.
@@ -786,10 +787,8 @@ message LoginWindow {
   // The beginnings of the pages where the network still asks something: a path
   // as "/checkpoint/", or a host as "accounts.".
   repeated string unfinished = 6;
-  // The field that takes the cookies, as the headers "Cookie" and "User-Agent".
-  string field = 7;
   // The name of the website, for the button.
-  string name = 8;
+  string name = 7;
 }
 message LoginForm {
   message Link {

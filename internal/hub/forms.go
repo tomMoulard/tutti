@@ -77,7 +77,7 @@ func protoForm(f connector.Form) *tuttiv1.LoginForm {
 	out := &tuttiv1.LoginForm{Help: f.Help, Warning: f.Warning, Action: f.Action, Renew: f.Renew, Copy: f.Copy}
 	if w := f.Window; w != nil {
 		out.Window = &tuttiv1.LoginWindow{
-			Name: w.Name, Start: w.Start, Site: w.Site, Domains: w.Domains, Needed: w.Needed, Optional: w.Optional, Unfinished: w.Unfinished, Field: w.Field,
+			Name: w.Name, Start: w.Start, Site: w.Site, Domains: w.Domains, Needed: w.Needed, Optional: w.Optional, Unfinished: w.Unfinished,
 		}
 	}
 	for _, l := range f.Links {

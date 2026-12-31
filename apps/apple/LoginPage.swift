@@ -17,6 +17,7 @@ final class LoginPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   private static let limitMinutes = 15.0
 
+  /// It ends with the login, and its cookies end with it.
   private(set) var web: WKWebView!
   private(set) var name = ""
   /// The window shows the address and the state of the login.
@@ -67,6 +68,7 @@ final class LoginPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     clock?.invalidate()
     web?.stopLoading()
     dismiss()
+    (show, dismiss, web) = ({ _, _ in }, {}, nil)
     done(answer)
   }
 
@@ -128,7 +130,7 @@ final class LoginPage: NSObject, WKNavigationDelegate, WKUIDelegate {
   func webView(
     _: WKWebView, createWebViewWith _: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures _: WKWindowFeatures
   ) -> WKWebView? {
-    if a.targetFrame == nil { web.load(a.request) }
+    if a.targetFrame == nil { web?.load(a.request) }
     return nil
   }
 

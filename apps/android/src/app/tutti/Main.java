@@ -2,6 +2,7 @@ package app.tutti;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager.AppTask;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentValues;
@@ -11,6 +12,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ResultReceiver;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
@@ -44,10 +48,12 @@ public final class Main extends Activity {
   static final int BATTERY = 5;
   private static final int LOCATION = 6;
   static final int NEW_CONTACT = 7;
-  private static final int LOGIN = 8;
   private static final String[] WHERE = {
     Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
   };
+
+  /** An answer of the login page can arrive this long after the user is back, in milliseconds. */
+  private static final int ANSWER_TIME = 500;
 
   /** True while Tutti is on the screen. */
   static volatile boolean visible;
@@ -68,6 +74,8 @@ public final class Main extends Activity {
   private Uri photo;
   private PermissionRequest wantsMicrophone;
   private Runnable wantsLocation;
+  /** Gets the answer of the login page that is open. */
+  private ResultReceiver login;
   /** A video on the complete screen, and what tells the page about its end. */
   private View video;
   private WebChromeClient.CustomViewCallback videoEnds;
@@ -81,8 +89,9 @@ public final class Main extends Activity {
     Edges.onBack(this, this::back);
     shell = new Shell(this);
     live = this;
+    closeLogin(); // The page that waited for it is gone.
+    Login.forget(this);
     if (state == null) {
-      Login.forget(this); // The phone can stop during a login.
       readTarget(getIntent());
       shell.share(getIntent(), true);
     }
@@ -253,7 +262,6 @@ public final class Main extends Activity {
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
     if (request == BATTERY) batteryAnswered();
-    if (request == LOGIN) loggedIn(data);
     if (request != FILES || wantsFiles == null) return;
     Uri[] files = null;
     ClipData many = data == null ? null : data.getClipData();
@@ -319,16 +327,38 @@ public final class Main extends Activity {
 
   /** Opens the login page of a network. The answer arrives in tuttiLoggedIn. */
   void openLogin(String wish) {
-    Intent login = new Intent(this, Login.class).putExtra(Login.WISH, wish);
-    runOnUiThread(() -> startActivityForResult(login, LOGIN));
+    closeLogin();
+    login =
+        new ResultReceiver(new Handler(Looper.getMainLooper())) {
+          @Override
+          protected void onReceiveResult(int code, Bundle data) {
+            if (login == this) loggedIn(data.getString(Login.ANSWER));
+          }
+        };
+    startActivity(
+        new Intent(this, Login.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(Login.WISH, wish)
+            .putExtra(Login.WAITS, login));
   }
 
-  private void loggedIn(Intent data) {
+  void closeLogin() {
+    login = null;
+    AppTask window = Login.task(this);
+    if (window != null) window.finishAndRemoveTask();
+  }
+
+  /** The user can leave a login to get a code, and come back with the icon or a notification of Tutti. */
+  private void returnToLogin() {
+    if (login == null || !visible) return;
+    AppTask window = Login.task(this);
+    if (window != null) window.moveToFront();
+    else loggedIn(Login.answer("error", "The login window closed before the end. Try again.").toString());
+  }
+
+  private void loggedIn(String answer) {
+    login = null;
     Login.forget(this);
-    String answer =
-        data == null
-            ? Login.answer("error", "Android stopped the login window. Try again.").toString()
-            : data.getStringExtra(Login.ANSWER);
     run("tuttiLoggedIn?.(" + answer + ")");
   }
 
@@ -433,6 +463,12 @@ public final class Main extends Activity {
     shell.clearNotifications();
     Direct.resume(this); // Android can refuse it while the app is closed.
     if (failed) open();
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    root.postDelayed(this::returnToLogin, ANSWER_TIME);
   }
 
   @Override

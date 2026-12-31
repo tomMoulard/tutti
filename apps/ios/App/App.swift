@@ -133,7 +133,8 @@ final class Window: Page, UIWindowSceneDelegate {
   override func show(_ login: LoginPage) {
     let inside = UIViewController()
     inside.view = login.web
-    inside.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { _ in login.close() })
+    let close = UIAction { [weak login] _ in login?.close() }
+    inside.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: close)
     let bar = UINavigationController(rootViewController: inside)
     bar.modalPresentationStyle = .fullScreen
     login.show = { inside.title = $0; inside.navigationItem.prompt = $1 }

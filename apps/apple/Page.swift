@@ -186,7 +186,9 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
     case "addContact":
       addContact(d["contact"] as? [String: Any] ?? [:]) { self.call("tuttiContactAdded", $0) }
     case "login":
-      openLogin(d["wish"] as? String ?? "")
+      openLogin(id, d["wish"] as? String ?? "")
+    case "closeLogin":
+      login?.close()
     case "badge":
       let count = d["count"] as? Int ?? 0
       setBadge(count)
@@ -208,11 +210,11 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
 
   // MARK: the login page of a network
 
-  func openLogin(_ wish: String) {
+  func openLogin(_ id: String, _ wish: String) {
     login?.close()
     let new = LoginPage { [weak self] answer in
       self?.login = nil
-      self?.call("tuttiLoginEnded", String(data: try! JSONEncoder().encode(answer), encoding: .utf8)!)
+      self?.call("tuttiLoginEnded", id, String(data: try! JSONEncoder().encode(answer), encoding: .utf8)!)
     }
     guard new.open(wish) else { return }
     login = new

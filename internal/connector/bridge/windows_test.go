@@ -15,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/tomMoulard/tutti/internal/connector"
 )
 
 const (
@@ -68,7 +66,7 @@ func questions() []question {
 	return all
 }
 
-func TestEachWindowFillsAField(t *testing.T) {
+func TestEachWindowHasAForm(t *testing.T) {
 	t.Parallel()
 	programs := t.TempDir()
 	for network := range windows {
@@ -82,8 +80,8 @@ func TestEachWindowFillsAField(t *testing.T) {
 	}
 	for _, d := range known {
 		form := d.Form()
-		if form.Copy == "" || !slices.ContainsFunc(form.Fields, func(f connector.Field) bool { return f.Key == form.Window.Field }) {
-			t.Errorf("%s: the window does not fill a field of %+v", d.Network(), form)
+		if form.Copy == "" || len(form.Fields) != 1 || form.Fields[0].Key != "request" {
+			t.Errorf("%s: the window does not fill %+v", d.Network(), form)
 		}
 	}
 }
@@ -117,11 +115,14 @@ func compile(t *testing.T, name string, args ...string) {
 func TestTheAndroidAppLimitsTheLogins(t *testing.T) {
 	t.Parallel()
 	classes := t.TempDir()
-	compile(t, "javac", "-d", classes, apps+"android/src/app/tutti/Logins.java", apps+"android/test/LoginsTest.java")
+	compile(t, "javac", "-d", classes, apps+"android/src/app/tutti/Logins.java", apps+"android/src/app/tutti/Problem.java", apps+"android/test/LoginsTest.java")
 	app := exec.CommandContext(t.Context(), "java", "-cp", classes, "app.tutti.LoginsTest", loginList)
 	testLogins(t, app, append(questions(),
 		question{"cookies\tct0=a=b; lang=en; auth_token=; twid=u%3D1\tauth_token,ct0,twid", "a=b,u%3D1"},
 		question{"cookies\t\tct0", ""},
+		// Android tells the error of a page before its start.
+		question{"problem\thttps://x.com/login?a\thttps://x.com/login?a", "refused"},
+		question{"problem\thttps://x.com/login\thttps://x.com/home", "log in"},
 	))
 }
 
@@ -207,6 +208,7 @@ func TestTheLoginWindow(t *testing.T) {
 		"bank.example is not a part of this login",
 		site + "/checkpoint/ You are logged in. Finish what this page asks.\n",
 		`{"cookies":{"session":"a=1"}}`,
+		"The page is gone.",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("no %q in:\n%s", want, said)

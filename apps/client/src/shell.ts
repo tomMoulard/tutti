@@ -79,6 +79,8 @@ export type Shell = {
   sharedPart?: (id: number, file: number, at: number) => void;
   /** Opens the login page of a network in a window of its own. The answer arrives in tuttiLoggedIn. */
   openLogin?: (wish: string) => void;
+  /** Closes this window. No answer arrives after that. */
+  closeLogin?: () => void;
   /** The app forgets what was shared. The page calls it after a chat, a cancel, and a log out. */
   sharedEnd?: (id: number) => void;
 };
@@ -136,6 +138,7 @@ type MacApp = {
   tuttiMayReadContacts?: () => Promise<boolean>;
   tuttiAddContact?: (contact: NewDeviceContact) => Promise<AddedAnswer>;
   tuttiOpenLogin?: (wish: string) => Promise<LoginAnswer>;
+  tuttiCloseLogin?: () => void;
   /** Only in the iPhone app. */
   tuttiApplePush?: { start: () => Promise<PushAnswer>; stop: () => void };
   webkit?: { messageHandlers?: { tutti?: object } };
@@ -383,6 +386,11 @@ function openOnPhone(app: Shell, wish: string): Promise<LoginAnswer> {
   });
 }
 
+let cancelLogin = () => {};
+
+/** Closes the login page of a network. The user then sent nothing, also when the cookies are on their way. */
+export const closeLogin = () => cancelLogin();
+
 /**
  * Opens the login page of a network in a window of the app. It gives the headers that the hub needs,
  * or nothing when the user closed the window. Undefined where only a paste works. The headers are
@@ -392,9 +400,17 @@ export function loginWindow(): ((page: LoginWindow) => Promise<string | undefine
   const app = shell();
   const open = app?.openLogin ? (wish: string) => openOnPhone(app, wish) : hooks.tuttiOpenLogin;
   if (!open) return undefined;
+  const close = () => (app ? app.closeLogin?.() : hooks.tuttiCloseLogin?.());
   return async ({ name, start, site, domains, needed, optional, unfinished }) => {
     const wish = { name, start, site, domains, needed, optional, unfinished };
-    const { cookies, error } = await open(JSON.stringify(wish));
+    closeLogin();
+    const cancelled = new Promise<LoginAnswer>((done) => {
+      cancelLogin = () => {
+        close();
+        done({});
+      };
+    });
+    const { cookies, error } = await Promise.race([open(JSON.stringify(wish)), cancelled]);
     if (error) throw new Error(error);
     if (!cookies) return undefined;
     const pairs = Object.entries(cookies).map(([key, value]) => `${key}=${value}`);

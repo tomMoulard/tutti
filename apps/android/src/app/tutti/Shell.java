@@ -273,7 +273,13 @@ final class Shell {
   /** Opens the login page of a network in a window of its own. */
   @JavascriptInterface
   public void openLogin(String wish) {
-    main.openLogin(wish);
+    main.runOnUiThread(() -> main.openLogin(wish));
+  }
+
+  /** Closes this window without an answer. */
+  @JavascriptInterface
+  public void closeLogin() {
+    main.runOnUiThread(main::closeLogin);
   }
 
   void clearNotifications() {

@@ -23,7 +23,7 @@ import {
   keeper,
   savedTransport,
 } from "./saved";
-import { endConnection, forgetShared } from "./shell";
+import { closeLogin, endConnection, forgetShared } from "./shell";
 
 // The token stays in memory only, so a reload locks the hidden chats.
 let unlockToken = "";
@@ -75,6 +75,7 @@ export async function leave() {
   // The Android app is not the page: a share that waits there is of this user too.
   forgetShared();
   endConnection();
+  closeLogin();
   await forgetUser();
   location.reload();
 }

@@ -15,7 +15,7 @@ import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } 
 import { PageCode, PageWait, untilBack } from "./LoginWith";
 import { NameField, type useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
-import { isApp, loginWindow } from "./shell";
+import { closeLogin, isApp, loginWindow } from "./shell";
 import { useTheme } from "./theme";
 import { askAgain, useTrip } from "./trip";
 
@@ -120,9 +120,13 @@ export function AddAccount(props: {
   }
   const form = all.find((a) => a.network === n.id)?.loginForm;
   const title = account || !titles[n.id] ? `Connect ${n.label}` : (titles[n.id] ?? "");
-  const login = { accountName: name, onClose, onDone: first ? onClose : () => setDone(true) };
+  const cancel = () => {
+    closeLogin();
+    onClose();
+  };
+  const login = { accountName: name, onClose: cancel, onDone: first ? onClose : () => setDone(true) };
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title} onClose={cancel}>
       {done ? (
         <View
           role="status"
@@ -361,8 +365,9 @@ function NetworkForm(props: Login & { network: string; label: string; form: Logi
     onDone();
   };
   const signInOnPage = async () => {
+    const [field] = form.fields;
     const headers = page && (await openPage?.(page));
-    if (headers) await signIn({ values: { [page.field]: headers } });
+    if (field && headers) await signIn({ values: { [field.key]: headers } });
   };
   const start: Record<Way, () => Promise<void>> = {
     renew: () => signIn({ renew: account?.id }),

@@ -58,6 +58,8 @@ No test opened the real login page of a network, so a person must try each one. 
 | Google Voice | It needs a Google account with a Google Voice number. |
 | Google Chat | Look at the account again after one day, because Google changes this session often. |
 
+One time, leave the login window before the end: open a different app, then tap the icon of Tutti. The login window must come back as it was.
+
 For each network, also close the window before the end one time. Tutti then shows the form again without an error. The window does not open the login with Google or Apple on the page of a different network.
 
 If a login fails, send back:
