@@ -1,5 +1,31 @@
 import { View } from "react-native";
-import { T } from "./ui";
+import { ContinueWithGoogle } from "./google";
+import { Field, T } from "./ui";
+
+/**
+ * Asks who is at the screen. The value is the password. A user without a
+ * password confirms with Google, and the hub then does not read the value.
+ */
+export function Proof(props: {
+  label: string;
+  noPassword?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  if (!props.noPassword)
+    return (
+      <Field
+        label={props.label}
+        autoFocus
+        secureTextEntry
+        autoComplete="current-password"
+        value={props.value}
+        onChangeText={props.onChange}
+      />
+    );
+  if (props.value) return <T>Google confirmed that it is you.</T>;
+  return <ContinueWithGoogle onDone={() => props.onChange("confirmed")} />;
+}
 
 /**
  * The parts of the rule for a new password. The hub decides with the same rule

@@ -12,15 +12,29 @@ SELECT * FROM owner ORDER BY lower(name);
 -- name: FindOwnerByName :one
 SELECT * FROM owner WHERE lower(name) = lower(@name::text) AND password_hash IS NOT NULL;
 
+-- name: FindOwnerByGoogle :one
+SELECT * FROM owner WHERE google_sub = @google_sub::text;
+
 -- name: CreateOwner :exec
-INSERT INTO owner (id, name, password_salt, password_hash, password_at) VALUES ($1, $2, $3, $4, now());
+INSERT INTO owner (id, name, password_salt, password_hash, password_at, google_sub, google_address) VALUES ($1, $2, $3, $4, now(), $5, $6);
 
 -- name: ClaimOwner :execrows
 -- Only the first request gets the account.
-UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now() WHERE id = $1 AND password_hash IS NULL;
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now(), google_sub = $5, google_address = $6
+WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL;
 
 -- name: SetPassword :execrows
 UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now() WHERE id = $1;
+
+-- name: ConnectGoogle :execrows
+UPDATE owner SET google_sub = @google_sub::text, google_address = $2 WHERE id = $1 AND google_sub IS NULL;
+
+-- name: DisconnectGoogle :exec
+UPDATE owner SET google_sub = NULL, google_address = '' WHERE id = $1;
+
+-- name: ForgetOwnerLogins :execrows
+-- After this, nobody can log in as this user.
+UPDATE owner SET password_salt = NULL, password_hash = NULL, google_sub = NULL, google_address = '' WHERE id = $1;
 
 -- name: CreateSession :exec
 WITH seen AS (UPDATE owner SET seen_at = now() WHERE owner.id = $2)

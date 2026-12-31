@@ -629,7 +629,7 @@ test.describe("with a sign-in at Google", () => {
     await context.clearCookies({ domain: "localhost" });
     const google = await signIn("Allow");
     const code = google.getByRole("heading");
-    await expect(code).toHaveText(/^\d{3} \d{3}$/);
+    await expect(code).toHaveText(/^\d{4} \d{4}$/);
     const field = page.getByLabel("The code on the page of Google");
     await field.fill("12345");
     await expect(button(page, "Connect account")).toBeDisabled();

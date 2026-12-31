@@ -9,6 +9,7 @@ import { loadDrafts } from "./drafts";
 import { useFont } from "./fonts";
 import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
+import { ContinueWithGoogle } from "./google";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { isStrong, PasswordRule } from "./password";
 import { shell } from "./shell";
@@ -115,12 +116,13 @@ export function Welcome(props: { title: string; text: string }) {
 }
 
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
-  const [{ needsSetUp: first, signUpClosed }, setSession] = useState(props.session);
+  const [{ needsSetUp: first, signUpClosed, google }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
+  const [atGoogle, setAtGoogle] = useState(false);
   const { run, error, busy } = useAction();
   const different = isNew && again !== "" && password !== again;
   const ready = !busy && name.trim() && password && (!isNew || (isStrong(password) && password === again));
@@ -163,49 +165,54 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 : `On ${location.host}`}
           </T>
         </View>
-        <Field
-          label="Name"
-          autoFocus
-          autoCapitalize={isNew ? "words" : "none"}
-          autoCorrect={false}
-          autoComplete="username"
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={enter}
-        />
-        <Field
-          label="Password"
-          secureTextEntry
-          autoComplete={isNew ? "new-password" : "current-password"}
-          value={password}
-          onChangeText={setPassword}
-          onSubmitEditing={enter}
-        />
-        {isNew && (
-          <Field
-            label="Password again"
-            secureTextEntry
-            autoComplete="new-password"
-            value={again}
-            onChangeText={setAgain}
-            onSubmitEditing={enter}
-          />
+        {!atGoogle && (
+          <>
+            <Field
+              label="Name"
+              autoFocus
+              autoCapitalize={isNew ? "words" : "none"}
+              autoCorrect={false}
+              autoComplete="username"
+              value={name}
+              onChangeText={setName}
+              onSubmitEditing={enter}
+            />
+            <Field
+              label="Password"
+              secureTextEntry
+              autoComplete={isNew ? "new-password" : "current-password"}
+              value={password}
+              onChangeText={setPassword}
+              onSubmitEditing={enter}
+            />
+            {isNew && (
+              <Field
+                label="Password again"
+                secureTextEntry
+                autoComplete="new-password"
+                value={again}
+                onChangeText={setAgain}
+                onSubmitEditing={enter}
+              />
+            )}
+            <ErrorText text={different ? "The two passwords are not the same." : error} />
+            {isNew && (
+              <PasswordRule
+                password={password}
+                then="Your Tutti server stores your messages, so write the password down."
+              />
+            )}
+            <Button
+              wide
+              kind="solid"
+              label={isNew ? "Create account" : "Log in"}
+              disabled={!ready}
+              onPress={enter}
+            />
+          </>
         )}
-        <ErrorText text={different ? "The two passwords are not the same." : error} />
-        {isNew && (
-          <PasswordRule
-            password={password}
-            then="Your Tutti server stores your messages, so write the password down."
-          />
-        )}
-        <Button
-          wide
-          kind="solid"
-          label={isNew ? "Create account" : "Log in"}
-          disabled={!ready}
-          onPress={enter}
-        />
-        {!first && (
+        {google && <ContinueWithGoogle onProgress={setAtGoogle} onDone={props.onDone} />}
+        {!first && !atGoogle && (
           <View
             style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}
           >

@@ -56,6 +56,7 @@ var (
 // visitor is who sends a request.
 type visitor struct {
 	token  string
+	google string // The key of the login with Google in progress.
 	cookie string // The name of the cookie for this address.
 	from   string // The address of the device.
 	device string // The name of the device, for the list of the user.
@@ -63,6 +64,9 @@ type visitor struct {
 	// The language of the device, for example "French". Empty when it is unknown.
 	language string
 }
+
+// googleCookie is the name of the cookie with the key of a login with Google.
+func (v visitor) googleCookie() string { return v.cookie + "_google" }
 
 type visitorKey struct{}
 
@@ -87,6 +91,9 @@ func newVisitor(r *http.Request, public bool) visitor {
 		v.token = token
 	} else if c, err := r.Cookie(v.cookie); err == nil {
 		v.token = c.Value
+	}
+	if c, err := r.Cookie(v.googleCookie()); err == nil {
+		v.google = c.Value
 	}
 	return v
 }
@@ -281,6 +288,9 @@ func rightPassword(o db.Owner, password string) bool {
 	return subtle.ConstantTimeCompare(hashPassphrase(password, o.PasswordSalt), o.PasswordHash) == 1
 }
 
+// hasLogin tells if a person can log in as this user.
+func hasLogin(o db.Owner) bool { return o.PasswordHash != nil || o.GoogleSub != nil }
+
 // newPasswords makes one hash at a time, because each one needs much memory and
 // a visitor can ask for it.
 var newPasswords sync.Mutex
@@ -296,6 +306,26 @@ func newPassword(password string) (salt, hash []byte, err error) {
 	return salt, hashPassphrase(password, salt), nil
 }
 
+// proof is how a new user logs in.
+type proof struct {
+	salt, hash    []byte
+	googleSub     *string
+	googleAddress string
+}
+
+// withPassword makes the proof only when the other tests of a request are
+// complete, because a hash needs much memory.
+func withPassword(password string) func() (proof, error) {
+	return func() (proof, error) {
+		salt, hash, err := newPassword(password)
+		return proof{salt: salt, hash: hash}, err
+	}
+}
+
+func withGoogle(who core.GoogleClaims) func() (proof, error) {
+	return func() (proof, error) { return proof{googleSub: &who.Subject, googleAddress: who.Address}, nil }
+}
+
 func userName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if n := len([]rune(name)); n == 0 || n > maxUserName || strings.ContainsFunc(name, unicode.IsControl) {
@@ -304,11 +334,16 @@ func userName(name string) (string, error) {
 	return name, nil
 }
 
-// nameInUse changes the error of the unique index into a clear one.
-func nameInUse(err error) error {
+// inUse changes the error of a unique index into a clear one.
+func inUse(err error) error {
 	var known *pgconn.PgError
-	if errors.As(err, &known) && known.ConstraintName == "owner_name" {
-		return errNameInUse
+	if errors.As(err, &known) {
+		switch known.ConstraintName {
+		case "owner_name":
+			return errNameInUse
+		case "owner_google":
+			return errGoogleInUse
+		}
 	}
 	return err
 }
@@ -330,16 +365,16 @@ func (a accounts) needAdmin(ctx context.Context) error {
 	return err
 }
 
-// setCookie gives the token to the browser. A script cannot read it, and the
+// setCookie gives a token to the browser. A script cannot read it, and the
 // browser never sends it for a different site. An empty token removes it.
-func setCookie(ctx context.Context, token string) {
+func setCookie(ctx context.Context, name, token string, life time.Duration) {
 	info, ok := connect.CallInfoForHandlerContext(ctx)
 	if !ok {
 		return
 	}
 	v := visitorOf(ctx)
 	c := http.Cookie{ //nolint:gosec // A hub at home has no HTTPS, so a "Secure" cookie does not work on the Wi-Fi.
-		Name: v.cookie, Value: token, Path: "/", MaxAge: int(sessionTime.Seconds()),
+		Name: name, Value: token, Path: "/", MaxAge: int(life.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: v.public,
 	}
 	if token == "" {
@@ -352,7 +387,7 @@ func setCookie(ctx context.Context, token string) {
 func (a accounts) logIn(ctx context.Context, ownerID string) (string, error) {
 	token, err := a.s.OpenSession(ctx, ownerID)
 	if err == nil {
-		setCookie(ctx, token)
+		setCookie(ctx, visitorOf(ctx).cookie, token, sessionTime)
 	}
 	return token, err
 }
@@ -367,30 +402,35 @@ func (a accounts) GetSession(ctx context.Context, _ *tuttiv1.GetSessionRequest) 
 		return nil, err
 	}
 	first, err := a.s.q.GetOwner(ctx, FirstUser)
-	return &tuttiv1.GetSessionResponse{NeedsSetUp: first.PasswordHash == nil, SignUpClosed: first.SignUpClosed}, err
+	return &tuttiv1.GetSessionResponse{NeedsSetUp: !hasLogin(first), SignUpClosed: first.SignUpClosed, Google: a.s.cfg.Google != nil}, err
 }
 
 // SetUp implements the API.
 func (a accounts) SetUp(ctx context.Context, r *tuttiv1.SetUpRequest) (*tuttiv1.SetUpResponse, error) {
+	u, err := a.setUp(ctx, r.Name, withPassword(r.Password))
+	return &tuttiv1.SetUpResponse{User: u}, err
+}
+
+// setUp gives the first account to a visitor, and logs in.
+func (a accounts) setUp(ctx context.Context, name string, prove func() (proof, error)) (*tuttiv1.User, error) {
 	done := precondition("the first account exists already: log in")
 	first, err := a.s.q.GetOwner(ctx, FirstUser)
 	if err != nil {
 		return nil, err
 	}
-	if first.PasswordHash != nil {
+	if hasLogin(first) {
 		return nil, done
 	}
-	name, err := userName(r.Name)
+	if name, err = userName(name); err != nil {
+		return nil, err
+	}
+	p, err := prove()
 	if err != nil {
 		return nil, err
 	}
-	salt, hash, err := newPassword(r.Password)
+	n, err := a.s.q.ClaimOwner(ctx, db.ClaimOwnerParams{ID: FirstUser, Name: name, PasswordSalt: p.salt, PasswordHash: p.hash, GoogleSub: p.googleSub, GoogleAddress: p.googleAddress})
 	if err != nil {
-		return nil, err
-	}
-	n, err := a.s.q.ClaimOwner(ctx, db.ClaimOwnerParams{ID: FirstUser, Name: name, PasswordSalt: salt, PasswordHash: hash})
-	if err != nil {
-		return nil, nameInUse(err)
+		return nil, inUse(err)
 	}
 	if n == 0 {
 		return nil, done
@@ -401,7 +441,7 @@ func (a accounts) SetUp(ctx context.Context, r *tuttiv1.SetUpRequest) (*tuttiv1.
 	}
 	h.ownerName.Store(&name)
 	_, err = a.logIn(ctx, FirstUser)
-	return &tuttiv1.SetUpResponse{User: protoUser(FirstUser, name)}, err
+	return protoUser(FirstUser, name), err
 }
 
 // LogIn implements the API.
@@ -427,7 +467,7 @@ func (a accounts) LogOut(ctx context.Context, _ *tuttiv1.LogOutRequest) (*tuttiv
 		return nil, err
 	}
 	a.s.devices.end(hash)
-	setCookie(ctx, "")
+	setCookie(ctx, visitorOf(ctx).cookie, "", 0)
 	return &tuttiv1.LogOutResponse{}, nil
 }
 
@@ -445,7 +485,10 @@ func (a accounts) ListDevices(ctx context.Context, _ *tuttiv1.ListDevicesRequest
 		return nil, err
 	}
 	rows, err := a.s.q.ListSessions(ctx, db.ListSessionsParams{OwnerID: u.Id, After: time.Now().Add(-sessionTime)})
-	res := &tuttiv1.ListDevicesResponse{PasswordChangedAt: timestamp(o.PasswordAt)}
+	res := &tuttiv1.ListDevicesResponse{NoPassword: o.PasswordHash == nil, Google: a.s.cfg.Google != nil, GoogleAddress: o.GoogleAddress}
+	if !res.NoPassword {
+		res.PasswordChangedAt = timestamp(o.PasswordAt)
+	}
 	now := hashToken(visitorOf(ctx).token)
 	for _, x := range rows {
 		d := &tuttiv1.Device{
@@ -504,11 +547,18 @@ func (a accounts) ChangePassword(ctx context.Context, r *tuttiv1.ChangePasswordR
 	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, hashToken(visitorOf(ctx).token))
 }
 
-// checkPassword makes sure that the person at the screen is the user.
+// checkPassword makes sure that the person at the screen is the user. A user
+// without a password confirms with Google in place of it.
 func (a accounts) checkPassword(ctx context.Context, ownerID, password string) error {
 	o, err := a.s.q.GetOwner(ctx, ownerID)
 	if err != nil {
 		return err
+	}
+	if o.PasswordHash == nil {
+		if !a.s.googleVisits.isConfirmed(visitorOf(ctx).token) {
+			return errConfirm
+		}
+		return nil
 	}
 	err = a.s.logins.check(visitorOf(ctx).from, o.ID, func() bool { return rightPassword(o, password) })
 	if errors.Is(err, errWrongLogin) {
@@ -559,7 +609,7 @@ func (a accounts) ListUsers(ctx context.Context, _ *tuttiv1.ListUsersRequest) (*
 }
 
 // create adds a user. The hub of the user starts at the first request.
-func (a accounts) create(ctx context.Context, name, password string) (*tuttiv1.User, error) {
+func (a accounts) create(ctx context.Context, name string, prove func() (proof, error)) (*tuttiv1.User, error) {
 	name, err := userName(name)
 	if err != nil {
 		return nil, err
@@ -571,13 +621,13 @@ func (a accounts) create(ctx context.Context, name, password string) (*tuttiv1.U
 	if len(owners) >= maxUsers {
 		return nil, precondition("this server can have %d users at most", maxUsers)
 	}
-	salt, hash, err := newPassword(password)
+	p, err := prove()
 	if err != nil {
 		return nil, err
 	}
 	id := newID()
-	if err := a.s.q.CreateOwner(ctx, db.CreateOwnerParams{ID: id, Name: name, PasswordSalt: salt, PasswordHash: hash}); err != nil {
-		return nil, nameInUse(err)
+	if err := a.s.q.CreateOwner(ctx, db.CreateOwnerParams{ID: id, Name: name, PasswordSalt: p.salt, PasswordHash: p.hash, GoogleSub: p.googleSub, GoogleAddress: p.googleAddress}); err != nil {
+		return nil, inUse(err)
 	}
 	return protoUser(id, name), nil
 }
@@ -587,17 +637,23 @@ func (a accounts) AddUser(ctx context.Context, r *tuttiv1.AddUserRequest) (*tutt
 	if err := a.needAdmin(ctx); err != nil {
 		return nil, err
 	}
-	u, err := a.create(ctx, r.Name, r.Password)
+	u, err := a.create(ctx, r.Name, withPassword(r.Password))
 	return &tuttiv1.AddUserResponse{User: u}, err
 }
 
 // SignUp implements the API.
 func (a accounts) SignUp(ctx context.Context, r *tuttiv1.SignUpRequest) (*tuttiv1.SignUpResponse, error) {
+	u, err := a.signUp(ctx, r.Name, withPassword(r.Password))
+	return &tuttiv1.SignUpResponse{User: u}, err
+}
+
+// signUp creates an account for a visitor, and logs in.
+func (a accounts) signUp(ctx context.Context, name string, prove func() (proof, error)) (*tuttiv1.User, error) {
 	first, err := a.s.q.GetOwner(ctx, FirstUser)
 	if err != nil {
 		return nil, err
 	}
-	if first.PasswordHash == nil {
+	if !hasLogin(first) {
 		return nil, precondition("create the first account first")
 	}
 	if first.SignUpClosed {
@@ -607,7 +663,7 @@ func (a accounts) SignUp(ctx context.Context, r *tuttiv1.SignUpRequest) (*tuttiv
 	if err != nil {
 		return nil, err
 	}
-	u, err := a.create(ctx, r.Name, r.Password)
+	u, err := a.create(ctx, name, prove)
 	if err != nil {
 		// A name in use counts, because each try calculates a hash and tells
 		// that the name exists.
@@ -617,7 +673,7 @@ func (a accounts) SignUp(ctx context.Context, r *tuttiv1.SignUpRequest) (*tuttiv
 		return nil, err
 	}
 	_, err = a.logIn(ctx, u.Id)
-	return &tuttiv1.SignUpResponse{User: u}, err
+	return u, err
 }
 
 // ResetPassword implements the API.
@@ -631,7 +687,7 @@ func (a accounts) ResetPassword(ctx context.Context, r *tuttiv1.ResetPasswordReq
 	return &tuttiv1.ResetPasswordResponse{}, a.setPassword(ctx, r.UserId, r.Password, nil)
 }
 
-// RemoveUser implements the API. The password goes first, so nobody logs in
+// RemoveUser implements the API. The logins go first, so nobody logs in
 // while the data goes. After a problem, the first user can try again.
 func (a accounts) RemoveUser(ctx context.Context, r *tuttiv1.RemoveUserRequest) (*tuttiv1.RemoveUserResponse, error) {
 	if err := a.needAdmin(ctx); err != nil {
@@ -640,7 +696,7 @@ func (a accounts) RemoveUser(ctx context.Context, r *tuttiv1.RemoveUserRequest) 
 	if r.UserId == FirstUser {
 		return nil, precondition("the first user manages the accounts, so nobody can remove it")
 	}
-	n, err := a.s.q.SetPassword(ctx, db.SetPasswordParams{ID: r.UserId})
+	n, err := a.s.q.ForgetOwnerLogins(ctx, r.UserId)
 	if err == nil && n == 0 {
 		err = pgx.ErrNoRows
 	}
@@ -662,7 +718,7 @@ func (a accounts) SetSignUp(ctx context.Context, r *tuttiv1.SetSignUpRequest) (*
 // with all its data. It is for the person who controls the computer.
 func ForgetFirstPassword(ctx context.Context, q db.DBTX) error {
 	queries := db.New(q)
-	if _, err := queries.SetPassword(ctx, db.SetPasswordParams{ID: FirstUser}); err != nil {
+	if _, err := queries.ForgetOwnerLogins(ctx, FirstUser); err != nil {
 		return err
 	}
 	_, err := queries.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{OwnerID: FirstUser})

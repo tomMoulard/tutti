@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -142,6 +143,45 @@ func TestGoogleRefuses(t *testing.T) {
 	for _, bad := range []string{"", "a.b.c", "a.e30.c"} {
 		if a, err := addressOf(bad); err == nil {
 			t.Errorf("addressOf(%q) = %q", bad, a)
+		}
+	}
+}
+
+func TestGoogleTellsWhoItIs(t *testing.T) {
+	t.Parallel()
+	_, page, g := startGoogle(t)
+	ctx := t.Context()
+	address := g.LoginPage("state", "nonce", "verifier")
+	u, err := url.Parse(address)
+	must(t, err)
+	for key, want := range map[string]string{
+		"scope": "openid email profile", "state": "state", "nonce": "nonce", "prompt": "select_account", "code_challenge_method": "S256",
+		"code_challenge": "iMnq5o6zALKXGivsnlom_0F5_WYda32GHkxlV7mq7hQ", "access_type": "", "redirect_uri": "https://hub.example/google",
+	} {
+		if got := u.Query().Get(key); got != want {
+			t.Errorf("%s = %q", key, got)
+		}
+	}
+	res, err := http.Get(address)
+	must(t, err)
+	must(t, res.Body.Close())
+	who, err := g.Who(ctx, "right", "nonce", "verifier")
+	must(t, err)
+	if who.Subject != "1234567890" || who.Address != "me@example.com" || who.Name == "" {
+		t.Errorf("who = %+v", who)
+	}
+	for name, call := range map[string]func() error{
+		"a wrong verifier": func() error { _, err := g.Who(ctx, "right", "nonce", "other"); return err },
+		"no verifier":      func() error { _, err := g.Who(ctx, "right", "nonce", ""); return err },
+		"a wrong nonce":    func() error { _, err := g.Who(ctx, "right", "other", "verifier"); return err },
+		"a token for a different app": func() error {
+			page.Change.Store(map[string]any{"aud": "other"})
+			_, err := g.Who(ctx, "right", "nonce", "verifier")
+			return err
+		},
+	} {
+		if call() == nil {
+			t.Errorf("%s: no error", name)
 		}
 	}
 }

@@ -125,7 +125,6 @@ type Hub struct {
 
 	google       *email.Google
 	googleLogins googleLogins
-	googleMu     sync.Mutex // One browser at a time finishes a sign-in.
 
 	drivers map[string]connector.Driver
 	logins  logins

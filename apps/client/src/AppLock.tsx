@@ -177,7 +177,7 @@ function LogOutSheet(props: { onClose: () => void }) {
   const { run, error, busy } = useAction();
   return (
     <Sheet title="Log out of Tutti?" onClose={props.onClose}>
-      <T>You need your name and account password to come back.</T>
+      <T>You need your account password, or your Google account, to come back.</T>
       <T>Your messages stay on your Tutti server.</T>
       <ErrorText text={error} />
       <Row end>

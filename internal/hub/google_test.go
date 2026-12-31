@@ -101,7 +101,7 @@ func TestGoogleSignIn(t *testing.T) {
 	}
 
 	// A browser without the session of the user gets a code. It connects nothing.
-	code := regexp.MustCompile(`(\d{3} \d{3})<`)
+	code := regexp.MustCompile(`(\d{4} \d{4})<`)
 	state := start()
 	shown := code.FindStringSubmatch(back(stranger, state, "right", ""))
 	if shown == nil {
