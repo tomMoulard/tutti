@@ -335,7 +335,10 @@ export function MessageList(
     if (!jumpTo || typeof document === "undefined") return;
     if (messages.some((m) => m.id === jumpTo)) {
       jumped.current = true;
-      document.getElementById(`message-${jumpTo}`)?.scrollIntoView({ block: "center" });
+      const show = () => document.getElementById(`message-${jumpTo}`)?.scrollIntoView({ block: "center" });
+      show();
+      // A smooth scroll that still moves adds one more step to the next frame.
+      requestAnimationFrame(() => requestAnimationFrame(show));
       // The list can grow before the scroll event, and it must not go to its end then.
       const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
       if (view) atEnd.current = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
