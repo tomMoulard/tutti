@@ -77,7 +77,7 @@ test("the user adds a tab to the activity, changes it, and removes it", async ({
   await button(page, "Remove the tab").click();
   await expect(button(page, "Old")).toHaveCount(0);
   await button(page, "Activity settings").click();
-  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
 });
 
 const boxOf = async (l: Locator) => {
@@ -222,7 +222,7 @@ for (const [size, width, height, side, space] of [
       expect(field.x - card.x).toBe(side);
       expect(field.width).toBe(card.width - 2 * side);
       expect(card.y + card.height - field.y - field.height).toBeCloseTo(side, 0);
-      const first = await boxOf(thread.getByText("Carol Diaz", { exact: true }).nth(1));
+      const first = await boxOf(thread.getByText("Carol", { exact: true }).first());
       expect(first.y - card.y).toBeGreaterThanOrEqual(20);
       expect(first.y - card.y).toBeLessThanOrEqual(30);
     }).toPass();

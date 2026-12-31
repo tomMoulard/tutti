@@ -54,6 +54,9 @@ async function addWorkflow(hub: Hub, trigger: string, person = "Bob Chen", netwo
   });
 }
 
+// The keys do nothing before the page is there.
+test.beforeEach(({ page }) => expect(chat(page, "Bob Chen")).toBeVisible());
+
 test("the page of the shortcuts has groups, sets of keys, and the conflicts", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 1360, height: 1290 });
   await openSettings(page, "Shortcuts");
@@ -204,7 +207,7 @@ test("the palette has the networks of a person, and what the user can do", async
   await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
   await find(page, "Sam Rivera");
   await sam.getByRole("button", { name: "Archive this chat" }).click();
-  await expect(page.getByText("Archived", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").getByText("Archived", { exact: true })).toBeVisible();
   await find(page, "Sam Rivera");
   await expect(sam.getByRole("button", { name: "Unarchive this chat" })).toBeVisible();
   await sam.getByRole("button", { name: "Call" }).click();

@@ -9,7 +9,8 @@ export default defineConfig({
   // A runner of GitHub has 2 cores.
   // A machine of GitHub has 4 processors for a public repository.
   workers: process.env.CI ? 3 : 4,
-  timeout: 30_000,
+  // A reload costs a slow runner five seconds, because it also saves the coverage.
+  timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {

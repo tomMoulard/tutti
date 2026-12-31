@@ -324,6 +324,7 @@ test.describe("on a phone", () => {
   test("the merge sheet has one column", async ({ page, hub }) => {
     await noSuggestions(hub);
     await noor(hub);
+    await samePerson(page).click();
     await inCard(page, "Preview").click();
     await expect(page.getByText("Replies go to @noorh")).toBeVisible();
     await expect(page.getByRole("log", { name: "The chat after the merge" })).toHaveCount(0);

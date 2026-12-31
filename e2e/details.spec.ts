@@ -373,7 +373,7 @@ test("the list of the settings shows its groups, and the search keeps only the p
 });
 
 test("the rules show all the networks at once, and one at a time on a phone", async ({ page, hub }) => {
-  await page.setViewportSize({ width: 1720, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 900 });
   await openSettings(page, "Rules by network");
   const table = page.getByRole("table", { name: "Values by network" });
   const last = table.getByRole("columnheader").last();
