@@ -184,7 +184,8 @@ test("a workflow puts a draft in the message field", async ({ page, hub }) => {
   await expect(field).toHaveValue("");
 });
 
-test("a draft of a workflow waits while the user writes a different text", async ({ page, hub }) => {
+/** A workflow writes a draft for Bob, and no message field has it yet. */
+async function writeDraft(page: Page, hub: Hub) {
   await useAssistant(hub);
   await newWorkflow(page, "Drafts", "Bob Chen");
   await button(page, "Save a draft").click();
@@ -194,6 +195,10 @@ test("a draft of a workflow waits while the user writes a different text", async
   await button(page, "Details of Drafts").click();
   await card(page, "Drafts").getByRole("button", { name: "Run now" }).click();
   await expect(card(page, "Drafts")).toContainText("Done, wrote 1 draft");
+}
+
+test("a draft of a workflow waits while the user writes a different text", async ({ page, hub }) => {
+  await writeDraft(page, hub);
   // The answer of the hub is slow, so the user is faster.
   let answer = () => {};
   const slow = new Promise<void>((done) => {
@@ -220,6 +225,26 @@ test("a draft of a workflow waits while the user writes a different text", async
   await field.press("Enter");
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
   await expect(field).toHaveValue("");
+});
+
+test("a draft of a workflow waits until the one of the assistant leaves the field", async ({ page, hub }) => {
+  await writeDraft(page, hub);
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_ASK" } },
+  });
+  await hub.call("Receive", { ...bob, body: "Can we meet?" });
+  await expect(button(page, "Assistant")).toContainText("message waits for your approval");
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  const field = page.getByLabel("Message", { exact: true });
+  const one = /^Hello from the fake LLM[^\n]*$/;
+  await expect(field).toHaveValue(one);
+  expect((await hub.call("ListWorkflows")).drafts).toHaveLength(1);
+  await button(page, "Remove the draft").click();
+  await expect(field).toHaveValue(one);
+  expect((await hub.call("ListWorkflows")).drafts ?? []).toEqual([]);
+  expect(await hub.sent()).toEqual([]);
 });
 
 test("steps move between the branches", async ({ page, hub }) => {
