@@ -59,7 +59,7 @@ test("one friend, two networks: the filter moves the send selector", async ({ pa
   await expect(log.getByRole("article").last()).toHaveAccessibleName(/^You, .*, sent$/);
   expect(await hub.sent()).toEqual(["whatsapp:Sent just now"]);
 
-  await button(page, "Show only WhatsApp").click();
+  await button(page, "Show all").click();
   await button(page, "Show only SMS").click();
   await expect(log).toContainText("beer on Friday");
   await expect(log).not.toContainText("Sent just now");
@@ -145,12 +145,12 @@ test("topics filter by rule and by message", async ({ page }) => {
   await button(page, "Topic for WhatsApp: No topic").click();
   await button(page, "Work").click();
   await expect(button(page, "Topic for WhatsApp: Work")).toBeVisible();
-  await button(page, "Back").click();
-  await button(page, "Show only the topic Work").click();
+  await button(page, "Open the topic Work, 1 message").click();
+  await expect(page.getByText("Only Work", { exact: true })).toBeVisible();
   await expect(messages(page)).toContainText("send the contract");
   await expect(messages(page)).not.toContainText("beer on Friday");
   await expectTarget(page, "WhatsApp");
-  await button(page, "Show only the topic Work").click();
+  await button(page, "Show all").click();
   const beer = messages(page).getByRole("article").filter({ hasText: "beer" });
   await beer.hover();
   await beer.getByRole("button", { name: "More actions" }).click();

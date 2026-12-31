@@ -4,6 +4,7 @@ import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
 import {
   ChangeKind,
+  type Delivery,
   DeliveryStatus,
   type Message,
   type Network,
@@ -20,6 +21,29 @@ type Step = "sent" | "received" | "read";
 /** True when no person got the message. */
 export const nobody = (m: Message) =>
   m.deliveries.length > 0 && m.deliveries.every((d) => d.status === DeliveryStatus.FAILED);
+
+/** What did not leave, without what still waits. */
+export const failedOf = (m: Message) =>
+  m.deleted ? [] : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED && !d.waitsSince);
+
+/**
+ * The last message that each person of a team missed, while other people got it.
+ * It is old news when a later message reached the person.
+ */
+export function missedOf(messages: Message[]): { message: Message; delivery: Delivery }[] {
+  const told = new Set<string>();
+  return messages
+    .filter((m) => m.teamId && !m.deleted && !moves(m))
+    .toReversed()
+    .flatMap((message) => {
+      const news = message.deliveries.filter((d) => d.recipient && !told.has(`${d.network}/${d.recipient}`));
+      for (const d of news) told.add(`${d.network}/${d.recipient}`);
+      if (nobody(message)) return [];
+      const failed = failedOf(message);
+      return news.filter((d) => failed.includes(d)).map((delivery) => ({ message, delivery }));
+    })
+    .toReversed();
+}
 
 /** What waits: for its network, for the next try, or for the user after a long wait. */
 export const waitsFor = (m: Message) =>

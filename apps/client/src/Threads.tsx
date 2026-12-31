@@ -18,6 +18,7 @@ import {
   type Network,
   TeamMode,
 } from "./gen/tutti/v1/tutti_pb";
+import { useThreadBeside } from "./InPlace";
 import { Check, Close } from "./icons";
 import {
   Avatar,
@@ -54,6 +55,8 @@ import { Outbox, type Stopped } from "./Waiting";
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
 const firstLine = (m: Message) => (wordsWithoutText(m) ?? m.body).trim().split("\n")[0] ?? "";
+/** A short start, such as "Mr.", is no sentence. */
+const firstSentence = (m: Message) => /^(\S+\s+){2,}?\S*[.!?](?=\s)/.exec(firstLine(m))?.[0] ?? firstLine(m);
 const draftKey = (root: Message) => `thread/${root.id}`;
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
@@ -67,14 +70,14 @@ function people(messages: Message[]): string {
 const chatName = ({ chat, title }: GetThreadResponse) =>
   chat.case === "personId" ? firstName(title) : title;
 
-/** The networks of the person of a thread, once a reply failed and the user needs a different one. */
-function usePersonNetworks({ chat, messages }: GetThreadResponse, networks: Network[]): Network[] {
+/** The networks that can send a failed reply in place of its own. */
+function useOthers({ chat, messages }: GetThreadResponse, networks: Network[]): (m: Message) => Network[] {
   const failed = messages.some((m) => m.deliveries.some((d) => d.status === DeliveryStatus.FAILED));
   const personId = failed && chat.case === "personId" ? chat.value : "";
-  const { data: person } = useLive(`thread-person/${personId}`, [ChangeKind.DIRECTORY], async (hub) =>
-    personId ? (await hub.getPersonChat({ personId, limit: 1 })).person : undefined,
+  const { data } = useLive(`thread-person/${personId}`, [ChangeKind.DIRECTORY], async (hub) =>
+    personId ? hub.getPersonChat({ personId, limit: 1 }) : undefined,
   );
-  return networksOf(networks, person);
+  return (m) => othersFor(networksOf(networks, data?.person), m, data?.defaultNetwork);
 }
 
 /** The messages of a thread. A click on "more" shows the hidden ones. */
@@ -87,7 +90,7 @@ function ThreadMessages(props: {
 }) {
   const { messages } = props.thread;
   const [forward, setForward] = useState<Message[]>();
-  const others = usePersonNetworks(props.thread, props.networks);
+  const others = useOthers(props.thread, props.networks);
   const shared = sharedFirstNames(messages);
   const total = messages[0]?.thread?.replies ?? 0;
   const missing = total - (messages.length - 1);
@@ -112,7 +115,7 @@ function ThreadMessages(props: {
                 fullName={shared.has(firstName(m.senderName))}
                 networks={props.networks}
                 canReact={reacts}
-                others={(m) => othersFor(others, m)}
+                others={others}
                 onForward={(m) => setForward([m])}
                 onUnread={props.onUnread}
                 onUndo={(message) => props.onStop({ message, target: message.teamId || message.network })}
@@ -141,6 +144,13 @@ function ThreadMessages(props: {
   );
 }
 
+/** For example "Jonas and Priya get it with a quote". A phone has less space. */
+function quoteNote(people: string[], phone: boolean): string {
+  if (people.length === 0) return "";
+  if (phone) return `${people.join(", ")}: as a quote`;
+  return `${names(people)} ${people.length === 1 ? "gets" : "get"} it with a quote`;
+}
+
 /** Where a reply in a thread goes, and the message that it answers. */
 function useReply(thread: GetThreadResponse, networks: Network[]) {
   const root = thread.messages[0];
@@ -149,6 +159,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
     teamId ? (await hub.getTeamChat({ teamId, limit: 1 })).teams : undefined,
   );
   const team = teams?.find((x) => x.id === teamId);
+  const phone = useWindowDimensions().width < 600;
   const quotes = (id: string) => !networks.find((n) => n.id === id)?.hasThreads;
   const id = team?.members[0]?.network ?? root?.network ?? "";
   const network = networks.find((n) => n.id === id);
@@ -161,8 +172,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
         id: teamId,
         label: "All networks",
         network: "",
-        detail:
-          quoted.length > 0 ? `${names(quoted)} ${quoted.length === 1 ? "gets" : "get"} it with a quote` : "",
+        detail: quoteNote(quoted, phone),
         people: team.members.length,
         files: true,
         ...wayOf(
@@ -274,7 +284,7 @@ function ThreadComposer(props: {
   );
 }
 
-/** One thread, beside its chat. */
+/** One thread, beside its chat or in its place. */
 export function ThreadPanel(props: {
   messageId: string;
   networks: Network[];
@@ -290,11 +300,14 @@ export function ThreadPanel(props: {
   const facts = root && `${replies(data.messages.length - 1)}. ${people(data.messages)}.`;
   const { run, error: unreadError } = useAction();
   const stopReading = useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
-  useBack(props.onClose);
+  const beside = useThreadBeside();
+  useBack(beside ? props.onClose : undefined);
   const side = useWindowDimensions().width < 600 ? 16 : 28;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  // The newest reply stays in view, until the user scrolls up.
+  // The newest reply stays in view, until the user scrolls up. The message field below grows
+  // before the view moves, so a distance from the end alone does not tell it.
   const atEnd = useRef(true);
+  const top = useRef(0);
   const toEnd = () => {
     if (atEnd.current) scroll.current?.scrollToEnd({ animated: false });
   };
@@ -306,7 +319,8 @@ export function ThreadPanel(props: {
   return (
     <View role="region" aria-label="Thread" style={{ flex: 1, minWidth: 0 }}>
       <Header
-        start={side}
+        start={beside ? side : undefined}
+        onBack={beside ? undefined : props.onClose}
         title={
           !root
             ? "Thread"
@@ -316,10 +330,10 @@ export function ThreadPanel(props: {
           root &&
           (root.thread?.fromQuotes
             ? "Built from the quotes in this chat"
-            : (!root.subject && firstLine(root)) || facts)
+            : (!root.subject && firstSentence(root)) || facts)
         }
       >
-        <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />
+        {beside && <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />}
       </Header>
       <ScrollView
         ref={scroll}
@@ -328,7 +342,10 @@ export function ThreadPanel(props: {
         // and the next reply then takes the user away from the place that they read.
         scrollEventThrottle={1}
         onScroll={({ nativeEvent: e }) => {
-          atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+          const { y } = e.contentOffset;
+          if (e.contentSize.height - y - e.layoutMeasurement.height < 40) atEnd.current = true;
+          else if (y < top.current) atEnd.current = false;
+          top.current = y;
         }}
         onContentSizeChange={toEnd}
         // The message field below comes later, and grows with its text.

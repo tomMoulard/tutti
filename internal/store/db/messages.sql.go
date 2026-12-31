@@ -1663,7 +1663,7 @@ func (q *Queries) ListExternalIDs(ctx context.Context, arg ListExternalIDsParams
 }
 
 const listFailedChats = `-- name: ListFailedChats :many
-SELECT DISTINCT coalesce(m.team_id, i.person_id)::text AS chat_id
+SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network
 FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
@@ -1672,6 +1672,8 @@ WHERE d.owner_id = $1 AND NOT coalesce(c.account_id, '') = ANY ($2::text[])
   AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
     WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at)
+  AND NOT EXISTS (SELECT 1 FROM delivery other WHERE other.message_id = d.message_id AND other.status = 'sent')
+ORDER BY chat_id, m.sent_at DESC, c.network
 `
 
 type ListFailedChatsParams struct {
@@ -1679,20 +1681,26 @@ type ListFailedChatsParams struct {
 	Closed  []string
 }
 
-// A message that failed is old news when a later message of the owner left.
-func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams) ([]string, error) {
+type ListFailedChatsRow struct {
+	ChatID  string
+	Network string
+}
+
+// The network of the newest message that nobody got. A message that failed is old
+// news when a later message of the owner left.
+func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams) ([]ListFailedChatsRow, error) {
 	rows, err := q.db.Query(ctx, listFailedChats, arg.OwnerID, arg.Closed)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListFailedChatsRow{}
 	for rows.Next() {
-		var chat_id string
-		if err := rows.Scan(&chat_id); err != nil {
+		var i ListFailedChatsRow
+		if err := rows.Scan(&i.ChatID, &i.Network); err != nil {
 			return nil, err
 		}
-		items = append(items, chat_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -678,9 +678,9 @@ test("a team has a filter, an analysis, workflows, and a call to order", async (
     await page.getByRole("button", { name: new RegExp(`^Show the members of ${network}`) }).click();
     await expect(page.getByText(new RegExp(`^${network}, `)).first()).toBeVisible();
   }
-  await button(page, "Back").click();
-  const only = page.getByRole("button", { name: /^Show only Telegram/ });
-  await only.click();
+  await page.getByRole("button", { name: /^Show the members of Telegram/ }).click();
+  await page.getByRole("button", { name: /^Show only Telegram/ }).click();
+  await expect(page.getByText(/^Only Telegram/)).toBeVisible();
   await expect(messages(page)).not.toContainText("Who comes on Sunday?");
   await button(page, "Chat options").click();
   await button(page, "Analyze with AI").click();
@@ -1159,11 +1159,10 @@ test("the page of a person merges, splits, and adds a topic", async ({ page }) =
   await expect(button(page, "Topic for Slack: No topic")).toBeVisible();
   await button(page, "Undo the merge of Carol Diaz").click();
   await expect(button(page, "Topic for Slack: No topic")).toHaveCount(0);
-  await button(page, "Back").click();
-  await button(page, "Show only the topic Trains").click();
+  await button(page, "Open the topic Trains, 1 message").click();
   await expect(messages(page)).toContainText("in the train");
   await page.keyboard.press("Alt+0");
-  await expect(button(page, "Show only the topic Trains")).toHaveAttribute("aria-pressed", "false");
+  await expect(button(page, "Show all")).toHaveCount(0);
 });
 
 test("the threads: answer, forward, and read all", async ({ page, hub }) => {

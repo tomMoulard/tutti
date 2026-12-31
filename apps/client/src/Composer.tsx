@@ -519,7 +519,13 @@ export function Composer(props: {
   useEffect(() => {
     if (fixed) setPicked(fixed);
   }, [fixed, picked]);
-  const mail = useMailReply(noNetwork ? undefined : target?.mail, props.sender, receivers, setReceivers);
+  const mail = useMailReply(
+    noNetwork ? undefined : target?.mail,
+    props.sender ?? reply?.senderAddress,
+    receivers,
+    setReceivers,
+  );
+  const networkRule = target && !noNetwork && props.fixes?.(target.network, menu.close);
   const people = useAnchor();
   const [warns, setWarns] = useState<Waiting>();
   // The user writes the subject of a new email. An answer has the one of its question.
@@ -990,7 +996,7 @@ export function Composer(props: {
   // Something beside the chat, or above it, sends the next message.
   const aside = attach || Boolean(extra ?? locates);
   const pad = phone ? 10 : 14;
-  const side = phone ? 12 : props.thread ? 20 : target?.mail || target?.timer ? 16 : 28;
+  const side = phone ? 12 : props.thread || target?.mail || target?.timer ? 16 : 28;
   // The buttons of the row are higher than wide, so that all of them fit on a phone.
   const width = phone ? 44 : 38;
   const lineHeight = Math.round(15 * t.scale * 1.45);
@@ -1450,10 +1456,10 @@ export function Composer(props: {
               }}
             />
           )}
-          {props.fixes && !noNetwork && (
+          {networkRule && (
             <>
               <MenuLine />
-              {props.fixes(target.network, menu.close)}
+              {networkRule}
             </>
           )}
         </Popover>

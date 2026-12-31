@@ -25,6 +25,12 @@ const undo = (page: Page, text: string) => bar(page, text).getByRole("button", {
 const item = (page: Page, name: string) => page.getByRole("menu").getByRole("button", { name, exact: true });
 const option = (page: Page, name: string) =>
   page.getByRole("menu").getByRole("switch", { name, exact: true });
+/** Opens the menu of a message. */
+async function actions(page: Page, text: string) {
+  const bubble = messages(page).getByRole("article").filter({ hasText: text }).first();
+  await bubble.hover();
+  await bubble.getByRole("button", { name: "More actions" }).click();
+}
 const bobWrites = (hub: Hub, body: string) =>
   hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
 
@@ -100,8 +106,11 @@ test("the menu of a thread follows it, and changes where it opens", async ({ pag
   const { externalId } = await inesAsks(hub);
   await hub.call("Receive", { ...ines, body: "It is 4412", replyTo: externalId });
   await row(page, "Inès Carrel").click();
-  const menu = button(page, "Options of this thread");
-  await menu.click();
+  const openMenu = async () => {
+    await actions(page, "What is the door code?");
+    await button(page, "Options of this thread").click();
+  };
+  await openMenu();
   await page.screenshot({ path: info.outputPath("thread.png") });
   await expect(option(page, "Follow this thread")).toBeChecked();
   await option(page, "Follow this thread").click();
@@ -118,12 +127,14 @@ test("the menu of a thread follows it, and changes where it opens", async ({ pag
 
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   const open = page.getByRole("button", { name: /^1 reply/ });
-  await menu.click();
+  await openMenu();
   await item(page, "Open in the place of the chat").click();
   await open.click();
   await expect(thread).toBeVisible();
   await expect(open).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await expect(button(page, "Close the thread")).toHaveCount(0);
+  await button(page, "Back").click();
+  await expect(thread).toHaveCount(0);
   await change(hub, { threadsFull: false });
   await page.reload();
   await row(page, "Inès Carrel").click();
@@ -131,11 +142,11 @@ test("the menu of a thread follows it, and changes where it opens", async ({ pag
   await expect(thread).toBeVisible();
   await expect(open).toBeVisible();
 
-  await menu.click();
+  await openMenu();
   await option(page, "Build threads from quotes").click();
-  await expect(menu).toHaveCount(0);
+  await expect(open).toHaveCount(0);
   await undo(page, "The quotes stay in the chat");
-  await expect(menu).toBeVisible();
+  await expect(open).toBeVisible();
 });
 
 const ines = { network: "whatsapp", fromAddress: "+33600000071", fromName: "Inès Carrel" };
@@ -166,6 +177,8 @@ test("a message that did not leave has the choice for its network", async ({ pag
   await row(page, "Bob Chen").click();
   await page.getByLabel("Message", { exact: true }).fill("Hello");
   await button(page, "Send by SMS").click();
+  await expect(page.getByRole("alert")).toContainText("Not sent.");
+  await actions(page, "Hello");
   await button(page, "If sending by SMS fails").click();
   await page.screenshot({ path: info.outputPath("failed.png") });
   await expect(item(page, "Keep it here and ask me")).toHaveAttribute("aria-pressed", "true");

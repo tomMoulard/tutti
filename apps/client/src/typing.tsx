@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useWriters } from "./api";
+import type { TeamMember } from "./gen/tutti/v1/tutti_pb";
 import { Net, T } from "./kit";
 import { firstName } from "./names";
-import { useHasPhotos } from "./Sender";
-import { sizes, useTheme } from "./theme";
+import { SenderMark } from "./Sender";
+import { useTheme } from "./theme";
 
 /** Three points that move. The styles of theme.ts move them. */
 function Dots(props: { color: string }) {
@@ -25,18 +26,35 @@ function whoTypes(all: string[]): string {
   return `${short.join(" and ")} ${short.length > 1 ? "are" : "is"} typing`;
 }
 
-/** The people who write in this chat now, below its messages. `name` is the person of a direct chat. */
-export function TypingBubble(props: { chats: string[]; name?: string }) {
+/** The people who write in this chat now, below its messages. */
+export function TypingBubble(props: {
+  chats: string[];
+  /** The person of a direct chat. */
+  person?: { id: string; name: string };
+  /** The people of a team. */
+  members?: TeamMember[];
+}) {
   const t = useTheme();
+  const { person, members } = props;
   const writers = useWriters(props.chats);
-  const photos = useHasPhotos(!props.name);
+  const [first] = writers;
+  const personId = person?.id ?? members?.find((m) => m.identityId === first?.identityId)?.personId ?? "";
   return (
     <View aria-live="polite">
-      {writers[0] && (
+      {first && (
         <View style={{ flexDirection: "row", gap: 8, paddingTop: 14 }}>
-          <View style={{ width: photos ? sizes.avatar.message : 25, alignItems: "center", paddingTop: 12 }}>
-            <Net network={writers[0].network} />
-          </View>
+          <SenderMark
+            first
+            networks={[]}
+            message={{
+              network: first.network,
+              fromMe: false,
+              senderName: person?.name ?? first.name,
+              senderPersonId: personId,
+              teamId: person ? "" : "team",
+              deliveries: [],
+            }}
+          />
           <View style={{ alignItems: "flex-start", gap: 5 }}>
             <View
               style={{
@@ -50,7 +68,7 @@ export function TypingBubble(props: { chats: string[]; name?: string }) {
               <Dots color={t.onTheirs} />
             </View>
             <T size={13} muted style={{ paddingHorizontal: 4 }}>
-              {whoTypes(props.name ? [props.name] : writers.map((w) => w.name))}
+              {whoTypes(person ? [person.name] : writers.map((w) => w.name))}
             </T>
           </View>
         </View>

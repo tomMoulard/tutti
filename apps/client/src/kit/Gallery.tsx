@@ -78,6 +78,7 @@ import {
   MomentField,
   NavItem,
   Net,
+  NetFilter,
   NewLine,
   NextMark,
   Notice,
@@ -1500,6 +1501,19 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <Shown name="Rest">
           <NextMark />
         </Shown>
+      ),
+      NetFilter: () => (
+        <>
+          <Shown name="Rest">
+            <NetFilter network="sms" label="SMS" on={false} pale={false} onPress={nothing} />
+          </Shown>
+          <Shown name="Another one is on">
+            <NetFilter network="sms" label="SMS" on={false} pale onPress={nothing} />
+          </Shown>
+          <Focus>
+            <NetFilter network="sms" label="SMS" on pale={false} onPress={nothing} />
+          </Focus>
+        </>
       ),
       AssistantMark: () => (
         <>

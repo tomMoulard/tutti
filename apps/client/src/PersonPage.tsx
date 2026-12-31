@@ -47,10 +47,12 @@ export function PersonPage(
     topics: Topic[];
     /** Shows only the messages of a topic. */
     onTopic: (topicId: string) => void;
+    /** Shows only the messages of a network. */
+    onNetwork: (network: string) => void;
     onMerge: () => void;
   },
 ) {
-  const { data, chat, networks, topics, onTopic, onMerge, ...ways } = props;
+  const { data, chat, networks, topics, onTopic, onNetwork, onMerge, ...ways } = props;
   const { person } = data;
   const { data: contacts } = useLive(`contact/${person?.id}`, [ChangeKind.DIRECTORY], (hub) =>
     hub.listContacts({ personId: person?.id }),
@@ -103,7 +105,12 @@ export function PersonPage(
           </Card>
         </Section>
       )}
-      <Addresses {...about} onMerge={onMerge} onAdd={contacts && (() => setEdits(true))} />
+      <Addresses
+        {...about}
+        onNetwork={onNetwork}
+        onMerge={onMerge}
+        onAdd={contacts && (() => setEdits(true))}
+      />
       <MergedChats personId={person.id} />
     </AboutPage>
   );
@@ -119,11 +126,14 @@ function lineOf(person: Person, chat: Chat | undefined, networks: Network[]): st
   return chat?.lastAt ? `Last message ${lastSaid(chat.lastAt)}` : "No messages yet";
 }
 
-function Addresses(props: OfPerson & { onMerge: () => void; onAdd?: () => void }) {
+function Addresses(
+  props: OfPerson & { onNetwork: (network: string) => void; onMerge: () => void; onAdd?: () => void },
+) {
   const { person, data, onAdd } = props;
   const { run, error, busy } = useAction();
   const network = (id: string) => props.networks.find((n) => n.id === id);
   const label = (id: string) => network(id)?.label ?? id;
+  const many = new Set(person.identities.map((i) => i.network)).size > 1;
   return (
     <Section title="Networks" note={addressNote(person.identities.length)}>
       <ErrorText text={error} />
@@ -134,7 +144,9 @@ function Addresses(props: OfPerson & { onMerge: () => void; onAdd?: () => void }
             left={<Net network={i.network} />}
             title={label(i.network)}
             subtitle={(i.blocked ? "Blocked. " : "") + placeName(i)}
-            right={
+            hint={`Show only ${label(i.network)}, ${placeName(i)}`}
+            onPress={many ? () => props.onNetwork(i.network) : undefined}
+            beside={
               <Row gap={6} end>
                 <BlockButton name={person.name} identity={i} network={network(i.network)} />
                 {i.id === data.defaultIdentityId ? (

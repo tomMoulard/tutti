@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
-import { ScrollView, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import type { Ways } from "./AboutChat";
 import { AnalyzeSheet } from "./Analyze";
 import { useWorkflows } from "./Approval";
@@ -22,9 +22,21 @@ import {
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { messageActions } from "./gestures";
-import { FixedNetwork, useFitsBeside } from "./InPlace";
-import { More, Phone, Tag } from "./icons";
-import { Avatar, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
+import { FixedNetwork, useThreadBeside } from "./InPlace";
+import { More, Phone } from "./icons";
+import {
+  Avatar,
+  Button,
+  ErrorText,
+  Header,
+  IconButton,
+  ListRow,
+  Net,
+  NetFilter,
+  Notice,
+  Row,
+  T,
+} from "./kit";
 import { LiveBar } from "./live";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
@@ -82,20 +94,13 @@ function toggle(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 }
 
-/** The filters scroll to the side, so that the header keeps its height. */
-function Filters(props: { children: ReactNode }) {
-  const t = useTheme();
+/** Tells what the chat shows while a filter hides the other messages. */
+function FilterBar(props: { only: string[]; onClear: () => void }) {
+  if (props.only.length === 0) return null;
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: t.line }}
-      contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 8 }}
-    >
-      <View role="group" aria-label="Show" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        {props.children}
-      </View>
-    </ScrollView>
+    <Notice bar title={`Only ${names(props.only)}`}>
+      <Button kind="light" label="Show all" onPress={props.onClear} />
+    </Notice>
   );
 }
 
@@ -133,7 +138,7 @@ function putOf({ files, target, text, reply }: Focus = {}): Put | undefined {
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
-  const both = useFitsBeside() && !usePrefs().threadsFull;
+  const both = useThreadBeside();
   const marginRight = usePaneWidth();
   // The panel of the files covers the thread beside the chat, or it takes a part of the page.
   if (!props.panel || !both) {
@@ -298,7 +303,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = networksOf(props.networks, data?.person);
-  // The filter buttons stay on the screen while a filter loads.
+  // The networks stay in the header while a filter loads.
   const [known, setKnown] = useState({ networks: mine, person: data?.person, topics: data?.topics ?? [] });
   if (data && data.person !== known.person)
     setKnown({ networks: mine, person: data.person, topics: data.topics });
@@ -319,6 +324,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const addresses = known.person?.identities ?? [];
   const answers = (id: string) => addresses.some((i) => i.network === id && !i.noReply);
   const silent = addresses.length > 0 && addresses.every((i) => i.noReply);
+  const lastNetwork = data?.messages.findLast((m) => !m.fromMe)?.network;
   const outbox = useOutbox(personId);
   const reading = useReadUpTo({ case: "personId", value: personId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
@@ -334,10 +340,20 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: targetOf(props.networks, m) }, text });
   };
+  const filter = (to: { network?: string; topicId?: string }) => {
+    setPage(undefined);
+    setNetworks(to.network ? [to.network] : []);
+    setTopicId(to.topicId ?? "");
+  };
   const clear = () => {
     setNetworks([]);
     setTopicId("");
   };
+  const only = [
+    ...networks.map(label),
+    ...topics.filter((x) => x.id === topicId).map((x) => x.name),
+    ...(topicId === noTopic ? [noTopicName] : []),
+  ];
   const openPage = (to: typeof page) => {
     setSheet(undefined);
     setPage(to);
@@ -445,11 +461,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
-          scope={[
-            ...networks.map(label),
-            ...topics.filter((x) => x.id === topicId).map((x) => x.name),
-            ...(topicId === noTopic ? [noTopicName] : []),
-          ].join(", ")}
+          scope={only.join(", ")}
           ask={(question) =>
             api.analyzeChat({
               target: { case: "personId", value: personId },
@@ -482,11 +494,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           networks={props.networks}
           topics={topics}
           {...waysOut(reply, () => setSheet("more"))}
-          onTopic={(id) => {
-            setPage(undefined);
-            setNetworks([]);
-            setTopicId(id);
-          }}
+          onTopic={(topicId) => filter({ topicId })}
+          onNetwork={(network) => filter({ network })}
           onMerge={() => setSheet("merge")}
         />
         {sheets}
@@ -545,9 +554,18 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         onTitle={() => openPage("about")}
         below={
           <Row gap={4} wrap={false}>
-            {known.networks.map((n) => (
-              <Net key={n.id} network={n.id} />
-            ))}
+            {known.networks.length > 1
+              ? known.networks.map((n) => (
+                  <NetFilter
+                    key={n.id}
+                    network={n.id}
+                    label={n.label}
+                    on={networks.includes(n.id)}
+                    pale={networks.length > 0 && !networks.includes(n.id)}
+                    onPress={() => setNetworks(toggle(networks, n.id))}
+                  />
+                ))
+              : known.networks.map((n) => <Net key={n.id} network={n.id} />)}
             {known.networks.some((n) => n.hasPresence) && (
               <PresenceLine personId={personId} networks={known.networks} />
             )}
@@ -567,40 +585,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       {/* Not the known ones, which are from before the network stopped. */}
       <OfflineBar networks={props.networks.filter((n) => known.networks.some((k) => k.id === n.id))} />
       <LiveBar />
-      {(known.networks.length > 1 || topics.length > 0 || topicId === noTopic) && (
-        <Filters>
-          {known.networks.length > 1 &&
-            known.networks.map((n) => (
-              <Chip
-                key={n.id}
-                label={n.label}
-                hint={`Show only ${n.label}`}
-                network={n.id}
-                selected={networks.includes(n.id)}
-                onPress={() => setNetworks(toggle(networks, n.id))}
-              />
-            ))}
-          {topics.map((x) => (
-            <Chip
-              key={x.id}
-              label={x.name}
-              hint={`Show only the topic ${x.name}`}
-              icon={Tag}
-              selected={topicId === x.id}
-              onPress={() => setTopicId(topicId === x.id ? "" : x.id)}
-            />
-          ))}
-          {topicId === noTopic && (
-            <Chip
-              label={noTopicName}
-              hint={`Show only ${noTopicName}`}
-              icon={Tag}
-              selected
-              onPress={() => setTopicId("")}
-            />
-          )}
-        </Filters>
-      )}
+      <FilterBar only={only} onClear={clear} />
       {data && <Elsewhere name={name} places={data.elsewhere} />}
       <Problem text={error || callError || older.error} />
       <TimerBar {...timers} to={shortName} onOpen={openTimers} />
@@ -617,7 +602,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             older={older}
             outbox={outbox}
             onStop={(undo) => setPut({ undo })}
-            writers={<TypingBubble chats={[personId]} name={name} />}
+            writers={<TypingBubble chats={[personId]} person={{ id: personId, name }} />}
             networks={props.networks}
             topics={topics}
             onChat={props.onChat}
@@ -653,7 +638,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             }}
             onUndo={(message) => setPut({ undo: { message, target: undoneTarget(props.networks, message) } })}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
-            others={(m) => othersFor(mine, m)}
+            others={(m) => othersFor(mine, m, lastNetwork)}
           />
         )}
       </View>
@@ -827,8 +812,10 @@ function TeamView(props: Common & { teamId: string }) {
     const members: Team["members"] = teams.find((x) => x.id === id)?.members ?? [];
     return props.networks.some((n) => can(n) && members.some((m) => m.network === n.id));
   };
+  // The replies of an email are in the chat.
+  const hasThread = (m: Message) => !teams.find((x) => x.id === m.teamId)?.mail && some(m.teamId, threadsOn);
   const reply = (m: Message, text?: string) => {
-    if (some(m.teamId, threadsOn)) {
+    if (hasThread(m)) {
       setThread(m.threadId || m.id);
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: m.teamId }, text });
@@ -856,6 +843,7 @@ function TeamView(props: Common & { teamId: string }) {
     };
   });
   const nets = props.networks.filter((n) => teams.some((x) => x.members.some((m) => m.network === n.id)));
+  const shownPlaces = places.filter((x) => only.includes(x.id)).map((x) => x.label);
   // No message can go to a team that the user left.
   const targets = places.filter((x) => !teams.find((team) => team.id === x.id)?.left);
   const everyone = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))];
@@ -939,10 +927,7 @@ function TeamView(props: Common & { teamId: string }) {
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
-          scope={places
-            .filter((x) => only.includes(x.id))
-            .map((x) => x.label)
-            .join(", ")}
+          scope={shownPlaces.join(", ")}
           ask={(question) =>
             api.analyzeChat({ target: { case: "teamId", value: teamId }, onlyTeamIds: only, question })
           }
@@ -971,6 +956,10 @@ function TeamView(props: Common & { teamId: string }) {
           name={name}
           avatar={avatar(sizes.avatar.page)}
           nameOf={nameOfPlace}
+          onOnly={(id) => {
+            setPage(undefined);
+            setOnly([id]);
+          }}
           onChat={props.onChat}
           {...waysOut(reply, () => setSheet("more"))}
         />
@@ -1030,20 +1019,7 @@ function TeamView(props: Common & { teamId: string }) {
       </Header>
       <OfflineBar networks={nets} />
       <LiveBar />
-      {places.length > 1 && (
-        <Filters>
-          {places.map((x) => (
-            <Chip
-              key={x.id}
-              label={x.label}
-              hint={`Show only ${x.label}`}
-              network={x.network || undefined}
-              selected={only.includes(x.id)}
-              onPress={() => setOnly(toggle(only, x.id))}
-            />
-          ))}
-        </Filters>
-      )}
+      <FilterBar only={shownPlaces} onClear={() => setOnly([])} />
       <Problem text={error || flagError || older.error} />
       <TimerBar {...timers} to={"The group"} onOpen={openTimers} />
       {data && <PinnedBar messages={data.pinned} onOpen={showMessage} />}
@@ -1059,7 +1035,12 @@ function TeamView(props: Common & { teamId: string }) {
             older={older}
             outbox={outbox}
             onStop={(undo) => setPut({ undo })}
-            writers={<TypingBubble chats={[teamId, ...teams.map((x) => x.id)]} />}
+            writers={
+              <TypingBubble
+                chats={[teamId, ...teams.map((x) => x.id)]}
+                members={teams.flatMap((x) => x.members)}
+              />
+            }
             networks={props.networks}
             placeOf={places.length > 1 ? placeOf : undefined}
             mail={mail}
@@ -1071,7 +1052,7 @@ function TeamView(props: Common & { teamId: string }) {
             onUnread={markUnread}
             selection={selection}
             onSelect={select.start}
-            threads={(m) => some(m.teamId, threadsOn)}
+            threads={hasThread}
             canReact={(m) => some(m.teamId, (n) => n.canReact)}
             emojiTo={(m) => {
               const x = teams.find((team) => team.id === m.teamId);

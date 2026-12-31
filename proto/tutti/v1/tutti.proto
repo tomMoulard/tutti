@@ -1076,7 +1076,7 @@ message Chat {
   google.protobuf.Timestamp last_at = 7;
   ChatFlags flags = 8;
   int32 unread = 9;
-  // True when a message of the chat was not sent.
+  // True when nobody got a message of the chat.
   bool failed = 10;
   // Empty when the chat is in no section.
   string section_id = 11;
@@ -1108,6 +1108,8 @@ message Chat {
   google.protobuf.Timestamp last_file_at = 2241;
   // The last message is a GIF without a text.
   bool last_is_gif = 2290;
+  // The network of the newest message that was not sent. Empty when all left.
+  string failed_network = 2420;
 }
 
 message ListChatsRequest {

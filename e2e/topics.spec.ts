@@ -49,7 +49,7 @@ test("the assistant sorts the messages of a person by topic", async ({ page, hub
   await expect(messages(page)).toContainText("free on Monday");
   await expect(messages(page)).toContainText("Here is the plan");
   await expect(messages(page)).not.toContainText("waffles");
-  await expect(button(page, "Show only the topic Flat visit")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Only Flat visit", { exact: true })).toBeVisible();
   await button(page, "Chat options").click();
   await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText("2 networks, 2 topics");
   await button(page, "Person and topics").click();
@@ -58,9 +58,10 @@ test("the assistant sorts the messages of a person by topic", async ({ page, hub
   await other(page).click();
   await expect(messages(page)).toContainText("beer on Friday");
   await expect(messages(page)).not.toContainText("free on Monday");
-  await button(page, "Show only Everything else").click();
+  await expect(page.getByText("Only Everything else", { exact: true })).toBeVisible();
+  await button(page, "Show all").click();
   await expect(messages(page)).toContainText("free on Monday");
-  await expect(button(page, "Show only Everything else")).toHaveCount(0);
+  await expect(button(page, "Show all")).toHaveCount(0);
 
   // The topics are only in this chat.
   await page
@@ -69,7 +70,7 @@ test("the assistant sorts the messages of a person by topic", async ({ page, hub
     .click();
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
   await expect(messages(page)).toContainText("in the train");
-  await expect(button(page, "Show only the topic Flat visit")).toHaveCount(0);
+  await expect(button(page, "Show all")).toHaveCount(0);
 });
 
 test("the user renames a topic, and merges two topics", async ({ page, hub }) => {

@@ -682,6 +682,42 @@ func TestUndoSend(t *testing.T) {
 	}
 }
 
+func TestFailedNetworkOfAChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	sam := mergedFriend(t, e)
+	carol := e.Receive("slack", "U1", "Carol", "hi")
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms", SendError: "offline"}))(t)
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "late"}))(t)
+	e.Eventually("failure", func() bool { return chatOf(t, e, "Sam").Failed })
+	e.Receive("whatsapp", "+33600000001", "Sam R", "are you there?")
+	if c := chatOf(t, e, "Sam"); c.FailedNetwork != "sms" || c.LastNetwork != "whatsapp" {
+		t.Errorf("failed on %q, last message on %q", c.FailedNetwork, c.LastNetwork)
+	}
+
+	members := []*v1.TeamMemberInput{{PersonId: sam, Network: "sms"}, {PersonId: carol, Network: "slack"}}
+	team := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Trip", Members: members, AcceptRelay: true}))(t).Team.Id
+	send := func(text string) {
+		Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: text}))(t)
+		e.Eventually("the end of the deliveries", func() bool {
+			all := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages
+			return !slices.ContainsFunc(all[len(all)-1].Deliveries, func(d *v1.Delivery) bool {
+				return d.Status != v1.DeliveryStatus_DELIVERY_STATUS_SENT && d.Status != v1.DeliveryStatus_DELIVERY_STATUS_FAILED
+			})
+		})
+	}
+	send("only Carol gets this")
+	if c := chatOf(t, e, "Trip"); c.Failed || c.FailedNetwork != "" {
+		t.Errorf("one person of the team missed a message, and the chat failed on %q", c.FailedNetwork)
+	}
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "slack", SendError: "offline"}))(t)
+	send("nobody gets this")
+	if c := chatOf(t, e, "Trip"); !c.Failed || c.FailedNetwork == "" {
+		t.Error("nobody got the message, and the chat does not tell it")
+	}
+}
+
 func TestSendByADifferentNetwork(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

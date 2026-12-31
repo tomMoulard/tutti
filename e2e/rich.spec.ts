@@ -466,9 +466,14 @@ test.describe("a server on the internet", () => {
     await attach(page);
     await button(page, "Send 1 file by WhatsApp").click();
     await expect(messages(page)).toContainText("SMS cannot carry files. It sends a link for 7 days.");
-    await expect(messages(page)).toContainText("The link works for 7 days.");
     await expect(button(page, "Send by SMS instead")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("failed.png") });
+    // The third way is in the menu of the message.
+    const failed = messages(page).getByRole("article").last();
+    await failed.hover();
+    await failed.getByRole("button", { name: "More actions" }).click();
+    await expect(button(page, "Send as a link by WhatsApp")).toContainText("The link works for 7 days.");
+    await button(page, "Close").click();
     expect(await hub.sent()).toEqual([]);
     await button(page, "Send as a link by SMS instead").click();
     await expect.poll(async () => (await hub.sent())[0]).toMatch(/^sms:.*\/shared\//s);

@@ -276,3 +276,20 @@ test("the assistant drafts a reply in a thread from this thread only", async ({ 
   await expect(field(page)).toHaveValue("");
   expect(await hub.sent()).toEqual([]);
 });
+
+test("a thread on a phone has a way back, and opens at its last message", async ({ page, hub }, info) => {
+  const replyTo = await askAndQuote(hub);
+  for (let i = 1; i <= 15; i++)
+    await receive(hub, "whatsapp", { ...ines, body: `Answer ${i}, with some more words.`, replyTo });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openInes(page);
+  await messages(page)
+    .getByRole("button", { name: /^16 replies/ })
+    .click();
+  await expect(thread(page).getByText("Answer 15, with some more words.")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("thread.png") });
+  await expect(button(page, "Close the thread")).toHaveCount(0);
+  await button(page, "Back").click();
+  await expect(thread(page)).toHaveCount(0);
+  await expect(messages(page)).toBeVisible();
+});

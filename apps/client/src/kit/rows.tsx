@@ -103,11 +103,12 @@ export function ListRow(props: {
     paddingHorizontal: inner ? spaces.near : spaces.side,
     paddingVertical: inner ? spaces.tight : spaces.gap,
   } as const;
-  if (!props.onPress) return <View style={style}>{content}</View>;
-  const row = (
+  const row = props.onPress ? (
     <Tap label={props.hint ?? props.title} selected={props.selected} onPress={props.onPress} style={style}>
       {content}
     </Tap>
+  ) : (
+    <View style={style}>{content}</View>
   );
   if (!props.beside) return row;
   return (

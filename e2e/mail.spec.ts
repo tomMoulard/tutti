@@ -287,15 +287,19 @@ test("the options say who gets a reply, and when Tutti asks", async ({ page, hub
   expect(settings).toMatchObject({ mailReply: "MAIL_REPLY_SENDER", warnPeople: 5 });
 });
 
-test("a click on the text that a message answers opens the thread", async ({ page, hub }) => {
+test("the answers of an email are plain messages in its chat", async ({ page, hub }) => {
   const replyTo = await openLease(page, hub);
   await receive(hub, camille, { subject: "Lease", body: "We ask for a deposit.", replyTo, to: [ines] });
   await change(hub, { repliesInChat: true });
-  await page.getByRole("button", { name: /^Open the thread of Inès Carrel/ }).click();
-  const thread = page.getByRole("region", { name: "Thread", exact: true });
-  await expect(thread).toContainText("We ask for a deposit.");
-  // An answer in the thread shows its people too.
-  await expect(thread.getByRole("button", { name: /Change people$/ })).toBeVisible();
+  await expect(messages(page)).toContainText("We ask for a deposit.");
+  await expect(page.getByRole("button", { name: /^Open the thread of/ })).toHaveCount(0);
+  await expect(messages(page).getByRole("button", { name: /^1 reply/ })).toHaveCount(0);
+  // An answer goes to the people of the email, from the field of the chat.
+  const answer = messages(page).getByRole("article").filter({ hasText: "We ask for a deposit." });
+  await answer.hover();
+  await answer.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Thread", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Change people$/ })).toBeVisible();
 });
 
 test("the people of a reply stay with its draft", async ({ page, hub }) => {
@@ -479,12 +483,13 @@ test("a subject without a text is a draft", async ({ page, hub }) => {
 });
 
 test("the thread of an email has its subject as its title", async ({ page, hub }) => {
-  const replyTo = await openLease(page, hub);
-  await receive(hub, camille, { subject: "Lease", body: "We ask for a deposit.", replyTo, to: [ines] });
+  const replyTo = await receive(hub, ines, { subject: "Lease", body: "Do you sign?" });
+  await receive(hub, ines, { subject: "Lease", body: "The date is Friday.", replyTo });
+  await page.getByRole("button", { name: /^Inès Carrel, / }).click();
   await messages(page)
     .getByRole("button", { name: /^1 reply/ })
     .click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
-  await expect(thread.getByRole("heading", { name: "Lease for rue Oberkampf" })).toBeVisible();
-  await expect(thread).toContainText("1 reply. Inès and Camille.");
+  await expect(thread.getByRole("heading", { name: "Lease" })).toBeVisible();
+  await expect(thread).toContainText("1 reply. Inès.");
 });

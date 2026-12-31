@@ -511,7 +511,7 @@ test("a thread tells that a reply did not leave", async ({ page, hub }) => {
   await button(page, "Close the thread").click();
   await expect(messages(page)).toContainText("Last reply at");
   const link = await box(page.getByRole("button", { name: /^\d+ repl(y|ies)$/ }));
-  expect([link.width, link.height]).toEqual([380, 44]);
+  expect([link.width, link.height]).toEqual([300, 44]);
 });
 
 test("a phone number has spaces on each screen, and a message keeps its text", async ({ page, hub }) => {
@@ -615,8 +615,17 @@ test("a message that one person did not get stays solid, and one that nobody got
       .locator("xpath=ancestor::*[contains(@style, 'background-color')][1]");
   await expect(bubble(page, "the van")).toContainText("1 of 2 people");
   await expect(bubble(page, "the van").getByRole("button", { name: /Show when$/ })).toHaveCount(0);
-  await expect(button(page, "Retry for Bob Chen by SMS")).toBeVisible();
+  await expect(button(page, "Retry for Bob Chen by SMS")).toHaveText("Retry for Bob");
   await expect(back("I bring the van.")).toHaveCSS("background-color", "rgb(24, 25, 27)");
+  // The end of the chat tells the reason, and the list keeps the last message.
+  await expect(bubble(page, "the van").getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveText("Bob did not get this. Your phone has no signal.");
+  await expect(page.getByRole("list", { name: "Chats" })).not.toContainText("Not sent.");
+  await hub.call("SetBehavior", { network: "sms" });
+  await button(page, "Retry for Bob Chen by SMS: I bring the van.").click();
+  await expect.poll(hub.sent).toContain("sms:[#climbers] I bring the van.");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await hub.call("SetBehavior", { network: "sms", sendError: "no signal" });
 
   await hub.call("SendMessage", { personId: id("Bob Chen"), network: "sms", body: "I am late." });
   await open(page, "Bob Chen");
@@ -627,7 +636,7 @@ test("a message that one person did not get stays solid, and one that nobody got
   await expect(late.getByText(/\d\d:\d\d/)).toHaveCount(0);
   await expect(late).toHaveAccessibleName(/^You, \d\d:\d\d/);
   const above = await box(back("I am late."));
-  expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(6);
+  expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(5);
   // The lines of a long reason end where the message ends.
   await expect(reason).toHaveCSS("text-align", "right");
   const { settings } = await hub.call("GetSettings");

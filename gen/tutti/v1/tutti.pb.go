@@ -6847,7 +6847,7 @@ type Chat struct {
 	LastAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_at,json=lastAt,proto3" json:"last_at,omitempty"`
 	Flags  *ChatFlags             `protobuf:"bytes,8,opt,name=flags,proto3" json:"flags,omitempty"`
 	Unread int32                  `protobuf:"varint,9,opt,name=unread,proto3" json:"unread,omitempty"`
-	// True when a message of the chat was not sent.
+	// True when nobody got a message of the chat.
 	Failed bool `protobuf:"varint,10,opt,name=failed,proto3" json:"failed,omitempty"`
 	// Empty when the chat is in no section.
 	SectionId string       `protobuf:"bytes,11,opt,name=section_id,json=sectionId,proto3" json:"section_id,omitempty"`
@@ -6878,7 +6878,9 @@ type Chat struct {
 	// The time of the last message with a file. Only in a list with files.
 	LastFileAt *timestamppb.Timestamp `protobuf:"bytes,2241,opt,name=last_file_at,json=lastFileAt,proto3" json:"last_file_at,omitempty"`
 	// The last message is a GIF without a text.
-	LastIsGif     bool `protobuf:"varint,2290,opt,name=last_is_gif,json=lastIsGif,proto3" json:"last_is_gif,omitempty"`
+	LastIsGif bool `protobuf:"varint,2290,opt,name=last_is_gif,json=lastIsGif,proto3" json:"last_is_gif,omitempty"`
+	// The network of the newest message that was not sent. Empty when all left.
+	FailedNetwork string `protobuf:"bytes,2420,opt,name=failed_network,json=failedNetwork,proto3" json:"failed_network,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7090,6 +7092,13 @@ func (x *Chat) GetLastIsGif() bool {
 		return x.LastIsGif
 	}
 	return false
+}
+
+func (x *Chat) GetFailedNetwork() string {
+	if x != nil {
+		return x.FailedNetwork
+	}
+	return ""
 }
 
 type isChat_Target interface {
@@ -33361,7 +33370,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x13RetryAccountRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"\x16\n" +
-	"\x14RetryAccountResponse\"\xb9\x06\n" +
+	"\x14RetryAccountResponse\"\xe1\x06\n" +
 	"\x04Chat\x12\x1d\n" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12\x14\n" +
@@ -33394,7 +33403,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\bspace_id\x18\xe4\x0f \x01(\tR\aspaceId\x12=\n" +
 	"\flast_file_at\x18\xc1\x11 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastFileAt\x12\x1f\n" +
-	"\vlast_is_gif\x18\xf2\x11 \x01(\bR\tlastIsGifB\b\n" +
+	"\vlast_is_gif\x18\xf2\x11 \x01(\bR\tlastIsGif\x12&\n" +
+	"\x0efailed_network\x18\xf4\x12 \x01(\tR\rfailedNetworkB\b\n" +
 	"\x06target\"e\n" +
 	"\x10ListChatsRequest\x12\x1e\n" +
 	"\n" +

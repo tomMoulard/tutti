@@ -980,7 +980,8 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
   const preview = hidePreviews ? "" : c.subject || lastOf(c);
   // A message to many people has no network of its own.
-  const network = c.subject ? "email" : c.lastNetwork;
+  const lastNetwork = c.subject ? "email" : c.lastNetwork;
+  const network = c.failed ? c.failedNetwork : lastNetwork;
   const nameOf = (action: ChatAction) => {
     const look = chatActions[action];
     const flag = flagOf[action];
@@ -1084,7 +1085,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
                   <LastOrTyping withNetwork chat={typingIn}>
-                    {(preview !== "" ? [network] : c.networks).map((n) => (
+                    {(c.failed || preview !== "" ? [network] : c.networks).map((n) => (
                       <Net key={n} network={n} />
                     ))}
                     <T

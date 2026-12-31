@@ -41,11 +41,13 @@ export function TeamPage(
     avatar: ReactNode;
     /** The name of one team of the chat. */
     nameOf: (team: Team) => string;
+    /** Shows only the messages of one team of the chat. */
+    onOnly: (teamId: string) => void;
     /** Opens the chat of a member. */
     onChat?: (target: Chat["target"]) => void;
   },
 ) {
-  const { teams, chat, networks, name, avatar, nameOf, onChat, ...ways } = props;
+  const { teams, chat, networks, name, avatar, nameOf, onOnly, onChat, ...ways } = props;
   const [id, setId] = useState("");
   const [first] = teams;
   const team = teams.find((x) => x.id === id) ?? first;
@@ -72,6 +74,12 @@ export function TeamPage(
               onPress={() => setId(x.id)}
             />
           ))}
+          <Button
+            kind="quiet"
+            label="Show only its messages"
+            hint={`Show only ${nameOf(team)}`}
+            onPress={() => onOnly(team.id)}
+          />
         </Row>
       )}
       <Members key={team.id} team={team} networks={networks} onChat={onChat} />

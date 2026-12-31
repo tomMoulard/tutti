@@ -3,11 +3,11 @@ import { useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, useAction } from "./api";
 import { type Chat, type Message, type NetworkRules, ReplyBy } from "./gen/tutti/v1/tutti_pb";
-import { More, Next } from "./icons";
+import { type Icon, Next, Refresh, Thread } from "./icons";
 import {
   type Anchor,
   ErrorText,
-  IconButton,
+  ListRow,
   MenuLine,
   MenuRow,
   MenuSwitch,
@@ -60,15 +60,38 @@ export function NewMessages(props: { count: number; day?: string; below?: number
   );
 }
 
-/** What the user can do with a thread, below the first message of it. */
-export function ThreadMenu(props: Menu & { message: Message }) {
-  const { message: m, run, onClose } = props;
+/** True when a thread opens beside its chat, and not in its place. */
+export const useThreadBeside = () => {
+  const { threadsFull } = usePrefs();
+  return useFitsBeside() && !threadsFull;
+};
+
+/** A row in the menu of a message, with options that open beside it. */
+function MenuOpener(props: { icon: Icon; title: string; menu: ReturnType<typeof useAnchor> }) {
+  const { menu, ...row } = props;
+  return (
+    <View ref={menu.ref}>
+      <ListRow opens {...row} onPress={menu.open} />
+    </View>
+  );
+}
+
+/** What the user can do with a thread, in the menu of its first message. */
+export function ThreadOptions(props: {
+  message: Message;
+  /** The thread has its own place, and is not only a part of the chat. */
+  opens: boolean;
+  run: Run;
+  onDone: () => void;
+}) {
+  const { message: m, run, onDone } = props;
+  const menu = useAnchor();
   const { threadsFull, quotesInChat } = usePrefs();
-  const fits = useFitsBeside();
+  const choosesPlace = useFitsBeside() && props.opens;
   const followed = m.thread?.followed ?? false;
   const follow = (on: boolean) => api.followThread({ messageId: m.id, follow: on });
   const choose = (change: () => Promise<unknown>) => {
-    onClose();
+    onDone();
     void run(change);
   };
   const place = (label: string, full: boolean) => (
@@ -81,44 +104,52 @@ export function ThreadMenu(props: Menu & { message: Message }) {
     />
   );
   return (
-    <Popover anchor={props.anchor} label="Options of this thread" width={300} onClose={onClose}>
-      <MenuSwitch
-        label="Follow this thread"
-        detail="New replies show in Threads"
-        on={followed}
-        onChange={(on) =>
-          choose(async () => {
-            await follow(on);
-            const text = on ? "You follow this thread" : "You no longer follow this thread";
-            offerUndo({ text, always: true, run: () => follow(followed) });
-          })
-        }
-      />
-      {fits && (
-        <>
-          <MenuLine />
-          {place("Open beside the chat", false)}
-          {place("Open in the place of the chat", true)}
-        </>
-      )}
-      {m.thread?.fromQuotes && (
-        <>
-          <MenuLine />
+    <>
+      <MenuOpener icon={Thread} title="Options of this thread" menu={menu} />
+      {menu.anchor && (
+        <Popover anchor={menu.anchor} label="Options of this thread" width={300} onClose={menu.close}>
           <MenuSwitch
-            label="Build threads from quotes"
-            detail="WhatsApp, SMS, Telegram and others"
-            on={!quotesInChat}
+            label="Follow this thread"
+            detail="New replies show in Threads"
+            on={followed}
             onChange={(on) =>
-              choose(() =>
-                changeHere(on ? "Tutti builds threads from quotes" : "The quotes stay in the chat", () => ({
-                  quotesInChat: !on,
-                })),
-              )
+              choose(async () => {
+                await follow(on);
+                const text = on ? "You follow this thread" : "You no longer follow this thread";
+                offerUndo({ text, always: true, run: () => follow(followed) });
+              })
             }
           />
-        </>
+          {choosesPlace && (
+            <>
+              <MenuLine />
+              {place("Open beside the chat", false)}
+              {place("Open in the place of the chat", true)}
+            </>
+          )}
+          {m.thread?.fromQuotes && (
+            <>
+              <MenuLine />
+              <MenuSwitch
+                label="Build threads from quotes"
+                detail="WhatsApp, SMS, Telegram and others"
+                on={!quotesInChat}
+                onChange={(on) =>
+                  choose(() =>
+                    changeHere(
+                      on ? "Tutti builds threads from quotes" : "The quotes stay in the chat",
+                      () => ({
+                        quotesInChat: !on,
+                      }),
+                    ),
+                  )
+                }
+              />
+            </>
+          )}
+        </Popover>
       )}
-    </Popover>
+    </>
   );
 }
 
@@ -201,9 +232,9 @@ export function TranslationMenu(
   );
 }
 
-/** The button beside "Retry", with what Tutti does after a failure on this network. */
-export function FailMenu(props: { network: string; label: string; run: Run }) {
-  const { network, label, run } = props;
+/** What Tutti does after a failure on this network, in the menu of a failed message. */
+export function FailOptions(props: { network: string; label: string; run: Run; onDone: () => void }) {
+  const { network, label, run, onDone } = props;
   const s = useContext(PrefsContext);
   const menu = useAnchor();
   const tries = s.networkRules[network]?.sendTries ?? s.sendTries;
@@ -211,9 +242,7 @@ export function FailMenu(props: { network: string; label: string; run: Run }) {
     changeHere(`The choice for ${label} is changed`, (now) => withRule(now, network, rule));
   return (
     <>
-      <View ref={menu.ref}>
-        <IconButton icon={More} label={`If sending by ${label} fails`} onPress={menu.open} />
-      </View>
+      <MenuOpener icon={Refresh} title={`If sending by ${label} fails`} menu={menu} />
       {menu.anchor && (
         <Popover anchor={menu.anchor} label={`If sending by ${label} fails`} width={300} onClose={menu.close}>
           <MenuTitle text={`If sending by ${label} fails`} />
@@ -223,7 +252,7 @@ export function FailMenu(props: { network: string; label: string; run: Run }) {
               label={o.label}
               selected={o.value === tries}
               onPress={() => {
-                menu.close();
+                onDone();
                 void run(() => change({ sendTries: o.value }));
               }}
             />

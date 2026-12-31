@@ -637,8 +637,9 @@ WHERE m.owner_id = @owner_id AND m.unread AND NOT coalesce(c.account_id, '') = A
 GROUP BY 1;
 
 -- name: ListFailedChats :many
--- A message that failed is old news when a later message of the owner left.
-SELECT DISTINCT coalesce(m.team_id, i.person_id)::text AS chat_id
+-- The network of the newest message that nobody got. A message that failed is old
+-- news when a later message of the owner left.
+SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network
 FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
@@ -646,7 +647,9 @@ LEFT JOIN identity i ON i.id = c.identity_id
 WHERE d.owner_id = @owner_id AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
   AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
-    WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at);
+    WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at)
+  AND NOT EXISTS (SELECT 1 FROM delivery other WHERE other.message_id = d.message_id AND other.status = 'sent')
+ORDER BY chat_id, m.sent_at DESC, c.network;
 
 -- name: GetThreadFollow :one
 -- What the user selected for the thread, and if the user wrote in it.

@@ -559,3 +559,22 @@ test("the page Gestures lists what the viewer does", async ({ page }, info) => {
   await expect(row).toContainText("10 seconds back or on");
   await page.screenshot({ path: info.outputPath("gestures.png") });
 });
+
+test("the person who writes has a photo, with the network on it", async ({ page, hub }, info) => {
+  const bob = { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen" };
+  await hub.call("SetProfilePhoto", {
+    network: "sms",
+    address: bob.fromAddress,
+    data: await disc(page, "red", "blue"),
+  });
+  await open(page, "Bob Chen");
+  await expect(messages(page).locator("img").first()).toBeVisible();
+  await hub.call("TypeReceived", bob);
+  const writes = page.getByText("Bob is typing", { exact: true });
+  await expect(writes).toBeVisible();
+  const mark = writes.locator("xpath=ancestor::*[.//img][1]");
+  await expect(mark.locator('[data-network="sms"]')).toBeVisible();
+  const photo = await mark.locator("img").first().boundingBox();
+  expect([photo?.width, photo?.height]).toEqual([36, 36]);
+  await page.screenshot({ path: info.outputPath("writes.png") });
+});

@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import * as I from "../icons";
 import { useTheme } from "../theme";
+import { Touch } from "./press";
 
 const signs: Record<string, I.Icon> = {
   whatsapp: I.WhatsApp,
@@ -64,6 +65,35 @@ function Tile(props: { icon?: I.Icon; network?: string; next?: boolean; full?: b
  */
 export function Net(props: { network: string; next?: boolean; size?: number }) {
   return <Tile {...props} icon={signs[props.network] ?? I.Group} />;
+}
+
+/** The sign of a network that shows only its messages after a press. */
+export function NetFilter(props: {
+  network: string;
+  label: string;
+  on: boolean;
+  /** Other networks are on, so this one is pale. */
+  pale: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Touch
+      role="button"
+      aria-label={`Show only ${props.label}`}
+      aria-pressed={props.on}
+      onPress={props.onPress}
+      // The finger gets a larger target, and the line keeps its height.
+      style={({ hovered }) => ({
+        paddingHorizontal: 2,
+        paddingBottom: 12,
+        marginHorizontal: -2,
+        marginBottom: -12,
+        opacity: props.pale && !hovered ? 0.35 : 1,
+      })}
+    >
+      <Net network={props.network} />
+    </Touch>
+  );
 }
 
 /** The sign of the assistant, in the place of the one of a network. */

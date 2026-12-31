@@ -15,12 +15,22 @@ import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } fro
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
-import { cardNotes } from "./cards";
 import { CodeButton, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { DeleteSheet, goneText, Refused, refusals, StillThere, someHaveIt } from "./Deletion";
-import { moves, nobody, progress, StatusLine, stepOf, type Thing, waitsFor, waitWords } from "./delivery";
+import {
+  failedOf,
+  moves,
+  nobody,
+  progress,
+  StatusLine,
+  stepOf,
+  type Thing,
+  waitsFor,
+  waitWords,
+} from "./delivery";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
+import { Failed, Missed, MoreWays } from "./Failed";
 import { Attachments, aboutMessage, useShowsWords } from "./files";
 import {
   type Chat,
@@ -36,7 +46,7 @@ import {
   TopicSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { messageEvent } from "./gestures";
-import { FailMenu, NewMessages, ThreadMenu } from "./InPlace";
+import { NewMessages, ThreadOptions } from "./InPlace";
 import {
   Back,
   Check,
@@ -68,11 +78,9 @@ import {
   EmojiButton,
   ErrorText,
   Field,
-  fullSentence,
   IconButton,
   ListRow,
   MessageBox,
-  Net,
   QuoteBox,
   Reaction,
   Row,
@@ -82,13 +90,11 @@ import {
   T,
   Tap,
   Toolbar,
-  useAnchor,
   useBubble,
   useBubbleColors,
 } from "./kit";
 import { LinkCard } from "./LinkCard";
 import { useUser } from "./Login";
-import { giveMyPosition } from "./live";
 import { Backdrop, Written } from "./look";
 import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
@@ -116,7 +122,6 @@ import { Suggestions } from "./Suggestions";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
-import { fileNotes, sendsLink } from "./targets";
 import { useTheme } from "./theme";
 import { day, dayKey, dayTime, onDate, time, timeInside, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
@@ -282,25 +287,6 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     (b.sentAt?.seconds ?? 0n) - (a.sentAt?.seconds ?? 0n) < BigInt(minutes) * 60n
   );
 }
-
-/** The network of a failed message, when its files can leave as links there. */
-const linkInstead = (m: Message, networks: Network[], id: string) =>
-  m.teamId || m.attachments.length === 0
-    ? undefined
-    : networks.find((n) => n.id === id && n.canSendFiles && n.fileLinkDays > 0);
-
-/** What the buttons of a failed message change in it. */
-const resendNotes = (m: Message, others: Network[], link?: Network) =>
-  [
-    link && `The link works for ${link.fileLinkDays} days.`,
-    m.attachments.length > 0 && fileNotes(others),
-    m.card && cardNotes(others, [m.card], { author: m.forwardedFrom !== "" }),
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-/** A second try does not help a file that is too large for the network. */
-const isTooLarge = (problem: string) => /too (large|big)|\d MB\b/i.test(problem);
 
 /** About the height of a message that is not drawn yet. */
 function heightOf(m: Message): number {
@@ -593,6 +579,7 @@ export function MessageList(
             <Outbox list={props.outbox} onStop={props.onStop} />
           </View>
         </Album>
+        <Missed messages={messages} networks={props.networks} />
         {props.writers}
         {messages.length + held.length + props.outbox.length === 0 && (
           <T muted style={{ textAlign: "center", padding: 16 }}>
@@ -655,7 +642,7 @@ function Selectable(props: { message: Message; first: boolean; selection: Select
 
 /** Your first email of a discussion with one person, from Tutti. */
 const startsMail = (m: Message) =>
-  m.fromMe && m.network === "email" && !m.teamId && !m.threadId && m.deliveries.length > 0;
+  m.fromMe && m.network === "email" && !m.teamId && !m.threadId && !m.onlyPersonId && m.deliveries.length > 0;
 
 /** The subject that the user wrote for a new email. Without one, it is the start of the text. */
 const subjectOfNew = (m: Message) =>
@@ -855,9 +842,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const waiting = m.deleted ? [] : waitsFor(m);
   // It waited too long, or the user wrote after it, so it asks. Each other failure tells its reason.
   const late = waiting.filter((d) => d.status === DeliveryStatus.FAILED);
-  const failed = m.deleted
-    ? []
-    : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED && !late.includes(d));
+  const failed = failedOf(m);
   const stop = () =>
     void run(() => api.dropWaiting({ messageId: m.id })).then(
       // The people who have it already keep it, so its text does not come back.
@@ -1002,6 +987,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const reply = props.threads?.(m)
     ? { label: "Reply in a thread", icon: Thread }
     : { label: "Reply", icon: Reply };
+  // The replies of an email with many people are in the chat already.
+  const thread =
+    m.thread && !(m.thread.fromQuotes && quotesInChat) && !props.inThread && props.onThread !== undefined;
   const kind = kindOf(m);
   const colors = useBubbleColors(kind);
   // An outline still tells that a message did not leave.
@@ -1009,11 +997,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const { color, back } = bare ? { color: t.ink, back: t.surface } : colors;
   const map = !m.deleted && Boolean(m.place || m.live);
   const card = !m.deleted && m.card !== undefined;
-  const resend = (deliveryId: string, network: string, asLink = false) =>
-    void run(async () => {
-      const { messageId } = await api.resendDelivery({ deliveryId, network, asLink });
-      if (m.live) giveMyPosition(messageId);
-    });
+  const ways = { message: m, networks: props.networks, others: props.others?.(m) ?? [], run };
   const title = named && (
     <T size={lines ? undefined : 13} bold style={{ paddingHorizontal: oneLine ? 0 : lines ? 3 : 4 }}>
       {mine
@@ -1130,7 +1114,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   act(onMessage.hold);
                 }}
               >
-                {m.replyTo && !m.deleted && !props.inThread && (
+                {m.replyTo && !m.deleted && !props.inThread && !props.mail && (
                   <QuoteBox
                     name={m.replyTo.deleted ? "" : senderOf(m.replyTo)}
                     body={
@@ -1240,9 +1224,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               ))}
             </View>
           )}
-          {m.thread && !(m.thread.fromQuotes && quotesInChat) && !props.inThread && props.onThread && (
-            <ThreadLink message={m} run={run} onPress={() => props.onThread?.(m.id)} />
-          )}
+          {thread && !props.mail && <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />}
           {(translation ||
             automatic.offer ||
             (!noLine &&
@@ -1346,62 +1328,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             />
           )}
           {refused && <Refused message={m} right={right} />}
-          {failed.map((d) => {
-            const by = networkLabel(props.networks, d.network);
-            const to = m.teamId && d.recipient;
-            const link = linkInstead(m, props.networks, d.network);
-            const linkFirst = link && isTooLarge(d.error);
-            const others = props.others?.(m) ?? [];
-            const notes = resendNotes(m, others, link);
-            return (
-              <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
-                <View role="alert">
-                  <Row wrap={false}>
-                    <Net network={d.network} />
-                    <T size={13} danger style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
-                      {to ? `${to} did not get this.` : "Not sent."} {fullSentence(d.error)}
-                    </T>
-                  </Row>
-                </View>
-                <Row end={right}>
-                  <Button
-                    // Soft when the other people got the message.
-                    kind={nobody(m) && !linkFirst ? "solid" : "soft"}
-                    label="Retry"
-                    hint={to ? `Retry for ${to} by ${by}` : `Retry by ${by}`}
-                    onPress={() => void run(() => api.retryDelivery({ deliveryId: d.id }))}
-                  />
-                  {link && (
-                    <Button
-                      kind={linkFirst ? "solid" : "soft"}
-                      network={d.network}
-                      label="Send as a link"
-                      hint={`Send as a link by ${by}`}
-                      onPress={() => resend(d.id, d.network, true)}
-                    />
-                  )}
-                  {others.map((n) => {
-                    const what = m.attachments.length > 0 && sendsLink(n) ? "Send as a link" : "Send";
-                    return (
-                      <Button
-                        key={n.id}
-                        network={n.id}
-                        label={what}
-                        hint={`${what} by ${n.label} instead`}
-                        onPress={() => resend(d.id, n.id)}
-                      />
-                    );
-                  })}
-                  <FailMenu network={d.network} label={by} run={run} />
-                </Row>
-                {notes !== "" && (
-                  <T size={13} muted style={{ textAlign: right ? "right" : "left" }}>
-                    {notes}
-                  </T>
-                )}
-              </View>
-            );
-          })}
+          {failed.map((d) => (
+            <Failed
+              key={d.id}
+              {...ways}
+              delivery={d}
+              right={right}
+              toldBelow={!nobody(m) && !props.inThread}
+            />
+          ))}
           <ErrorText text={error} />
         </View>
         {sheet && (
@@ -1437,11 +1372,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 </View>
               </View>
             )}
+            {failed.length > 0 && <MoreWays {...ways} failed={failed} onDone={() => setSheet(false)} />}
             <Card>
               {onReply && (
                 <ListRow icon={reply.icon} title={reply.label} onPress={() => act(MessageAction.QUOTE)} />
               )}
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
+              {thread && (
+                <ThreadOptions message={m} opens={!props.mail} run={run} onDone={() => setSheet(false)} />
+              )}
               <ListRow
                 icon={Clock}
                 title={m.remindAt ? "Change the reminder" : "Remind me"}
@@ -1514,25 +1453,21 @@ const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 export const threadFailed = "Not sent. Open to retry.";
 
 /** Opens the thread below its first message. */
-function ThreadLink(props: {
-  message: Message;
-  run: ReturnType<typeof useAction>["run"];
-  onPress: () => void;
-}) {
+function ThreadLink(props: { message: Message; onPress: () => void }) {
   const t = useTheme();
-  const menu = useAnchor();
   const phone = useWindowDimensions().width < 600;
   const s = props.message.thread;
   if (!s) return null;
-  const card = (
+  const short = phone && s.names.length > 1;
+  return (
     <Tap
       kind="card"
       corner="control"
       label={`${replies(s.replies)}${s.unread ? `, ${s.unread} new` : ""}${s.failed ? ", not sent" : ""}`}
       onPress={props.onPress}
       style={{
-        width: 380,
-        flexShrink: 1,
+        width: props.message.teamId ? 380 : 300,
+        maxWidth: "100%",
         minHeight: 44,
         flexDirection: "row",
         alignItems: "center",
@@ -1550,22 +1485,11 @@ function ThreadLink(props: {
         {replies(s.replies)}
       </T>
       <T size={14} muted={!s.failed} danger={s.failed} lines={1} style={{ flex: 1, minWidth: 0 }}>
-        {s.failed ? threadFailed : `Last ${phone ? "" : "reply at "}${time(s.lastAt)}`}
+        {s.failed ? threadFailed : `Last ${short ? "" : "reply at "}${time(s.lastAt)}`}
       </T>
       <Badge value={s.unread} />
       <Next size={16} color={t.ink} />
     </Tap>
-  );
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", maxWidth: "100%" }}>
-      {card}
-      <View ref={menu.ref}>
-        <IconButton icon={More} label="Options of this thread" onPress={menu.open} />
-      </View>
-      {menu.anchor && (
-        <ThreadMenu message={props.message} anchor={menu.anchor} run={props.run} onClose={menu.close} />
-      )}
-    </View>
   );
 }
 

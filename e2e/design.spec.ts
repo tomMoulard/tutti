@@ -278,6 +278,57 @@ test("undo stops a message, and its text comes back", async ({ page, hub }) => {
   expect(await hub.sent()).toEqual([]);
 });
 
+test("a failed message has two buttons, and its menu has the other networks", async ({ page, hub }, info) => {
+  await openMerged(page, "Sam Rivera");
+  await hub.call("Receive", { network: "telegram", fromAddress: "@samr", fromName: "Sam R", body: "Me too" });
+  const people = async () => (await hub.call("ListChats")).chats as Json[];
+  await expect.poll(async () => (await people()).some((c) => c.title === "Sam R")).toBe(true);
+  const id = async (title: string) => (await people()).find((c) => c.title === title)?.personId;
+  await hub.call("MergePersons", { keepPersonId: await id("Sam Rivera"), mergePersonId: await id("Sam R") });
+  await hub.call("SetBehavior", { network: "sms", sendError: "phone offline" });
+  await sendWith(page, "SMS");
+  await page.getByLabel(field, { exact: true }).fill("on my way");
+  await button(page, "Send by SMS").click();
+  const failed = messages(page).getByRole("article").filter({ hasText: "on my way" });
+  await expect(failed.getByRole("alert")).toBeVisible();
+  // The network of the last message of Sam comes first.
+  await expect(button(page, "Retry by SMS")).toHaveText("Retry");
+  await expect(button(page, "Send by Telegram instead")).toHaveText("Send");
+  await expect(button(page, "Send by WhatsApp instead")).toHaveCount(0);
+  // The list shows the network that failed, also after a message on a different one.
+  await expect(page.getByRole("list", { name: chats })).toContainText("Not sent. Open to retry.");
+  await expect(
+    page.getByRole("list", { name: chats }).getByRole("button", { name: row("Sam Rivera") }),
+  ).toHaveAccessibleName(/SMS/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tops = await Promise.all(
+    ["Retry by SMS", "Send by Telegram instead"].map(async (n) => (await button(page, n).boundingBox())?.y),
+  );
+  expect(tops[0]).toBe(tops[1]);
+  await page.screenshot({ path: info.outputPath("failed.png") });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await failed.hover();
+  await failed.getByRole("button", { name: "More actions" }).click();
+  await button(page, "Send by WhatsApp instead").click();
+  await expect.poll(hub.sent).toEqual(["whatsapp:on my way"]);
+});
+
+test("the page of a person starts the filter of a network", async ({ page }) => {
+  await openMerged(page, "Sam Rivera");
+  await expect(button(page, "Show all")).toHaveCount(0);
+  await page.getByRole("link", { name: "Sam Rivera" }).click();
+  await page.getByRole("button", { name: /^Show only SMS,/ }).click();
+  await expect(messages(page)).toContainText("beer on Friday");
+  await expect(messages(page)).not.toContainText("send the contract");
+  await expect(page.getByText("Only SMS", { exact: true })).toBeVisible();
+  // The icons of the header add a network, and do not open the page of the person.
+  await button(page, "Show only WhatsApp").press("Enter");
+  await expect(page.getByText("Only SMS and WhatsApp", { exact: true })).toBeVisible();
+  await expect(messages(page)).toContainText("send the contract");
+  await button(page, "Show all").click();
+  await expect(button(page, "Show only SMS")).toHaveAttribute("aria-pressed", "false");
+});
+
 test("a failed message can leave by a different network, after a click", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
   await hub.call("SetBehavior", { network: "whatsapp", sendError: "phone offline" });
@@ -678,7 +729,7 @@ test("the new pages fit a phone", async ({ page, hub }) => {
     .click();
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toBeVisible();
   await fits();
-  await button(page, "Close the thread").click();
+  await button(page, "Back").click();
   await button(page, "Back").click();
   for (const name of ["Notifications", "Rules by network", "Assistant"]) {
     await button(page, "Settings").click();

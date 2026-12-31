@@ -98,9 +98,11 @@ export const fileNotes = (networks: Network[]) =>
     )
     .join(" ");
 
-/** The ones of these networks that can send a failed message in place of its own. */
-export const othersFor = (networks: Network[], m: Message) =>
-  networks.filter((n) => n.id !== m.network && (takesFiles(n) || !m.attachments.length));
+/** The ones of these networks that can send a failed message in place of its own. The usual one is the first. */
+export const othersFor = (networks: Network[], m: Message, usual = "") =>
+  networks
+    .filter((n) => n.id !== m.network && (takesFiles(n) || !m.attachments.length))
+    .sort((a, b) => Number(b.id === usual) - Number(a.id === usual));
 
 /**
  * The networks that the composer shows. A hidden one stays when it is in keep,

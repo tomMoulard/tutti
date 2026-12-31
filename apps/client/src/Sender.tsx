@@ -9,7 +9,7 @@ import { usePrefs } from "./prefs";
 import { sizes } from "./theme";
 
 /** The networks of a message. A relay has one or more. */
-export const placesOf = (m: Message) =>
+export const placesOf = (m: Pick<Message, "network" | "deliveries">) =>
   m.network ? [m.network] : [...new Set(m.deliveries.map((d) => d.network))].sort();
 
 /** The name of a network, or its ID while the networks load. */
@@ -17,7 +17,7 @@ export const networkLabel = (networks: Network[], id: string) =>
   networks.find((n) => n.id === id)?.label ?? id;
 
 /** The networks of a message, one beside the other. */
-export function Mark(props: { message: Message; networks: Network[] }) {
+export function Mark(props: { message: Pick<Message, "network" | "deliveries">; networks: Network[] }) {
   const places = placesOf(props.message);
   const many = places.length > 1;
   return (
@@ -34,7 +34,8 @@ export function Mark(props: { message: Message; networks: Network[] }) {
 }
 
 /** The width of the networks of a message. */
-export const markWidth = (m: Message) => 24 * Math.max(placesOf(m).length, 1) - 3;
+export const markWidth = (m: Pick<Message, "network" | "deliveries">) =>
+  24 * Math.max(placesOf(m).length, 1) - 3;
 
 /** True when the messages of a chat have the photo of the person who wrote. */
 export function useHasPhotos(team: boolean) {
@@ -42,12 +43,18 @@ export function useHasPhotos(team: boolean) {
   return photosInChats !== PhotosInChats.OFF && (team || photosInChats !== PhotosInChats.TEAMS);
 }
 
+/** What tells who wrote a message. */
+type Written = Pick<
+  Message,
+  "network" | "fromMe" | "senderName" | "senderPersonId" | "teamId" | "deliveries"
+>;
+
 /**
  * Who wrote a message, and by which network, beside the first message of a
  * group. The other messages of the group keep its space.
  */
 export function SenderMark(props: {
-  message: Message;
+  message: Written;
   networks: Network[];
   first: boolean;
   /** The user does not want to see the network, or not again below the same one. */
@@ -77,7 +84,7 @@ export function SenderMark(props: {
 }
 
 /** The photo of the sender. The initials open the choice of a photo. */
-function Photo(props: { message: Message; network?: string; onPoint: boolean }) {
+function Photo(props: { message: Written; network?: string; onPoint: boolean }) {
   const { senderPersonId: id, senderName: name } = props.message;
   const [chooses, setChooses] = useState(false);
   const of = { case: "personId", value: id } as const;
