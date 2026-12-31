@@ -385,9 +385,13 @@ export function servers(): Servers | undefined {
   return text ? JSON.parse(text) : undefined;
 }
 
-/** Leaves this page for the one of a different server. It returns only with a problem. */
-export function openServer(address: string): Promise<never> {
-  return new Promise((_, fail) => {
+/** The Mac app, the iPhone app, and an old Android app give each other address to the browser. */
+export const opensOneServer = () => isApp() && !shell()?.openServer;
+
+/** Leaves this page for the one of a different server. The phone app returns only with a problem. */
+export async function openServer(address: string): Promise<void> {
+  if (!shell()?.openServer) return location.assign(address);
+  await new Promise((_, fail) => {
     hooks.tuttiServer = (problem) => fail(new Error(problem));
     shell()?.openServer?.(address);
   });

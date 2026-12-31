@@ -53,7 +53,7 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await page.screenshot({ path: info.outputPath("account.png") });
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
-  await expect(page.getByText(`On ${new URL(page.url()).host}`)).toBeVisible();
+  await expect(page.getByText("With your Tutti account.")).toBeVisible();
   await page.screenshot({ path: info.outputPath("log-in.png") });
   await field(page, "Name").fill("tom");
   await field(page, "Password").fill("a wrong password");

@@ -1168,20 +1168,24 @@ test.describe("before the login", () => {
   const address = (page: Page) => page.getByLabel("Address of your Tutti server");
   const password = (page: Page) => page.getByLabel("Password", { exact: true });
 
+  const server = (page: Page, now: string) => button(page, `Tutti server: ${now}`);
+  const select = async (page: Page, now: string, wanted: string) => {
+    await server(page, now).click();
+    await page.getByRole("menu", { name: "Tutti server" }).getByRole("button", { name: wanted }).click();
+  };
+
   test("the user of the hosted Tutti selects an own server", async ({ page, hub }, info) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await hub.call("SetUp", user);
     await useServers(page, hub.url);
     await expect(page.getByText("With your Tutti account.")).toBeVisible();
-    await expect(button(page, "Hosted by Tutti")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText(`On ${hub.url}.`)).toBeVisible();
     await page.screenshot({ path: info.outputPath("hosted-log-in.png") });
     await button(page, "Create an account").click();
     await expect(page.getByText("The people who run Tutti could read your messages.")).toBeVisible();
     await page.screenshot({ path: info.outputPath("hosted-sign-up.png") });
 
     // The password belongs to the server of this page, so there is no field for it now.
-    await button(page, "My own server").click();
+    await select(page, hub.url, "Self-hosted server");
     await expect(password(page)).toHaveCount(0);
     await expect(button(page, "Continue")).toBeDisabled();
     for (const wrong of ["http://tutti.home.example", "tutti home", "https://"]) {
@@ -1194,7 +1198,7 @@ test.describe("before the login", () => {
     expect(await calls(page, "openServer")).toEqual([["https://tutti.home.example"]]);
     // A late answer replaces the page, so the user cannot start something different.
     await expect(page.getByText("Tutti looks for this server.")).toBeVisible();
-    await expect(button(page, "Hosted by Tutti")).toBeDisabled();
+    await expect(button(page, "Cancel")).toBeDisabled();
     await expect(address(page)).not.toBeEditable();
     await page.evaluate(() =>
       (globalThis as unknown as WithServers).tuttiServer(
@@ -1203,28 +1207,24 @@ test.describe("before the login", () => {
     );
     await expect(page.getByRole("alert")).toContainText("There is no Tutti at this address");
     await expect(button(page, "Continue")).toBeEnabled();
-    await button(page, "Hosted by Tutti").click();
+    await button(page, "Cancel").click();
     await expect(password(page)).toBeVisible();
   });
 
-  test("the page of an own server shows its address, and the way to the hosted one", async ({
-    page,
-    hub,
-  }, info) => {
+  test("the page of an own server has the hosted one first in its menu", async ({ page, hub }, info) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await hub.call("SetUp", user);
     await useServers(page, "https://app.example.com", hub.url);
-    await expect(address(page)).toHaveValue(hub.url);
-    await page.screenshot({ path: info.outputPath("own-log-in.png") });
-    await address(page).fill("other.example");
-    await expect(password(page)).toHaveCount(0);
-    await address(page).fill(hub.url);
-    await page.getByLabel("Name", { exact: true }).fill(user.name);
     await password(page).fill(user.password);
-    await button(page, "Hosted by Tutti").click();
-    await expect(page.getByText("On app.example.com.")).toBeVisible();
+    await server(page, hub.url).click();
+    await expect(page.getByRole("menu").getByRole("button")).toHaveText([
+      "app.example.com",
+      hub.url,
+      "Self-hosted server",
+    ]);
+    await page.screenshot({ path: info.outputPath("menu.png") });
+    await page.getByRole("menu").getByRole("button", { name: "app.example.com" }).click();
     await expect(password(page)).toHaveCount(0);
-    await button(page, "Continue").click();
     expect(await calls(page, "openServer")).toEqual([["https://app.example.com"]]);
   });
 
@@ -1232,8 +1232,8 @@ test.describe("before the login", () => {
     await page.route("**/GetSession", (r) => r.abort());
     await useServers(page, "https://app.example.com", hub.url);
     await expect(page.getByText("Tutti cannot reach the hub")).toBeVisible();
-    await button(page, "Hosted by Tutti").click();
-    await expect(button(page, "Continue")).toBeEnabled();
+    await select(page, hub.url, "app.example.com");
+    expect(await calls(page, "openServer")).toEqual([["https://app.example.com"]]);
   });
 
   test.describe("with a login of Google", () => {
@@ -1245,16 +1245,30 @@ test.describe("before the login", () => {
       await button(page, "Continue with Google").click();
       await expect(button(page, "Open the page")).toBeVisible();
       await expect(password(page)).toHaveCount(0);
-      await button(page, "My own server").click();
-      await button(page, "Hosted by Tutti").click();
+      await select(page, hub.url, "Self-hosted server");
+      await address(page).fill(hub.url);
+      await button(page, "Continue").click();
       await expect(password(page)).toBeVisible();
       await expect(button(page, "Create an account")).toBeVisible();
     });
   });
 
-  test("an app for one server has no choice", async ({ page }) => {
-    await useShell(page);
+  test("a browser goes to an own server, also to one at home", async ({ page, hub }) => {
+    await hub.call("SetUp", user);
+    await page.reload();
     await expect(password(page)).toBeVisible();
-    await expect(button(page, "My own server")).toHaveCount(0);
+    await page.route("http://tutti.home.example/", (r) => r.fulfill({ body: "The own server" }));
+    await select(page, hub.url, "Self-hosted server");
+    await address(page).fill("javascript://tutti.home.example");
+    await expect(button(page, "Continue")).toBeDisabled();
+    await address(page).fill("http://tutti.home.example");
+    await address(page).press("Enter");
+    await expect(page.getByText("The own server")).toBeVisible();
+  });
+
+  test("an app for one server tells that a different one opens in the browser", async ({ page, hub }) => {
+    await useShell(page);
+    await select(page, hub.url, "Self-hosted server");
+    await expect(page.getByText("This app opens one server only")).toBeVisible();
   });
 });

@@ -16,7 +16,6 @@ import { Page } from "./look";
 import { loadOutbox } from "./outbox";
 import { isStrong, PasswordRule } from "./password";
 import { ServerChoice } from "./ServerChoice";
-import { servers } from "./shell";
 import { installWebStyles, makeTheme, ThemeContext, textFont, useTheme } from "./theme";
 import { startUpdates } from "./update";
 
@@ -166,12 +165,12 @@ function FormPage(props: { title: string; text: string; children: ReactNode }) {
   );
 }
 
-/** What the page tells below its title. The phone app shows the address of the server in the form. */
+/** What the page tells below its title. */
 function loginText(isNew: boolean, first: boolean) {
   if (isNew && first)
     return "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people.";
   if (isNew) return "One Tutti server can have several people. Each one sees only their own chats.";
-  return servers() ? "With your Tutti account." : `On ${location.host}`;
+  return "With your Tutti account.";
 }
 
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {

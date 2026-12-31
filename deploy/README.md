@@ -69,7 +69,7 @@ Then:
 
 `TUTTI_TRAEFIK_NETWORK` in `.env` holds the name of the network. If the network does not exist, `setup.sh` and `update.sh` stop before they change the version.
 
-The apps of a release open `app.tutti.cyprin.eu`, so the landing page of a different server does not offer them. In the Android app, select "My own server" at the login and enter `app.tutti.example.com`. For the Mac, use the browser, or build the app with your address: `make android SERVER=https://app.tutti.example.com`, and the same with `make mac`.
+The apps of a release open `app.tutti.cyprin.eu`, so the landing page of a different server does not offer them. In the Android app, open the menu "Server" below the login, select "Self-hosted server", and enter `app.tutti.example.com`. For the Mac, use the browser, or build the app with your address: `make android SERVER=https://app.tutti.example.com`, and the same with `make mac`.
 
 ## A new version
 
