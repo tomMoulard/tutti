@@ -226,8 +226,8 @@ ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
 
 -- name: CountChat :one
--- What Tutti has of a person or of the teams of a chat. The messages and the
--- files count as in CountPersonTopics, and each thread counts one time.
+-- What Tutti has of a person or of the teams of a chat. The messages count as in
+-- CountPersonTopics, the files as in ListChatFiles, and each thread one time.
 WITH said AS (
     SELECT d.id, d.sent_at, d.thread_id, (@replies::boolean OR d.thread_id IS NULL OR d.also_in_chat) AS shown
     FROM identity peer
@@ -242,7 +242,7 @@ WITH said AS (
       AND g.scheduled_at IS NULL AND g.deleted_at IS NULL AND NOT g.removed AND NOT g.notice
 )
 SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thread_id)::integer AS threads,
-       (SELECT count(*) FROM attachment a JOIN said s ON s.id = a.message_id WHERE s.shown AND NOT a.voice)::integer AS files,
+       (SELECT count(*) FROM attachment a JOIN said s ON s.id = a.message_id WHERE NOT a.voice)::integer AS files,
        coalesce((SELECT s.id FROM said s ORDER BY s.sent_at, s.id LIMIT 1), '')::text AS first_id
 FROM said;
 

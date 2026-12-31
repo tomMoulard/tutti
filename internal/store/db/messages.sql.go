@@ -95,7 +95,7 @@ WITH said AS (
       AND g.scheduled_at IS NULL AND g.deleted_at IS NULL AND NOT g.removed AND NOT g.notice
 )
 SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thread_id)::integer AS threads,
-       (SELECT count(*) FROM attachment a JOIN said s ON s.id = a.message_id WHERE s.shown AND NOT a.voice)::integer AS files,
+       (SELECT count(*) FROM attachment a JOIN said s ON s.id = a.message_id WHERE NOT a.voice)::integer AS files,
        coalesce((SELECT s.id FROM said s ORDER BY s.sent_at, s.id LIMIT 1), '')::text AS first_id
 FROM said
 `
@@ -115,8 +115,8 @@ type CountChatRow struct {
 	FirstID  string
 }
 
-// What Tutti has of a person or of the teams of a chat. The messages and the
-// files count as in CountPersonTopics, and each thread counts one time.
+// What Tutti has of a person or of the teams of a chat. The messages count as in
+// CountPersonTopics, the files as in ListChatFiles, and each thread one time.
 func (q *Queries) CountChat(ctx context.Context, arg CountChatParams) (CountChatRow, error) {
 	row := q.db.QueryRow(ctx, countChat,
 		arg.Replies,

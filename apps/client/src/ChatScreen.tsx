@@ -4,7 +4,7 @@ import { AnalyzeSheet } from "./Analyze";
 import { useWorkflows } from "./Approval";
 import { paneWidth, usePaneOpen } from "./AttachSheet";
 import { useActions } from "./actions";
-import { api, changesPerson, useAction, useLive } from "./api";
+import { api, type ChatId, changesPerson, useAction, useLive } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { aiRows, ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
@@ -20,7 +20,7 @@ import {
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { More, Phone, Tag } from "./icons";
-import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
+import { Avatar, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
@@ -32,10 +32,11 @@ import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { PresenceLine } from "./Safety";
+import { SearchPage } from "./SearchPage";
 import { SelectionBar, useSelection } from "./Selection";
 import { Elsewhere } from "./Spaces";
 import { TeamPage } from "./TeamPage";
-import { ThreadPanel } from "./Threads";
+import { ThreadPanel, ThreadsPage } from "./Threads";
 import { TimerBar, TimerSheet, timerOf } from "./Timers";
 import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
 import {
@@ -48,9 +49,12 @@ import {
   wayOfPlaces,
   whoThere,
 } from "./targets";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { TypingBubble } from "./typing";
 import { WorkflowsPage } from "./Workflows";
+
+/** A page in the place of the messages. */
+type ChatPage = "about" | "search" | "threads" | "workflows";
 
 type Common = {
   networks: Network[];
@@ -104,6 +108,9 @@ export type Focus = {
   question?: string;
 };
 
+/** The thread to open for a reply that the chat does not show. */
+const threadOf = (m: Message, shown: Message[] = []) => (shown.some((x) => x.id === m.id) ? "" : m.threadId);
+
 /** What the composer gets when the chat opens. */
 function putOf({ files, target, text, reply }: Focus = {}): Put | undefined {
   if (!files && !target && !text) return undefined;
@@ -131,6 +138,33 @@ function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
       <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
       <View style={{ width: 440, borderLeftWidth: 1, borderColor: t.line }}>{props.panel}</View>
     </View>
+  );
+}
+
+/** The search or the threads of only one chat. */
+function OnlyChat(props: {
+  page: "search" | "threads";
+  id: ChatId;
+  networks: Network[];
+  onMessage: (m: Message) => void;
+  onThread: (id: string) => void;
+  onBack: () => void;
+}) {
+  const { page, id, networks, onMessage, onThread, onBack } = props;
+  const wide = useWindowDimensions().width >= 820;
+  const [query, setQuery] = useState("");
+  if (page === "threads")
+    return <ThreadsPage only={id} networks={networks} onThread={onThread} onBack={onBack} />;
+  return (
+    <SearchPage
+      only={id}
+      wide={wide}
+      networks={networks}
+      query={query}
+      onQuery={setQuery}
+      onMessage={({ message }) => message && onMessage(message)}
+      onClose={onBack}
+    />
   );
 }
 
@@ -201,7 +235,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [topicId, setTopicId] = useState("");
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
-  const [page, setPage] = useState<"person" | "workflows">();
+  const [page, setPage] = useState<ChatPage>();
   const [timing, setTiming] = useState(false);
   const { asksNetwork } = usePrefs();
   const filterKey = `${networks.join()}/${topicId}`;
@@ -262,6 +296,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     setNetworks([]);
     setTopicId("");
   };
+  const openThread = (id: string) => {
+    setPage(undefined);
+    setThread(id);
+  };
+  const showMessage = (m: Message) => {
+    setPage(undefined);
+    const id = threadOf(m, data?.messages);
+    if (id) setThread(id);
+    else setJump({ id: m.id });
+  };
   const openPage = (to: typeof page) => {
     setSheet(undefined);
     setPage(to);
@@ -270,7 +314,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     ...(data && data.callOptions.length > 0 ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
     ...(data && data.timers.length > 0 ? [{ id: "timers", run: () => setTiming(true) }] : []),
-    { id: "person", run: () => openPage("person") },
+    { id: "person", run: () => openPage("about") },
     { id: "merge", run: () => setSheet("merge") },
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: () => openPage("workflows") },
@@ -296,22 +340,143 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     return all.length > 1 ? "The address with the latest message" : whoThere(all[0]);
   };
 
-  if (page === "person" && data) {
+  const sheets = (
+    <>
+      {sheet === "call" && data && (
+        <CallSheet
+          personId={personId}
+          name={name}
+          options={data.callOptions}
+          run={run}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {sheet === "more" && (
+        <ChatOptionsSheet
+          chat={props.chat}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+          pages={[
+            <ListRow
+              key="person"
+              opens
+              title="Person and topics"
+              subtitle={[
+                plural(known.networks.length, "network"),
+                ...(known.topics.length > 0 ? [plural(known.topics.length, "topic")] : []),
+              ].join(", ")}
+              onPress={() => openPage("about")}
+            />,
+            <ListRow
+              key="merge"
+              opens
+              title="Merge with another chat"
+              subtitle="Same person, one chat"
+              onPress={() => setSheet("merge")}
+            />,
+            (known.person?.identities.length ?? 0) > 1 && (
+              <ListRow
+                key="split"
+                opens
+                title="Split this chat"
+                subtitle="Give one network its own chat again"
+                onPress={() => openPage("about")}
+              />
+            ),
+            timers.timers.length > 0 && (
+              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
+            ),
+            ...aiRows(
+              () => setSheet("analyze"),
+              () => openPage("workflows"),
+            ),
+          ]}
+        />
+      )}
+      {sheet === "merge" && (
+        <MergeSheet
+          person={{ id: personId, name }}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {timing && data && (
+        <TimerSheet
+          {...timers}
+          to={firstName}
+          personId={personId}
+          onDone={() => void reload()}
+          onClose={() => setTiming(false)}
+        />
+      )}
+      {sheet === "analyze" && (
+        <AnalyzeSheet
+          scope={[
+            ...networks.map(label),
+            ...topics.filter((x) => x.id === topicId).map((x) => x.name),
+            ...(topicId === noTopic ? [noTopicName] : []),
+          ].join(", ")}
+          ask={(question) =>
+            api.analyzeChat({
+              target: { case: "personId", value: personId },
+              networks,
+              ...topicFilter(topicId),
+              question,
+            })
+          }
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {forward && (
+        <ForwardSheet
+          messages={forward}
+          networks={props.networks}
+          onClose={() => setForward(undefined)}
+          onSent={select.stop}
+        />
+      )}
+    </>
+  );
+
+  if (page === "about" && data) {
     return (
-      <PersonPage
-        chat={data}
+      <>
+        <PersonPage
+          data={data}
+          chat={props.chat}
+          networks={props.networks}
+          topics={topics}
+          onReply={(m, text) => {
+            setPage(undefined);
+            reply(m, text);
+          }}
+          onTopic={(id) => {
+            setPage(undefined);
+            setNetworks([]);
+            setTopicId(id);
+          }}
+          onMerge={() => setSheet("merge")}
+          onSearch={() => setPage("search")}
+          onThreads={() => setPage("threads")}
+          onOptions={() => setSheet("more")}
+          onBack={() => setPage(undefined)}
+        />
+        {sheets}
+      </>
+    );
+  }
+  if (page === "search" || page === "threads") {
+    return (
+      <OnlyChat
+        page={page}
+        id={{ personId }}
         networks={props.networks}
-        topics={topics}
-        onReply={(m, text) => {
-          setPage(undefined);
-          reply(m, text);
+        onMessage={(m) => {
+          clear();
+          showMessage(m);
         }}
-        onTopic={(id) => {
-          setPage(undefined);
-          setNetworks([]);
-          setTopicId(id);
-        }}
-        onBack={() => setPage(undefined)}
+        onThread={openThread}
+        onBack={() => setPage("about")}
       />
     );
   }
@@ -335,7 +500,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       <Header
         title={name}
         onBack={props.onBack}
-        onTitle={() => openPage("person")}
+        titleHint="About this chat"
+        onTitle={() => openPage("about")}
         below={
           <Row gap={4} wrap={false}>
             {known.networks.map((n) => (
@@ -394,17 +560,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       {data && <Elsewhere name={name} places={data.elsewhere} />}
       <Problem text={error || callError || older.error} />
       <TimerBar {...timers} to={firstName} onOpen={openTimers} />
-      {data && (
-        <PinnedBar
-          messages={data.pinned}
-          // A reply is only in its thread.
-          onOpen={(m) =>
-            m.threadId && !data.messages.some((x) => x.id === m.id)
-              ? setThread(m.threadId)
-              : setJump({ id: m.id })
-          }
-        />
-      )}
+      {data && <PinnedBar messages={data.pinned} onOpen={showMessage} />}
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -516,99 +672,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           }
         }
       />
-      {sheet === "call" && data && (
-        <CallSheet
-          personId={personId}
-          name={name}
-          options={data.callOptions}
-          run={run}
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {sheet === "more" && (
-        <ChatOptionsSheet
-          chat={props.chat}
-          networks={props.networks}
-          onClose={() => setSheet(undefined)}
-          pages={[
-            <ListRow
-              key="person"
-              opens
-              title="Person and topics"
-              subtitle={[
-                plural(known.networks.length, "network"),
-                ...(known.topics.length > 0 ? [plural(known.topics.length, "topic")] : []),
-              ].join(", ")}
-              onPress={() => openPage("person")}
-            />,
-            <ListRow
-              key="merge"
-              opens
-              title="Merge with another chat"
-              subtitle="Same person, one chat"
-              onPress={() => setSheet("merge")}
-            />,
-            (known.person?.identities.length ?? 0) > 1 && (
-              <ListRow
-                key="split"
-                opens
-                title="Split this chat"
-                subtitle="Give one network its own chat again"
-                onPress={() => openPage("person")}
-              />
-            ),
-            timers.timers.length > 0 && (
-              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
-            ),
-            ...aiRows(
-              () => setSheet("analyze"),
-              () => openPage("workflows"),
-            ),
-          ]}
-        />
-      )}
-      {sheet === "merge" && (
-        <MergeSheet
-          person={{ id: personId, name }}
-          networks={props.networks}
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {timing && data && (
-        <TimerSheet
-          {...timers}
-          to={firstName}
-          personId={personId}
-          onDone={() => void reload()}
-          onClose={() => setTiming(false)}
-        />
-      )}
-      {sheet === "analyze" && (
-        <AnalyzeSheet
-          scope={[
-            ...networks.map(label),
-            ...topics.filter((x) => x.id === topicId).map((x) => x.name),
-            ...(topicId === noTopic ? [noTopicName] : []),
-          ].join(", ")}
-          ask={(question) =>
-            api.analyzeChat({
-              target: { case: "personId", value: personId },
-              networks,
-              ...topicFilter(topicId),
-              question,
-            })
-          }
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {forward && (
-        <ForwardSheet
-          messages={forward}
-          networks={props.networks}
-          onClose={() => setForward(undefined)}
-          onSent={select.stop}
-        />
-      )}
+      {sheets}
     </WithThread>
   );
 }
@@ -618,8 +682,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [only, setOnly] = useState<string[]>([]);
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
-  const [workflows, setWorkflows] = useState(false);
-  const [members, setMembers] = useState<string>();
+  const [page, setPage] = useState<ChatPage>();
   const [timing, setTiming] = useState(false);
   const filterKey = only.join();
   const { data, error, old, reload } = useLive(
@@ -650,23 +713,29 @@ function TeamView(props: Common & { teamId: string }) {
     setNewFrom(m.id);
     void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
   };
-  const openWorkflows = () => {
+  const openThread = (id: string) => {
+    setPage(undefined);
+    setThread(id);
+  };
+  const showMessage = (m: Message) => {
+    setPage(undefined);
+    const id = threadOf(m, data?.messages);
+    if (id) setThread(id);
+    else setJump({ id: m.id });
+  };
+  const openPage = (to: ChatPage) => {
     setSheet(undefined);
-    setWorkflows(true);
+    setPage(to);
   };
   // An email has no call.
   const canCall = teams.some((x) => !x.mail);
-  const openMembers = () => {
-    setSheet(undefined);
-    setMembers(teams[0]?.id);
-  };
   useActions([
     ...(canCall ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
-    ...(teams[0] ? [{ id: "person", run: () => openMembers() }] : []),
+    ...(teams[0] ? [{ id: "person", run: () => openPage("about") }] : []),
     ...(data && data.timers.length > 0 ? [{ id: "timers", run: () => setTiming(true) }] : []),
     { id: "analyze", run: () => setSheet("analyze") },
-    { id: "workflows", run: openWorkflows },
+    { id: "workflows", run: () => openPage("workflows") },
     ...(only.length > 0 ? [{ id: "clear-filters", run: () => setOnly([]) }] : []),
     ...flagActions(props.chat, run),
   ]);
@@ -723,20 +792,125 @@ function TeamView(props: Common & { teamId: string }) {
   };
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY && !x.left);
 
-  if (members)
+  const avatar = (size: number) =>
+    mail && people.length > 1 ? (
+      <PeopleAvatar names={people} ids={peopleIds} size={size} />
+    ) : (
+      <Avatar group name={name} of={{ case: "teamId", value: teamId }} size={size} />
+    );
+  const sheets = (
+    <>
+      {sheet === "call" && (
+        <TeamCallSheet
+          name={name}
+          members={teams.flatMap((x) => x.members)}
+          networks={props.networks}
+          run={run}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {sheet === "more" && (
+        <ChatOptionsSheet
+          chat={props.chat}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+          pages={[
+            teams.length > 0 && (
+              <ListRow
+                key="members"
+                opens
+                title={mail ? "People in this email" : "Team and members"}
+                onPress={() => openPage("about")}
+              />
+            ),
+            timers.timers.length > 0 && (
+              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
+            ),
+            ...aiRows(
+              () => setSheet("analyze"),
+              () => openPage("workflows"),
+            ),
+          ]}
+        >
+          {relays.map((x) => (
+            <T key={x.id} size={14} muted>
+              {x.name}: members on SMS or email start a message with #{x.tag} to write to the team. Their
+              other messages stay private.
+            </T>
+          ))}
+        </ChatOptionsSheet>
+      )}
+      {timing && data && (
+        <TimerSheet
+          {...timers}
+          to="The group"
+          onDone={() => void reload()}
+          onClose={() => setTiming(false)}
+        />
+      )}
+      {sheet === "analyze" && (
+        <AnalyzeSheet
+          scope={places
+            .filter((x) => only.includes(x.id))
+            .map((x) => x.label)
+            .join(", ")}
+          ask={(question) =>
+            api.analyzeChat({ target: { case: "teamId", value: teamId }, onlyTeamIds: only, question })
+          }
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {forward && (
+        <ForwardSheet
+          messages={forward}
+          networks={props.networks}
+          onClose={() => setForward(undefined)}
+          onSent={select.stop}
+        />
+      )}
+    </>
+  );
+
+  if (page === "about")
     return (
-      <TeamPage
-        teams={teams}
-        first={members}
-        nameOf={placeName}
+      <>
+        <TeamPage
+          teams={teams}
+          chat={props.chat}
+          networks={props.networks}
+          name={name}
+          avatar={avatar(sizes.avatar.page)}
+          nameOf={placeName}
+          onChat={props.onChat}
+          onReply={(m, text) => {
+            setPage(undefined);
+            reply(m, text);
+          }}
+          onSearch={() => setPage("search")}
+          onThreads={() => setPage("threads")}
+          onOptions={() => setSheet("more")}
+          onBack={() => setPage(undefined)}
+        />
+        {sheets}
+      </>
+    );
+  if (page === "search" || page === "threads")
+    return (
+      <OnlyChat
+        page={page}
+        id={{ teamId }}
         networks={props.networks}
-        onChat={props.onChat}
-        onBack={() => setMembers(undefined)}
+        onMessage={(m) => {
+          setOnly([]);
+          showMessage(m);
+        }}
+        onThread={openThread}
+        onBack={() => setPage("about")}
       />
     );
-  if (workflows) {
+  if (page === "workflows") {
     const only = props.chat ? chatKey(props.chat) : `teamId/${teamId}`;
-    return <WorkflowsPage only={only} onBack={() => setWorkflows(false)} />;
+    return <WorkflowsPage only={only} onBack={() => setPage(undefined)} />;
   }
   return (
     <WithThread
@@ -755,8 +929,9 @@ function TeamView(props: Common & { teamId: string }) {
       <Header
         title={name}
         subtitle={mail ? props.chat?.subject || mail.name : names}
-        left={mail && people.length > 1 && <PeopleAvatar names={people} ids={peopleIds} size={40} />}
-        onTitle={teams.length > 0 ? () => openMembers() : undefined}
+        left={mail && people.length > 1 && avatar(sizes.avatar.list)}
+        titleHint="About this chat"
+        onTitle={teams.length > 0 ? () => openPage("about") : undefined}
         foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
         onBack={props.onBack}
       >
@@ -779,17 +954,7 @@ function TeamView(props: Common & { teamId: string }) {
       )}
       <Problem text={error || flagError || older.error} />
       <TimerBar {...timers} to={"The group"} onOpen={openTimers} />
-      {data && (
-        <PinnedBar
-          messages={data.pinned}
-          // A reply is only in its thread.
-          onOpen={(m) =>
-            m.threadId && !data.messages.some((x) => x.id === m.id)
-              ? setThread(m.threadId)
-              : setJump({ id: m.id })
-          }
-        />
-      )}
+      {data && <PinnedBar messages={data.pinned} onOpen={showMessage} />}
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -867,71 +1032,7 @@ function TeamView(props: Common & { teamId: string }) {
           }
         />
       )}
-      {sheet === "call" && (
-        <TeamCallSheet
-          name={name}
-          members={teams.flatMap((x) => x.members)}
-          networks={props.networks}
-          run={run}
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {sheet === "more" && (
-        <ChatOptionsSheet
-          chat={props.chat}
-          networks={props.networks}
-          onClose={() => setSheet(undefined)}
-          pages={[
-            teams.length > 0 && (
-              <ListRow
-                key="members"
-                opens
-                title={mail ? "People in this email" : "Team and members"}
-                onPress={() => openMembers()}
-              />
-            ),
-            timers.timers.length > 0 && (
-              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
-            ),
-            ...aiRows(() => setSheet("analyze"), openWorkflows),
-          ]}
-        >
-          {relays.map((x) => (
-            <T key={x.id} size={14} muted>
-              {x.name}: members on SMS or email start a message with #{x.tag} to write to the team. Their
-              other messages stay private.
-            </T>
-          ))}
-        </ChatOptionsSheet>
-      )}
-      {timing && data && (
-        <TimerSheet
-          {...timers}
-          to="The group"
-          onDone={() => void reload()}
-          onClose={() => setTiming(false)}
-        />
-      )}
-      {sheet === "analyze" && (
-        <AnalyzeSheet
-          scope={places
-            .filter((x) => only.includes(x.id))
-            .map((x) => x.label)
-            .join(", ")}
-          ask={(question) =>
-            api.analyzeChat({ target: { case: "teamId", value: teamId }, onlyTeamIds: only, question })
-          }
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {forward && (
-        <ForwardSheet
-          messages={forward}
-          networks={props.networks}
-          onClose={() => setForward(undefined)}
-          onSent={select.stop}
-        />
-      )}
+      {sheets}
     </WithThread>
   );
 }

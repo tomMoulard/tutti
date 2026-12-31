@@ -78,29 +78,41 @@ function StoredChoice(props: Omit<Parameters<typeof Choice>[0], "url"> & { photo
 }
 
 /** The large avatar of a person, with a camera mark. It opens the choice of the photo. */
-export function PhotoButton(props: { name: string; personId: string; onPress: () => void }) {
-  const t = useTheme();
+export function PhotoButton(props: {
+  name: string;
+  personId: string;
+  /** Without the mark. */
+  plain?: boolean;
+  onPress: () => void;
+}) {
   return (
     <Tap kind="bare" label="Change contact photo" onPress={props.onPress}>
       <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={84} />
-      <View
-        style={{
-          position: "absolute",
-          right: -4,
-          bottom: -4,
-          width: 32,
-          height: 32,
-          borderRadius: 16,
-          borderWidth: 2,
-          borderColor: t.surface,
-          backgroundColor: t.ink,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <Camera size={16} color={t.onInk} />
-      </View>
+      {!props.plain && <CameraMark />}
     </Tap>
+  );
+}
+
+function CameraMark() {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        position: "absolute",
+        right: -4,
+        bottom: -4,
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        borderWidth: 2,
+        borderColor: t.surface,
+        backgroundColor: t.ink,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Camera size={16} color={t.onInk} />
+    </View>
   );
 }
 

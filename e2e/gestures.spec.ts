@@ -519,7 +519,7 @@ test.describe("with a finger", () => {
     await change(hub, { noPageSwipe: false, swapSides: true });
     await openVic();
     await page.getByRole("link", { name: "Vic" }).click();
-    await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
     await swipe(110, [320, 300, 260, 200, 150]);
     await expect(text).toBeVisible();
     expect(await hub.sent()).toEqual([]);

@@ -1,7 +1,7 @@
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
-import { api, useAction, useLive } from "./api";
+import { api, type ChatId, idOf, useAction, useLive } from "./api";
 import { useBack } from "./back";
 import { Composer, type Put, type Target } from "./Composer";
 import { ForwardSheet } from "./Forward";
@@ -255,16 +255,19 @@ export function ThreadPanel(props: {
   );
 }
 
-/** The threads of all the chats, or only those where the user takes part. */
+/** The threads of all the chats or of one chat, or only those where the user takes part. */
 export function ThreadsPage(props: {
+  /** The chat of the threads. */
+  only?: ChatId;
   networks: Network[];
   onThread: (id: string) => void;
   onBack?: () => void;
 }) {
   const phone = useWindowDimensions().width < 600;
   const [show, setShow] = useState<keyof typeof empty>("all");
-  const { data, error } = useLive(`threads/${show}`, kinds, (hub) =>
-    hub.listThreads({ onlyUnread: show === "unread", onlyMine: show === "mine" }),
+  const { only } = props;
+  const { data, error } = useLive(`threads/${show}/${only && idOf(only)}`, kinds, (hub) =>
+    hub.listThreads({ ...only, onlyUnread: show === "unread", onlyMine: show === "mine" }),
   );
   const { run, error: readError } = useAction();
   const threads = data?.threads ?? [];
@@ -285,7 +288,7 @@ export function ThreadsPage(props: {
   return (
     <View style={{ flex: 1 }}>
       <Header
-        title="Threads"
+        title={only ? "Threads in this chat" : "Threads"}
         subtitle={unread === 0 ? "No new replies" : unread === 1 ? "1 new reply" : `${unread} new replies`}
         onBack={props.onBack}
       >

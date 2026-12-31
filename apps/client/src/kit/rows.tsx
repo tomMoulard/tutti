@@ -223,6 +223,29 @@ export function OptionRow(props: {
   );
 }
 
+/** One thing to know: its name on the left, and its value beside it. */
+export function FactRow(props: { name: string; value: string }) {
+  return (
+    <View
+      style={{
+        minHeight: 56,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spaces.near,
+        paddingHorizontal: spaces.side,
+        paddingVertical: spaces.gap,
+      }}
+    >
+      <T muted style={{ width: 118 }}>
+        {props.name}
+      </T>
+      <T weight="medium" style={{ flex: 1 }}>
+        {props.value}
+      </T>
+    </View>
+  );
+}
+
 export function SwitchRow(props: {
   title: string;
   subtitle?: string;

@@ -717,6 +717,13 @@ function PickChats(props: {
   );
 }
 
+/** The section that shows a chat, for example "💼 Work". */
+export function sectionName(chat: Chat, sections: ChatSection[]): string {
+  const own = sections.find((s) => s.id === chat.sectionId);
+  if (chat.flags?.pinned) return "Pinned";
+  return own ? `${own.emoji} ${own.name}`.trim() : "Everything else";
+}
+
 /** The section of one chat, and the menu that moves it. */
 export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>) => unknown }) {
   const t = useTheme();
@@ -724,7 +731,7 @@ export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>)
   const menu = useAnchor();
   const { chat, run } = props;
   const now = sections.find((s) => s.id === chat.sectionId);
-  const name = chat.flags?.pinned ? "Pinned" : now ? `${now.emoji} ${now.name}`.trim() : "Everything else";
+  const name = sectionName(chat, sections);
   const put = (group: string) => () => {
     menu.close();
     void run(() =>

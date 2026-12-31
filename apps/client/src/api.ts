@@ -167,6 +167,10 @@ function notify(kind: ChangeKind, personId = "", teamId = "") {
 export const changesPerson = (personId: string) => (c: Change) =>
   c.kind !== ChangeKind.CHAT || c.teamId !== "" || c.personId === "" || c.personId === personId;
 
+/** The chat with a person, or the one of any of its teams. */
+export type ChatId = { personId: string } | { teamId: string };
+export const idOf = (chat: ChatId) => ("personId" in chat ? chat.personId : chat.teamId);
+
 /** Loads all that the screen shows again. */
 export const refresh = () => notify(ChangeKind.READY);
 

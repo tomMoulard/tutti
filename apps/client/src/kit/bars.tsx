@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, useWindowDimensions, View } from "react-native";
 import { useBack } from "../back";
-import { Back, Close, ErrorMark, type Icon } from "../icons";
+import { Back, Close, Down, ErrorMark, type Icon } from "../icons";
 import { corners, mix, sizes, spaces, useTheme } from "../theme";
 import { IconButton } from "./buttons";
 import { Net } from "./networks";
@@ -24,6 +24,8 @@ export function Header(props: {
   closes?: boolean;
   /** Makes the title a link. */
   onTitle?: () => void;
+  /** Read by a screen reader after the title, to tell what the link opens. */
+  titleHint?: string;
   /** The first screen of a tab on a phone has a large title. */
   large?: boolean;
   /** The top of a narrow panel, where the title starts nearer to the side. */
@@ -37,15 +39,21 @@ export function Header(props: {
   useBack(props.onBack);
   const title = (
     <>
-      <T
-        bold
-        size={props.large ? sizes.text.title : sizes.text.header}
-        lines={1}
-        heading
-        style={props.large ? undefined : { letterSpacing: sizes.text.header * t.scale * -0.01 }}
-      >
-        {props.title}
-      </T>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+        <T
+          bold
+          size={props.large ? sizes.text.title : sizes.text.header}
+          lines={1}
+          heading
+          style={{
+            flexShrink: 1,
+            ...(!props.large && { letterSpacing: sizes.text.header * t.scale * -0.01 }),
+          }}
+        >
+          {props.title}
+        </T>
+        {props.onTitle && <Down size={16} color={t.muted} />}
+      </View>
       {props.below ??
         (props.subtitle ? (
           <T size={sizes.text.small} muted lines={1}>
@@ -102,7 +110,7 @@ export function Header(props: {
         ) : props.onTitle ? (
           <Touch
             role="link"
-            aria-label={props.title}
+            aria-label={[props.title, props.titleHint].filter(Boolean).join(". ")}
             onPress={props.onTitle}
             style={({ hovered }) => ({
               flex: 1,

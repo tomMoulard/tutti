@@ -87,7 +87,7 @@ test("an email with several people is one chat, and each reply shows who gets it
 test("the title of an email opens the list of its people", async ({ page, hub }) => {
   await openLease(page, hub);
   await page.getByRole("link", { name: "Inès Carrel, Camille Roy" }).click();
-  await expect(page.getByRole("heading", { name: "People in this email" })).toBeVisible();
+  await expect(page.getByText("An email, 2 people and you")).toBeVisible();
   await expect(page.getByText(ines.address)).toBeVisible();
   await expect(page.getByText(camille.address)).toBeVisible();
   // The people of an email change with each reply, not here.

@@ -17,7 +17,7 @@ async function useAssistant(hub: Hub, more = {}) {
 async function openTopics(page: Page) {
   await button(page, "More").click();
   await button(page, "Person and topics").click();
-  await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
 }
 
 const sorts = "The assistant sorts messages by topic. You can rename or merge them.";

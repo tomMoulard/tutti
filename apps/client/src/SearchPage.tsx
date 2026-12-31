@@ -4,7 +4,7 @@ import { type ComponentRef, type ReactNode, useContext, useEffect, useRef, useSt
 import { ScrollView, View } from "react-native";
 import { Album } from "./Album";
 import { useActions } from "./actions";
-import { isUnlocked, useLive } from "./api";
+import { type ChatId, idOf, isUnlocked, useLive } from "./api";
 import { useBack } from "./back";
 import { ChatAvatar, named } from "./ChatList";
 import { AlbumContext, isSound, sizeText } from "./files";
@@ -41,26 +41,30 @@ const help = [
 const step = 50;
 /** The hub gives no more messages and files than this. */
 const most = 1000;
+const noChats: Chat[] = [];
 /** How many rows of each kind the tab "All" shows. */
 const few = { people: 5, messages: 10, files: 10 };
 
-/** Finds people, messages, and files in all the chats. */
+/** Finds people, messages, and files in all the chats, or messages and files in one of them. */
 export function SearchPage(props: {
   wide: boolean;
-  chats: Chat[];
+  /** The only chat to search. */
+  only?: ChatId;
+  /** The people that it finds. */
+  chats?: Chat[];
   networks: Network[];
   query: string;
   onQuery: (query: string) => void;
-  onChat: (chat: Chat) => void;
+  onChat?: (chat: Chat) => void;
   onMessage: (m: FoundMessage) => void;
-  onNumber: (phone: string) => void;
+  onNumber?: (phone: string) => void;
   /** Opens the assistant with the words in its field. Nothing leaves. */
-  onAssistant: (words: string) => void;
-  onPalette: () => void;
+  onAssistant?: (words: string) => void;
+  onPalette?: () => void;
   onClose: () => void;
 }) {
   const t = useTheme();
-  const { wide } = props;
+  const { wide, only, chats: onScreen = noChats, onNumber, onAssistant, onPalette } = props;
   const { findHidden } = usePrefs();
   const query = props.query.trim();
   const field = useRef<ComponentRef<typeof Field>>(null);
@@ -73,10 +77,10 @@ export function SearchPage(props: {
   const [selected, setSelected] = useState<string>();
   const where = selected ?? open?.id ?? everything;
   const isOpen = where === (open?.id ?? everything);
-  const chats = useChatsOf(where, isOpen, props.chats);
-  const allChats = useChatsOf(everything, !open, props.chats);
-  const other = spaces.length === 2 ? spaces.find((s) => s.id !== where) : undefined;
-  const { found, inAll, inOther, asked, error } = useFound(query, limit, where, other?.id);
+  const chats = useChatsOf(where, isOpen || Boolean(only), onScreen);
+  const allChats = useChatsOf(everything, !open || Boolean(only), onScreen);
+  const other = !only && spaces.length === 2 ? spaces.find((s) => s.id !== where) : undefined;
+  const { found, inAll, inOther, asked, error } = useFound(query, limit, where, other?.id, only);
   const words = wordsOf(query);
   // A filter is about messages, so it finds no people.
   const plain = !found || found.words.length === wordsOf(asked).length;
@@ -100,9 +104,9 @@ export function SearchPage(props: {
     inAll.messagesTotal <= totals.messages + inOther.messagesTotal &&
     inAll.filesTotal <= totals.files + inOther.filesTotal;
   const openChat = (c: Chat) => {
-    const isOnScreen = where === everything && props.chats.some((x) => chatKey(x) === chatKey(c));
-    if (isOpen || isOnScreen) props.onChat(c);
-    else go(where || c.spaceId, () => props.onChat(c));
+    const isOnScreen = where === everything && onScreen.some((x) => chatKey(x) === chatKey(c));
+    if (isOpen || isOnScreen) props.onChat?.(c);
+    else go(where || c.spaceId, () => props.onChat?.(c));
   };
   const accountOf = (m: FoundMessage) => m.message?.accountId ?? "";
   const isHere = (m: FoundMessage) => !open || open.accountIds.includes(accountOf(m));
@@ -113,7 +117,7 @@ export function SearchPage(props: {
   };
   // The hub gives no file of a closed space, so the viewer cannot show it.
   const filesHere = files.filter((f) => f.found && isHere(f.found));
-  const byNumber = isNumber(query) && props.networks.some((n) => n.canFindNumbers);
+  const byNumber = onNumber && isNumber(query) && props.networks.some((n) => n.canFindNumbers);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const change = (to: string) => {
     setLimit(step);
@@ -162,10 +166,11 @@ export function SearchPage(props: {
     );
   const tabs = [
     { id: "all", label: "All", count: all },
-    { id: "people", label: "People", count: totals.people },
+    ...(only ? [] : [{ id: "people", label: "People", count: totals.people } as const]),
     { id: "messages", label: "Messages", count: totals.messages },
     { id: "files", label: "Files", count: totals.files },
   ] as const;
+  const title = only ? "Search in this chat" : "Search everything";
   const none = query !== "" && found && asked === query && all === 0 && !byNumber;
   return (
     <View style={{ flex: 1, backgroundColor: t.surface }}>
@@ -185,10 +190,10 @@ export function SearchPage(props: {
             <Field
               ref={field}
               large
-              label="Search everything"
+              label={title}
               hideLabel
               icon={Search}
-              placeholder="Search everything"
+              placeholder={title}
               // On a phone, the keyboard hides the results when the user comes back to them.
               autoFocus={wide || query === ""}
               maxLength={200}
@@ -225,7 +230,7 @@ export function SearchPage(props: {
                 ))}
               </View>
             </ScrollView>
-            {spaces.length > 0 && (
+            {!only && spaces.length > 0 && (
               <View role="group" aria-label="Where to search">
                 <Segments
                   low
@@ -268,13 +273,13 @@ export function SearchPage(props: {
                 </View>
               ))}
               {/* On a computer, it is in the field of the chat list. */}
-              {!wide && (
+              {!wide && onPalette && (
                 <Result
                   label="Quick access"
                   left={<More color={t.ink} />}
                   title={<T weight="medium">Quick access</T>}
                   text="Find a person or an action"
-                  onPress={props.onPalette}
+                  onPress={onPalette}
                 />
               )}
             </View>
@@ -284,7 +289,7 @@ export function SearchPage(props: {
               label={`Write to ${query}`}
               left={<Plus color={t.ink} />}
               title={<T weight="medium">{`Write to ${query}`}</T>}
-              onPress={() => props.onNumber(query)}
+              onPress={() => onNumber(query)}
             />
           )}
           {group(
@@ -348,11 +353,9 @@ export function SearchPage(props: {
               <T muted>{whereItLooked(found, label)}</T>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 <Button label="Clear the search" onPress={clear} />
-                <Button
-                  kind="quiet"
-                  label="Ask the assistant"
-                  onPress={() => props.onAssistant(props.query.trim())}
-                />
+                {onAssistant && (
+                  <Button kind="quiet" label="Ask the assistant" onPress={() => onAssistant(query)} />
+                )}
               </View>
             </View>
           )}
@@ -364,24 +367,26 @@ export function SearchPage(props: {
 
 /**
  * Asks the hub a moment after the last key. The last answer stays until the next one.
- * For one space, `inAll` has the totals of all of them, and `inOther` the ones of the other space.
+ * In one space, `inAll` has the totals of all of them, and `inOther` the ones of the other space.
  */
-function useFound(query: string, limit: number, spaceId: string, otherId?: string) {
+function useFound(query: string, limit: number, spaceId: string, otherId?: string, only?: ChatId) {
   const [asked, setAsked] = useState(query);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
   const { data, error } = useLive(
-    `search/${limit}/${spaceId}/${otherId}/${asked}`,
+    `search/${limit}/${spaceId}/${otherId}/${only && idOf(only)}/${asked}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
     async (hub) => {
       const open = isUnlocked();
       const ask = (request: { limit: number; spaceId?: string; allSpaces?: boolean }) =>
-        asked ? hub.searchMessages({ query: asked, ...request }) : create(SearchMessagesResponseSchema);
-      const isPart = spaceId !== everything;
+        asked
+          ? hub.searchMessages({ query: asked, ...only, ...request })
+          : create(SearchMessagesResponseSchema);
+      const isPart = !only && spaceId !== everything;
       const [found, inAll, inOther] = await Promise.all([
-        ask({ limit, spaceId, allSpaces: !isPart }),
+        ask({ limit, spaceId, allSpaces: spaceId === everything }),
         isPart ? ask({ limit: 1, allSpaces: true }) : undefined,
         isPart && otherId ? ask({ limit: 1, spaceId: otherId }) : undefined,
       ]);

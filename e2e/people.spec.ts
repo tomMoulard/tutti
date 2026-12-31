@@ -159,7 +159,7 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   // A new member: the network is a choice, and the others see who joined.
   await button(page, "More").click();
   await button(page, "Team and members").click();
-  await expect(page.getByText("Tutti copies the messages between the networks")).toBeVisible();
+  await expect(page.getByText("Tutti copies the messages between their networks.")).toBeVisible();
   await addTo(page, "Dan Okafor, Telegram");
   await expect(dialog(page)).toContainText('added Dan Okafor (Telegram) to the team "Studio move"');
   expect(await hub.sent()).toHaveLength(3);
@@ -258,13 +258,13 @@ test("the group of a network changes its name and its members", async ({ page, h
   await expect(messages(page)).toContainText("Lunch?");
   // The title of the chat opens the members, and a member opens their own chat.
   await page.getByRole("link", { name: "Office" }).click();
-  await expect(page.getByText("2 without you.")).toBeVisible();
+  await expect(page.getByText("A Slack group, 2 people and you")).toBeVisible();
   await button(page, "Open the chat with Carol Diaz").click();
   await expect(page.getByRole("heading", { name: "Carol Diaz", exact: true })).toBeVisible();
   await chat(page, "Office").click();
   await expect(messages(page)).toContainText("Lunch?");
   await page.keyboard.press("Alt+i");
-  await expect(page.getByText("This is a group on Slack.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
   await page.getByLabel("Team name").fill("Kitchen");
   await button(page, "Save the name").click();
   await expect(chat(page, "Kitchen")).toBeVisible();

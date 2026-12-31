@@ -591,7 +591,7 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   await keys("Alt+0");
   await expect(messages(page)).toContainText("The client accepted");
   await keys("Alt+i");
-  await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
   await button(page, "Back").click();
   await keys("Alt+w");
   await expect(page.getByText(/^Sam Rivera, /)).toBeVisible();
@@ -660,10 +660,10 @@ test("a team has a filter, an analysis, workflows, and a call to order", async (
   await open(page, "Climbing");
   // The title shows who is in each of the two groups.
   await page.getByRole("link", { name: "Climbing" }).click();
-  await expect(page.getByText(/^This is a group on/)).toBeVisible();
+  await expect(page.getByText("2 groups, 2 people and you")).toBeVisible();
   for (const network of ["Telegram", "WhatsApp"]) {
     await page.getByRole("button", { name: new RegExp(`^Show the members of ${network}`) }).click();
-    await expect(page.getByText(`This is a group on ${network}.`)).toBeVisible();
+    await expect(page.getByText(new RegExp(`^${network}, `)).first()).toBeVisible();
   }
   await button(page, "Back").click();
   const only = page.getByRole("button", { name: /^Show only Telegram/ });
@@ -1120,7 +1120,7 @@ test.describe("on a phone", () => {
 
     // The filter by topic, and the way back to the list.
     await page.getByRole("heading", { name: "Sam Rivera" }).click();
-    await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
     await button(page, "Back").click();
     await button(page, "Back").click();
     await expect(page.getByRole("list", { name: chats })).toBeVisible();

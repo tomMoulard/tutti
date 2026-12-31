@@ -79,6 +79,13 @@ export function onDay(ts: Timestamp | undefined): string {
   return `on ${dateText(d, { ...dateOf(d), month: "long" })}`;
 }
 
+/** After "Last message": "at 09:42", "yesterday", or "on Sunday". */
+export function lastSaid(ts: Timestamp): string {
+  const name = dayTitle(ts);
+  if (name === "Today") return `at ${time(ts)}`;
+  return name === "Yesterday" ? "yesterday" : `on ${name}`;
+}
+
 /** For example "30 September 2026". */
 export const onDate = (d: Date) => dateText(d, { day: "numeric", month: "long", year: "numeric" });
 

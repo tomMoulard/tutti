@@ -16,6 +16,9 @@ export const placeName = (i: Identity | undefined) =>
 export const whoThere = (i: Identity | undefined) =>
   i ? [nameThere(i), readable(i.address) || i.phone].filter(Boolean).join(", ") : "";
 
+/** For example "An SMS" or "A Slack". */
+export const withArticle = (label: string) => `${/^([AEIOX]|SMS)/.test(label) ? "An" : "A"} ${label}`;
+
 /** The name of your own account, when you have many on one network. */
 export function accountName(n: Network | undefined, accountId: string): string {
   if (!n || n.accounts.length < 2) return "";

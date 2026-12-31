@@ -1,7 +1,7 @@
 import { type ComponentProps, useContext, useEffect, useState } from "react";
 import { Image, Linking, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
-import { useLive } from "./api";
+import { type ChatId, idOf, useLive } from "./api";
 import { ForwardSheet } from "./Forward";
 import { AlbumContext, aboutMessage, Cover, isPdf, isPhoto, isSound, isVideo } from "./files";
 import { type Attachment, ChangeKind, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
@@ -10,17 +10,17 @@ import { Button, ErrorText, MediaTile, Section, T } from "./kit";
 import { firstLink, hasLink, useLinkPreview } from "./LinkCard";
 import { useTheme } from "./theme";
 
-/** The files and the links that the user and a person sent to each other, the newest first. */
+/** The files and the links of a chat, the newest first. */
 export function FilesAndLinks(props: {
-  personId: string;
+  id: ChatId;
   networks: Network[];
   onReply: (m: Message, text?: string) => void;
 }) {
-  const { personId } = props;
+  const { id } = props;
   const [limit, setLimit] = useState(12);
   const [forward, setForward] = useState<Message[]>();
-  const { data, error } = useLive(`files/${personId}/${limit}`, [ChangeKind.CHAT], (hub) =>
-    hub.listFiles({ personId, limit }),
+  const { data, error } = useLive(`files/${idOf(id)}/${limit}`, [ChangeKind.CHAT], (hub) =>
+    hub.listFiles({ ...id, limit }),
   );
   const messages = data?.messages ?? [];
   return (

@@ -38,6 +38,7 @@ import {
   Count,
   EmojiButton,
   ErrorText,
+  FactRow,
   FailedMark,
   Field,
   FullScreen,
@@ -738,6 +739,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
+      FactRow: () => (
+        <Shown name="Rest" wide>
+          <FactRow name="First message" value="4 March 2023, by SMS" />
+        </Shown>
+      ),
       SwitchRow: () => (
         <>
           <Shown name="On" wide>
@@ -1014,6 +1020,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <>
           <Shown name="With a way back" wide>
             <Header title="Chat options" subtitle="Inès Carrel" onBack={nothing} />
+          </Shown>
+          <Shown name="With a title that opens a page" wide>
+            <Header title="Inès Carrel" titleHint="About this chat" onTitle={nothing} />
           </Shown>
           <Shown name="Large, on a phone" wide>
             <Header large title="Chats" />
