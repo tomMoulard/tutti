@@ -106,11 +106,11 @@ test.describe("workflows between 08:00 and 20:00", () => {
 
     // A run that ends without its last message still tells what it sent.
     await hub.call("Receive", { ...bob, body: "The second flat is free." });
-    await expect(run).toContainText("Waits for you");
+    await expect(run).toContainText("waiting for you");
     await run.getByRole("button", { name: "Send by SMS" }).click();
     await expect(run).toContainText("Waits for an answer");
     await hub.call("Receive", { ...bob, body: "On Friday." });
-    await expect(run).toContainText("Waits for you");
+    await expect(run).toContainText("waiting for you");
     await run.getByRole("button", { name: "Do not send" }).click();
     await expect(run).toContainText("You refused the last message, sent 1 by SMS");
   });
