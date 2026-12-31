@@ -487,16 +487,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     return (
       <BelowBar>
         <OnlyChat
-        page={page}
-        id={{ personId }}
-        networks={props.networks}
-        onMessage={(m) => {
-          clear();
-          showMessage(m);
-        }}
-        onThread={openThread}
-        onChat={() => setPage(undefined)}
-        onBack={() => setPage("about")}
+          page={page}
+          id={{ personId }}
+          networks={props.networks}
+          onMessage={(m) => {
+            clear();
+            showMessage(m);
+          }}
+          onThread={openThread}
+          onChat={() => setPage(undefined)}
+          onBack={() => setPage("about")}
         />
       </BelowBar>
     );
@@ -917,16 +917,16 @@ function TeamView(props: Common & { teamId: string }) {
     return (
       <BelowBar>
         <OnlyChat
-        page={page}
-        id={{ teamId }}
-        networks={props.networks}
-        onMessage={(m) => {
-          setOnly([]);
-          showMessage(m);
-        }}
-        onThread={openThread}
-        onChat={() => setPage(undefined)}
-        onBack={() => setPage("about")}
+          page={page}
+          id={{ teamId }}
+          networks={props.networks}
+          onMessage={(m) => {
+            setOnly([]);
+            showMessage(m);
+          }}
+          onThread={openThread}
+          onChat={() => setPage(undefined)}
+          onBack={() => setPage("about")}
         />
       </BelowBar>
     );
