@@ -19,7 +19,7 @@ import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
 import { fileChoices, rollNote } from "./saving";
-import { canHear, languageNames, useKeptSpeech } from "./speech";
+import { canHear, languageNames, possibleVoice, useKeptSpeech } from "./speech";
 import {
   Button,
   Card,
@@ -443,7 +443,7 @@ export function ChatsPage(props: {
             />
             {!s.noVoiceText && (
               <VoicePlace
-                onDevice={s.voiceTextOnDevice}
+                settings={s}
                 hubCan={props.canTranscribe}
                 onChange={(voiceTextOnDevice) => set({ voiceTextOnDevice })}
               />
@@ -484,34 +484,46 @@ export function ChatsPage(props: {
 }
 
 /** Selects who writes the voice messages as text. The device needs a download first. */
-function VoicePlace(props: { onDevice: boolean; hubCan: boolean; onChange: (onDevice: boolean) => void }) {
+function VoicePlace(props: { settings: Settings; hubCan: boolean; onChange: (onDevice: boolean) => void }) {
+  const { settings, hubCan, onChange } = props;
   const [asks, setAsks] = useState(false);
   const mine = useKeptSpeech();
   const languages = languageNames(mine?.flatMap((f) => f.languages) ?? []);
-  const hub = props.hubCan
-    ? "The computer of Tutti writes them. No other service hears them."
-    : "The computer of Tutti needs the programs whisper-cpp and ffmpeg first.";
-  const device = canHear()
-    ? `The text stays on this device. ${languages || "It needs a download first"}.`
-    : `This device is too old for it, or has too little memory. ${hub}`;
-  const select = (onDevice: boolean) => {
-    if (onDevice && canHear() && !languages) setAsks(true);
-    else props.onChange(onDevice);
+  const onDevice = possibleVoice(settings, hubCan).voiceTextOnDevice;
+  const about = [
+    settings.voiceTextOnDevice && !onDevice && "This device is too old for it, or has too little memory.",
+    !hubCan && "The computer of Tutti needs the programs whisper-cpp and ffmpeg first.",
+    hubCan && !onDevice && "The computer of Tutti writes them. No other service hears them.",
+    onDevice && `The text stays on this device. ${languages || "It needs a download first"}.`,
+  ];
+  const select = (device: boolean) => {
+    if (device && canHear() && !languages) setAsks(true);
+    else onChange(device);
   };
   return (
     <>
-      <OptionRow title="Voice messages become text" subtitle={props.onDevice ? device : hub}>
-        <Select
-          label="Voice messages become text"
-          value={props.onDevice}
-          onChange={select}
-          options={[
-            { label: "On the server", value: false },
-            { label: "On this device", value: true },
-          ]}
-        />
+      <OptionRow title="Voice messages become text" subtitle={about.filter(Boolean).join(" ")}>
+        <Row gap={6}>
+          {onDevice && (
+            <Button
+              kind="quiet"
+              label="Languages"
+              hint="Get languages for voice messages"
+              onPress={() => setAsks(true)}
+            />
+          )}
+          <Select
+            label="Voice messages become text"
+            value={onDevice}
+            onChange={select}
+            options={[
+              { label: "On the server", value: false },
+              { label: "On this device", value: true },
+            ]}
+          />
+        </Row>
       </OptionRow>
-      {asks && <SpeechSheet onClose={() => setAsks(false)} onDone={() => props.onChange(true)} />}
+      {asks && <SpeechSheet onClose={() => setAsks(false)} onDone={() => onChange(true)} />}
     </>
   );
 }

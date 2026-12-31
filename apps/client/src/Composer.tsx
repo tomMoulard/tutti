@@ -35,6 +35,8 @@ import {
   percent,
   Recorder,
   type SendAs,
+  SpeechOffer,
+  uploadedId,
   useUploads,
 } from "./files";
 import { fontStyle } from "./fonts";
@@ -59,7 +61,7 @@ import { type Choice, MentionList, useMentions } from "./mentions";
 import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
 import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
-import { useVoiceText, wordsOf } from "./speech";
+import { MissingLanguage, useVoiceText, wordsOf } from "./speech";
 import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
 import {
@@ -240,7 +242,7 @@ export function Composer(props: {
   const [as, setAs] = useState<SendAs>(start.as ?? "both");
   // The text comes from the recording. The words are what the hub heard.
   const [spoken, setSpoken] = useState(start.spoken ?? false);
-  const [words, setWords] = useState<{ key: string; text?: string; error?: string }>();
+  const [words, setWords] = useState<{ key: string; text?: string; error?: string; missing?: string }>();
   const [attach, setAttach] = useState(false);
   // The user pressed the button before the end of an upload.
   const onWay = useOnWay(props.draftKey);
@@ -301,26 +303,36 @@ export function Composer(props: {
   const wantsWords = voice && voiceText && how !== "voice" && text === "" && words?.key !== voice.key;
   const voiceKey = voice?.key ?? "";
   // The device has the sound before the hub, and also without a connection.
-  const voiceData = onDevice ? voice?.data : undefined;
-  const voiceId = voiceData ? "" : (voice?.file.id ?? "");
-  const askWords = wantsWords && Boolean(voiceData || voiceId);
+  const askWords = wantsWords && Boolean((onDevice && voice.data) || voice.file.id);
   const waitsForWords = wantsWords && (askWords || !voice.error);
+  const recorded = useRef(voice);
+  recorded.current = voice;
   useEffect(() => {
-    if (!askWords) return;
+    const p = recorded.current;
+    if (!askWords || !p) return;
     let current = true;
-    wordsOf(voiceId, onDevice, async () => voiceData ?? getFile(voiceId)).then(
+    const recording = {
+      file: p.file,
+      sound: async () => p.data ?? getFile(p.file.id),
+      hubId: () => uploadedId(p),
+    };
+    wordsOf(recording, onDevice).then(
       (said) => {
         if (!current) return;
         setWords({ key: voiceKey, text: said });
         setText(said);
         setSpoken(said !== "");
       },
-      (e) => current && setWords({ key: voiceKey, error: errorText(e) }),
+      (e) => {
+        if (!current) return;
+        const missing = e instanceof MissingLanguage ? e.language : undefined;
+        setWords({ key: voiceKey, error: errorText(e), missing });
+      },
     );
     return () => {
       current = false;
     };
-  }, [askWords, voiceId, voiceData, onDevice, voiceKey]);
+  }, [askWords, onDevice, voiceKey]);
   /** The words of a recording go away together with it. */
   const dropVoice = () => {
     if (voice) uploads.remove(voice.key);
@@ -820,7 +832,10 @@ export function Composer(props: {
             <View role="group" aria-label="Send as">
               <Segments fill options={waysToSend} value={how} onChange={setAs} />
             </View>
-            {how !== "voice" && (
+            {how !== "voice" && words?.missing && (
+              <SpeechOffer language={words.missing} onDone={() => setWords(undefined)} />
+            )}
+            {how !== "voice" && !words?.missing && (
               <View style={{ paddingHorizontal: 4 }} aria-busy={waitsForWords}>
                 {words?.error ? (
                   <ErrorText text={words.error} />

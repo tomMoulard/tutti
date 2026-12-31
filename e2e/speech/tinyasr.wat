@@ -1,6 +1,7 @@
 ;; Takes the place of TinyASR in a test. The first sample of a recording is the
 ;; language: above 0.5 is French, below -0.5 has no words, between 0.25 and 0.5
-;; is not clear, and all others are English. After a change:
+;; is not clear, and all others are English. Without French in the list,
+;; it takes English, because the real one always takes the likeliest of the list. After a change:
 ;; pnpm dlx --package=wabt wat2wasm e2e/speech/tinyasr.wat -o e2e/speech/tinyasr.wasm
 (module
   (memory (export "memory") 256)
@@ -19,6 +20,12 @@
 
   (func (export "tinylid_load") (param i32 i32) (result i32) (i32.const 1))
   (func (export "tinylid_set_vad") (param i32 i32 i32) (result i32) (i32.const 0))
+  (func $has_french (param $codes i32) (result i32)
+    (loop $next (result i32)
+      (if (i32.eqz (i32.load8_u (local.get $codes))) (then (return (i32.const 0))))
+      (if (i32.eq (i32.load16_u (local.get $codes)) (i32.const 0x7266)) (then (return (i32.const 1))))
+      (local.set $codes (i32.add (local.get $codes) (i32.const 1)))
+      (br $next)))
   (func (export "tinylid_detect")
     (param $m i32) (param $audio i32) (param $n i32) (param $codes i32)
     (param $out i32) (param $size i32) (param $sure i32) (result i32)
@@ -34,7 +41,8 @@
     (if (f32.gt (local.get $first) (f32.const 0.5))
       (then
         (f32.store (local.get $sure) (f32.const 0.9))
-        (i32.store (local.get $out) (i32.const 0x7266)))) ;; "fr"
+        (if (call $has_french (local.get $codes))
+          (then (i32.store (local.get $out) (i32.const 0x7266)))))) ;; "fr"
     (i32.const 1))
 
   (func (export "tinyasr_load") (param i32 i32 i32 i32 i32 i32) (result i32) (i32.const 1))

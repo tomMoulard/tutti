@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api, isUnlocked, onLock, useLive } from "./api";
 import { ChangeKind, type Chat } from "./gen/tutti/v1/tutti_pb";
-import { savedFile, saveSmall } from "./saved";
+import { savedFile, smallKeeper } from "./saved";
 
 // The photos of the persons and the groups. A photo never changes, so its ID is
 // enough to know it. A changed photo has a new ID.
@@ -68,13 +68,13 @@ async function load(ids: string[]) {
   if (missing.length === 0) return;
   try {
     // With the hidden chats open, a photo can be the one of a hidden chat.
-    const keep = !isUnlocked();
+    const keep = isUnlocked() ? undefined : smallKeeper();
     const { photos } = await api.getPhotos({ photoIds: missing });
     if (now !== turn) return;
     for (const p of photos) {
       const photo = new Blob([new Uint8Array(p.data)]);
       show(p.id, photo);
-      if (keep) void saveSmall(p.id, photo);
+      void keep?.(p.id, photo);
     }
   } catch {
     // Without a connection, the initials stay until the hub answers.

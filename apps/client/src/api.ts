@@ -130,6 +130,8 @@ export const api = createClient(
 type Hub = typeof api;
 const saved: Hub = createClient(TuttiService, savedTransport(false));
 const savedOld: Hub = createClient(TuttiService, savedTransport(true));
+/** The answer of the hub. Without it, the copy of this device. */
+export const orSaved = <T>(load: (hub: Hub) => Promise<T>) => load(api).catch(() => load(savedOld));
 /** The accounts. A visitor without a session can call it. */
 export const users = createClient(UserService, createConnectTransport({ baseUrl, fetch: send }));
 

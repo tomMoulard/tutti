@@ -630,7 +630,10 @@ function useTranscript(a: Attachment, said: string) {
     let gone = false;
     const job = async () => {
       try {
-        const answer = await wordsOf(a.id, onDevice, () => getFile(a.id));
+        const answer = await wordsOf(
+          { file: a, sound: () => getFile(a.id), hubId: async () => a.id },
+          onDevice,
+        );
         if (gone) return;
         heard.set(a.id, answer);
         wordsChanged();
@@ -679,7 +682,7 @@ function WordsButton(props: { label: string; onPress: () => void }) {
 }
 
 /** Offers the download that this device needs before it can write a recording as text. */
-function SpeechOffer(props: { language: string }) {
+export function SpeechOffer(props: { language: string; onDone?: () => void }) {
   const [open, setOpen] = useState(false);
   const name = props.language && languageName(props.language);
   return (
@@ -695,7 +698,7 @@ function SpeechOffer(props: { language: string }) {
         label={name ? `Get ${name} for this device` : "Write it as text on this device"}
         onPress={() => setOpen(true)}
       />
-      {open && <SpeechSheet language={name} onClose={() => setOpen(false)} />}
+      {open && <SpeechSheet language={name} onClose={() => setOpen(false)} onDone={props.onDone} />}
     </View>
   );
 }

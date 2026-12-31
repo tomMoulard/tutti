@@ -379,15 +379,19 @@ export async function savedFile(id: string): Promise<Blob | undefined> {
   return new Blob([f.data], { type: f.type });
 }
 
-/** Keeps a small picture. The next file that the user opens limits the space. */
-export async function saveSmall(id: string, picture: Blob) {
-  if (!keepsData()) return;
+/**
+ * Prepares to keep small files. The result keeps one, if nothing was removed
+ * since. The next file that the user opens limits the space.
+ */
+export function smallKeeper() {
   const now = turn;
-  const data = await picture.arrayBuffer();
-  if (now !== turn) return;
-  const file: SavedFile = { type: picture.type, data, used: Date.now() };
-  await inStore("files", "readwrite", (s) => s.put(file, id)).catch(() => undefined);
-  await noteSize(id, data.byteLength);
+  return async (id: string, small: Blob) => {
+    const data = await small.arrayBuffer();
+    if (now !== turn || !keepsData()) return;
+    const file: SavedFile = { type: small.type, data, used: Date.now() };
+    await inStore("files", "readwrite", (s) => s.put(file, id)).catch(() => undefined);
+    await noteSize(id, data.byteLength);
+  };
 }
 
 /** Keeps a file that the user opened. The oldest files make place for it. */

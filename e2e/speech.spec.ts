@@ -31,10 +31,11 @@ function recording(level: number): Buffer {
   return wav;
 }
 
-const receive = (hub: Hub, name: string, data: Buffer) =>
+const bob = "+33600000003";
+const receive = (hub: Hub, name: string, data: Buffer, fromAddress = bob) =>
   hub.call("Receive", {
     network: "sms",
-    fromAddress: "+33600000003",
+    fromAddress,
     files: [{ name, mediaType: "audio/x-wav", data: data.toString("base64") }],
   });
 const openBob = (page: Page) =>
@@ -46,9 +47,39 @@ const message = (page: Page, name: string) =>
   messages(page)
     .getByRole("article")
     .filter({ has: page.getByRole("group", { name }) });
-const download = (page: Page) => dialog(page).getByRole("button", { name: /^Download / });
+const download = (page: Page) => dialog(page).getByRole("button", { name: /^Download/ });
 const offer = "Write it as text on this device";
 const said = "Hello from this device.";
+
+/** The names of the texts that this device keeps. */
+const savedWords = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        const r = indexedDB.open("tutti-saved");
+        r.onsuccess = () => {
+          r.result.transaction("files").objectStore("files").getAllKeys().onsuccess = (e) =>
+            done((e.target as IDBRequest<string[]>).result.filter((k) => k.startsWith("words-")));
+        };
+      }),
+  );
+
+async function hideBob(page: Page, hub: Hub) {
+  await openSettings(page, "Privacy and data");
+  await setPassphrase(page, "open sesame");
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+}
+
+async function record(page: Page) {
+  await button(page, "Record a voice message").click();
+  await expect(page.getByRole("group", { name: "Recording" })).toContainText("0:01");
+  await button(page, "Stop the recording").click();
+}
+
+/** Takes the connection away. The page itself still loads. */
+const disconnect = (page: Page) => page.route(/\/(tutti\.v1\..*|files\/.*|speech\/.*)$/, (r) => r.abort());
 
 /** The option "On this device", from before the test. */
 async function selectDevice(hub: Hub) {
@@ -134,7 +165,7 @@ test("the text stays on this device, and comes also without a connection", async
         };
       }),
   );
-  await page.route(/\/(tutti\.v1\..*|files\/.*|speech\/.*)$/, (r) => r.abort());
+  await disconnect(page);
   // The first time the program writes the texts again, then the device has them.
   for (let visit = 0; visit < 2; visit++) {
     await page.reload();
@@ -146,38 +177,97 @@ test("the text stays on this device, and comes also without a connection", async
 
 test("the device keeps no text of a hidden chat", async ({ page, hub }) => {
   await start(page, hub);
-  const words = () =>
-    page.evaluate(
-      () =>
-        new Promise<string[]>((done) => {
-          const r = indexedDB.open("tutti-saved");
-          r.onsuccess = () => {
-            r.result.transaction("files").objectStore("files").getAllKeys().onsuccess = (e) =>
-              done((e.target as IDBRequest<string[]>).result.filter((k) => k.startsWith("words-")));
-          };
-        }),
-    );
-  await expect.poll(words).toHaveLength(1);
-  await openSettings(page, "Privacy and data");
-  await setPassphrase(page, "open sesame");
-  const { chats } = await hub.call("ListChats");
-  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
-  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
-  await expect.poll(words).toHaveLength(0);
+  await expect.poll(() => savedWords(page)).toHaveLength(1);
+  await hideBob(page, hub);
+  await expect.poll(() => savedWords(page)).toHaveLength(0);
 });
 
-test("the settings select who writes the text, and the storage gives the space back", async ({
-  page,
-  hub,
-}) => {
+test("a chat that becomes hidden during the work leaves no text on the device", async ({ page, hub }) => {
+  await start(page, hub);
+  await expect.poll(() => savedWords(page)).toHaveLength(1);
+  // The recording is on its way to the program while the user hides the chat.
+  let arrives = () => {};
+  const held = new Promise<void>((done) => {
+    arrives = done;
+  });
+  await page.route(
+    /\/files\/[^/]+$/,
+    async (r) => {
+      const response = await r.fetch();
+      await held;
+      await r.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const asked = page.waitForRequest(/\/files\/[^/]+$/);
+  await receive(hub, "second.wav", recording(english));
+  await asked;
+  await hideBob(page, hub);
+  await expect.poll(() => savedWords(page)).toHaveLength(0);
+  arrives();
+
+  // The program writes one recording at a time, so the hidden one is over before this one.
+  await receive(hub, "sam.wav", recording(english), "+33600000001");
+  await button(page, "Chats").click();
+  await page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: /^Sam Rivera, .*SMS/ })
+    .click();
+  await expect(message(page, "sam.wav")).toContainText(said);
+  await expect.poll(() => savedWords(page)).toHaveLength(1);
+});
+
+test("without a connection, a language without a pack gets no wrong text", async ({ page, hub }) => {
+  await start(page, hub);
+  await receive(hub, "french.wav", recording(french));
+  const inFrench = message(page, "french.wav");
+  await expect(inFrench).toContainText("This recording is in French.");
+  await inFrench.getByRole("button", { name: "Play" }).click();
+  await disconnect(page);
+  await page.reload();
+  await openBob(page);
+  await expect(inFrench).toContainText("This recording is in French.");
+  await expect(inFrench).not.toContainText(said);
+
+  // The device lost the list of the languages, so it cannot know.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const r = indexedDB.open("tutti-saved");
+        r.onsuccess = () => {
+          const answers = r.result.transaction("answers", "readwrite").objectStore("answers");
+          answers.delete("ListSpeechFiles/{}");
+          answers.transaction.oncomplete = () => done();
+        };
+      }),
+  );
+  await page.reload();
+  await openBob(page);
+  await expect(inFrench).toContainText("This device cannot find the language without a connection.");
+});
+
+test("a download that stops keeps the files that are complete", async ({ page }) => {
+  await page.route("**/speech/en-es-it-pt.tzf.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
+  await openSettings(page, "Chats and messages");
+  await button(page, "Get languages for voice messages").click();
+  await dialog(page).getByRole("button", { name: "French, German", exact: true }).click();
+  await button(page, "Download 71.2 MB").click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("no space");
+  await expect(button(page, "Download 32.2 MB")).toBeVisible();
+  await button(page, "Cancel").click();
+  await expect(page.getByRole("group", { name: "Voice messages become text" })).toContainText(
+    "The text stays on this device. French, German.",
+  );
+});
+
+test("the settings get the languages, and the storage gives the space back", async ({ page, hub }) => {
   await openSettings(page, "Chats and messages");
   const place = page.getByRole("group", { name: "Voice messages become text" });
   await expect(place).toContainText("needs the programs whisper-cpp and ffmpeg first");
-  const select = async (from: string, to: string) => {
-    await button(page, `Voice messages become text: ${from}`).click();
-    await button(page, to).click();
-  };
-  await select("On the server", "On this device");
+  await expect(button(page, "Voice messages become text: On this device")).toBeVisible();
+  await expect(place).toContainText("It needs a download first.");
+  const languages = button(page, "Get languages for voice messages");
+  await languages.click();
   await page.route("**/speech/tinylid.bin.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
   await download(page).click();
   await expect(dialog(page).getByRole("alert")).toHaveText("no space");
@@ -185,14 +275,17 @@ test("the settings select who writes the text, and the storage gives the space b
   await download(page).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(place).toContainText("The text stays on this device. English, Spanish, Italian, Portuguese.");
-  await expect.poll(async () => (await hub.call("GetSettings")).settings.voiceTextOnDevice).toBe(true);
-  await select("On this device", "On the server");
-  await select("On the server", "On this device");
-  await expect(dialog(page)).toHaveCount(0);
+
+  // The user reads English, which is here, so the next download starts without a choice.
+  await languages.click();
+  await expect(download(page)).toBeDisabled();
+  await dialog(page).getByRole("button", { name: "French, German", exact: true }).click();
+  await button(page, "Download 32.3 MB").click();
+  await expect(place).toContainText("Portuguese, French, German.");
 
   await openSettings(page, "Privacy and data");
   const space = page.getByRole("group", { name: "Voice messages on this device" });
-  await expect(space).toContainText("English, Spanish, Italian, Portuguese");
+  await expect(space).toContainText("English, Spanish, Italian, Portuguese, French, German");
   await space.getByRole("button").click();
   await expect(space).toHaveCount(0);
   await receive(hub, "later.wav", recording(english));
@@ -204,6 +297,47 @@ test("the settings select who writes the text, and the storage gives the space b
 test.describe("with the programs of the hub", () => {
   test.use({ voiceText: true });
   const heard = "I am at the door, which floor is it?";
+
+  test("the settings select who writes the text", async ({ page, hub }) => {
+    await openSettings(page, "Chats and messages");
+    const select = async (from: string, to: string) => {
+      await button(page, `Voice messages become text: ${from}`).click();
+      await button(page, to).click();
+    };
+    const place = page.getByRole("group", { name: "Voice messages become text" });
+    await expect(place).toContainText("The computer of Tutti writes them. No other service hears them.");
+    await select("On the server", "On this device");
+    await download(page).click();
+    await expect(place).toContainText("The text stays on this device.");
+    const { settings } = await hub.call("GetSettings");
+    expect(settings.voiceTextOnDevice).toBe(true);
+    await select("On this device", "On the server");
+    await select("On the server", "On this device");
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test("the hub writes what this device cannot: a very long recording, and one of the user", async ({
+    page,
+    hub,
+  }) => {
+    await selectDevice(hub);
+    await start(page, hub);
+    await page.goto("about:blank");
+    await receive(hub, "hours.wav", Buffer.from("words:hours"));
+    await hub.sql("UPDATE attachment SET duration_ms = 7200000 WHERE name = 'hours.wav'");
+    const read: string[] = [];
+    page.on("request", (r) => /\/files\/[^/]+$/.test(r.url()) && read.push(r.url()));
+    await page.goto(hub.url);
+    await openBob(page);
+    await expect(message(page, "hours.wav")).toContainText("hours");
+    expect(read).toEqual([]);
+
+    await page.evaluate(() => {
+      OfflineAudioContext.prototype.decodeAudioData = () => Promise.reject(new Error("unknown"));
+    });
+    await record(page);
+    await expect(page.getByLabel("Message", { exact: true })).toHaveValue(heard);
+  });
 
   test("a device that cannot do it tells so, and the hub writes the text", async ({ page, hub }) => {
     await selectDevice(hub);
@@ -248,11 +382,24 @@ test("a damaged pack tells a problem", async ({ page, hub }) => {
 test("a recording of the user gets its words on this device, and leaves as text", async ({ page, hub }) => {
   await start(page, hub);
   await page.route("**/TranscribeFile", (r) => r.abort());
-  await button(page, "Record a voice message").click();
-  await expect(page.getByRole("group", { name: "Recording" })).toContainText("0:01");
-  await button(page, "Stop the recording").click();
+  await record(page);
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue(said);
   await button(page, "Text").click();
   await button(page, "Send by SMS").click();
   await expect.poll(() => hub.sent()).toEqual([`sms:${said}`]);
+});
+
+test("a recording of the user offers the pack of its language", async ({ page, hub }) => {
+  await start(page, hub);
+  await page.evaluate(() => {
+    const { getChannelData } = AudioBuffer.prototype;
+    AudioBuffer.prototype.getChannelData = function (channel) {
+      return getChannelData.call(this, channel).fill(0.75);
+    };
+  });
+  await record(page);
+  await expect(page.getByText("This recording is in French.")).toBeVisible();
+  await button(page, "Get French for this device").click();
+  await download(page).click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Bonjour de cet appareil.");
 });
