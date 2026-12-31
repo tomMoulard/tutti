@@ -20,7 +20,11 @@ import (
 
 func TestContract(t *testing.T) {
 	t.Parallel()
-	contracttest.Run(t, start(t).connector(), alice)
+	s := start(t)
+	for _, c := range s.chats {
+		c.hidden = true // The start of a run reads the new messages one more time.
+	}
+	contracttest.Run(t, s.connector(), alice)
 }
 
 const copied = `curl 'https://chat.google.com/u/0/app' -H 'User-Agent: Firefox' -H 'Cookie: SID=a; HSID=b; SSID=c; OSID=d; COMPASS=page=1; __Secure-1PSIDTS=old; COMPASS=general=2'`
@@ -256,6 +260,67 @@ func TestTheEvents(t *testing.T) {
 	}
 }
 
+// Google writes each emoji without the mark for its colored form.
+func TestAReactionComesBackAsItLeft(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connector()
+	events, _ := s.run(t, c)
+	s.say(dm, "", alice, "Hi", nil)
+	id := received(t, events).ExternalID
+	for _, emoji := range []string{"❤️", "❤️‍🔥", "👍"} {
+		if err := c.React(t.Context(), connector.Reaction{ConversationID: dm, ExternalID: id, Emoji: emoji}); err != nil {
+			t.Fatal(err)
+		}
+		if e, ok := next(t, events).(connector.ReactionChanged); !ok || e.Emoji != emoji || e.From != nil {
+			t.Errorf("%q comes back as %+v", emoji, e)
+		}
+	}
+}
+
+// An event does not always tell the topic of its message.
+func TestAnEventFindsAnOlderAnswer(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	head := s.put(space, "", bob, "Who?", nil).GetId().GetMessageId()
+	answer := s.put(space, head, bob, "Me", nil).GetId().GetMessageId()
+	s.chats[space].hidden = true // The start of a run does not read them.
+	events, _ := s.run(t, s.connector())
+	remove := func(message string) {
+		s.show(space, &pb.Event_EventBody{Type: &pb.Event_EventBody_MessageDeleted{MessageDeleted: &pb.MessageDeletedEvent{MessageId: &pb.MessageId{MessageId: &message}}}})
+	}
+	s.show(space, &pb.Event_EventBody{Type: &pb.Event_EventBody_MessageReaction{MessageReaction: &pb.MessageReactionEvent{
+		MessageId: &pb.MessageId{MessageId: &answer}, UserId: user(bob), Emoji: &pb.Emoji{Content: &pb.Emoji_Unicode{Unicode: "👍"}},
+	}}})
+	if e, ok := next(t, events).(connector.ReactionChanged); !ok || e.ExternalID != head+"/"+answer {
+		t.Errorf("reaction = %+v", e)
+	}
+	remove(answer)
+	if e, ok := next(t, events).(connector.MessageDeleted); !ok || e.ExternalID != head+"/"+answer {
+		t.Errorf("deletion = %+v", e)
+	}
+	if n := s.called("list_topics"); n != 1 {
+		t.Errorf("Tutti read the chat %d times", n)
+	}
+	remove("older")
+	if e, ok := next(t, events).(connector.MessageDeleted); !ok || e.ExternalID != "older/older" {
+		t.Errorf("the deletion of a message that is not there = %+v", e)
+	}
+}
+
+func TestARefusedNameComesLater(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connector()
+	s.fail("get_members", http.StatusForbidden)
+	for _, want := range []string{"Google Chat user", "Alice Martin"} {
+		chat, err := c.conversation(t.Context(), dm)
+		if err != nil || chat.Peer.Name != want {
+			t.Errorf("chat = %+v, %v", chat.Peer, err)
+		}
+	}
+}
+
 func TestAGroupGetsItsNewName(t *testing.T) {
 	t.Parallel()
 	s := start(t)
@@ -332,6 +397,7 @@ func TestTheLastMessagesArriveAtTheStart(t *testing.T) {
 
 func TestAProblemOfTheConnectionEndsTheRun(t *testing.T) {
 	t.Parallel()
+	older := &pb.MessageId{MessageId: proto.String("older")}
 	for name, x := range map[string]struct {
 		before func(*server)
 		after  func(*server)
@@ -342,6 +408,14 @@ func TestAProblemOfTheConnectionEndsTheRun(t *testing.T) {
 		"no messages": {before: func(s *server) {
 			s.put(space, "", bob, "Hi", nil)
 			s.status["list_topics"] = 500
+		}, want: "answers 500"},
+		"no topic of a reaction": {after: func(s *server) {
+			s.fail("list_topics", 500)
+			s.show(space, &pb.Event_EventBody{Type: &pb.Event_EventBody_MessageReaction{MessageReaction: &pb.MessageReactionEvent{MessageId: older, Emoji: &pb.Emoji{Content: &pb.Emoji_Unicode{Unicode: "👍"}}}}})
+		}, want: "answers 500"},
+		"no topic of a deletion": {after: func(s *server) {
+			s.fail("list_topics", 500)
+			s.show(space, &pb.Event_EventBody{Type: &pb.Event_EventBody_MessageDeleted{MessageDeleted: &pb.MessageDeletedEvent{MessageId: older}}})
 		}, want: "answers 500"},
 		"no events":       {before: func(s *server) { s.status["events"] = 503 }, want: "answers 503"},
 		"no session":      {before: func(s *server) { s.status["register"] = 503 }, want: "answers 503"},
@@ -457,6 +531,15 @@ func TestSend(t *testing.T) {
 	c.token.Store("old")
 	if err := send(connector.Outgoing{Body: "yes"}); err != nil || last().GetTextBody() != "yes" {
 		t.Errorf("Send with an old token = %v", err)
+	}
+}
+
+func TestTheTokenStaysOnTheSite(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.store = "https://drive.googleusercontent.com"
+	if _, err := s.connector().upload(t.Context(), "alice", connector.File{Name: "a", Data: []byte("a")}); err != nil {
+		t.Error(err)
 	}
 }
 

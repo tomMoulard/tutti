@@ -13,6 +13,7 @@ import (
 
 	"github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow"
 	pb "github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow/proto"
+	"go.mau.fi/util/variationselector"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -143,8 +144,9 @@ func (g *googleChat) catchUp(ctx context.Context, out chan<- batch) error {
 	return nil
 }
 
-// recent returns the last messages of a chat, the oldest first.
-func (g *googleChat) recent(ctx context.Context, chat string, read int64) ([]connector.Event, error) {
+// newest returns the last messages of a chat, the oldest first, and remembers
+// their places.
+func (g *googleChat) newest(ctx context.Context, chat string) ([]*pb.Message, error) {
 	var res pb.ListTopicsResponse
 	err := g.call(ctx, "list_topics", &pb.ListTopicsRequest{
 		GroupId: groupID(chat), PageSizeForTopics: proto.Int32(maxTopics), PageSizeForReplies: proto.Int32(maxReplies),
@@ -156,7 +158,19 @@ func (g *googleChat) recent(ctx context.Context, chat string, read int64) ([]con
 	for _, t := range res.GetTopics() {
 		all = append(all, t.GetReplies()...)
 	}
+	for _, m := range all {
+		g.known(m.GetId(), m.GetCreateTime())
+	}
 	slices.SortStableFunc(all, func(a, b *pb.Message) int { return cmp.Compare(a.GetCreateTime(), b.GetCreateTime()) })
+	return all, nil
+}
+
+// recent returns the events of the last messages of a chat.
+func (g *googleChat) recent(ctx context.Context, chat string, read int64) ([]connector.Event, error) {
+	all, err := g.newest(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
 	var out []connector.Event
 	for _, m := range all {
 		if g.Before(gchatmeow.MicrosToTime(m.GetCreateTime())) {
@@ -187,7 +201,8 @@ func (g *googleChat) translate(ctx context.Context, e *pb.Event) ([]connector.Ev
 		return g.message(ctx, chat, body.GetMessagePosted().GetMessage(), false)
 	case body.GetMessageDeleted() != nil:
 		x := body.GetMessageDeleted()
-		return []connector.Event{connector.MessageDeleted{ConversationID: chat, ExternalID: g.known(x.GetMessageId(), 0), At: gchatmeow.MicrosToTime(x.GetTimestamp())}}, nil
+		id, err := g.changed(ctx, chat, x.GetMessageId())
+		return []connector.Event{connector.MessageDeleted{ConversationID: chat, ExternalID: id, At: gchatmeow.MicrosToTime(x.GetTimestamp())}}, err
 	case body.GetMessageReaction() != nil:
 		return g.reaction(ctx, chat, body.GetMessageReaction())
 	case body.GetReadReceiptChanged() != nil:
@@ -210,16 +225,19 @@ func (g *googleChat) translate(ctx context.Context, e *pb.Event) ([]connector.Ev
 }
 
 func (g *googleChat) reaction(ctx context.Context, chat string, x *pb.MessageReactionEvent) ([]connector.Event, error) {
-	e := connector.ReactionChanged{
-		ConversationID: chat, ExternalID: g.known(x.GetMessageId(), 0), Emoji: x.GetEmoji().GetUnicode(),
-		Removed: x.GetType() == pb.MessageReactionEvent_REMOVE, At: gchatmeow.MicrosToTime(x.GetTimestamp()),
-	}
-	if e.Emoji == "" { // A picture that a company added.
+	emoji := x.GetEmoji().GetUnicode()
+	if emoji == "" { // A picture that a company added.
 		return nil, nil
 	}
-	var err error
-	e.From, err = g.other(ctx, x.GetUserId())
-	return []connector.Event{e}, err
+	id, err := g.changed(ctx, chat, x.GetMessageId())
+	if err != nil {
+		return nil, err
+	}
+	from, err := g.other(ctx, x.GetUserId())
+	return []connector.Event{connector.ReactionChanged{
+		ConversationID: chat, ExternalID: id, From: from, Emoji: variationselector.FullyQualify(emoji),
+		Removed: x.GetType() == pb.MessageReactionEvent_REMOVE, At: gchatmeow.MicrosToTime(x.GetTimestamp()),
+	}}, err
 }
 
 func (g *googleChat) typing(ctx context.Context, x *pb.TypingStateChangedEvent) ([]connector.Event, error) {
@@ -281,7 +299,7 @@ func (g *googleChat) question(m *pb.Message) string {
 	if q := m.GetReplyTo().GetId(); q != nil {
 		return g.known(q, m.GetReplyTo().GetCreateTime())
 	}
-	topic := m.GetId().GetParentId().GetTopicId().GetTopicId()
+	topic := topicOf(m.GetId())
 	if topic == "" || topic == m.GetId().GetMessageId() {
 		return ""
 	}

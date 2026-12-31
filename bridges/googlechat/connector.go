@@ -14,6 +14,7 @@ import (
 
 	"github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow"
 	pb "github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow/proto"
+	"go.mau.fi/util/variationselector"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -80,20 +81,34 @@ type place struct {
 	at    int64 // In microseconds, or zero.
 }
 
-// known returns the external ID of a message, and remembers its place. An event
-// does not always tell the topic.
+func topicOf(id *pb.MessageId) string { return id.GetParentId().GetTopicId().GetTopicId() }
+
+// known returns the external ID of a message, and remembers its place. For a
+// message in an unknown topic, it returns the ID of a first message.
 func (g *googleChat) known(id *pb.MessageId, at int64) string {
 	message := id.GetMessageId()
-	p := place{cmp.Or(id.GetParentId().GetTopicId().GetTopicId(), message), at}
+	p := place{topicOf(id), at}
 	if old, ok := g.messages.Load(message); ok {
 		old := old.(place) //nolint:forcetypeassert // It has only places.
-		p.at = cmp.Or(at, old.at)
-		if id.GetParentId() == nil {
-			p.topic = old.topic
-		}
+		p = place{cmp.Or(p.topic, old.topic), cmp.Or(at, old.at)}
+	}
+	if p.topic == "" {
+		return message + "/" + message
 	}
 	g.messages.Store(message, p)
 	return p.topic + "/" + message
+}
+
+// changed returns the external ID of a message that an event changes. The event
+// does not always tell the topic, so Tutti then looks for the message in its
+// chat.
+func (g *googleChat) changed(ctx context.Context, chat string, id *pb.MessageId) (string, error) {
+	if _, ok := g.messages.Load(id.GetMessageId()); !ok && topicOf(id) == "" {
+		if _, err := g.newest(ctx, chat); err != nil {
+			return "", err
+		}
+	}
+	return g.known(id, 0), nil
 }
 
 func messageID(chat, externalID string) *pb.MessageId {
@@ -134,16 +149,18 @@ func (g *googleChat) sentAt(ctx context.Context, chat, externalID string) (int64
 type person struct {
 	connector.Contact
 
-	photo string
+	photo   string
+	refused bool // Google did not answer, so a later request can give the name.
 }
 
-func (g *googleChat) remember(u *pb.User) {
+func newPerson(u *pb.User) person {
 	photo := u.GetAvatarUrl()
 	if strings.HasPrefix(photo, "//") {
 		photo = "https:" + photo
 	}
-	id := u.GetUserId().GetId()
-	g.people.Store(id, person{connector.Contact{Address: id, Name: cmp.Or(u.GetName(), u.GetEmail(), "Google Chat user"), Email: u.GetEmail()}, photo})
+	return person{Contact: connector.Contact{
+		Address: u.GetUserId().GetId(), Name: cmp.Or(u.GetName(), u.GetEmail(), "Google Chat user"), Email: u.GetEmail(),
+	}, photo: photo}
 }
 
 // peoplePage is how many people one request asks for.
@@ -159,20 +176,28 @@ func (g *googleChat) persons(ctx context.Context, ids ...string) ([]person, erro
 	}
 	for page := range slices.Chunk(unknown, peoplePage) {
 		var res pb.GetMembersResponse
-		if err := gone(g.call(ctx, "get_members", &pb.GetMembersRequest{MemberIds: page}, &res)); err != nil {
+		err := g.call(ctx, "get_members", &pb.GetMembersRequest{MemberIds: page}, &res)
+		if gone(err) != nil {
 			return nil, err
 		}
-		for _, id := range page {
-			g.remember(&pb.User{UserId: id.GetUserId()}) // Google does not show each person.
+		if err != nil {
+			continue
 		}
 		for _, m := range res.GetMembers() {
-			g.remember(m.GetUser())
+			g.people.Store(m.GetUser().GetUserId().GetId(), newPerson(m.GetUser()))
+		}
+		for _, id := range page { // Google does not show each person.
+			g.people.LoadOrStore(id.GetUserId().GetId(), newPerson(&pb.User{UserId: id.GetUserId()}))
 		}
 	}
 	out := make([]person, len(ids))
 	for i, id := range ids {
-		p, _ := g.people.Load(id)
-		out[i] = p.(person) //nolint:forcetypeassert // It has only persons.
+		if p, ok := g.people.Load(id); ok {
+			out[i] = p.(person) //nolint:forcetypeassert // It has only persons.
+			continue
+		}
+		out[i] = newPerson(&pb.User{UserId: &pb.UserId{Id: &id}})
+		out[i].refused = true
 	}
 	return out, nil
 }
@@ -185,8 +210,8 @@ func (g *googleChat) contact(ctx context.Context, id string) (*connector.Contact
 	return &all[0].Contact, nil
 }
 
-// conversation describes a chat. It asks Google one time, until the chat
-// changes.
+// conversation describes a chat. After a complete answer, it asks Google again
+// only when the chat changes.
 func (g *googleChat) conversation(ctx context.Context, chat string) (connector.Conversation, error) {
 	if c, ok := g.chats.Load(chat); ok {
 		return c.(connector.Conversation), nil //nolint:forcetypeassert // It has only conversations.
@@ -222,7 +247,9 @@ func (g *googleChat) conversation(ctx context.Context, chat string) (connector.C
 		x := res.GetGroup()
 		out.Title = cmp.Or(x.GetName(), x.GetNameUsers().GetGroupName(), strings.Join(names, ", "), "Google Chat group")
 	}
-	g.chats.Store(chat, out)
+	if !slices.ContainsFunc(all, func(p person) bool { return p.refused }) {
+		g.chats.Store(chat, out)
+	}
 	return out, nil
 }
 
@@ -286,7 +313,8 @@ func (g *googleChat) Send(ctx context.Context, m connector.Outgoing) (string, er
 	err = g.call(ctx, "create_topic", &pb.CreateTopicRequest{
 		GroupId: groupID(m.ConversationID), LocalId: ref, TextBody: proto.String(text), Annotations: notes, MessageInfo: info, HistoryV2: proto.Bool(true),
 	}, &res)
-	return g.sent(err, &pb.MessageId{MessageId: proto.String(res.GetTopic().GetId().GetTopicId())}, res.GetTopic().GetCreateTimeUsec())
+	first := res.GetTopic().GetId().GetTopicId()
+	return g.sent(err, messageID(m.ConversationID, first+"/"+first), res.GetTopic().GetCreateTimeUsec())
 }
 
 // sent returns the external ID of a new message.
@@ -371,7 +399,7 @@ func (g *googleChat) React(ctx context.Context, r connector.Reaction) error {
 	}
 	return g.call(ctx, "update_reaction", &pb.UpdateReactionRequest{
 		MessageId: messageID(r.ConversationID, r.ExternalID), Type: kind.Enum(),
-		Emoji: &pb.Emoji{Content: &pb.Emoji_Unicode{Unicode: strings.TrimSuffix(r.Emoji, "\ufe0f")}},
+		Emoji: &pb.Emoji{Content: &pb.Emoji_Unicode{Unicode: variationselector.Remove(r.Emoji)}},
 	}, &pb.UpdateReactionResponse{})
 }
 

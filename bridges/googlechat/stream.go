@@ -97,6 +97,12 @@ func (ch *channel) next() url.Values {
 	return url.Values{"RID": {"rpc"}, "SID": {ch.id}, "AID": {strconv.Itoa(ch.last)}, "CI": {"0"}, "TYPE": {"xmlhttp"}}
 }
 
+// news is what Tutti tells Google about the page. The first request has it as one
+// value of its address, and a later one as its form.
+func news(data string) url.Values {
+	return url.Values{"count": {"1"}, "ofs": {"0"}, "req0_data": {data}}
+}
+
 // wait reads one answer, until Google closes it.
 func (ch *channel) wait(ctx context.Context, opened func()) error {
 	ctx, stop := context.WithCancelCause(ctx)
@@ -105,7 +111,7 @@ func (ch *channel) wait(ctx context.Context, opened func()) error {
 	defer silent.Stop()
 	q := ch.next()
 	if ch.id == "" {
-		q = url.Values{"RID": {ch.take()}, "SID": {"null"}, "CVER": {"22"}, "$req": {"count=1"}, "ofs": {"0"}, "req0_data": {"[]"}}
+		q = url.Values{"RID": {ch.take()}, "SID": {"null"}, "CVER": {"22"}, "$req": {news("[]").Encode()}}
 	}
 	res, err := ch.ask(ctx, http.MethodGet, q, nil)
 	if ch.id != "" && is(err, http.StatusBadRequest) {
@@ -171,7 +177,7 @@ func (ch *channel) open(ctx context.Context, first string) error {
 		return err
 	}
 	q := url.Values{"RID": {ch.take()}, "SID": {ch.id}, "AID": {"0"}}
-	res, err = ch.ask(ctx, http.MethodPost, q, url.Values{"count": {"1"}, "ofs": {"0"}, "req0_data": {string(ping)}})
+	res, err = ch.ask(ctx, http.MethodPost, q, news(string(ping)))
 	if err != nil {
 		return err
 	}

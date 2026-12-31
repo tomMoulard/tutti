@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -56,6 +57,7 @@ type server struct {
 	cookies  string         // The cookies of the last request.
 	set      []string       // The next new cookies.
 	page     string
+	store    string // The site that takes the content of a file.
 	sessions int
 	requests int // The requests of the last session.
 	clock    int64
@@ -78,6 +80,7 @@ func start(t *testing.T) *server {
 	s := &server{
 		users: map[string]*pb.User{}, files: map[string][]byte{"face": []byte("face")}, status: map[string]int{}, chats: map[string]*chat{},
 		page:  `<script nonce="a">window.WIZ_global_data = {"qwAQke":"Dynamite","SMqcke":"token"};</script>`,
+		store: site,
 		clock: time.Now().Add(-time.Hour).UnixMicro(), events: make(chan *pb.Event, 100), cut: make(chan string, 1),
 	}
 	for id, name := range map[string]string{me: "Ada", alice: "Alice Martin", bob: "Bob"} {
@@ -95,6 +98,7 @@ func start(t *testing.T) *server {
 	mux.HandleFunc("/u/0/webchannel/events", s.channel)
 	mux.HandleFunc("POST chat.google.com/u/0/api/{method}", s.api)
 	mux.HandleFunc("chat.google.com/uploads", s.upload)
+	mux.HandleFunc("PUT drive.googleusercontent.com/uploads", s.upload)
 	mux.HandleFunc("GET chat.google.com/api/get_attachment_url", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://drive.googleusercontent.com/file/"+r.FormValue("attachment_token"), http.StatusFound)
 	})
@@ -122,6 +126,10 @@ func start(t *testing.T) *server {
 		s.mu.Unlock()
 		if ours := strings.Contains(cookies, "__Secure-1PSIDTS=") && r.UserAgent() == "Firefox"; ours != (r.Host == host) {
 			http.Error(w, "the wrong cookies", http.StatusTeapot)
+			return
+		}
+		if r.Host != host && r.Header.Get(tokenHeader) != "" {
+			http.Error(w, "the token leaves the site", http.StatusTeapot)
 			return
 		}
 		if status == -1 {
@@ -286,6 +294,11 @@ func (s *server) channel(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	id := fmt.Sprint("session", s.sessions)
 	if r.FormValue("SID") == "null" {
+		if r.FormValue("$req") != "count=1&ofs=0&req0_data=%5B%5D" {
+			s.mu.Unlock()
+			http.Error(w, "no start", http.StatusBadRequest)
+			return
+		}
 		s.sessions++
 		s.requests = 0
 		id = fmt.Sprint("session", s.sessions)
@@ -350,7 +363,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	if r.Header.Get("X-Goog-Upload-Command") == "start" {
 		name, kind := r.Header.Get("X-Goog-Upload-File-Name"), r.Header.Get("X-Goog-Upload-Content-Type")
-		w.Header().Set("X-Goog-Upload-Url", site+"/uploads?name="+name+"&kind="+kind)
+		w.Header().Set("X-Goog-Upload-Url", s.store+"/uploads?name="+name+"&kind="+kind)
 		return
 	}
 	name := r.FormValue("name")
@@ -377,11 +390,14 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
-	case r.Header.Get("X-Framework-Xsrf-Token") != "token":
+	case r.Header.Get(tokenHeader) != "token":
 		http.Error(w, "no token", http.StatusUnauthorized)
 		return
 	case r.URL.Query().Get("key") != "key":
 		http.Error(w, "no key", http.StatusForbidden)
+		return
+	case method == "update_reaction" && bytes.Contains(body, []byte("\ufe0f")):
+		http.Error(w, "an unknown emoji", http.StatusBadRequest)
 		return
 	}
 	answer, err := proto.Marshal(s.answer(method, body))

@@ -51,19 +51,24 @@ type jar struct {
 	now session
 }
 
+// tokenHeader has the token of the page. Only a host that gets the cookies gets
+// it.
+const tokenHeader = "X-Framework-Xsrf-Token" //nolint:gosec // This is a name, not a secret.
+
 func within(name, domain string) bool { return name == domain || strings.HasSuffix(name, "."+domain) }
 
 // RoundTrip implements http.RoundTripper. The client of the library changes the
 // case of the names of the cookies, and Google then does not know them.
 func (j *jar) RoundTrip(r *http.Request) (*http.Response, error) {
 	name := r.URL.Hostname()
+	r = r.Clone(r.Context())
 	switch {
 	case r.URL.Scheme == "https" && within(name, "googleusercontent.com"):
+		r.Header.Del(tokenHeader)
 		return j.next.RoundTrip(r) // The address has its own key.
 	case r.URL.Scheme != "https" || !within(name, "google.com"):
 		return nil, fmt.Errorf("%q is not a safe address of Google", name)
 	}
-	r = r.Clone(r.Context())
 	now := j.session()
 	r.Header.Set("Cookie", now.header())
 	r.Header.Set("User-Agent", now.Browser)
@@ -208,7 +213,7 @@ func (c *client) call(ctx context.Context, what string, in, out proto.Message) e
 	ask := func() ([]byte, error) {
 		q := url.Values{"c": {strconv.FormatInt(c.count.Add(1), 10)}, "rt": {"b"}, "alt": {"proto"}, "key": {c.session().Key}}
 		data, _, err := c.fetch(ctx, http.MethodPost, account+"api/"+what+"?"+q.Encode(), map[string]string{
-			"Content-Type": "application/x-protobuf", "X-Goog-Encode-Response-If-Executable": "base64", "X-Framework-Xsrf-Token": c.xsrf(),
+			"Content-Type": "application/x-protobuf", "X-Goog-Encode-Response-If-Executable": "base64", tokenHeader: c.xsrf(),
 		}, body)
 		return data, err
 	}
@@ -243,13 +248,13 @@ func decode(data []byte, out proto.Message) error {
 func (c *client) upload(ctx context.Context, group string, f connector.File) (*pb.UploadMetadata, error) {
 	_, h, err := c.fetch(ctx, http.MethodPost, site+"/uploads?"+url.Values{"group_id": {group}}.Encode(), map[string]string{
 		"X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Content-Length": strconv.Itoa(len(f.Data)),
-		"X-Goog-Upload-Content-Type": cmp.Or(f.MediaType, "application/octet-stream"), "X-Goog-Upload-File-Name": f.Name, "X-Framework-Xsrf-Token": c.xsrf(),
+		"X-Goog-Upload-Content-Type": cmp.Or(f.MediaType, "application/octet-stream"), "X-Goog-Upload-File-Name": f.Name, tokenHeader: c.xsrf(),
 	}, nil)
 	if err != nil {
 		return nil, err
 	}
 	data, _, err := c.fetch(ctx, http.MethodPut, h.Get("X-Goog-Upload-Url"), map[string]string{
-		"X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "upload, finalize", "X-Goog-Upload-Offset": "0", "X-Framework-Xsrf-Token": c.xsrf(),
+		"X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "upload, finalize", "X-Goog-Upload-Offset": "0", tokenHeader: c.xsrf(),
 	}, f.Data)
 	if err != nil {
 		return nil, err
