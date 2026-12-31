@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { api, download, useAction } from "./api";
 import { sizeText } from "./files";
 import type { GetStorageResponse } from "./gen/tutti/v1/tutti_pb";
@@ -81,10 +82,25 @@ export function KeepQuestion(props: {
 }) {
   const { days, loss } = props;
   const file = useAction();
+  const phone = useWindowDimensions().width < 600;
   const count = Number(loss.oldMessages);
   const size = loss.oldBytes ? ` and ${sizeText(loss.oldBytes)} of files` : "";
   const since = days ? ` from before ${onDate(new Date(Date.now() - days * 24 * 3600_000))}` : "";
   const time = days ? keepText(days) : "";
+  const keep = <Button wide={phone} label="Keep all messages" onPress={props.onClose} />;
+  const remove = (
+    <Button
+      kind="danger"
+      wide={phone}
+      label={days ? `Delete, then keep ${time}` : "Delete"}
+      disabled={props.busy}
+      onPress={() => {
+        props.onAgree(days);
+        void forgetSaved(); // The copy has the old messages too.
+        props.onClose();
+      }}
+    />
+  );
   return (
     <Sheet
       title={days ? `Keep messages for ${time}?` : "Keep messages as the wider rule says?"}
@@ -96,7 +112,9 @@ export function KeepQuestion(props: {
           : `No message is${since}. Tutti deletes each message that becomes older.`}
       </T>
       <T>Pinned messages stay. The networks keep their copy.</T>
-      <T>You cannot undo this. Export first if you want your own copy.</T>
+      <T size={14} muted>
+        You cannot undo this. Export first if you want your own copy.
+      </T>
       <ErrorText text={file.error} />
       <Button
         wide
@@ -105,19 +123,17 @@ export function KeepQuestion(props: {
         disabled={file.busy}
         onPress={() => void file.run(exportData)}
       />
-      <Row end>
-        <Button kind="quiet" label="Keep all messages" onPress={props.onClose} />
-        <Button
-          kind="danger"
-          label={days ? `Delete, then keep ${time}` : "Delete"}
-          disabled={props.busy}
-          onPress={() => {
-            props.onAgree(days);
-            void forgetSaved(); // The copy has the old messages too.
-            props.onClose();
-          }}
-        />
-      </Row>
+      {phone ? (
+        <View style={{ gap: 8 }}>
+          {remove}
+          {keep}
+        </View>
+      ) : (
+        <Row end>
+          {keep}
+          {remove}
+        </Row>
+      )}
     </Sheet>
   );
 }

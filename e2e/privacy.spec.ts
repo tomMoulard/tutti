@@ -231,7 +231,7 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
   await expect(page.getByText(/^(Bob Chen and Dan Okafor|Dan Okafor and Bob Chen)$/)).toBeVisible();
 });
 
-test("old messages and files go away, after a question", async ({ page, hub }) => {
+test("old messages and files go away, after a question", async ({ page, hub }, info) => {
   await openSettings(page, "Privacy and data");
   await expect(page.getByText(/ in \d+ files?, \d+ messages$/)).toBeVisible();
   await expect(button(page, "Clean up")).toBeDisabled();
@@ -257,6 +257,16 @@ test("old messages and files go away, after a question", async ({ page, hub }) =
   await expect(dialog(page)).toContainText("Pinned messages stay. The networks keep their copy.");
   await button(page, "Keep all messages").click();
   expect((await options(hub)).keepDays).toBeUndefined();
+  // On a phone, the buttons are one below the other, and the deletion is first.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Keep messages: Always").click();
+  await button(page, "1 year").click();
+  const top = async (name: string) => (await button(page, name).boundingBox())?.y ?? 0;
+  expect(await top("Keep all messages")).toBeGreaterThan((await top("Delete, then keep 1 year")) + 40);
+  await page.screenshot({ path: info.outputPath("keep-phone.png") });
+  await button(page, "Keep all messages").click();
+  if (size) await page.setViewportSize(size);
   await button(page, "Keep messages: Always").click();
   await button(page, "1 year").click();
   await button(page, "Delete, then keep 1 year").click();
