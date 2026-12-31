@@ -33,17 +33,17 @@ export function Button(props: {
   const t = useTheme();
   const { kind = "soft", disabled } = props;
   const look = {
-    solid: { rest: t.ink, over: t.inkHover, down: t.inkPressed, edge: t.ink, color: t.onInk },
-    soft: { rest: t.soft, over: t.selected, down: t.softPressed, edge: "transparent", color: t.ink },
+    solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
+    soft: { rest: t.soft, over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
     quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
     light: { rest: t.surface, over: t.soft, down: t.pressed, edge: t.edge, color: t.ink },
-    inside: { rest: "transparent", over: t.selected, down: t.pressed, edge: "transparent", color: t.ink },
+    inside: { rest: "transparent", over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
     danger: {
-      rest: t.dangerFill,
-      over: t.dangerFill,
-      down: t.dangerFill,
+      rest: t.danger,
+      over: t.dangerHover,
+      down: t.dangerHover,
       edge: "transparent",
-      color: "#FFFFFF",
+      color: t.onDanger,
     },
   }[kind];
   const color = disabled ? t.muted : props.danger ? t.danger : look.color;
@@ -99,7 +99,7 @@ const emojiLooks = (t: Theme) => ({
   /** In the toolbar of a message. */
   bar: { height: 38, corner: corners.inner, size: 18, rest: "transparent", over: t.soft },
   /** In the sheet of a message. */
-  large: { height: 48, corner: corners.bar, size: 24, rest: t.soft, over: t.selected },
+  large: { height: 48, corner: corners.bar, size: 24, rest: t.soft, over: t.tile },
 });
 
 /** One emoji to send, or to react with. Without an emoji, it opens the list of all of them. */
@@ -124,7 +124,7 @@ export function EmojiButton(props: {
         borderRadius: look.corner,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: pressed ? t.pressed : hovered ? look.over : look.rest,
+        backgroundColor: pressed ? t.softPressed : hovered ? look.over : look.rest,
       })}
     >
       {props.emoji ? <T size={look.size / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
@@ -179,10 +179,10 @@ export function IconButton(props: {
               ? t.strong
               : t.soft
             : strong && pressed
-              ? t.inkPressed
+              ? t.mainPressed
               : (hovered || pressed) !== Boolean(raised)
-                ? t.inkHover
-                : t.ink
+                ? t.mainHover
+                : t.main
           : pressed
             ? t.pressed
             : (hovered && !disabled) || props.active
@@ -192,7 +192,7 @@ export function IconButton(props: {
     >
       <Mark
         size={props.quiet ? 18 : undefined}
-        color={disabled && !strong ? t.strong : solid ? t.onInk : props.quiet ? t.muted : t.ink}
+        color={disabled && !strong ? t.strong : solid ? t.onMain : props.quiet ? t.muted : t.ink}
       />
     </Touch>
   );

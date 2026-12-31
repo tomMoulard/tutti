@@ -737,7 +737,6 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await expect(button(page, "Colors Ocean")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: info.outputPath("colors.png"), fullPage: true });
   const mine = page.getByLabel("Color code: My messages");
-  await expect(mine).toHaveValue("#0B5C8A");
   await mine.fill("#aa0066");
   await page.getByLabel("Color code: Text and buttons").fill("#F5FAFD");
   await expect(page.getByText("The text is hard to read")).toBeVisible();

@@ -310,7 +310,7 @@ export function ActionBar(props: {
             borderRadius: corners.inner,
             // The usual color of the focus is the color of the bar.
             outlineColor: t.onInk,
-            backgroundColor: mix(t.inkHover, t.onInk, pressed ? 0.22 : hovered ? 0.12 : 0),
+            backgroundColor: mix(t.ink, t.onInk, pressed ? 0.32 : hovered ? 0.23 : 0.13),
           })}
         >
           <T size={sizes.text.second} weight="medium" color={t.onInk}>

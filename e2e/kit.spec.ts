@@ -224,10 +224,10 @@ test.describe("the gallery of the parts", () => {
   test("each theme changes the colors of the parts", async ({ page }) => {
     const solid = state(page, "Button", "solid, rest").getByRole("button");
     await expect(solid).toHaveCSS("background-color", "rgb(24, 25, 27)");
-    for (const theme of ["Dark", "Black"]) {
-      await button(page, theme).click();
-      await expect(solid).toHaveCSS("background-color", "rgb(242, 242, 240)");
-    }
+    await button(page, "Dark").click();
+    await expect(solid).toHaveCSS("background-color", "rgb(242, 242, 240)");
+    await button(page, "Black").click();
+    await expect(solid).toHaveCSS("background-color", "rgb(255, 255, 255)");
   });
 });
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
@@ -1096,6 +1097,34 @@ func TestLook(t *testing.T) {
 	}
 	if err := settings(func(s *v1.Settings) { s.Background = &v1.Background{PictureId: "x"} }); err == nil {
 		t.Error("a background with a wrong ID was accepted")
+	}
+}
+
+func TestTheUpdateKeepsTheSetOfColors(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	ocean := v1.Colors{Background: "#F5FAFD", List: "#E6F1F8", Text: "#0F2B3D", MyMessages: "#0B5C8A", Highlight: "#FFC94D"}
+	changed := v1.Colors{Background: "#F5FAFD", List: "#E6F1F8", Text: "#000000", MyMessages: "#0B5C8A", Highlight: "#FFC94D"}
+	for _, c := range []struct {
+		name   string
+		before *v1.Colors
+		set    v1.ColorSet
+		after  *v1.Colors
+	}{
+		{"a set", &ocean, v1.ColorSet_COLOR_SET_OCEAN, nil},
+		{"own colors", &changed, v1.ColorSet_COLOR_SET_UNSPECIFIED, &changed},
+		{"the blue destination", &v1.Colors{Highlight: "#8EC5FF"}, v1.ColorSet_COLOR_SET_UNSPECIFIED, &v1.Colors{Highlight: "#8FC7FF"}},
+		{"no colors", nil, v1.ColorSet_COLOR_SET_UNSPECIFIED, nil},
+	} {
+		s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+		s.Colors, s.ColorSet = c.before, v1.ColorSet_COLOR_SET_UNSPECIFIED
+		Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}))(t)
+		migrateAgain(t, e, "color_sets")
+		s = Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+		if s.ColorSet != c.set || !proto.Equal(s.Colors, c.after) {
+			t.Errorf("%s: %v %v", c.name, s.ColorSet, s.Colors)
+		}
 	}
 }
 

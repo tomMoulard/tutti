@@ -1092,9 +1092,6 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Goes here next">
             <Net network="whatsapp" next />
           </Shown>
-          <Shown name="Selected">
-            <Net network="whatsapp" on />
-          </Shown>
         </>
       ),
       AssistantMark: () => (

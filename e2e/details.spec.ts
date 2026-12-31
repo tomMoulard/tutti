@@ -202,7 +202,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     noMotion: true,
     dates: "DATE_STYLE_ISO",
     contrast: "CONTRAST_HIGH",
-    colors: { highlight: "#8EC5FF" },
+    colors: { highlight: "#8FC7FF" },
     keepOrder: true,
     hideDrafts: true,
     askFirst: true,

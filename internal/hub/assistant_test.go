@@ -217,7 +217,19 @@ func TestAnAnswerOnADifferentNetworkEndsTheDraft(t *testing.T) {
 	}
 }
 
-// The migration runs a second time here, on the rows of an older version.
+// migrateAgain runs a migration a second time, on the rows of an older version.
+func migrateAgain(t *testing.T, e *Env, name string) {
+	t.Helper()
+	files := Must(fs.Glob(store.Migrations(), "migrations/*_"+name+".sql"))(t)
+	if len(files) != 1 {
+		t.Fatalf("migrations = %v", files)
+	}
+	up, _, _ := strings.Cut(string(Must(fs.ReadFile(store.Migrations(), files[0]))(t)), "-- +goose Down")
+	if _, err := e.Pool.Exec(t.Context(), up); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTheUpdateEndsTheOldDrafts(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -233,14 +245,7 @@ func TestTheUpdateEndsTheOldDrafts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files := Must(fs.Glob(store.Migrations(), "migrations/*_old_drafts.sql"))(t)
-	if len(files) != 1 {
-		t.Fatalf("migrations = %v", files)
-	}
-	up, _, _ := strings.Cut(string(Must(fs.ReadFile(store.Migrations(), files[0]))(t)), "-- +goose Down")
-	if _, err := e.Pool.Exec(ctx, up); err != nil {
-		t.Fatal(err)
-	}
+	migrateAgain(t, e, "old_drafts")
 	for _, r := range runs(t, e) {
 		want, detail := v1.RunStatus_RUN_STATUS_WAITING, ""
 		if r.Source == "Lunch?" {

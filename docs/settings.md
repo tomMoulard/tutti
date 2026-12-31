@@ -86,8 +86,8 @@ Tutti also has these options for people who use it all day:
 | A local model from a list of seven. The first user downloads it to the computer of Tutti, with Ollama. The download needs 2 GB of free space more than the size of the model | None |
 | A calendar, for quiet hours, workflows, and the assistant | None |
 | Font of the app, and of one chat | Geist |
-| Colors of the app: seven palettes, or your own color for six parts | Same as the theme |
-| Black theme, high contrast, 24-hour or 12-hour clock | Same as the device |
+| Colors of the app: eight sets, each with a light and a dark version, or your own color for six parts | Tutti |
+| Theme: light, dark, or black. High contrast, 24-hour or 12-hour clock | Same as the device |
 | Size of the text in pixels, round corners, width of the chat list, longest line of a message | 15, 16, 344, 560 |
 | Density: compact, standard, roomy | Standard |
 | Messages as bubbles or as lines | Bubbles |
@@ -98,7 +98,7 @@ Tutti also has these options for people who use it all day:
 | What you see of a closed space: nothing, a dot, or a number. A message that was not sent always shows | Nothing |
 | A space asks for the passkey. It opens together with the hidden chats | Off |
 | "Everything" in the menu of the spaces | On |
-| Network icons: each in the color of its network, or all in the color of the text | In their own colors |
+| Network icons: each in the color of its network, or all in gray | In their own colors |
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates | Same as the device |
 | The chat list folds in a narrow window, and shows no chats when it is folded | Off |

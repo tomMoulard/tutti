@@ -195,7 +195,7 @@ export function Picker(
           ? pressed
             ? t.softPressed
             : hovered
-              ? t.selected
+              ? t.tile
               : t.soft
           : pressed
             ? t.pressed

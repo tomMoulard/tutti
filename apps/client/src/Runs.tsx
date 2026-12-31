@@ -253,10 +253,10 @@ function Mark(props: { status: StepStatus }) {
         justifyContent: "center",
         borderWidth: waits ? 2 : 0,
         borderColor: t.ink,
-        backgroundColor: done ? t.ink : failed ? t.dangerFill : waits ? t.surface : t.tile,
+        backgroundColor: done ? t.ink : failed ? t.danger : waits ? t.surface : t.tile,
       }}
     >
-      <Icon size={14} color={done ? t.onInk : failed ? "#FFFFFF" : t.ink} />
+      <Icon size={14} color={done ? t.onInk : failed ? t.onDanger : t.ink} />
     </View>
   );
 }

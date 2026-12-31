@@ -2,14 +2,14 @@ import { View } from "react-native";
 import * as I from "../icons";
 import { useTheme } from "../theme";
 
-const marks: Record<string, I.Icon> = {
+const signs: Record<string, I.Icon> = {
   whatsapp: I.WhatsApp,
   signal: I.Signal,
   sms: I.Sms,
   telegram: I.Telegram,
   email: I.Email,
   slack: I.Slack,
-  teams: I.Teams,
+  teams: I.Group,
   imessage: I.IMessage,
   linkedin: I.LinkedIn,
   instagram: I.Instagram,
@@ -23,49 +23,39 @@ const marks: Record<string, I.Icon> = {
   phone: I.Phone,
 };
 
-/** An icon on a small tile. "next" means that the next message goes there. */
-function Tile(props: {
-  icon: I.Icon;
-  network?: string;
-  color?: string;
-  next?: boolean;
-  on?: boolean;
-  size?: number;
-}) {
+/** A sign on a small tile. "next" puts a line around it: the next message goes there. */
+function Tile(props: { icon: I.Icon; network?: string; next?: boolean; size?: number }) {
   const t = useTheme();
-  const { icon: Mark, size = 21 } = props;
+  const { icon: Sign, network = "", size = 21 } = props;
+  const color = t.networks[network];
   return (
     <View
-      {...{ dataSet: { network: props.network } }}
+      {...{ dataSet: { network } }}
       style={{
         width: size,
         height: size,
         borderRadius: size * 0.29,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: props.next ? t.signal : props.on ? t.ink : t.tile,
+        backgroundColor: color ?? t.tile,
+        boxShadow: props.next ? `0 0 0 3px ${t.signal}, 0 0 0 4px ${t.signalEdge}` : undefined,
       }}
     >
-      <Mark
-        size={size * 0.76}
-        strokeWidth={1.7}
-        color={props.next ? t.onSignal : props.on ? t.onInk : (props.color ?? t.ink)}
-      />
+      <Sign size={size * 0.76} strokeWidth={1.7} color={color ? "#FFFFFF" : t.ink} />
     </View>
   );
 }
 
 /**
- * The icon of a network, in the color of its network. "next" means that the
- * next message goes there: the tile then has the highlight color, and the icon
- * has the color of the text on it, so the color of a network never says it.
+ * The sign of a network, on a tile in the color of its network. "next" means
+ * that the next message goes there. Only the line in the highlight color says
+ * it, and never the color of a network.
  */
-export function Net(props: { network: string; next?: boolean; on?: boolean; size?: number }) {
-  const t = useTheme();
-  return <Tile {...props} icon={marks[props.network] ?? I.Group} color={t.networks[props.network]} />;
+export function Net(props: { network: string; next?: boolean; size?: number }) {
+  return <Tile {...props} icon={signs[props.network] ?? I.Group} />;
 }
 
-/** The icon of the assistant, in the place of the icon of a network. */
+/** The sign of the assistant, in the place of the one of a network. */
 export function AssistantMark(props: { next?: boolean }) {
   return <Tile icon={I.Bot} next={props.next} />;
 }

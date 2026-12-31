@@ -11,14 +11,22 @@ import {
 } from "react";
 import { Image, Platform, View } from "react-native";
 import { useAction } from "./api";
+import { colorSets } from "./colorSets";
 import { canPickFiles, pickFiles } from "./files";
 import { fontOptions, useFont } from "./fonts";
-import { type Background, type ChatOptions, type Colors, ColorsSchema, Font } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Background,
+  type ChatOptions,
+  type ColorSet,
+  type Colors,
+  ColorsSchema,
+  Font,
+} from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, Field, OptionRow, Row, Section, Segments, Select, T, Tap } from "./kit";
 import { savePicture, usePicture } from "./pictures";
 import { PrefsContext } from "./prefs";
 import { shell } from "./shell";
-import { contrastOf, ThemeContext, useTheme } from "./theme";
+import { contrastOf, ThemeContext, themeOfSet, useTheme } from "./theme";
 
 type Picture = Pick<Background, "pictureId" | "fade">;
 
@@ -201,72 +209,6 @@ function Thumb(props: { id: string }) {
 }
 
 type ColorName = Exclude<keyof Colors, `$${string}`>;
-type Palette = Partial<Record<ColorName, string>>;
-
-const palettes: { name: string; colors: Palette }[] = [
-  { name: "Tutti", colors: {} },
-  {
-    name: "Sepia",
-    colors: {
-      background: "#FBF5E9",
-      list: "#F3EAD7",
-      text: "#3B2F22",
-      myMessages: "#6B4A2B",
-      highlight: "#F0B429",
-    },
-  },
-  {
-    name: "Ocean",
-    colors: {
-      background: "#F5FAFD",
-      list: "#E6F1F8",
-      text: "#0F2B3D",
-      myMessages: "#0B5C8A",
-      highlight: "#FFC94D",
-    },
-  },
-  {
-    name: "Forest",
-    colors: {
-      background: "#F6FAF5",
-      list: "#E7F0E4",
-      text: "#1B2E1F",
-      myMessages: "#2C6239",
-      highlight: "#FFD84D",
-    },
-  },
-  {
-    name: "Rose",
-    colors: {
-      background: "#FFF8FA",
-      list: "#FBEAF0",
-      text: "#3A1A27",
-      myMessages: "#A03060",
-      highlight: "#FFD166",
-    },
-  },
-  {
-    name: "Midnight",
-    colors: {
-      background: "#0F1626",
-      list: "#0A101D",
-      text: "#E8EDF7",
-      myMessages: "#3D63C9",
-      highlight: "#FFD84D",
-    },
-  },
-  {
-    name: "Plum",
-    colors: {
-      background: "#1D1424",
-      list: "#150E1B",
-      text: "#F2EAF7",
-      myMessages: "#8A4FB3",
-      highlight: "#FFCF5C",
-    },
-  },
-];
-
 const colorNames: { name: ColorName; title: string; subtitle?: string }[] = [
   { name: "highlight", title: "Highlight", subtitle: "Where the next message goes" },
   { name: "background", title: "Background" },
@@ -277,12 +219,15 @@ const colorNames: { name: ColorName; title: string; subtitle?: string }[] = [
 ];
 
 export function ColorsSection(props: {
+  set: ColorSet;
   value?: Colors;
+  onSelect: (set: ColorSet) => void;
   onChange: (change: (now?: Colors) => Colors) => void;
 }) {
   const t = useTheme();
   const value = props.value ?? create(ColorsSchema);
-  const same = (p: Palette) => colorNames.every(({ name }) => (p[name] ?? "") === value[name]);
+  // The destination color is an option of its own, so the set stays selected.
+  const changed = colorNames.some(({ name }) => name !== "highlight" && value[name]);
   const current: Record<ColorName, string> = {
     highlight: t.signal,
     background: t.surface,
@@ -295,18 +240,20 @@ export function ColorsSection(props: {
   return (
     <Section
       title="Colors"
-      note="Your own colors replace the light and the dark theme. Red always shows an error or a deletion."
+      note="Each set has a light and a dark version. The theme above chooses which one you see. Red always means an error or a deletion."
     >
-      <Row>
-        {palettes.map((p) => (
-          <PaletteButton
-            key={p.name}
-            {...p}
-            on={same(p.colors)}
-            onPress={() => props.onChange(() => create(ColorsSchema, p.colors))}
-          />
-        ))}
-      </Row>
+      <View role="group" aria-label="Colors">
+        <Row>
+          {colorSets.map((x) => (
+            <SetButton
+              key={x.name}
+              {...x}
+              on={x.value === props.set && !changed}
+              onPress={() => props.onSelect(x.value)}
+            />
+          ))}
+        </Row>
+      </View>
       <Card>
         {colorNames.map(({ name, title, subtitle }) => (
           <ColorRow
@@ -326,22 +273,10 @@ export function ColorsSection(props: {
   );
 }
 
-function PaletteButton(props: { name: string; colors: Palette; on: boolean; onPress: () => void }) {
+/** The page, the main color, and the destination of a set, in the version of the theme. */
+function SetButton(props: { name: string; value: ColorSet; on: boolean; onPress: () => void }) {
   const t = useTheme();
-  const { colors } = props;
-  const dot = (color: string) => (
-    <View
-      key={color}
-      style={{
-        width: 16,
-        height: 16,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: t.edge,
-        backgroundColor: color,
-      }}
-    />
-  );
+  const { surface, main, signal } = themeOfSet(props.value, t.version);
   return (
     <Tap
       label={`Colors ${props.name}`}
@@ -350,12 +285,29 @@ function PaletteButton(props: { name: string; colors: Palette; on: boolean; onPr
       edge="faint"
       selected={props.on}
       onPress={props.onPress}
-      style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12 }}
+      style={{
+        minHeight: 44,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingLeft: 13,
+        paddingRight: 15,
+      }}
     >
-      {dot(colors.background ?? "#FFFFFF")}
-      {dot(colors.myMessages ?? "#18191B")}
-      {dot(colors.highlight ?? "#FFDD33")}
-      <T size={14} weight="medium">
+      {[surface, main, signal].map((color) => (
+        <View
+          key={color}
+          style={{
+            width: 16,
+            height: 16,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: t.strong,
+            backgroundColor: color,
+          }}
+        />
+      ))}
+      <T size={14} weight="medium" style={{ marginLeft: 2 }}>
         {props.name}
       </T>
     </Tap>

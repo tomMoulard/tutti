@@ -41,6 +41,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Theme: dark light black",
     "Destination color: highlight yellow",
     "High contrast",
+    "Colors: set palette theme own sepia ocean forest rose midnight plum monokai",
     "Density: compact comfortable space",
     "Text: size letters",
     "Corners: round square",

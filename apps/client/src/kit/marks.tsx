@@ -61,10 +61,10 @@ export function FailedMark() {
         borderRadius: 9,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: t.dangerFill,
+        backgroundColor: t.danger,
       }}
     >
-      <T size={12 / t.scale} bold color="#FFFFFF" style={{ lineHeight: 18 }}>
+      <T size={12 / t.scale} bold color={t.onDanger} style={{ lineHeight: 18 }}>
         !
       </T>
     </View>

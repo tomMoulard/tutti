@@ -1082,6 +1082,19 @@ enum Theme {
   // A dark theme with a black background, for an OLED screen.
   THEME_BLACK = 3;
 }
+// The colors of the app. Each set has a light and a dark version, and the theme
+// decides which one the user sees.
+enum ColorSet {
+  // Tutti: black, white, and gray.
+  COLOR_SET_UNSPECIFIED = 0;
+  COLOR_SET_SEPIA = 1;
+  COLOR_SET_OCEAN = 2;
+  COLOR_SET_FOREST = 3;
+  COLOR_SET_ROSE = 4;
+  COLOR_SET_MIDNIGHT = 5;
+  COLOR_SET_PLUM = 6;
+  COLOR_SET_MONOKAI = 7;
+}
 enum Clock {
   // The clock of the device.
   CLOCK_UNSPECIFIED = 0;
@@ -1399,7 +1412,7 @@ message Settings {
   // Two fingers that move up on a message. Default: the selection of many
   // messages.
   MessageAction message_two_fingers = 230;
-  // Each network icon has the color of the text, and not the color of its
+  // Each network icon is on a gray tile, and not on one in the color of its
   // network.
   bool network_icons_one_color = 910;
   // The files that the hub gets from a network before the user opens them.
@@ -1442,6 +1455,7 @@ message Settings {
   bool hidden_name_only = 2139;
   // Tutti asks the networks for no old messages. Default: it asks.
   bool pause_import = 2250;
+  ColorSet color_set = 1820;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.

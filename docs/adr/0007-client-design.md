@@ -25,3 +25,9 @@ The user can select the colors of six parts of the app. The meaning stays: one c
 A network icon was a simple drawing in the color of the text, and the user did not know at first glance which network it was. Each icon now has the mark of its network and the color of its network. Email, SMS, IRC, and the phone belong to no company, so they keep the color of the text. The user does not need to remember the colors, because the shape also names the network.
 
 The two colors keep their meaning. The icon of the network that gets the next message is on a tile in the highlight color, and the icon has the color of the text on that tile. So the color of a network only names the network. The theme holds the colors of the networks. It moves a color to the color of the text until the icon is clear on its tile: 3 to 1, and 4.5 to 1 with high contrast. The option "Network icons" gives all the icons the color of the text again.
+
+## Change: the sets of colors and the signs of the networks
+
+A set of colors was one list of colors, so it replaced the light and the dark theme. Each of the eight sets now has a light and a dark version, and the theme selects the version. Black is the dark version on a black page. `colorSets.ts` holds the values of the mockups, and the theme calculates the other grays, for example of a button below the mouse. `themes.spec.ts` measures the contrast of each text in each set, and names the few values of the mockups that are below 4.5 to 1.
+
+A network icon is now a white sign on a tile in the color of its network. The network that gets the next message has a line in the highlight color around its tile. With this line, the icon keeps its color, and the highlight color still has one meaning. The option "Network icons" makes all the tiles gray.

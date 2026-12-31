@@ -14,6 +14,7 @@ import {
   ChatOrder,
   Clock,
   ClosedSpace,
+  ColorSet,
   Contrast,
   DateStyle,
   Density,
@@ -438,6 +439,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     font: Font.UNSPECIFIED,
     background: undefined,
     colors: undefined,
+    colorSet: ColorSet.UNSPECIFIED,
   },
   // The filters stay, because the user wrote them.
   chats: {

@@ -20,14 +20,14 @@ import { Avatar, Card, Net, OptionRow, Section, Segments, Select, Slider, Switch
 import { BackgroundRow, ColorsSection, FontRow } from "./look";
 import { Bubble } from "./Messages";
 import type { SetOptions } from "./Settings";
-import { contrastWanted, textPx, useTheme } from "./theme";
+import { contrastWanted, textPx, themeOfSet, useTheme } from "./theme";
 import { time } from "./time";
 
 const px = (n: number) => `${n} px`;
 const marks = [
   { name: "Yellow", hex: "" },
-  { name: "Blue", hex: "#8EC5FF" },
-  { name: "Orange", hex: "#FFB07A" },
+  { name: "Blue", hex: "#8FC7FF" },
+  { name: "Orange", hex: "#FFB37A" },
   { name: "White", hex: "#FFFFFF" },
 ];
 const groups = [
@@ -41,6 +41,7 @@ const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED
 
 /** The page "Appearance". */
 export function LookPage(props: { settings: Settings; set: SetOptions }) {
+  const t = useTheme();
   const { settings: s, set } = props;
   const follows =
     s.theme === Theme.UNSPECIFIED &&
@@ -94,6 +95,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
                 <Swatch
                   key={m.name}
                   {...m}
+                  hex={m.hex || themeOfSet(s.colorSet, t.version).signal}
                   on={(s.colors?.highlight ?? "") === m.hex}
                   onPress={() =>
                     set((now) => ({ colors: { ...(now.colors ?? create(ColorsSchema)), highlight: m.hex } }))
@@ -102,7 +104,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
               ))}
             </View>
           </OptionRow>
-          <OptionRow title="Network icons" subtitle="The color of each network, or the color of the text">
+          <OptionRow title="Network icons" subtitle="A tile in the color of each network, or in gray">
             <Select
               label="Network icons"
               value={s.networkIconsOneColor}
@@ -132,7 +134,12 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
           />
         </Card>
       </Section>
-      <ColorsSection value={s.colors} onChange={(change) => set((now) => ({ colors: change(now.colors) }))} />
+      <ColorsSection
+        set={s.colorSet}
+        value={s.colors}
+        onSelect={(colorSet) => set({ colorSet, colors: undefined })}
+        onChange={(change) => set((now) => ({ colors: change(now.colors) }))}
+      />
       <Section title="Size">
         <Card>
           <OptionRow title="Density">
@@ -328,7 +335,7 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
           borderRadius: 9,
           borderWidth: 2,
           borderColor: props.on ? t.ink : t.edge,
-          backgroundColor: props.hex || "#FFDD33",
+          backgroundColor: props.hex,
         }}
       />
     </Tap>
@@ -488,10 +495,10 @@ export function Sample(props: { settings: Settings; networks: Network[] }) {
             borderRadius: 22,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: t.ink,
+            backgroundColor: t.main,
           }}
         >
-          <Send color={t.onInk} />
+          <Send color={t.onMain} />
         </View>
       </View>
     </View>
