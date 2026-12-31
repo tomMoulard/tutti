@@ -120,7 +120,7 @@ export function MenuRow(props: {
 /** The name of a group of rows. */
 export function MenuTitle(props: { text: string }) {
   return (
-    <T size={sizes.text.small} muted style={{ paddingVertical: 4, paddingHorizontal: 12 }}>
+    <T size={sizes.text.small} muted style={{ paddingVertical: 4, paddingHorizontal: 10 }}>
       {props.text}
     </T>
   );
@@ -129,7 +129,7 @@ export function MenuTitle(props: { text: string }) {
 /** Separates the groups of a menu. */
 export function MenuLine() {
   const t = useTheme();
-  return <View style={{ height: 1, marginVertical: 6, marginHorizontal: 12, backgroundColor: t.line }} />;
+  return <View style={{ height: 1, marginVertical: 6, marginHorizontal: 10, backgroundColor: t.line }} />;
 }
 
 /** An option in the menu of the thing that it changes. */
@@ -146,7 +146,7 @@ export function MenuSwitch(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
-        paddingHorizontal: 12,
+        paddingHorizontal: 10,
         paddingVertical: 6,
       }}
     >

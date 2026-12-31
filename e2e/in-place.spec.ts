@@ -201,3 +201,32 @@ test.describe("on a phone", () => {
     await expect(last.getByRole("button", { name: "🎉, You. See who reacted" })).toBeVisible();
   });
 });
+
+test("a notification mutes its chat for an hour, or a team until someone names the user", async ({
+  page,
+  hub,
+}) => {
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  // The button of a notification, as the service worker tells it.
+  const press = (target: string, name: string) =>
+    page.evaluate((data) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data })), {
+      target,
+      button: name,
+    });
+  const bobChat = await chat(hub, "Bob Chen");
+  await press(`personId/${bobChat.personId}`, "mutehour");
+  await expect(bar(page, "Bob Chen is muted for 1 hour")).toBeVisible();
+  const until = async () => (await chat(hub, "Bob Chen")).options?.mutedUntil;
+  expect(Date.parse(await until()) - Date.now()).toBeGreaterThan(3_500_000);
+  await bar(page, "Bob Chen is muted").getByRole("button", { name: "Undo the gesture" }).click();
+  await expect.poll(until).toBeUndefined();
+
+  const team = (await hub.call("ListChats")).chats.find((c: Json) => c.teamId);
+  const muted = async () => (await chat(hub, team.title)).flags?.muted ?? false;
+  await press(`teamId/${team.teamId}`, "onlynamed");
+  const text = `${team.title} tells you only when someone names you`;
+  await expect(bar(page, text)).toBeVisible();
+  expect(await muted()).toBe(true);
+  await bar(page, text).getByRole("button", { name: "Undo the gesture" }).click();
+  await expect.poll(muted).toBe(false);
+});
