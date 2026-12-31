@@ -16,6 +16,7 @@ const marks: Record<string, I.Icon> = {
   messenger: I.Messenger,
   zulip: I.Zulip,
   irc: I.Irc,
+  bluesky: I.Bluesky,
   phone: I.Phone,
 };
 

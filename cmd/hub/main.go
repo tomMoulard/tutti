@@ -21,6 +21,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/applemessages"
+	"github.com/tomMoulard/tutti/internal/connector/bluesky"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
@@ -59,7 +60,7 @@ func env(name, fallback string) string {
 // The Messages app has the messages of the person who owns the Mac, so this
 // person must permit the other users. Each user has a folder for the bridges.
 func realNetworks(owner, name, programs, data string) []connector.Driver {
-	out := []connector.Driver{slack.Driver{}, teams.Driver{}, zulip.Driver{}, irc.Driver{}}
+	out := []connector.Driver{slack.Driver{}, teams.Driver{}, zulip.Driver{}, irc.Driver{}, bluesky.Driver{}}
 	guest := ""
 	if owner != hub.FirstUser {
 		data, guest = filepath.Join(data, owner), name

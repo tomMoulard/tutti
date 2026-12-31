@@ -37,13 +37,13 @@ test("the list shows each network, and what needs the user", async ({ page, hub 
   await openSettings(page, "Networks");
   await expect(button(page, /^WhatsApp\. Connected\. Last sync \d/)).toBeVisible();
   await expect(button(page, /^Slack\. 2 workspaces\. Last sync \d/)).toBeVisible();
-  await expect(button(page, "Networks")).toContainText("13 networks");
+  await expect(button(page, "Networks")).toContainText("14 networks");
 
   await hub.call("SetBehavior", { network: "linkedin", linkError: "a new phone", signedOut: true });
   await hub.call("SetBehavior", { network: "imessage", linkError: "no route" });
   await hub.call("SetBehavior", { network: "slack", linkError: "a timeout" });
   await expect(button(page, "Slack. No answer from Slack")).toBeVisible();
-  await expect(button(page, "Networks")).toContainText("13 networks, 3 need you");
+  await expect(button(page, "Networks")).toContainText("14 networks, 3 need you");
   await button(page, "LinkedIn. Signed out").click();
   await expect(button(page, "LinkedIn. Signed out")).toHaveAttribute("aria-pressed", "true");
   const out = page.getByRole("region", { name: "LinkedIn signed you out" });
@@ -108,7 +108,7 @@ async function drag(page: Page, from: Locator, to: Locator) {
 
 test("the user drags the networks into an order", async ({ page, hub }, info) => {
   await openSettings(page, "Networks");
-  await expect(rows(page)).toHaveCount(13);
+  await expect(rows(page)).toHaveCount(14);
   const before = await order(page);
   const telegram = page.locator("#network-telegram");
   await drag(page, telegram, rows(page).first());

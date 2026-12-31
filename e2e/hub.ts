@@ -103,6 +103,9 @@ export async function startMailServer(address = "me@example.com") {
     google: string;
     zulip: string;
     irc: string;
+    bluesky: string;
+    blueskyHandle: string;
+    blueskyPassword: string;
   } = JSON.parse(String(line));
   return { ...login, stop: () => server.kill("SIGTERM") };
 }

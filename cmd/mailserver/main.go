@@ -1,6 +1,6 @@
 // Command mailserver is a simulated mail server, to try the email connector
 // without a real account. Each receiver answers each mail. It also starts a
-// simulated Zulip and a simulated IRC server.
+// simulated Zulip, a simulated IRC server, and a simulated Bluesky.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/tomMoulard/tutti/internal/connector/bluesky/blueskytest"
 	"github.com/tomMoulard/tutti/internal/connector/email/mailtest"
 	"github.com/tomMoulard/tutti/internal/connector/irc/irctest"
 	"github.com/tomMoulard/tutti/internal/connector/zulip/zuliptest"
@@ -49,8 +50,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	b, err := blueskytest.Start()
+	if err != nil {
+		log.Fatal(err)
+	}
+	b.Reply = true
+	b.Say(b.Direct(blueskytest.Alice), blueskytest.Alice, "Did you read my last post?", nil)
+	b.Say(b.Group("Climbing", blueskytest.Alice, blueskytest.Bob), blueskytest.Bob, "Who has a rope?", nil)
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"address": address, "password": password, "imap": s.IMAP, "smtp": s.SMTP, "google": "http://" + page.Addr().String(), "zulip": z.URL, "irc": i.Addr,
+		"bluesky": b.URL, "blueskyHandle": blueskytest.Handle, "blueskyPassword": blueskytest.Password,
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	<-ctx.Done()
@@ -58,4 +67,5 @@ func main() {
 	s.Close()
 	z.Close()
 	i.Close()
+	b.Close()
 }

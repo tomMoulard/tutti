@@ -29,6 +29,7 @@ const ways: Record<string, { first: string; more?: string }> = {
   signal: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
   zulip: { first: "Use the API key of your account", more: "Sign in to another organization" },
   irc: { first: "Choose a server and a nickname", more: "Connect to another server" },
+  bluesky: { first: "Use an app password", more: "Sign in to another account" },
   imessage: { first: "Needs a Mac that is on" },
 };
 const wayOf = (network: string, more: boolean) => {
@@ -49,6 +50,7 @@ const titles: Record<string, string> = {
   messenger: "Add a Messenger account",
   zulip: "Add a Zulip organization",
   irc: "Add an IRC server",
+  bluesky: "Add a Bluesky account",
   imessage: "Add Apple Messages",
 };
 

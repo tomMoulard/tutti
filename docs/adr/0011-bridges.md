@@ -37,6 +37,12 @@ The rules of the networks are different:
   - Tutti sends each message one time, and never repeats it. The library sends an encrypted message again after a lost connection, so Tutti ends the send when the connection ends. Without an answer, the message fails, and the user looks at Messenger.
   - Tutti has no calls, no polls, and no channels of a community. The connection of Tutti is the normal one of Go, as for Instagram.
 - Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
+- Bluesky: Tutti uses the official API (`chat.bsky`) with an app password, for the direct messages and the group chats only.
+  - Tutti accepts only the form of an app password, so the password of the account never leaves by mistake. It does not store the app password. It stores the session, which renews itself, and asks for a new login when Bluesky ends it.
+  - Bluesky gives no events for these messages, so Tutti asks each five seconds.
+  - A text has 1000 characters at most. Tutti refuses a longer one before it leaves, because two parts can leave with a problem between them.
+  - A deletion in Bluesky is for the owner only. The other person keeps the message, and Tutti too.
+  - A link in a message can show a different text. Tutti shows the real address.
 
 ## Signal
 

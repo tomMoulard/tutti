@@ -16,6 +16,7 @@ import (
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/connector/bluesky"
 	"github.com/tomMoulard/tutti/internal/connector/irc"
 	"github.com/tomMoulard/tutti/internal/connector/zulip"
 	"github.com/tomMoulard/tutti/internal/hub"
@@ -286,8 +287,9 @@ func TestAPublicHubConnectsToPublicAddressesOnly(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"a"}],"choices":[{"message":{"content":"done"}}]}`))
 	}))
 	t.Cleanup(inside.Close)
-	e, ctx := StartReal(t, zulip.Driver{}, irc.Driver{}), t.Context()
+	e, ctx := StartReal(t, zulip.Driver{}, irc.Driver{}, bluesky.Driver{}), t.Context()
 	zulipLogin, ircLogin := zulipAndIRC(t)
+	_, blueskyLogin := startBluesky(t)
 	model := &v1.SaveModelRequest{Model: &v1.Model{BaseUrl: strings.Replace(inside.URL, "127.0.0.1", "localhost", 1), Model: "a"}}
 	id := Must(e.SaveModel(ctx, model))(t).Model.Id
 	calls := map[string]func() error{
@@ -295,11 +297,12 @@ func TestAPublicHubConnectsToPublicAddressesOnly(t *testing.T) {
 			_, err := e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: inside.URL})
 			return err
 		},
-		"a model":        func() error { _, err := e.TestModel(ctx, &v1.TestModelRequest{ModelId: id}); return err },
-		"a web page":     func() error { _, err := e.Hub.ReadPage(ctx, inside.URL); return err },
-		"a mail server":  func() error { _, err := e.ConnectAccount(ctx, login); return err },
-		"a Zulip server": func() error { _, err := e.ConnectAccount(ctx, zulipLogin); return err },
-		"an IRC server":  func() error { _, err := e.ConnectAccount(ctx, ircLogin); return err },
+		"a model":          func() error { _, err := e.TestModel(ctx, &v1.TestModelRequest{ModelId: id}); return err },
+		"a web page":       func() error { _, err := e.Hub.ReadPage(ctx, inside.URL); return err },
+		"a mail server":    func() error { _, err := e.ConnectAccount(ctx, login); return err },
+		"a Zulip server":   func() error { _, err := e.ConnectAccount(ctx, zulipLogin); return err },
+		"an IRC server":    func() error { _, err := e.ConnectAccount(ctx, ircLogin); return err },
+		"a Bluesky server": func() error { _, err := e.ConnectAccount(ctx, blueskyLogin); return err },
 	}
 	// At home, all of it works.
 	for name, call := range calls {
@@ -333,7 +336,7 @@ func TestAPublicHubConnectsToPublicAddressesOnly(t *testing.T) {
 				stopped++
 			}
 		}
-		return stopped == 3
+		return stopped == 4
 	})
 }
 

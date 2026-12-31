@@ -1,0 +1,64 @@
+package hub_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector/bluesky"
+	"github.com/tomMoulard/tutti/internal/connector/bluesky/blueskytest"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+func startBluesky(t *testing.T) (*blueskytest.Server, *v1.ConnectAccountRequest) {
+	t.Helper()
+	s := Must(blueskytest.Start())(t)
+	t.Cleanup(s.Close)
+	return s, formLogin("bluesky", map[string]string{"server": s.URL, "handle": blueskytest.Handle, "password": blueskytest.Password})
+}
+
+func TestBluesky(t *testing.T) {
+	t.Parallel()
+	s, login := startBluesky(t)
+	alice := s.Direct(blueskytest.Alice)
+	s.Say(alice, blueskytest.Alice, "Hello", nil)
+	s.Say(s.Group("Climbing", blueskytest.Alice, blueskytest.Bob), blueskytest.Bob, "Who has a rope?", nil)
+	e, ctx := StartReal(t, bluesky.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+	messagesIn(t, e, "Climbing", 1)
+	var person string
+	e.Eventually("the direct message is there", func() bool {
+		for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
+			if c.LastBody == "Hello" {
+				person = c.GetPersonId()
+			}
+		}
+		return person != ""
+	})
+
+	// The new session of an old token is stored, so it works after a new start.
+	s.Expire()
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{ClientId: "a", PersonId: person, Network: "bluesky", Body: "Hi Alice"}))(t)
+	bodies := func() (out []string) {
+		for _, m := range Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Messages {
+			out = append(out, m.Body)
+		}
+		return out
+	}
+	e.Eventually("the message leaves", func() bool { return len(s.Messages(alice)) == 2 })
+	e.Restart()
+	s.Say(alice, blueskytest.Alice, "How are you?", nil)
+	want := []string{"Hello", "Hi Alice", "How are you?"}
+	e.Eventually("each message is there one time", func() bool { return slices.Equal(bodies(), want) })
+
+	s.End()
+	e.Eventually("the user must log in again", func() bool {
+		a := Must(e.ListAccounts(ctx, &v1.ListAccountsRequest{}))(t).Accounts
+		i := slices.IndexFunc(a, func(a *v1.Account) bool { return a.Network == "bluesky" })
+		return a[i].SignedOut && strings.Contains(a[i].Error, "make a new app password")
+	})
+	Must(e.ConnectAccount(ctx, login))(t)
+	s.Say(alice, blueskytest.Alice, "Are you there?", nil)
+	e.Eventually("the chat continues", func() bool { return slices.Equal(bodies(), append(want, "Are you there?")) })
+}

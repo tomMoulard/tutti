@@ -153,6 +153,7 @@ const colored = [
   "messenger",
   "signal",
   "zulip",
+  "bluesky",
 ];
 
 test("each network icon has the color of its network, and yellow still marks the destination", async ({

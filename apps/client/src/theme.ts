@@ -137,6 +137,7 @@ const networkColors: Record<string, [light: string, dark: string]> = {
   linkedin: ["#0A66C2", "#4C93DB"],
   imessage: ["#34C759", "#34C759"],
   zulip: ["#6492FE", "#6492FE"],
+  bluesky: ["#006AFF", "#4C96FF"],
 };
 
 const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));

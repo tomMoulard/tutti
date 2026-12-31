@@ -234,6 +234,9 @@
       .zulip {
         color: #6492fe;
       }
+      .bluesky {
+        color: light-dark(#006aff, #4c96ff);
+      }
       .net.next {
         background: var(--next);
         color: #18191b;
@@ -995,6 +998,7 @@
         <symbol id="messenger" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 2.2c-4.5 0-8 3.3-8 7.6 0 2.3.95 4.3 2.5 5.7.15.13.22.3.23.5l.05 1.4c.02.45.48.75.9.56l1.55-.7a.65.65 0 0 1 .43-.03c.73.2 1.52.32 2.34.32 4.5 0 8-3.3 8-7.75S14.5 2.2 10 2.2zM5.2 12l2.35-3.73a1.2 1.2 0 0 1 1.74-.32l1.87 1.4a.48.48 0 0 0 .58 0l2.52-1.92c.34-.25.78.15.55.5l-2.36 3.73a1.2 1.2 0 0 1-1.74.32l-1.87-1.4a.48.48 0 0 0-.58 0l-2.52 1.92c-.33.25-.77-.15-.54-.5z" /></symbol>
         <symbol id="zulip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12" /></symbol>
         <symbol id="irc" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2" /></symbol>
+        <symbol id="bluesky" viewBox="0 0 20 20" fill="currentColor"><path d="M5.3 3.66C7.2 5.09 9.25 7.99 10 9.54c.75-1.55 2.8-4.45 4.7-5.88C16.07 2.63 18.3 1.83 18.3 4.37c0 .51-.29 4.26-.46 4.87-.59 2.12-2.75 2.66-4.67 2.33C16.52 12.14 17.38 14.03 15.53 15.93c-3.5 3.59-5.03-.9-5.43-2.05-.07-.21-.11-.31-.11-.23 0-.08-.03 .01-.11 .23-.39 1.15-1.92 5.65-5.43 2.05-1.84-1.89-.99-3.79 2.37-4.36-1.92 .33-4.08-.21-4.67-2.33C1.99 8.63 1.7 4.88 1.7 4.37 1.7 1.83 3.93 2.63 5.3 3.66z" /></symbol>
         <symbol id="send" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16V4.5M5 9.5l5-5 5 5" /></symbol>
         <symbol id="again" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></symbol>
         <symbol id="clear" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 10M15 5L5 15" /></symbol>
@@ -1092,7 +1096,7 @@
       <section class="band" id="networks" aria-labelledby="networks-title">
         <div class="wide">
           <div class="stack">
-            <h2 id="networks-title">Thirteen networks, one list</h2>
+            <h2 id="networks-title">Fourteen networks, one list</h2>
             <p class="text">Use several accounts on most of them. Apple Messages needs a Tutti that runs on a Mac.</p>
           </div>
           <ul class="networks">
@@ -1109,6 +1113,7 @@
             <li><span class="net messenger" aria-hidden="true"><svg><use href="#messenger" /></svg></span>Messenger</li>
             <li><span class="net zulip" aria-hidden="true"><svg><use href="#zulip" /></svg></span>Zulip</li>
             <li><span class="net irc" aria-hidden="true"><svg><use href="#irc" /></svg></span>IRC</li>
+            <li><span class="net bluesky" aria-hidden="true"><svg><use href="#bluesky" /></svg></span>Bluesky</li>
           </ul>
         </div>
       </section>
@@ -1214,6 +1219,7 @@
                 <span class="net messenger" aria-hidden="true"><svg><use href="#messenger" /></svg></span>
                 <span class="net zulip" aria-hidden="true"><svg><use href="#zulip" /></svg></span>
                 <span class="net irc" aria-hidden="true"><svg><use href="#irc" /></svg></span>
+                <span class="net bluesky" aria-hidden="true"><svg><use href="#bluesky" /></svg></span>
             </div>
             <span class="link"></span>
             <div class="box">
