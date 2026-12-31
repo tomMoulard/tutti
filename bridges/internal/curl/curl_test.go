@@ -30,6 +30,25 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// A browser on Windows also copies for the command prompt, with a ^ before each
+// special character.
+func TestReadOfTheCommandPrompt(t *testing.T) {
+	t.Parallel()
+	command := `curl ^"https://example.com/web/config?a=1^&b=2^" ^
+  -H ^"accept: */*^" ^
+  -b ^"SID=1^%^3Ab^^c; HSID=^\^"b^\^"^" ^
+  --data-raw ^"^{^\^"a^\^":1^}^"`
+	for name, text := range map[string]string{"lines": command, "Windows lines": strings.ReplaceAll(command, "\n", "\r\n"), "one line": strings.ReplaceAll(command, "\n", "")} {
+		h, ok := Read(text, "example.com")
+		if !ok || h.Get("Accept") != "*/*" || h.Get("Cookie") != `SID=1%3Ab^c; HSID="b"` {
+			t.Errorf("%s = %v, %v", name, h, ok)
+		}
+	}
+	if h, _ := Read(`curl 'https://example.com' -b 'SID=a^b'`, "example.com"); h.Get("Cookie") != "SID=a^b" {
+		t.Errorf("a cookie with a caret = %v", h)
+	}
+}
+
 func TestCookies(t *testing.T) {
 	t.Parallel()
 	h, _ := Read(copied, "example.com")

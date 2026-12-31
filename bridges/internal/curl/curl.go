@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -13,7 +14,7 @@ import (
 // Read returns the headers of a copied request. ok is false if
 // the text is not a command, or if the request goes to a different host.
 func Read(command string, hosts ...string) (header http.Header, ok bool) {
-	words := split(command)
+	words := split(withoutCarets(command))
 	if len(words) < 2 || words[0] != "curl" {
 		return nil, false
 	}
@@ -78,6 +79,17 @@ func cookieHeader(text string) (header http.Header, ok bool) {
 	}
 	first, _, ok := strings.Cut(strings.TrimSpace(text), "=")
 	return http.Header{"Cookie": {text}}, ok && !strings.ContainsAny(first, " \t\r\n")
+}
+
+var caret = regexp.MustCompile(`(?s)\^(.)`)
+
+// withoutCarets removes the ^ before each special character of "Copy as cURL
+// (cmd)", the format for the command prompt of Windows.
+func withoutCarets(command string) string {
+	if !strings.HasPrefix(strings.TrimSpace(command), `curl ^"`) {
+		return command
+	}
+	return caret.ReplaceAllString(command, "$1")
 }
 
 // split cuts a command into its words, as a shell does. A field of a form can
