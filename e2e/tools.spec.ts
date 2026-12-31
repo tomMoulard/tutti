@@ -101,8 +101,8 @@ test("a calendar gives its busy times to a workflow with its own model", async (
   await expect(page.getByRole("region", { name: "Step" })).toContainText("never the name of an event");
   await button(page, "AI: Write a message").click();
   await page.getByLabel("What it should do").fill("Propose a time");
-  await button(page, "Model: In use: named-two").click();
-  await button(page, "named-one").last().click();
+  await expect(button(page, "named-two")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "named-one").click();
   await button(page, "Save").click();
   const card = page.getByRole("region", { name: "Propose", exact: true });
   await button(page, "Details of Propose").click();
