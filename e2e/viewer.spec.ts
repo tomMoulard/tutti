@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, expect, expectTarget, type Hub, type Json, messages, openMerged, test } from "./hub.ts";
+import {
+  button,
+  expect,
+  expectTarget,
+  type Hub,
+  type Json,
+  messages,
+  openMerged,
+  quotesInChat,
+  test,
+} from "./hub.ts";
 
 /** A PDF with one line of text and a square on each page. */
 function pdf(...pages: string[]): string {
@@ -61,6 +71,7 @@ const page1 = (page: Page, name: string) =>
   viewer(page, name).getByRole("img", { name: `${name}, page 1`, exact: true });
 
 test("a PDF opens in the viewer, with the other files of the chat", async ({ page, hub }, info) => {
+  await quotesInChat(hub);
   await page.setViewportSize({ width: 1360, height: 960 });
   await receive(hub, "Here are the plans", planA, planB);
   await receive(hub, "", { name: "kitchen.png", mediaType: "image/png", data: photo }, text);
@@ -128,6 +139,7 @@ test.describe("without the service worker", () => {
 });
 
 test("the user asks about a file, and only the user sees it", async ({ page, hub }, info) => {
+  await quotesInChat(hub);
   await page.setViewportSize({ width: 1360, height: 960 });
   await receive(hub, "Here are the plans", planA, planB, text);
   await receive(hub, "", { name: "kitchen.png", mediaType: "image/png", data: photo });
@@ -285,6 +297,7 @@ test("a page that the browser cannot draw tells it", async ({ page, hub }) => {
 });
 
 test("the page of a person has the files and the links", async ({ page, hub }, info) => {
+  await quotesInChat(hub);
   await page.setViewportSize({ width: 1360, height: 960 });
   await receive(hub, "Here are the plans", planA, planB, text);
   await hub.call("SendMessage", {

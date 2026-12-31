@@ -108,6 +108,7 @@ Tutti also has these options for people who use it all day:
 | Order of the chats: newest, unread, or name. A section can have its own. The order can wait while you look | Newest first |
 | A new message of a VIP puts the chat at the top of its section | On |
 | Threads that tell you about a reply: yours, all, or none | Yours |
+| Build threads from quotes, on the networks without threads (`docs/adr/0024-threads-from-quotes.md`) | On |
 | Quiet chats go to the archived ones after a number of days. A new message brings them back | Never |
 | A mark on each chat with a message in its field | On |
 | Question before the first message to a person on a network | Off |

@@ -216,7 +216,7 @@ for (const [size, width, height, side, space] of [
     const thread = page.getByRole("region", { name: "Thread in Carol Diaz" });
     // A picture of the thread loads, and then the card is higher.
     await expect(async () => {
-      const card = await boxOf(thread.locator("> div").nth(1));
+      const card = await boxOf(thread.locator("> div").last());
       // The border of the field is around the text and the buttons.
       const field = await boxOf(thread.getByLabel("Reply in this thread").locator(".."));
       expect(field.x - card.x).toBe(side);

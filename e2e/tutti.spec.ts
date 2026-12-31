@@ -10,6 +10,7 @@ import {
   openMerged,
   openNetwork,
   openSettings,
+  quotesInChat,
   sendWith,
   setPassphrase,
   startMailServer,
@@ -481,6 +482,7 @@ test("a swipe on a chat does the action that the user selected", async ({ page }
 });
 
 test("a double tap copies a message, and a swipe answers it", async ({ page, context, hub }) => {
+  await quotesInChat(hub);
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, messageDoubleTap: "MESSAGE_ACTION_COPY" } });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

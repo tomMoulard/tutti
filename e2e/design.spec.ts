@@ -10,6 +10,7 @@ import {
   messages,
   openMerged,
   openSettings,
+  quotesInChat,
   sendWith,
   setPassphrase,
   test,
@@ -58,6 +59,7 @@ test("a search finds a message in an old chat", async ({ page }) => {
 });
 
 test("an answer in WhatsApp stays on WhatsApp and shows the question", async ({ page, hub }) => {
+  await quotesInChat(hub);
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "SMS");
   const question = messages(page).getByRole("article").filter({ hasText: "send the contract" }).first();

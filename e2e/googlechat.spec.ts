@@ -1,11 +1,23 @@
-import { button, dialog, disconnect, expect, expectTarget, messages, openNetwork, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  disconnect,
+  expect,
+  expectTarget,
+  messages,
+  openNetwork,
+  quotesInChat,
+  test,
+} from "./hub.ts";
 
 test.describe("with the program of Google Chat", () => {
   test.use({ simulated: false, bridges: "bridges" });
 
   test("the user gives a request of Google Chat, and answers a person and a space", async ({
     page,
+    hub,
   }, info) => {
+    await quotesInChat(hub);
     await button(page, "Connect Google Chat").click();
     const form = dialog(page);
     await expect(form).toContainText("it cannot load older ones");

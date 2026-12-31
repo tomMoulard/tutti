@@ -10,6 +10,7 @@ import {
   messages,
   openMerged,
   openSettings,
+  quotesInChat,
   sendWith,
   setPassphrase,
   test,
@@ -647,6 +648,7 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
 });
 
 test("a team has a filter, an analysis, workflows, and a call to order", async ({ page, hub }) => {
+  await quotesInChat(hub);
   await addModel(hub);
   await permitDrafts(hub);
   await plainKeyboard(page);
@@ -787,6 +789,7 @@ const pixel =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 test("photos, files, and sounds that arrive", async ({ page, hub }) => {
+  await quotesInChat(hub);
   const image = (name: string) => ({ name, mediaType: "image/png", data: pixel });
   const receive = (files: Json[], body = "") =>
     hub.call("Receive", {
@@ -1075,6 +1078,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test("a hold on a message opens its actions", async ({ page, context, hub }) => {
+    await quotesInChat(hub);
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openSettings(page, "People");
     await page
@@ -1168,13 +1172,10 @@ test("the threads: answer, forward, and read all", async ({ page, hub }) => {
   await card.getByRole("button", { name: "Reply by Slack" }).click();
   await expect(card.getByRole("log")).toContainText("Smaller, please");
   await expect.poll(hub.sent).toEqual(["slack:Smaller, please"]);
-  await expect(page.getByText(/new repl(y|ies)$/)).toBeVisible();
+  await expect(page.getByText("1 thread, 1 with new replies")).toBeVisible();
   await button(page, "Mark all as read").click();
-  await expect(page.getByText("No new replies")).toBeVisible();
-  await select(page, "Threads to show", "Unread");
-  await expect(page.getByText("You read all the replies to you.")).toBeVisible();
-  await select(page, "Threads to show", "Yours");
-  await expect(card).toBeVisible();
+  await expect(page.getByText("1 thread, none with new replies")).toBeVisible();
+  await expect(card).toHaveCount(0);
   // A long thread shows its last messages, and opens beside the list.
   const [first] = (await hub.call("ListThreads")).threads;
   const root = first.messages[0].id;
@@ -1186,6 +1187,7 @@ test("the threads: answer, forward, and read all", async ({ page, hub }) => {
       replyTo: root,
     });
   }
+  await hub.call("MarkUnread", { messageId: first.messages.find((m: Json) => m.threadId && !m.fromMe).id });
   await button(page, "Show all the replies").click();
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toContainText("Answer 0");
 });
@@ -1206,12 +1208,14 @@ test("a thread of a team says who gets a quote, and an older thread says its day
   const { messages: list } = await hub.call("GetTeamChat", { teamId, limit: 1 });
   await hub.call("SendTeamMessage", { teamId, body: "I can do it", replyTo: list[0].id });
   await button(page, "Threads").click();
-  const team = page.getByRole("region", { name: "Thread in Climbers" });
+  // The user wrote last, so the thread has no new reply and is a row.
+  await page.getByRole("button", { name: /^Who brings the ropes/ }).click();
+  const team = page.getByRole("region", { name: "Thread", exact: true });
   await expect(team).toContainText("Bob Chen gets it with a quote");
-  // Only the newest thread has its field ready.
   const carol = page.getByRole("region", { name: "Thread in Carol Diaz" });
-  await expect(carol.getByLabel("Reply in this thread")).toHaveCount(0);
-  await button(page, "Reply in the thread of Carol Diaz").click();
+  await carol.getByLabel("Reply in this thread").fill("Later");
+  await button(page, "Mark all as read").click();
+  // A thread with a draft keeps its card.
   await expect(carol.getByLabel("Reply in this thread")).toBeVisible();
 
   // The days count from the message and not from the clock of the test,

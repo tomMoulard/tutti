@@ -423,6 +423,12 @@ export async function sendWith(page: Page, label: string) {
   await expectTarget(page, label);
 }
 
+/** An answer on a network without threads stays in the chat, and shows its question. */
+export async function quotesInChat(hub: Hub) {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, quotesInChat: true } });
+}
+
 /** Merges two example persons that have the same name and opens the chat. */
 export async function openMerged(page: Page, name: string) {
   await openSettings(page, "People");

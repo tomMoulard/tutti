@@ -9,6 +9,7 @@ import {
   openMerged,
   openNetwork,
   openSettings,
+  quotesInChat,
   startMailServer,
   test,
 } from "./hub.ts";
@@ -138,6 +139,7 @@ test("the user drags the networks into an order", async ({ page, hub }, info) =>
 });
 
 test("a hidden network is not in the composer, but it can answer", async ({ page, hub }) => {
+  await quotesInChat(hub);
   await openNetwork(page, "WhatsApp");
   const off = saved(page);
   await page.getByRole("switch", { name: "Show in the composer" }).click();

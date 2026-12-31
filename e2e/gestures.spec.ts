@@ -1,5 +1,15 @@
 import type { CDPSession, Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  type Json,
+  messages,
+  openSettings,
+  quotesInChat,
+  test,
+} from "./hub.ts";
 
 const list = (page: Page) => page.getByRole("list", { name: "Chats" });
 const chat = (page: Page, name: string) => list(page).getByRole("button", { name: new RegExp(`^${name}`) });
@@ -450,6 +460,7 @@ test.describe("with a finger", () => {
   });
 
   test("a swipe goes back to the page before", async ({ page, context, hub }, info) => {
+    await quotesInChat(hub);
     await hub.call("Receive", {
       network: "whatsapp",
       fromAddress: "+33677777777",
