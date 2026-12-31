@@ -353,6 +353,25 @@ test("a text that a different window sent goes one time, also when this window s
   await expect.poll(hub.sent).toEqual(["sms:hello", "sms:and one more"]);
 });
 
+test("a new chat list does not bring back a draft that a different window sent", async ({
+  page,
+  hub,
+  context,
+}) => {
+  await row(page, "Bob Chen").click();
+  await page.getByLabel(field, { exact: true }).fill("hello");
+  const other = await context.newPage();
+  // A slow computer tells this window late that the draft left.
+  await other.addInitScript(() =>
+    window.addEventListener("storage", (e) => e.stopImmediatePropagation(), { capture: true }),
+  );
+  await other.goto(hub.url);
+  await expect(row(other, "Bob Chen")).toBeVisible();
+  await button(page, "Send by SMS").click();
+  await expect(row(other, "Bob Chen")).toContainText("hello");
+  expect(await page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "")).not.toContain("hello");
+});
+
 test("the draft of a thread stays on the disk for each team of a chat", async ({ page, hub }) => {
   const disk = () => page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "");
   // Two groups with the same people are one chat. The list names it with one of them.

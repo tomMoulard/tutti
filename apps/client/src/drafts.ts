@@ -190,9 +190,15 @@ export function keepDraft(key: string, value?: Saved) {
  * while the hidden chats are locked.
  */
 export function draftChatsAre(ids: string[], hidden?: string[]) {
+  const before = new Map([...drafts].map(([key, d]) => [key, isSecret(key, d)]));
   listed = new Set(ids);
   if (hidden) hiddenChats = new Set(hidden);
-  write(drafts.keys(), true);
+  // The other drafts stay as they are, because a different window can have sent them.
+  const changed = [...drafts].filter(([key, d]) => isSecret(key, d) !== before.get(key));
+  write(
+    changed.map(([key]) => key),
+    true,
+  );
 }
 
 /** True for a chat that was hidden when the hidden chats were open last. */
