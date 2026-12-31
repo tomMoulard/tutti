@@ -91,7 +91,7 @@ export function UnlockForm(props: {
       />
       <ErrorText marked text={error} />
 
-      <Button wide kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
+      <Button wide strong kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
       {more && (
         <Button
           wide

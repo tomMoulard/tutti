@@ -9,7 +9,7 @@ import { Avatar, Card, ErrorText, Header, IconButton, Net, Page, Section, Segmen
 import { isNumber } from "./NewChat";
 import { whenLooking } from "./read";
 import { useTheme } from "./theme";
-import { dayTitle, howLong, time } from "./time";
+import { day, howLong, time } from "./time";
 
 type Past = PastCall & { call: Call };
 
@@ -46,7 +46,7 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
   }, [seen]);
   const days = new Map<string, Past[]>();
   for (const p of calls) {
-    const title = p.call.startedAt ? dayTitle(p.call.startedAt) : "";
+    const title = day(p.call.startedAt);
     days.set(title, [...(days.get(title) ?? []), p]);
   }
   const callBack = ({ call, back, accountId }: Past) =>
@@ -59,6 +59,8 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
   const choice = (
     <View role="group" aria-label="Which calls" style={{ width: phone ? "100%" : 228 }}>
       <Segments
+        fill
+        high
         value={onlyMissed}
         onChange={setOnlyMissed}
         options={[

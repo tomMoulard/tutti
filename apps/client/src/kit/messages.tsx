@@ -55,7 +55,12 @@ export function BubbleText(props: {
   const { color } = bubbles(useTheme())[props.kind];
   return (
     <View style={useBubble(props.kind)}>
-      <T color={color} lines={props.lines} style={{ userSelect: props.selectable ? "text" : undefined }}>
+      <T
+        exact
+        color={color}
+        lines={props.lines}
+        style={{ userSelect: props.selectable ? "text" : undefined }}
+      >
         {props.children}
       </T>
     </View>

@@ -292,19 +292,8 @@ export function Attachments(props: {
   );
 }
 
-// The shape of each picture that this page loaded, width by height. A chat
-// that opens again then has the right size at once.
-const shapes = new Map<string, number>();
-
-/** The size of a picture in a chat: its own shape, but never large. */
-export function photoBox(shape: number | undefined) {
-  const [maxWidth, maxHeight] = [260, 300];
-  if (!shape) return { width: maxWidth, height: 180 };
-  // A very long or very wide picture shows its middle part.
-  const ratio = Math.min(Math.max(shape, 0.5), 2.5);
-  const width = Math.min(maxWidth, maxHeight * ratio);
-  return { width: Math.round(width), height: Math.round(width / ratio) };
-}
+/** The size of a photo in a chat. A press shows all of it. */
+const alone = { width: 220, height: 120 } as const;
 
 /** One of many pictures: two equal cells in each row, and a last one alone takes the row. */
 const cell = { flexGrow: 1, flexBasis: "40%", height: 118 } as const;
@@ -313,30 +302,12 @@ function Photo(props: { file: Attachment; cell?: boolean; onPress: () => void })
   const { id } = props.file;
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(id, place);
-  const clear = isClear(props.file);
-  const [shape, setShape] = useState(shapes.get(id));
-  useEffect(() => {
-    if (!url || shapes.has(id)) return;
-    let open = true;
-    Image.getSize(
-      url,
-      (width, height) => {
-        if (!width || !height) return;
-        shapes.set(id, width / height);
-        if (open) setShape(width / height);
-      },
-      () => undefined,
-    );
-    return () => {
-      open = false;
-    };
-  }, [url, id]);
   return (
     <MediaFrame
       ref={place}
       label={`Open ${props.file.name}`}
-      size={props.cell ? cell : photoBox(shape)}
-      clear={clear}
+      size={props.cell ? cell : alone}
+      clear={isClear(props.file)}
       error={error}
       onPress={props.onPress}
     >

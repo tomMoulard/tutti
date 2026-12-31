@@ -41,6 +41,7 @@ import {
   T,
   useAnchor,
 } from "./kit";
+import { spaced } from "./phone";
 import { type Common, clearNetworkPage, failNote, failOptions, hasNetworkPage, withRule } from "./Rules";
 import { ProfileSheet } from "./Safety";
 import { SpaceChoice, SpaceQuestion, useSpaces } from "./Spaces";
@@ -98,7 +99,7 @@ export function stateOf(n: OneNetwork): State {
 }
 
 /** The name of an account for the user. A simulated one has no address. */
-export const nameOf = (a: Account) => a.name || a.address || "First account";
+export const nameOf = (a: Account) => spaced(a.name || a.address) || "First account";
 
 export function NetworksPage(
   props: Common & {

@@ -220,8 +220,6 @@ export const sendLabel = (x: Target, verb = "Send") =>
 const threadTitle = (x: Target) => (x.people ? sendLabel(x, "Reply") : x.label);
 /** Where a message goes. Your own address comes first, because only you select it. */
 export const route = (x: Target) => (x.from ? `From ${x.from}` : x.detail);
-/** The first name of a person. A number, or a name without letters, stays complete. */
-export const shortName = (name: string) => (/^\p{L}/u.test(name) ? (name.split(/\s+/)[0] ?? name) : name);
 /** The address of a message, and the discussion of an email, for a screen reader. */
 function whereOf(x: Target, to: string): string {
   if (x.discussion === undefined) return route(x);
@@ -279,7 +277,7 @@ export function Composer(props: {
   /** Fills the card around it, which gives the space at the sides and below. */
   inCard?: boolean;
   draftKey: string;
-  /** The name of the person, "the team", or "the group". */
+  /** The first name of the person, "the team", or "the group". */
   to: string;
   targets: Target[];
   /** Undefined while the chat loads. Nothing can leave during that time. */
@@ -847,8 +845,7 @@ export function Composer(props: {
   const phone = useWindowDimensions().width < 600;
   // A person who wrote to you there is no surprise, also before your first answer.
   const first = Boolean(target?.first) && !props.messages?.some((m) => m.network === target?.network);
-  const to = target?.name || target?.people ? props.to : shortName(props.to);
-  const receiver = props.thread ? props.to : to;
+  const { to } = props;
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
   // It tells before the send that a link leaves, and when it ends.
@@ -1004,6 +1001,8 @@ export function Composer(props: {
   const width = phone ? 44 : 38;
   const lineHeight = Math.round(15 * t.scale * 1.45);
   const speaks = Boolean(voice && !records && voiceText);
+  // On a phone, a chat with many people keeps the space for its messages.
+  const isLow = phone && Boolean(mail || props.thread || target?.name || target?.people);
 
   return (
     <View
@@ -1144,7 +1143,7 @@ export function Composer(props: {
         {voice && !records && voiceText && (
           <View style={{ gap: 12, paddingHorizontal: 12 }}>
             <View role="group" aria-label="Send as">
-              <Segments fill options={waysToSend} value={how} onChange={setAs} />
+              <Segments fill high options={waysToSend} value={how} onChange={setAs} />
             </View>
             {how !== "voice" && words?.missing && (
               <SpeechOffer language={words.missing} onDone={() => setWords(undefined)} />
@@ -1204,8 +1203,8 @@ export function Composer(props: {
             style={{
               lineHeight,
               paddingTop: speaks ? 4 : 12,
-              // A large screen has two lines, also before the first letter.
-              minHeight: (phone ? 1 : 2) * lineHeight + (speaks ? 6 : 14),
+              // It has two lines, also before the first letter.
+              minHeight: (isLow ? 1 : 2) * lineHeight + (speaks ? 6 : 14),
               display: voice && (records || how === "voice") ? "none" : "flex",
             }}
           />
@@ -1259,10 +1258,6 @@ export function Composer(props: {
                 marginLeft: "auto",
               }}
             >
-              {mail && !many && !phone && (
-                // This email has no list of the networks, which has this choice too.
-                <IconButton label="Send later" icon={Clock} width={width} onPress={() => setLater(true)} />
-              )}
               {(onDraft || written) && target && !voice && (
                 <View
                   role="group"
@@ -1284,7 +1279,7 @@ export function Composer(props: {
                       onPress={() => draft("")}
                     />
                   )}
-                  {onDraft && text.trim() !== "" && (
+                  {onDraft && written && (
                     <IconButton
                       label="Change the draft"
                       icon={Pencil}
@@ -1364,7 +1359,7 @@ export function Composer(props: {
       )}
       {attach && (
         <AttachSheet
-          to={props.to}
+          to={to}
           uploads={uploads}
           text={text}
           onText={setText}
@@ -1415,7 +1410,7 @@ export function Composer(props: {
       )}
       {locates && target && (
         <PlaceSheet
-          to={receiver}
+          to={to}
           target={target}
           live={locates === "live"}
           network={networkMark(target)}
@@ -1426,7 +1421,7 @@ export function Composer(props: {
       {extra && target && (
         <AddToChat
           {...extra}
-          to={props.to}
+          to={to}
           target={target}
           answers={reply !== undefined || props.thread !== undefined}
           needsNetwork={noNetwork ? selectPlace : undefined}
@@ -1436,7 +1431,7 @@ export function Composer(props: {
         />
       )}
       {menu.anchor && target && (
-        <Popover anchor={menu.anchor} label="Send with" width={360} onClose={menu.close}>
+        <Popover anchor={menu.anchor} label="Send with" width={300} onClose={menu.close}>
           {props.targets.map((x) => {
             const discussion = x.discussion === undefined ? undefined : lineOf(x, props.targets, to, phone);
             return (
@@ -1492,7 +1487,7 @@ export function Composer(props: {
       {asks && target && (
         <Sheet title={`Your first message by ${target.label}`} onClose={() => setAsks(undefined)}>
           <T>
-            You never wrote to {props.to} by {target.label} from Tutti. The message goes to{" "}
+            You never wrote to {to} by {target.label} from Tutti. The message goes to{" "}
             {target.detail || target.label}
             {target.from ? `, from ${target.from}` : ""}.
           </T>
@@ -1514,7 +1509,7 @@ export function Composer(props: {
             (how === "voice" ? "" : text.trim()) ||
             leaves.map((p) => (p.file.voice ? "Voice message" : p.file.name)).join(", ")
           }
-          to={receiver}
+          to={to}
           target={mail ? { ...target, detail: mail.list ? `To ${mail.who}` : "" } : target}
           disabled={!ready}
           error={error}
@@ -1572,7 +1567,7 @@ function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void })
 
 function LaterSheet(props: {
   text: string;
-  /** The person, "the team", or "the group". */
+  /** The first name of the person, "the team", or "the group". */
   to: string;
   target: Target;
   disabled: boolean;

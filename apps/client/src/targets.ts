@@ -7,21 +7,18 @@ import {
   type Network,
   type Person,
 } from "./gen/tutti/v1/tutti_pb";
+import { spaced } from "./phone";
 
-/** The address when a person can read it. Many networks have only a code, which tells nothing. */
-export const readable = (address: string) => (/^\+\d|^@|@.+\./.test(address) ? address : "");
+/** The address as a person reads it. Many networks have only a code, which tells nothing. */
+export const readable = (address: string) => (/^\+\d|^@|@.+\./.test(address) ? spaced(address) : "");
 
 /** The name of a person on a network, without the codes and numbers that replace a name. */
 const nameThere = (i: Identity) =>
   i.displayName === i.address || /^\+?[\d ]+$/.test(i.displayName) ? "" : i.displayName;
 
-/** The address as a person reads it. A code of the network has its name in place. */
+/** Where a person is on a network: the address, or the name there when the address is a code. */
 export const placeName = (i: Identity | undefined) =>
-  i ? readable(i.address) || nameThere(i) || i.phone : "";
-
-/** The name of a person on a network, then the address when a person can read it. */
-export const whoThere = (i: Identity | undefined) =>
-  i ? [nameThere(i), readable(i.address) || i.phone].filter(Boolean).join(", ") : "";
+  i ? readable(i.address) || nameThere(i) || spaced(i.phone) : "";
 
 /** For example "An SMS" or "A Slack". */
 export const withArticle = (label: string) => `${/^([AEIOX]|SMS)/.test(label) ? "An" : "A"} ${label}`;

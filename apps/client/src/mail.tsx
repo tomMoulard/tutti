@@ -89,7 +89,6 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
             short={i === 2 ? `+${more}` : undefined}
             size={small}
             letters={more ? (i === 2 ? 9 : 8) : undefined}
-            selected={props.selected}
           />
         </View>
       ))}
@@ -390,7 +389,6 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
             <PersonLine key={p.address} name={p.name} address={p.address} personId={p.personId}>
               <View role="group" aria-label={p.name}>
                 <Segments<"to" | "copy" | "out">
-                  low
                   value={now ? (now.copy ? "copy" : "to") : "out"}
                   onChange={(to) => change(p, to)}
                   options={[
@@ -419,7 +417,6 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
       <View style={{ gap: 2 }}>
         <Field
           hideLabel
-          adds
           low
           label="Add a name or an address"
           placeholder="Add a name or an address"

@@ -234,7 +234,6 @@ export function SearchPage(props: {
             {!only && spaces.length > 0 && (
               <View role="group" aria-label="Where to search">
                 <Segments
-                  low
                   side={14}
                   options={[
                     ...spaces.map((s) => ({ label: s.name, value: s.id })),
@@ -311,7 +310,7 @@ export function SearchPage(props: {
               <View key={chatKey(c)} role="listitem">
                 <Result
                   label={c.title}
-                  left={<ChatAvatar chat={c} size={40} selected={false} />}
+                  left={<ChatAvatar chat={c} size={40} />}
                   title={<Marked text={c.title} words={words} />}
                   text={aboutChat(c, label)}
                   onPress={() => openChat(c)}

@@ -37,8 +37,8 @@ export function Field(
   props: ComponentProps<typeof Input> & {
     hideLabel?: boolean;
     icon?: Icon;
-    /** The field adds something, so its icon is as strong as its text. */
-    adds?: boolean;
+    /** A search above a list, which is less strong than the list. */
+    pale?: boolean;
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
@@ -53,7 +53,7 @@ export function Field(
   const t = useTheme();
   const [active, setActive] = useState(false);
   const focus = useContext(ShownState) === "focus" || active;
-  const { hideLabel, style, icon: Mark, adds, right, low, inForm, large, error, ...rest } = props;
+  const { hideLabel, style, icon: Mark, pale, right, low, large, error, ...rest } = props;
   const disabled = props.editable === false;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
@@ -67,24 +67,17 @@ export function Field(
           flexDirection: "row",
           alignItems: "center",
           gap: right ? 8 : 10,
-          // A search field is lower than a field with a label.
-          minHeight: large ? 48 : Mark || low ? sizes.touch : 46,
+          minHeight: large ? 48 : low ? sizes.touch : 46,
           paddingLeft: 14,
           paddingRight: right ? (large ? 3 : 8) : 14,
           borderRadius: large ? corners.bar : corners.control,
           borderWidth: 1,
-          borderColor: error
-            ? t.danger
-            : focus
-              ? t.ink
-              : Mark && !adds && !inForm && !large
-                ? t.line
-                : t.edge,
+          borderColor: error ? t.danger : focus ? t.ink : pale ? t.line : t.edge,
           boxShadow: focus ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
           backgroundColor: disabled ? t.soft : t.surface,
         }}
       >
-        {Mark && <Mark color={adds || large ? t.ink : t.muted} />}
+        {Mark && <Mark color={pale ? t.muted : t.ink} />}
         <Input
           onFocus={() => setActive(true)}
           onBlur={() => setActive(false)}
@@ -94,7 +87,7 @@ export function Field(
               flex: 1,
               minWidth: 0,
               color: disabled ? t.muted : t.ink,
-              paddingVertical: Mark || low ? 10 : 11,
+              paddingVertical: low ? 10 : 11,
             },
             large && { fontSize: 16 * t.scale },
             // A long placeholder ends with "...", not in the middle of a letter.
@@ -290,9 +283,9 @@ export function CheckBox(props: { on: boolean }) {
   return (
     <View
       style={{
-        width: 24,
-        height: 24,
-        borderRadius: 8,
+        width: 20,
+        height: 20,
+        borderRadius: 3,
         borderWidth: 1.5,
         borderColor: props.on ? t.ink : t.strong,
         backgroundColor: props.on ? t.ink : t.surface,
@@ -300,7 +293,7 @@ export function CheckBox(props: { on: boolean }) {
         justifyContent: "center",
       }}
     >
-      {props.on && <Check size={15} color={t.onInk} strokeWidth={2} />}
+      {props.on && <Check size={14} color={t.onInk} strokeWidth={3} />}
     </View>
   );
 }

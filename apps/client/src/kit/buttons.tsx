@@ -28,10 +28,13 @@ export function Button(props: {
   wide?: boolean;
   /** Smaller letters (14), for a button on the line of a text. */
   small?: boolean;
+  /** Always easy to see, also while it is disabled. */
+  strong?: boolean;
   height?: number;
 }) {
   const t = useTheme();
   const { kind = "soft", disabled } = props;
+  const pale = disabled && !props.strong;
   const look = {
     solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
     soft: { rest: t.soft, over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
@@ -52,7 +55,7 @@ export function Button(props: {
       color: t.onDanger,
     },
   }[kind];
-  const color = disabled ? t.muted : props.danger ? t.danger : look.color;
+  const color = pale ? t.muted : props.danger ? t.danger : look.color;
   const Mark = props.icon;
   return (
     <Touch
@@ -68,11 +71,11 @@ export function Button(props: {
         gap: spaces.gap,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: !props.small ? spaces.side : props.wide ? 8 : 14,
+        paddingHorizontal: props.small && props.wide ? 8 : 14,
         borderRadius: corners.control,
         borderWidth: kind === "inside" ? 0 : 1,
-        borderColor: props.open ? t.ink : !disabled ? look.edge : kind === "light" ? t.line : "transparent",
-        backgroundColor: disabled
+        borderColor: props.open ? t.ink : !pale ? look.edge : kind === "light" ? t.line : "transparent",
+        backgroundColor: pale
           ? kind === "quiet"
             ? "transparent"
             : t.soft
@@ -206,13 +209,11 @@ export function IconButton(props: {
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: solid
-          ? disabled
-            ? strong
-              ? t.strong
-              : t.soft
+          ? disabled && !strong
+            ? t.soft
             : strong && pressed
               ? t.mainPressed
-              : (hovered || pressed) !== Boolean(raised)
+              : (hovered || pressed) && !disabled !== Boolean(raised)
                 ? t.mainHover
                 : t.main
           : pressed

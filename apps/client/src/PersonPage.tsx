@@ -17,7 +17,7 @@ import { Button, Card, ErrorText, Field, ListRow, Net, OptionRow, Row, Section, 
 import { split } from "./Merge";
 import { BlockButton } from "./Safety";
 import { TopicsOfPerson } from "./Topics";
-import { placeName, whoThere, withArticle } from "./targets";
+import { placeName, withArticle } from "./targets";
 import { useTheme } from "./theme";
 import { lastSaid } from "./time";
 
@@ -133,7 +133,7 @@ function Addresses(props: OfPerson & { onMerge: () => void; onAdd?: () => void }
             key={i.id}
             left={<Net network={i.network} />}
             title={label(i.network)}
-            subtitle={(i.blocked ? "Blocked. " : "") + whoThere(i)}
+            subtitle={(i.blocked ? "Blocked. " : "") + placeName(i)}
             right={
               <Row gap={6} end>
                 <BlockButton name={person.name} identity={i} network={network(i.network)} />

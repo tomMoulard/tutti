@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, useWindowDimensions, View } from "react-native";
 import { useBack } from "../back";
 import { Back, Close, Down, ErrorMark, type Icon } from "../icons";
+import { spaced } from "../phone";
 import { corners, mix, sizes, spaces, useTheme } from "../theme";
 import { IconButton } from "./buttons";
 import { Net } from "./networks";
@@ -105,12 +106,12 @@ export function Header(props: {
           >
             <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%", gap: 2 }}>{title}</View>
             {/* On the line below, the text of the button starts where the title starts. */}
-            <View style={{ marginLeft: -17 }}>{props.reset}</View>
+            <View style={{ marginLeft: -15 }}>{props.reset}</View>
           </View>
         ) : props.onTitle ? (
           <Touch
             role="link"
-            aria-label={[props.title, props.titleHint].filter(Boolean).join(". ")}
+            aria-label={[spaced(props.title), props.titleHint].filter(Boolean).join(". ")}
             onPress={props.onTitle}
             style={({ hovered }) => ({
               flex: 1,

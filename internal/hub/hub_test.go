@@ -48,7 +48,7 @@ func mergedFriend(t *testing.T, e *Env) string {
 	sms := e.Receive("sms", "+33600000001", "Sam", "beer?")
 	e.Receive("whatsapp", "+33600000001", "Sam R", "contract?")
 	s := Must(e.ListMergeSuggestions(t.Context(), &v1.ListMergeSuggestionsRequest{}))(t).Suggestions
-	if len(s) != 1 || !strings.Contains(s[0].Reason, "+33600000001") {
+	if len(s) != 1 || !strings.Contains(s[0].Reason, "+33 6 00 00 00 01") {
 		t.Fatalf("suggestions = %v", s)
 	}
 	Must(e.MergePersons(t.Context(), &v1.MergePersonsRequest{KeepPersonId: s[0].Keep.Id, MergePersonId: s[0].Merge.Id}))(t)

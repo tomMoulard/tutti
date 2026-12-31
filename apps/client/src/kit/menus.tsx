@@ -79,8 +79,8 @@ export function MenuRow(props: {
   left?: ReactNode;
   right?: ReactNode;
   selected?: boolean;
-  /** As high as a row of a card. */
-  tall?: boolean;
+  /** Less high, for a menu with many short commands. */
+  low?: boolean;
   /** On a page. A selected row looks like the open chat of the list. */
   onPage?: boolean;
   /** As selected, but the row shows it with what is at its left. */
@@ -90,8 +90,8 @@ export function MenuRow(props: {
   onPress: () => void;
 }) {
   const t = useTheme();
-  const { tall, onPage } = props;
-  const large = tall || onPage;
+  const { onPage } = props;
+  const phone = useWindowDimensions().width < 600;
   return (
     <Tap
       label={props.hint ?? props.label}
@@ -101,19 +101,19 @@ export function MenuRow(props: {
       aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{
-        minHeight: tall ? sizes.row : onPage ? 56 : 48,
+        minHeight: props.low ? 40 : props.detail || onPage ? (phone ? 60 : 56) : 48,
         flexDirection: "row",
         alignItems: "center",
         gap: onPage ? spaces.near : 10,
-        paddingHorizontal: large ? 12 : 10,
+        paddingHorizontal: 12,
         paddingVertical: 4,
       }}
     >
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T
-          size={props.labelStyle ? 19 : large ? sizes.text.normal : sizes.text.second}
-          weight="medium"
+          size={props.labelStyle ? 19 : props.low ? sizes.text.second : sizes.text.normal}
+          weight={props.low ? "regular" : "medium"}
           danger={props.danger}
           lines={1}
           style={props.labelStyle}
@@ -121,7 +121,7 @@ export function MenuRow(props: {
           {props.label}
         </T>
         {props.detail && (
-          <T size={large ? sizes.text.second : sizes.text.small} muted lines={1}>
+          <T size={sizes.text.second} muted lines={1}>
             {props.detail}
           </T>
         )}
@@ -135,7 +135,7 @@ export function MenuRow(props: {
 /** The name of a group of rows. */
 export function MenuTitle(props: { text: string }) {
   return (
-    <T size={sizes.text.small} muted style={{ paddingVertical: 4, paddingHorizontal: 10 }}>
+    <T size={sizes.text.small} muted style={{ paddingVertical: 4, paddingHorizontal: 12 }}>
       {props.text}
     </T>
   );
@@ -144,33 +144,35 @@ export function MenuTitle(props: { text: string }) {
 /** Separates the groups of a menu. */
 export function MenuLine() {
   const t = useTheme();
-  return <View style={{ height: 1, marginVertical: 6, marginHorizontal: 10, backgroundColor: t.line }} />;
+  return <View style={{ height: 1, marginVertical: 6, marginHorizontal: 12, backgroundColor: t.line }} />;
 }
 
 /** An option in the menu of the thing that it changes. */
 export function MenuSwitch(props: {
   label: string;
   detail?: string;
+  /** Beside rows that are less high. */
+  low?: boolean;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
     <View
       style={{
-        minHeight: 48,
+        minHeight: props.low ? 40 : 48,
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
+        paddingHorizontal: 12,
+        paddingVertical: props.low ? 4 : 6,
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={sizes.text.second} weight="medium">
+        <T size={props.low ? sizes.text.second : sizes.text.normal} weight={props.low ? "regular" : "medium"}>
           {props.label}
         </T>
         {props.detail && (
-          <T size={sizes.text.small} muted>
+          <T size={sizes.text.second} muted>
             {props.detail}
           </T>
         )}
@@ -221,6 +223,8 @@ export function Picker(
     onPress: () => void;
     wide?: boolean;
     icon?: Icon;
+    /** The other texts that it can show. The button is as wide as the longest one. */
+    texts?: string[];
     /** Shows only this network, because the next message goes there. */
     next?: string;
   },
@@ -280,6 +284,7 @@ export function Picker(
           weight={cell && look === "same" ? "regular" : "medium"}
           color={color}
           lines={long ? 2 : 1}
+          texts={wide || long ? undefined : props.texts}
           style={{
             ...(wide ? { flex: 1 } : { flexShrink: 1 }),
             ...(long && { lineHeight: Math.round(size * 1.25 * t.scale) }),
@@ -332,6 +337,7 @@ export function Select<V>(
         opens="menu"
         label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
         text={props.text ?? now?.label ?? ""}
+        texts={props.text || shown ? undefined : options.map((o) => o.label)}
         icon={now?.icon}
         wide={props.wide}
         next={props.place ? now?.network : undefined}

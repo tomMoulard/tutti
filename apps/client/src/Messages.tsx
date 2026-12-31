@@ -98,6 +98,7 @@ import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
 import type { Kept } from "./outbox";
 import { PlaceCard, runs } from "./PlaceCard";
+import { spaced } from "./phone";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import { RichCard } from "./RichCard";
@@ -117,7 +118,7 @@ import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
 import { fileNotes, sendsLink } from "./targets";
 import { useTheme } from "./theme";
-import { day, dayKey, dayTime, onDate, pastTime, time, whenLater } from "./time";
+import { day, dayKey, dayTime, onDate, time, timeInside, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
 import { LateCard, Outbox, type Stopped } from "./Waiting";
@@ -609,7 +610,7 @@ export function MessageList(
         <View style={{ position: "absolute", left: phone ? 8 : 16, right: phone ? 8 : 16, top: 8 }}>
           <ActionBar
             strong
-            text={`${news.length} new since ${pastTime(news[0]?.sentAt)}`}
+            text={`${news.length} new since ${timeInside(news[0]?.sentAt)}`}
             action="Go to the first"
             hint="Go to the first new message"
             onPress={() => {
@@ -710,11 +711,10 @@ function thingsOf(m: Message, run: (action: () => Promise<unknown>) => unknown):
       undo: { label: "Remove", run: () => run(() => api.starMessage({ messageId: m.id })) },
     });
   if (m.remindAt) {
-    const when = whenLater(timestampDate(m.remindAt));
     things.push({
-      word: `reminder ${when}`,
+      word: `reminder ${timeInside(m.remindAt)}`,
       title: "Reminder",
-      value: when,
+      value: dayTime(m.remindAt),
       undo: { label: "Cancel", run: () => run(() => api.setReminder({ messageId: m.id })) },
     });
   }
@@ -849,7 +849,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const unseen = (props.mail?.members ?? [])
     .filter((x) => x.personId !== m.onlyPersonId)
     .map((x) => firstName(x.name));
-  const stranger = !mine && props.mail?.members.some((x) => x.new && x.address === m.senderAddress);
+  const writer = mine ? undefined : props.mail?.members.find((x) => x.address === m.senderAddress);
+  const stranger = writer?.new;
   const waiting = m.deleted ? [] : waitsFor(m);
   // It waited too long, or the user wrote after it, so it asks. Each other failure tells its reason.
   const late = waiting.filter((d) => d.status === DeliveryStatus.FAILED);
@@ -1014,7 +1015,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     });
   const title = named && (
     <T size={lines ? undefined : 13} bold style={{ paddingHorizontal: oneLine ? 0 : lines ? 3 : 4 }}>
-      {mine ? "You" : fullSenderNames || props.fullName ? m.senderName : firstName(m.senderName)}
+      {mine
+        ? "You"
+        : fullSenderNames || props.fullName || writer?.outside
+          ? spaced(m.senderName)
+          : firstName(m.senderName)}
       {timeAbove && !oneLine && (
         <T size={13} muted>
           {" "}

@@ -270,6 +270,7 @@ export function TimerSheet(
           >
             <View role="group" aria-label={`Timer on ${name}`} aria-busy={busy}>
               <Segments
+                fill
                 value={x.seconds}
                 options={all.map((s) => ({ value: s, label: s === 0 ? "Off" : timerText(s) }))}
                 onChange={(seconds) => {

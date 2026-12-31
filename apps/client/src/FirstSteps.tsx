@@ -155,7 +155,6 @@ function NextStep(props: RowProps) {
     return (
       <View role="group" aria-label={`Space of ${n.label}`}>
         <Segments
-          low
           options={props.names.map((name) => ({ label: name, value: name }))}
           value={props.space}
           onChange={props.onSpace}

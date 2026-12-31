@@ -396,6 +396,8 @@ export function installWebStyles(t: Theme, still = false) {
     input:not([type="range"]):focus-visible, textarea:focus-visible { outline: none; }
     textarea { field-sizing: content; }
     * { scrollbar-width: thin; scrollbar-color: ${t.edge} transparent; }
+    /* The longest text that a button can show gives it its width. */
+    [data-texts]::after { content: attr(data-texts); display: block; height: 0; visibility: hidden; white-space: pre; }
     /* The menu of a section, and the network of a message. A touch screen always shows them. */
     @media (hover: hover) {
       [data-reveal] { opacity: 0; }

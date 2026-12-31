@@ -91,6 +91,7 @@ type Sharing = {
 const SharingContext = createContext<Sharing | undefined>(undefined);
 
 const nameOf = (s: LiveShare) => s.title || "A hidden chat";
+const whoOf = (s: LiveShare) => (s.personId ? firstName(s.title) : nameOf(s));
 const chatOf = (s: LiveShare): Chat["target"] =>
   s.teamId ? { case: "teamId", value: s.teamId } : { case: "personId", value: s.personId };
 const until = (s: LiveShare, now: number) =>
@@ -141,7 +142,7 @@ export function LiveBar() {
   const [first] = shares;
   if (!first) return <ErrorText text={error} />;
   const many = shares.length > 1;
-  const who = !onOpen ? "A chat" : first.personId ? firstName(nameOf(first)) : nameOf(first);
+  const who = onOpen ? whoOf(first) : "A chat";
   const about = many ? onOpen && "Select it to see them" : until(first, now);
   const opens = onOpen && (many ? sharing.onAll : first.title ? () => onOpen(first) : undefined);
   return (

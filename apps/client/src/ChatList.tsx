@@ -70,6 +70,7 @@ import { isNumber } from "./NewChat";
 import { firstName } from "./names";
 import { atOnce, Near, NearList } from "./near";
 import { Keys } from "./Palette";
+import { spaced } from "./phone";
 import { chatKey, flagOf, isMuted, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
@@ -224,7 +225,7 @@ export function ChatRail(props: ListProps) {
   const row = (c: Chat) => (
     <View key={chatKey(c)} role="listitem">
       {item(
-        `${c.title}${c.failed ? ", not sent" : isMuted(c) ? "" : more(c.unread)}`,
+        `${spaced(c.title)}${c.failed ? ", not sent" : isMuted(c) ? "" : more(c.unread)}`,
         props.selected === chatKey(c),
         () => props.onSelect(c),
         <>
@@ -253,7 +254,7 @@ export function ChatRail(props: ListProps) {
           props.place === "assistant",
           () => props.onPlace("assistant"),
           <>
-            <Avatar name="Assistant" short="Ai" group size={40} selected={props.place === "assistant"} />
+            <Avatar name="Assistant" short="Ai" group size={40} />
             <RailBadge value={props.waiting} />
           </>,
         )}
@@ -620,16 +621,20 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             ref={field}
             label="Find a chat"
             hideLabel
+            pale
             icon={SearchMark}
             placeholder="Search people and messages"
             value={search}
             onChangeText={setSearch}
             onSubmitEditing={() => text && props.onSearch(search.trim())}
             right={
-              <Tap kind="bare" label="Command palette" onPress={props.onPalette} hitSlop={8}>
-                {/* The user can remove the shortcut. */}
-                {keys && keysFit(keys, listWidth || 344, t) ? <Keys keys={keys} /> : <More color={t.muted} />}
-              </Tap>
+              // The user can remove the shortcut.
+              keys &&
+              keysFit(keys, listWidth || 344, t) && (
+                <Tap kind="bare" label="Command palette" onPress={props.onPalette} hitSlop={8}>
+                  <Keys keys={keys} />
+                </Tap>
+              )
             }
           />
         )}
@@ -910,12 +915,12 @@ const rowStyle = {
 /** All the names of a chat, for the search. */
 export const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCase();
 
-export function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
-  const { chat: c, ...look } = props;
+export function ChatAvatar(props: { chat: Chat; size: number; selected?: boolean }) {
+  const { chat: c, size, selected } = props;
   return c.people.length > 1 ? (
-    <PeopleAvatar names={c.people} ids={c.peopleIds} {...look} />
+    <PeopleAvatar names={c.people} ids={c.peopleIds} size={size} selected={selected} />
   ) : (
-    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} {...look} />
+    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={size} />
   );
 }
 
@@ -958,7 +963,7 @@ const sameRow = (a: RowProps, b: RowProps) =>
 /** For example "Inès: See you there", or "Inès sent a GIF". */
 function lastOf(c: Chat): string {
   if (c.lastIsGif) return `${firstName(c.lastSender || c.title)} sent a GIF`;
-  return `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
+  return `${c.lastSender && `${firstName(c.lastSender)}: `}${c.lastBody}`;
 }
 
 const ChatRow = memo(function ChatRow(props: RowProps) {
@@ -1022,7 +1027,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
         <Tap
           kind="list"
           corner={corner}
-          label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}${isVip(c) ? ", VIP" : ""}`}
+          label={`${spaced(c.title)}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}${isVip(c) ? ", VIP" : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress(c)}
           delayLongPress={times.hold}

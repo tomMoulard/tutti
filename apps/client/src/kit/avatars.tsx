@@ -28,8 +28,6 @@ export function Avatar(props: {
   /** The size of the letters in pixels, where the circle is too small for its usual ones. */
   letters?: number;
   group?: boolean;
-  /** On a selected row, the usual background is not visible. */
-  selected?: boolean;
 }) {
   const t = useTheme();
   const size = props.size ?? sizes.avatar.chat;
@@ -42,7 +40,7 @@ export function Avatar(props: {
         width: size,
         height: size,
         borderRadius: props.group ? size * 0.26 : size / 2,
-        backgroundColor: props.selected ? t.surface : t.tile,
+        backgroundColor: t.tile,
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",

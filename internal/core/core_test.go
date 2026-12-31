@@ -131,6 +131,16 @@ func TestNormalizePhone(t *testing.T) {
 	}
 }
 
+func TestSpacedPhone(t *testing.T) {
+	for in, want := range map[string]string{
+		"+33655504118": "+33 6 55 50 41 18", "+12025550143": "+1 202-555-0143", "not a number": "not a number",
+	} {
+		if got := SpacedPhone(in); got != want {
+			t.Errorf("SpacedPhone(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestNormalizePhoneIn(t *testing.T) {
 	for in, want := range map[[2]string]string{
 		{"06 12 34 56 78", "FR"}: "+33612345678", {"+33 (0)6 12 34 56 78", "US"}: "+33612345678",

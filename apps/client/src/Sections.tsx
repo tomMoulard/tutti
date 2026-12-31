@@ -532,23 +532,31 @@ function GroupRow(props: {
       {menu.anchor && (
         <Popover anchor={menu.anchor} label={g.title} width={260} onClose={menu.close}>
           {canMove && !props.first && (
-            <MenuRow label="Move up" left={<Send color={t.ink} />} onPress={act(() => props.onMove(-1))} />
+            <MenuRow
+              low
+              label="Move up"
+              left={<Send color={t.ink} />}
+              onPress={act(() => props.onMove(-1))}
+            />
           )}
           {canMove && !props.last && (
             <MenuRow
+              low
               label="Move down"
               left={<ArrowDown color={t.ink} />}
               onPress={act(() => props.onMove(1))}
             />
           )}
-          {s && <MenuRow label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />}
+          {s && <MenuRow low label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />}
           <MenuRow
+            low
             label={props.quiet ? "Unmute at night and on weekends" : "Mute at night and on weekends"}
             left={props.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
             onPress={act(props.onQuiet)}
           />
           {s && (
             <MenuRow
+              low
               label="Delete section"
               detail="The chats stay in the list"
               left={<Trash color={t.danger} />}

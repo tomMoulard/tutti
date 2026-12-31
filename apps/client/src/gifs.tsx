@@ -121,7 +121,6 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
     <>
       <Field
         hideLabel
-        inForm
         icon={Search}
         label="Search GIFs"
         placeholder="Search GIFs"

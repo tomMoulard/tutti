@@ -446,6 +446,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="With an icon">
             <Button kind="solid" icon={Forward} label="Forward" onPress={nothing} />
           </Shown>
+          <Shown name="Strong, disabled">
+            <Button strong kind="solid" label="Unlock" disabled onPress={nothing} />
+          </Shown>
           <Shown name="Sends by a network">
             <Button kind="solid" network="sms" next label="Send by SMS" onPress={nothing} />
           </Shown>
@@ -476,6 +479,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Solid and round">
             <IconButton icon={Forward} label="Send" solid round onPress={nothing} />
+          </Shown>
+          <Shown name="Strong, disabled">
+            <IconButton icon={Forward} label="Send" solid strong round disabled onPress={nothing} />
           </Shown>
           <Shown name="Quiet">
             <IconButton icon={Pencil} label="Edit" quiet onPress={nothing} />
@@ -628,6 +634,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               ]}
             />
           </Shown>
+          <Shown name="High, with equal parts" wide>
+            <Segments fill high options={sizeOptions} value="small" onChange={nothing} />
+          </Shown>
           <Shown name="More than one">
             <Segments options={sizeOptions} values={["small", "large"]} onChange={nothing} />
           </Shown>
@@ -658,8 +667,8 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Search" wide>
             <Field label="Find a chat" hideLabel icon={Search} placeholder="Find a chat" />
           </Shown>
-          <Shown name="Search in a form" wide>
-            <Field inForm label="Search GIFs" hideLabel icon={Search} placeholder="Search GIFs" />
+          <Shown name="Pale, above a list" wide>
+            <Field pale label="Search the list" hideLabel icon={Search} placeholder="Search the list" />
           </Shown>
           <Shown name="Large" wide>
             <Field large label="Search everything" hideLabel icon={Search} placeholder="Search everything" />
@@ -1110,8 +1119,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Selected" wide>
             <MenuRow left={<Net network="whatsapp" next />} label="WhatsApp" selected onPress={nothing} />
           </Shown>
-          <Shown name="Tall" wide>
-            <MenuRow label="Gemma 3 4B" detail="3 GB" tall onPress={nothing} />
+          <Shown name="With a second line" wide>
+            <MenuRow label="Gemma 3 4B" detail="3 GB" onPress={nothing} />
+          </Shown>
+          <Shown name="Low" wide>
+            <MenuRow low left={<CheckExample />} label="Oldest first" onPress={nothing} />
           </Shown>
           <Shown name="On a page, selected" wide>
             <MenuRow label="Agence Roy" detail="3 rue Oberkampf, 350 m" onPage selected onPress={nothing} />
@@ -1410,9 +1422,6 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Team">
             <Avatar name="Studio move" group />
-          </Shown>
-          <Shown name="Selected">
-            <Avatar name="Priya Raman" selected />
           </Shown>
         </>
       ),

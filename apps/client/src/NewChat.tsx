@@ -20,6 +20,7 @@ import {
   Section,
   T,
 } from "./kit";
+import { spaced } from "./phone";
 import { usePrefs } from "./prefs";
 import { accountName, offered, targetId } from "./targets";
 
@@ -144,7 +145,7 @@ export function NewChatPage(props: {
             addressesOf(contact).map((a) => (
               <WriteWith
                 key={a}
-                title={`Write to ${a}`}
+                title={`Write to ${spaced(a)}`}
                 address={a}
                 networks={props.networks}
                 onOpen={props.onOpen}
@@ -175,7 +176,7 @@ export function NewChatPage(props: {
                     key={c.id}
                     left={<Avatar name={contactName(c) || "?"} {...faceOf(c, initialsOnly)} size={40} />}
                     title={contactName(c) || (addressesOf(c)[0] ?? "")}
-                    subtitle={addressesOf(c).join(", ")}
+                    subtitle={addressesOf(c).map(spaced).join(", ")}
                     hint={`Contact ${contactName(c) || addressesOf(c)[0]}`}
                     opens
                     onPress={() => setChosen(c.id)}

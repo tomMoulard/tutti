@@ -477,7 +477,7 @@ export function Sample(props: { settings: Settings; networks: Network[] }) {
               backgroundColor: i === 0 ? t.selected : "transparent",
             }}
           >
-            {compact ? <Net network={p.network} /> : <Avatar name={p.name} size={36} selected={i === 0} />}
+            {compact ? <Net network={p.network} /> : <Avatar name={p.name} size={36} />}
             <View style={{ flex: 1, minWidth: 0 }}>
               <T weight="medium" lines={1}>
                 {p.name}

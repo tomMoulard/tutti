@@ -34,7 +34,7 @@ export function Mark(props: { message: Message; networks: Network[] }) {
 }
 
 /** The width of the networks of a message. */
-export const markWidth = (m: Message) => 28 * Math.max(placesOf(m).length, 1) - 3;
+export const markWidth = (m: Message) => 24 * Math.max(placesOf(m).length, 1) - 3;
 
 /** True when the messages of a chat have the photo of the person who wrote. */
 export function useHasPhotos(team: boolean) {

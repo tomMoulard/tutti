@@ -67,7 +67,6 @@ export function PickList(props: {
         {found.slice(0, most).map((r) => (
           <View key={r.id} style={{ marginVertical: 2 }}>
             <MenuRow
-              tall
               label={r.label}
               detail={r.detail}
               labelStyle={r.style?.()}

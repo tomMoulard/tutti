@@ -32,9 +32,10 @@ import {
   T,
 } from "./kit";
 import { useModels } from "./Models";
+import { firstName } from "./names";
 import { chatKey } from "./prefs";
 import { targetOf } from "./targets";
-import { day, dayAt, dayTime } from "./time";
+import { dayAt, dayInside, dayTime } from "./time";
 
 const questions = [
   { label: "Summary", text: "Write a short summary." },
@@ -119,9 +120,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** For example "today at 18:00", "Friday 2 January", or "no date". */
 function dueText(x: DigestItem): string {
   if (!x.due) return "no date";
-  if (!x.dueAllDay) return dayAt(x.due);
-  const name = day(x.due);
-  return name === "Today" || name === "Yesterday" ? name.toLowerCase() : name;
+  return x.dueAllDay ? dayInside(x.due) : dayAt(x.due);
 }
 
 type Opens = {
@@ -230,7 +229,7 @@ function Digest(props: Opens & { period: DigestPeriod; networks: Network[]; topi
               <ListRow
                 key={`${x.message?.id}/${x.text}`}
                 title={x.text}
-                subtitle={`To ${x.title}, ${dueText(x)}`}
+                subtitle={`To ${x.target.case === "personId" ? firstName(x.title) : x.title}, ${dueText(x)}`}
                 hint={`Open the message: ${x.text}`}
                 // A message to a team on many networks has no network.
                 right={x.message?.network ? <Net network={x.message.network} /> : undefined}
@@ -256,7 +255,7 @@ export function AnalysisPage(props: Opens & { networks: Network[]; topics: Topic
   const [period, setPeriod] = useState<DigestPeriod>(DigestPeriod.UNSPECIFIED);
   const select = (
     <View role="group" aria-label="Period">
-      <Segments options={periods} value={period} onChange={setPeriod} />
+      <Segments fill={!props.large} options={periods} value={period} onChange={setPeriod} />
     </View>
   );
   return (

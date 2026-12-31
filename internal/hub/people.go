@@ -172,7 +172,7 @@ func (h *Hub) samePerson(ctx context.Context, ids []string, persons map[string]*
 		}
 		switch {
 		case r.Phone != "":
-			strong = append(strong, pair{r.KeepID, r.MergeID, "same phone number: " + r.Phone})
+			strong = append(strong, pair{r.KeepID, r.MergeID, "same phone number: " + core.SpacedPhone(r.Phone)})
 		case r.Email != "":
 			strong = append(strong, pair{r.KeepID, r.MergeID, "same email address: " + r.Email})
 		case unnamed(r.Name, ""):

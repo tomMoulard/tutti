@@ -33,6 +33,7 @@ import {
 } from "./kit";
 import { Bubble } from "./Messages";
 import { firstName } from "./names";
+import { spaced } from "./phone";
 import { placeName } from "./targets";
 
 export type PersonChat = Chat & { target: { case: "personId"; value: string } };
@@ -119,7 +120,7 @@ export function NewTeamPage(props: {
                       key={id}
                       left={<Avatar name={c.title} of={c.target} size={40} />}
                       title={c.title}
-                      subtitle={!place || place === c.title ? label(network) : place}
+                      subtitle={!place || place === spaced(c.title) ? label(network) : place}
                       right={
                         <Select
                           place

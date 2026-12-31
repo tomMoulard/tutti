@@ -79,35 +79,33 @@ export function when(ts: Timestamp | undefined): string {
   return `${dateText(d, { day: "numeric", month: "short" })} ${time}`;
 }
 
-/** The short form for a list: a time for today, and a date for other days. */
+/** Today and the six days before it. The name of a day is clear only there. */
+const isLately = (d: Date) => d >= at(-6, 0) && d < at(1, 0);
+const isSoon = (d: Date) => d.getTime() > Date.now() && d.getTime() - Date.now() < 6 * 24 * 3600_000;
+
+/** The short form for a list: "09:41", "Sun", or "20 Dec". */
 export function whenShort(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  if (isOn(d, 0)) return when(ts);
-  return dateText(d, { day: "numeric", month: "short" });
+  if (isOn(d, 0)) return hours(d);
+  return isLately(d) ? weekday(d, "short") : dateText(d, { day: "numeric", month: "short" });
 }
 
-/** The year is necessary only when it is not the present one. */
+/** The year is necessary only when it is not the present one, and not for the next days. */
 function dateOf(d: Date): Intl.DateTimeFormatOptions {
-  const year = onClock(d).getUTCFullYear() === onClock(new Date()).getUTCFullYear() ? undefined : "numeric";
-  return { day: "numeric", month: "short", year };
+  const isClear = isSoon(d) || onClock(d).getUTCFullYear() === onClock(new Date()).getUTCFullYear();
+  return { day: "numeric", month: "short", year: isClear ? undefined : "numeric" };
 }
 
+const nearDay = (d: Date) =>
+  isOn(d, 0) ? "Today" : isOn(d, -1) ? "Yesterday" : isOn(d, 1) ? "Tomorrow" : undefined;
+
+/** "Today", "Sunday", or a date for a day that is not in the last week. */
 export function day(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  if (isOn(d, 0)) return "Today";
-  if (isOn(d, -1)) return "Yesterday";
-  return dateText(d, { ...dateOf(d), weekday: "long", month: "long" });
-}
-
-/** The title of a group: "Today", "Sunday", or a date for a time before this week. */
-export function dayTitle(ts: Timestamp): string {
-  const name = day(ts);
-  const d = timestampDate(ts);
-  // The complete day has one title, so the hour has no effect.
-  if (/^(Today|Yesterday)$/.test(name) || d < at(-6, 0)) return name;
-  return weekday(d);
+  const name = nearDay(d) ?? (isLately(d) ? weekday(d) : undefined);
+  return name ?? dateText(d, { ...dateOf(d), weekday: "long", month: "long" });
 }
 
 /** The time between two events: "20 seconds", "4 min", or "1 h 5 min". */
@@ -120,15 +118,14 @@ export function howLong(seconds: number): string {
 
 /** Inside a sentence: "today", "yesterday", or "on 3 November". */
 export function onDay(ts: Timestamp | undefined): string {
-  const name = day(ts);
-  if (!ts || name === "Today" || name === "Yesterday") return name.toLowerCase();
+  if (!ts) return "";
   const d = timestampDate(ts);
-  return `on ${dateText(d, { ...dateOf(d), month: "long" })}`;
+  return nearDay(d)?.toLowerCase() ?? `on ${dateText(d, { ...dateOf(d), month: "long" })}`;
 }
 
 /** After "Last message": "at 09:42", "yesterday", or "on Sunday". */
 export function lastSaid(ts: Timestamp): string {
-  const name = dayTitle(ts);
+  const name = day(ts);
   if (name === "Today") return `at ${time(ts)}`;
   return name === "Yesterday" ? "yesterday" : `on ${name}`;
 }
@@ -136,26 +133,21 @@ export function lastSaid(ts: Timestamp): string {
 /** For example "30 September 2026". */
 export const onDate = (d: Date) => dateText(d, { day: "numeric", month: "long", year: "numeric" });
 
-/** For a list without the days: "09:41", "Yesterday, 16:20", or "Sunday, 17:05". */
+/** For a list without the days: "09:41", "Yesterday, 16:20", "Sunday, 17:05", or "Tomorrow, 08:00". */
 export function dayTime(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  const name = day(ts);
-  if (name === "Today") return hours(d);
-  const age = Date.now() - d.getTime();
-  if (name === "Yesterday" || age > 6 * 24 * 3600_000 || age < 0)
-    return `${name === "Yesterday" ? name : dateText(d, dateOf(d))}, ${hours(d)}`;
-  return `${weekday(d)}, ${hours(d)}`;
+  if (isOn(d, 0)) return hours(d);
+  return `${nearDay(d) ?? (isLately(d) ? weekday(d) : dateText(d, dateOf(d)))}, ${hours(d)}`;
 }
 
+const inside = (text: string) => text.replace(/^(Today|Yesterday|Tomorrow)/, (name) => name.toLowerCase());
 /** After a word such as "since": "09:41", "yesterday, 16:20", or "Sunday, 17:05". */
-export const pastTime = (ts: Timestamp | undefined) => dayTime(ts).replace("Yesterday", "yesterday");
-
+export const timeInside = (ts: Timestamp | undefined) => inside(dayTime(ts));
+/** For the middle of a sentence: "today", "Sunday", or "Monday 3 May". */
+export const dayInside = (ts: Timestamp | undefined) => inside(day(ts));
 /** For the middle of a sentence: "today at 08:15", or "Monday 3 May at 08:15". */
-export function dayAt(ts: Timestamp | undefined): string {
-  const name = day(ts);
-  return `${/^(Today|Yesterday)$/.test(name) ? name.toLowerCase() : name} at ${time(ts)}`;
-}
+export const dayAt = (ts: Timestamp | undefined) => `${dayInside(ts)} at ${time(ts)}`;
 
 function at(days: number, hour: number): Date {
   const now = onClock(new Date());
@@ -182,8 +174,7 @@ export function laterChoices(): { label: string; date: Date }[] {
 export function whenLater(d: Date): string {
   const time = hours(d);
   if (isOn(d, 0)) return time;
-  const soon = d.getTime() - Date.now() < 6 * 24 * 3600_000;
-  const date = soon ? weekday(d, "short") : dateText(d, dateOf(d));
+  const date = isSoon(d) ? weekday(d, "short") : dateText(d, dateOf(d));
   return `${date} ${time}`;
 }
 
@@ -201,7 +192,7 @@ export const minuteTime = (minute: number) => hours(new Date(minute * 60_000), "
 export function whenFull(d: Date): string {
   const time = hours(d);
   if (isOn(d, 0)) return time;
-  return `${dateText(d, { ...dateOf(d), weekday: "short" })}, ${time}`;
+  return `${weekday(d, "short")} ${dateText(d, dateOf(d))}, ${time}`;
 }
 
 export function minutesOfDay(text: string): number | undefined {

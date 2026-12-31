@@ -743,7 +743,7 @@ func TestSuggestionsOfASpace(t *testing.T) {
 		t.Errorf("Private tells a number of Work: %q", got)
 	}
 	openSpace(ctx, t, e, "")
-	if got := pairs(t, e, ""); !strings.Contains(got, "+33600000001") || !strings.Contains(got, quote) {
+	if got := pairs(t, e, ""); !strings.Contains(got, "+33 6 00 00 00 01") || !strings.Contains(got, quote) {
 		t.Errorf("Everything = %q", got)
 	}
 	openSpace(ctx, t, e, work.Id)

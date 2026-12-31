@@ -6,7 +6,7 @@ import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./kit";
 import { canPush, pushWay, setPush, startPush, usablePushes } from "./push";
 import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
 import { sizes, spaces } from "./theme";
-import { dayTitle, time } from "./time";
+import { dayInside, time } from "./time";
 
 const wayNotes: Record<PhonePush["by"], string> = {
   Apple: "The notifications go through Apple. It cannot read them.",
@@ -25,9 +25,8 @@ const noWayNote = () =>
     : "This server has no Firebase, and this app is too old to keep its own connection. So nothing arrives after Android stops Tutti. Install the new version of the app, or open Tutti in Chrome and permit its notifications.";
 
 function lastSeen(ts: Timestamp) {
-  const day = dayTitle(ts);
-  if (day === "Today") return `Last seen today, ${time(ts)}`;
-  return `Last seen ${day === "Yesterday" ? "yesterday" : day}`;
+  const name = dayInside(ts);
+  return `Last seen ${name}${name === "today" ? `, ${time(ts)}` : ""}`;
 }
 
 /** What this device can do. It waits for the start of the push, and for the server. */

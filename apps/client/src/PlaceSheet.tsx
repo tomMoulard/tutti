@@ -125,7 +125,6 @@ export function PlaceSheet(props: {
       <Segments
         tabs
         fill
-        low
         options={[
           { label: "A place", value: false },
           { label: "Live", value: true },
@@ -210,7 +209,6 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
     <>
       <Field
         hideLabel
-        adds
         icon={Search}
         label="Search a place or an address"
         placeholder="Search a place or an address"
@@ -261,7 +259,7 @@ function LiveChoice(props: { who: string; target: Target; minutes: number; onMin
     <>
       <View role="group" aria-label="For how long" style={{ gap: 10 }}>
         <T bold>For how long</T>
-        <Segments fill low options={times} value={props.minutes} onChange={props.onMinutes} />
+        <Segments fill options={times} value={props.minutes} onChange={props.onMinutes} />
       </View>
       <T size={14} muted>
         {text}

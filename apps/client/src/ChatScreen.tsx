@@ -32,7 +32,7 @@ import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
-import { firstName, names } from "./names";
+import { firstName, firstNames, names } from "./names";
 import { BelowBar, OfflineBar } from "./OfflineBar";
 import { sendOrWait, useOutbox } from "./outbox";
 import { PersonPage } from "./PersonPage";
@@ -53,6 +53,7 @@ import {
   networksOf,
   offered,
   othersFor,
+  placeName,
   readMail,
   readTarget,
   targetId,
@@ -60,7 +61,6 @@ import {
   targetsOf,
   undoneTarget,
   wayOf,
-  whoThere,
 } from "./targets";
 import { sizes, useTheme } from "./theme";
 import { TypingBubble } from "./typing";
@@ -371,7 +371,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   };
   const address = (network: string) => {
     const all = known.person?.identities.filter((i) => i.network === network) ?? [];
-    return all.length > 1 ? "The address with the latest message" : whoThere(all[0]);
+    return all.length > 1 ? "The address with the latest message" : placeName(all[0]);
   };
 
   const sheets = (
@@ -663,7 +663,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         hidden={Boolean(selection) || silent}
         onTyping={(target) => tellTyping({ personId, ...readTarget(target) })}
         draftKey={personId}
-        to={name}
+        to={shortName}
         targets={targetsOf(
           offered(
             props.networks.filter((n) => known.networks.some((k) => k.id === n.id) && answers(n.id)),
@@ -752,7 +752,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
 
 /** For example "WhatsApp group. Inès, Noor and you". On a phone, it is only the people. */
 function groupLine(group: Team, network: string, phone: boolean): string {
-  const people = group.members.map((m) => firstName(m.name));
+  const people = firstNames(group.members.map((m) => m.name));
   const all = names(group.left ? people : [...people, "you"]);
   return phone ? all : `${network} group. ${all}`;
 }
@@ -826,7 +826,7 @@ function TeamView(props: Common & { teamId: string }) {
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: m.teamId }, text });
   };
-  const placeName = (x: Team) =>
+  const nameOfPlace = (x: Team) =>
     `${x.mode === TeamMode.RELAY ? "All networks" : label(x.members[0]?.network ?? "")}: ${x.name}`;
   const places = teams.map((x) => {
     const relay = x.mode === TeamMode.RELAY;
@@ -835,7 +835,7 @@ function TeamView(props: Common & { teamId: string }) {
       id: x.id,
       network,
       name: x.name,
-      label: placeName(x),
+      label: nameOfPlace(x),
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
@@ -865,7 +865,7 @@ function TeamView(props: Common & { teamId: string }) {
     ? props.chat?.subject || mail.name
     : group?.membersKnown
       ? groupLine(group, label(group.members[0]?.network ?? ""), phone)
-      : everyone.join(", ");
+      : firstNames(everyone).join(", ");
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
   const timers = { timers: data?.timers ?? [], networks: props.networks, chat: props.chat };
   const openTimers = () => {
@@ -963,7 +963,7 @@ function TeamView(props: Common & { teamId: string }) {
           networks={props.networks}
           name={name}
           avatar={avatar(sizes.avatar.page)}
-          nameOf={placeName}
+          nameOf={nameOfPlace}
           onChat={props.onChat}
           {...waysOut(reply, () => setSheet("more"))}
         />

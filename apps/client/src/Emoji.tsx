@@ -146,6 +146,7 @@ function Picker(props: { columns: number; onPick: (emoji: string) => void; onGif
         <View role="group" aria-label="Emoji or GIF" style={{ paddingBottom: 16 }}>
           <Segments
             fill
+            high
             options={[
               { label: "Emoji", value: "emoji" },
               { label: "GIF", value: "gif" },

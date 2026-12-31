@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Text, type TextStyle, View } from "react-native";
 import { fontStyle, type Weight } from "../fonts";
 import { ErrorMark } from "../icons";
+import { spaced } from "../phone";
 import { sizes, useTheme } from "../theme";
 
 export function T(props: {
@@ -10,11 +11,15 @@ export function T(props: {
   weight?: Weight;
   /** A code, a command, or a file. */
   code?: boolean;
+  /** A message, which stays as its author wrote it. */
+  exact?: boolean;
   bold?: boolean;
   muted?: boolean;
   danger?: boolean;
   color?: string;
   lines?: number;
+  /** The text is as wide as the longest of these. */
+  texts?: string[];
   heading?: boolean;
   /** Makes the text a link. */
   onPress?: () => void;
@@ -28,6 +33,7 @@ export function T(props: {
       role={props.heading ? "heading" : props.onPress ? "link" : undefined}
       onPress={props.onPress}
       numberOfLines={props.lines}
+      {...(props.texts && { dataSet: { texts: props.texts.join("\n") } })}
       style={[
         {
           color,
@@ -43,7 +49,10 @@ export function T(props: {
         props.style,
       ]}
     >
-      {props.children}
+      {/* A person without a name has the number in its place, on each screen. */}
+      {typeof props.children === "string" && !props.code && !props.exact
+        ? spaced(props.children)
+        : props.children}
     </Text>
   );
 }

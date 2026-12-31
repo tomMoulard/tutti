@@ -159,6 +159,7 @@ export function AddToChat(props: {
       <View role="group" aria-label="What to add">
         <Segments
           fill
+          high
           options={[
             ...(hasGifs ? [{ label: "GIF", value: "gif" as const }] : []),
             { label: "Poll", value: "poll" as const },

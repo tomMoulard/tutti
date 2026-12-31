@@ -52,6 +52,7 @@ export function SectionMenu(props: {
       {unread.length > 0 && (
         <>
           <MenuRow
+            low={!phone}
             label="Mark all as read"
             left={<Read size={18} color={t.ink} />}
             onPress={act(() => run(() => markAllRead(g.title, unread)))}
@@ -65,6 +66,7 @@ export function SectionMenu(props: {
           const on = sectionOrders[g.id] === o.value;
           return (
             <MenuRow
+              low={!phone}
               key={o.label}
               label={o.label}
               checked={on}
@@ -76,12 +78,23 @@ export function SectionMenu(props: {
       </View>
       <MenuLine />
       {props.onUp && (
-        <MenuRow label="Move up" left={<Send size={18} color={t.ink} />} onPress={act(props.onUp)} />
+        <MenuRow
+          low={!phone}
+          label="Move up"
+          left={<Send size={18} color={t.ink} />}
+          onPress={act(props.onUp)}
+        />
       )}
       {props.onDown && (
-        <MenuRow label="Move down" left={<ArrowDown size={18} color={t.ink} />} onPress={act(props.onDown)} />
+        <MenuRow
+          low={!phone}
+          label="Move down"
+          left={<ArrowDown size={18} color={t.ink} />}
+          onPress={act(props.onDown)}
+        />
       )}
       <MenuRow
+        low={!phone}
         label="Organise sections"
         left={<Rows size={18} color={t.ink} />}
         onPress={act(props.onOrganise)}
@@ -90,6 +103,7 @@ export function SectionMenu(props: {
         <>
           <MenuLine />
           <MenuSwitch
+            low={!phone}
             label="Hide when empty"
             on={!emptySections.includes(g.id)}
             onChange={(hides) => act(() => run(() => hideWhenEmpty(hides)))()}

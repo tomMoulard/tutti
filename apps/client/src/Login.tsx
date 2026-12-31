@@ -252,6 +252,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
               <Button
                 wide
                 kind="solid"
+                strong
                 label={isNew ? "Create account" : "Log in"}
                 disabled={!ready}
                 onPress={enter}

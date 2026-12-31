@@ -23,6 +23,7 @@ import {
   Section,
   T,
 } from "./kit";
+import { spaced } from "./phone";
 import { type Face, usePhotoIdOf } from "./photos";
 import { usePrefs } from "./prefs";
 import { deviceBook, isOldApp } from "./shell";
@@ -212,10 +213,10 @@ export function ContactPage(props: {
                         </View>
                       )}
                       <T weight="medium" lines={1} style={{ flex: 1 }}>
-                        {a}
+                        {spaced(a)}
                       </T>
                       <IconButton
-                        label={`Remove ${a}`}
+                        label={`Remove ${spaced(a)}`}
                         icon={Close}
                         onPress={() => setAddresses(addresses.filter((x) => x !== a))}
                       />
@@ -251,7 +252,7 @@ export function ContactPage(props: {
           <ErrorText text={error} />
           {contact?.madeHere && (
             // The text is in line with the form, and not the edge of the button.
-            <View style={{ flexDirection: "row", marginLeft: -17 }}>
+            <View style={{ flexDirection: "row", marginLeft: -15 }}>
               <Button
                 kind="quiet"
                 danger

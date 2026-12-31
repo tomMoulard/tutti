@@ -169,6 +169,7 @@ function EventCard({ card, mine, disabled, onAnswer }: Answers) {
       <View role="group" aria-label="Your answer" style={{ marginTop: 12, marginHorizontal: -4 }}>
         <Segments
           fill
+          high
           disabled={disabled}
           options={eventAnswers.map(({ label }, value) => ({ label, value }))}
           value={answer}

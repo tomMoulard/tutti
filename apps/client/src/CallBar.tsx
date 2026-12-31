@@ -4,6 +4,7 @@ import { api, useAction, useLive } from "./api";
 import { type Call, CallState, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Mic, MicOff, Video } from "./icons";
 import { Avatar, Button, ErrorText, IconButton, T } from "./kit";
+import { firstName } from "./names";
 import { useTheme } from "./theme";
 
 export function CallBar(props: { networks: Network[] }) {
@@ -32,7 +33,8 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
   const incoming = ringing && c.incoming;
   const seconds = c.connectedAt ? Math.max(0, Math.floor(now / 1000 - Number(c.connectedAt.seconds))) : 0;
   const network = props.networks.find((n) => n.id === c.network)?.label ?? c.network;
-  const title = incoming ? `${c.personName} calls you` : ringing ? `Calling ${c.personName}` : c.personName;
+  const who = firstName(c.personName);
+  const title = incoming ? `${who} calls you` : ringing ? `Calling ${who}` : c.personName;
   const detail = incoming
     ? `By ${network}`
     : ringing

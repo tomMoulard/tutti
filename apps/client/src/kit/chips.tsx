@@ -44,7 +44,9 @@ export function Chip(props: {
           : pressed
             ? t.pressed
             : hovered
-              ? t.selected
+              ? block
+                ? t.selected
+                : t.soft
               : block
                 ? t.soft
                 : t.surface,
@@ -151,8 +153,8 @@ export function Segments<V>(props: {
    * not fit go to a second row.
    */
   side?: number;
-  /** For a row of a list that has two lines of text, or a pane with many parts. */
-  low?: boolean;
+  /** Higher parts, for the main choice of a sheet or of a page. */
+  high?: boolean;
   disabled?: boolean;
   /** Uses the complete width. The parts are equal, but never smaller than their text. */
   fill?: boolean;
@@ -162,7 +164,7 @@ export function Segments<V>(props: {
   // Below the title, it takes the width of the row.
   const below = useContext(Below);
   // A large text needs the space at its sides.
-  const side = props.side ?? (below ? (t.scale > 1.2 ? 3 : 8) : props.fill ? 8 : props.low ? 10 : 13);
+  const side = props.side ?? (below ? (t.scale > 1.2 ? 3 : 8) : props.fill ? 8 : 12);
   return (
     <View
       role={props.tabs ? "tablist" : undefined}
@@ -187,7 +189,7 @@ export function Segments<V>(props: {
               flexGrow: o.share ?? 1,
               flexShrink: 1,
               flexBasis: props.fill ? 0 : "auto",
-              minHeight: props.low ? 38 : props.fill ? sizes.touch : 40,
+              minHeight: props.high ? sizes.touch : 38,
               minWidth: props.fill ? "auto" : below ? 34 : 0,
               paddingHorizontal: side,
               borderRadius: corners.inner,

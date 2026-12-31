@@ -4,7 +4,7 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, type ChatId, idOf, useAction, useLive } from "./api";
 import { useBack } from "./back";
-import { Composer, type Put, route, sendLabel, shortName, type Target, targetMark } from "./Composer";
+import { Composer, type Put, route, sendLabel, type Target, targetMark } from "./Composer";
 import { wordsWithoutText } from "./cards";
 import { hasDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
@@ -40,8 +40,9 @@ import { Bubble, threadFailed } from "./Messages";
 import { useDrafts } from "./Models";
 import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
-import { firstName, names } from "./names";
+import { firstName, firstNames, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
+import { spaced } from "./phone";
 import { PlaceContext, usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { sharedFirstNames } from "./Sender";
@@ -58,9 +59,13 @@ const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
 /** For example "Noor, Theo and you". */
 function people(messages: Message[]): string {
-  const others = [...new Set(messages.filter((m) => !m.fromMe).map((m) => m.senderName))];
+  const others = firstNames(messages.filter((m) => !m.fromMe).map((m) => m.senderName));
   return names(messages.some((m) => m.fromMe) ? [...others, "you"] : others);
 }
+
+/** The chat of a thread in a sentence: the first name of the person, or the name of the team. */
+const chatName = ({ chat, title }: GetThreadResponse) =>
+  chat.case === "personId" ? firstName(title) : title;
 
 /** The networks of the person of a thread, once a reply failed and the user needs a different one. */
 function usePersonNetworks({ chat, messages }: GetThreadResponse, networks: Network[]): Network[] {
@@ -148,7 +153,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
   const id = team?.members[0]?.network ?? root?.network ?? "";
   const network = networks.find((n) => n.id === id);
   // A network without threads shows the first words of a message above the reply.
-  const quoted = (team?.members ?? []).filter((m) => quotes(m.network)).map((m) => m.name);
+  const quoted = (team?.members ?? []).filter((m) => quotes(m.network)).map((m) => firstName(m.name));
   const relay = team?.mode === TeamMode.RELAY;
   const fromQuotes = relay ? quoted.length === team.members.length : quotes(id);
   const target: Target = relay
@@ -170,7 +175,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
         id: teamId || id,
         label: network?.label ?? id,
         network: id,
-        detail: fromQuotes ? "Goes with a quote of the last reply" : `To ${thread.title}`,
+        detail: fromQuotes ? "Goes with a quote of the last reply" : `To ${chatName(thread)}`,
         from: accountName(network, root?.accountId ?? ""),
         files: network?.canSendFiles,
         ...wayOf(network ? [network] : []),
@@ -229,7 +234,7 @@ function ThreadComposer(props: {
       <Composer
         inCard={props.inCard}
         draftKey={key}
-        to={thread.title}
+        to={chatName(thread)}
         targets={[reply.target]}
         defaultTarget={reply.ready ? reply.target.id : undefined}
         filterKey=""
@@ -256,7 +261,7 @@ function ThreadComposer(props: {
             target: to,
             files,
             network,
-            to: root.teamId ? "" : thread.title,
+            to: root.teamId ? "" : chatName(thread),
             way: network ? `by ${label}` : "to all the networks",
           };
           if (root.teamId)
@@ -305,7 +310,7 @@ export function ThreadPanel(props: {
         title={
           !root
             ? "Thread"
-            : root.subject || (root.fromMe ? "Replies to you" : `Replies to ${root.senderName}`)
+            : root.subject || (root.fromMe ? "Replies to you" : `Replies to ${firstName(root.senderName)}`)
         }
         subtitle={
           root &&
@@ -505,11 +510,11 @@ function ThreadRow(props: { thread: GetThreadResponse; onPress: () => void }) {
   const last = thread.messages.at(-1);
   if (!root || !last) return null;
   const title = thread.subject || firstLine(root) || "File";
-  const count = `${thread.title}, ${(root.thread?.replies ?? 0) + 1} messages`;
+  const count = `${spaced(thread.title)}, ${(root.thread?.replies ?? 0) + 1} messages`;
   const failed = root.thread?.failed;
   const text = failed
     ? threadFailed
-    : `${last.fromMe ? "You" : shortName(last.senderName)}: ${firstLine(last) || "File"}`;
+    : `${last.fromMe ? "You" : firstName(last.senderName)}: ${firstLine(last) || "File"}`;
   return (
     <Tap
       label={`${title}. ${count}. ${text}`}

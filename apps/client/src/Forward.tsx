@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { shortName } from "./Composer";
 import { cardNotes, wordsWithoutText } from "./cards";
 import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network, type OtherSpace } from "./gen/tutti/v1/tutti_pb";
@@ -24,6 +23,7 @@ import {
   SwitchRow,
   T,
 } from "./kit";
+import { firstName, firstNames } from "./names";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
 import { accountName, fileNotes, placeName, readable, takesFiles } from "./targets";
@@ -201,7 +201,7 @@ export function ForwardSheet(props: {
   const { chats, networks } = useReceivers(spaceId, props.networks);
   // The messages of the start. The chat can change below the sheet.
   const [all] = useState(messages);
-  const others = [...new Set(all.filter((m) => !m.fromMe).map((m) => m.senderName))];
+  const others = firstNames(all.filter((m) => !m.fromMe).map((m) => m.senderName));
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
   // Your account that sends the copy to each selected person, on each network.
@@ -224,7 +224,7 @@ export function ForwardSheet(props: {
   const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
   const place = (c: Chat) => {
     const network = to[chatKey(c)];
-    return network ? `${shortName(c.title)} by ${label(network)}` : c.title;
+    return network ? `${firstName(c.title)} by ${label(network)}` : c.title;
   };
   const goesTo = networks.filter((n) =>
     chosen.some((c) => (c.target.case === "teamId" ? c.networks.includes(n.id) : to[chatKey(c)] === n.id)),
@@ -282,7 +282,7 @@ export function ForwardSheet(props: {
   const network = first && to[chatKey(first)];
   const whoGets =
     first && chosen.length === 1
-      ? `${first.title} gets it${network ? ` by ${label(network)}` : ""}.`
+      ? `${network ? `${firstName(first.title)} gets it by ${label(network)}` : `${first.title} gets it`}.`
       : `${chosen.map(place).join(", ")} get it.`;
   return (
     <Sheet

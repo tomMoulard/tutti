@@ -53,7 +53,7 @@ export function Backdrop(props: { dark?: boolean; onPress: () => void }) {
 
 const looks = (t: Theme) => ({
   /** On a page or a card. */
-  plain: { rest: "transparent", over: t.soft, down: t.pressed, on: t.soft },
+  plain: { rest: "transparent", over: t.soft, down: t.pressed, on: t.selected },
   /** In a list on the color of the panel. */
   list: { rest: "transparent", over: t.hover, down: t.pressed, on: t.selected },
   /** A gray box, for example a large button with an icon above its name. */

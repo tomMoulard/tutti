@@ -60,6 +60,15 @@ func FullPhone(s string, regions ...string) string {
 	return NormalizePhone(s)
 }
 
+// SpacedPhone writes a number for a person, for example "+33 6 55 50 41 18".
+func SpacedPhone(phone string) string {
+	n, err := phonenumbers.Parse(phone, "ZZ")
+	if err != nil {
+		return phone
+	}
+	return phonenumbers.Format(n, phonenumbers.INTERNATIONAL)
+}
+
 // RegionOf returns the country of an international number, for example "FR".
 // It returns an empty string for a different text.
 func RegionOf(phone string) string {

@@ -362,6 +362,7 @@ export function SettingsMenu(props: {
         <Field
           label="Search the settings"
           hideLabel
+          pale
           icon={Search}
           placeholder={`Search ${allOptions.length} settings`}
           value={search}
