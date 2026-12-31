@@ -12,7 +12,7 @@ The rules of the networks are different:
 - Signal: Tutti is a linked device, and signal-cli does the work. The section below has the details.
 - SMS: an Android phone connects with Google Messages. The answer of the phone to a request does not mean that the message left. Thus Tutti waits for the state of the message, one minute at most. Without an answer, the message fails, and the user looks at the phone.
 - Messages on a Mac: Tutti reads the database of the Messages app and sends with AppleScript. This needs Full Disk Access.
-- LinkedIn: Tutti uses the complete session of one browser window: all its cookies, the two headers of the LinkedIn page, and the name of the browser. With two cookies only, LinkedIn ended a real session after some requests. The user closes the window, because two programs cannot share one session. It reads one chat at a time and waits between two chats. LinkedIn creates a chat only together with a message. Tutti never writes a message that the user did not write, so the first message of a new chat starts on LinkedIn.
+- LinkedIn: Tutti uses the complete session of one browser window: all its cookies, and the name of the browser. With two cookies only, LinkedIn ended a real session after some requests. The user closes the window, because two programs cannot share one session. It reads one chat at a time and waits between two chats. LinkedIn creates a chat only together with a message. Tutti never writes a message that the user did not write, so the first message of a new chat starts on LinkedIn.
 - Instagram: the official API is only for the accounts of a business, so Tutti uses the cookies of the browser. It speaks to the website of Instagram, not to the app of the phone.
   - A message has one file or one text. A file is a picture, a video, or a sound. A new chat starts with a text. A text has 1000 characters at most.
   - Instagram takes a voice message as MP4 only. Chrome records in WebM, so a voice message from Chrome fails with a clear error. Tutti does not convert it.
@@ -36,13 +36,13 @@ The rules of the networks are different:
   - The account is connected only when the website and the encrypted chats work. Until then, Tutti waits longer after each problem, up to five minutes.
   - Tutti sends each message one time, and never repeats it. The library sends an encrypted message again after a lost connection, so Tutti ends the send when the connection ends. Without an answer, the message fails, and the user looks at Messenger.
   - Tutti has no calls, no polls, and no channels of a community. The connection of Tutti is the normal one of Go, as for Instagram.
-- Google Voice: there is no API, so Tutti uses the session of voice.google.com, from one copied request. The library is libgv of mautrix-gvoice, at a commit after its last version, because that version loses the cookies without an end date.
+- Google Voice: there is no API, so Tutti uses the session of voice.google.com. The library is libgv of mautrix-gvoice, at a commit after its last version, because that version loses the cookies without an end date.
   - The number is one of the United States, and it reaches only numbers that start with +1. Tutti refuses the other ones before it asks Google.
   - The website of Google proves with each message that it is a real browser. The library can do this only with Electron, a complete browser. Tutti does not imitate this proof, so Google can refuse or limit the messages of Tutti. Tutti then shows the refusal, and the message stays failed.
   - The library repeats a request without an answer. Tutti stops this for a message, because the first request can have sent it. Such a message fails, and the user looks at Google Voice.
   - Google keeps each call in its own thread. Tutti puts the calls, the voicemails, and the texts with a person in one chat. The ID of a chat is its numbers, so Tutti knows it before the first message.
   - A message has one picture, with 2 MB at most. Google Voice has no read receipts. Thus Tutti has no such option for it, and a chat that the user reads in Tutti stays unread on the website.
-- Google Chat: Tutti uses the session of chat.google.com, from one copied request. See the section below.
+- Google Chat: Tutti uses the session of chat.google.com. See the section below.
 - X: Tutti uses the cookies of x.com, and it reads only the messages without encryption.
   - X moves its chats to end-to-end encryption, and [names 31 December 2026 as the last day](https://docs.x.com/xchat/migrate-from-legacy-dms) before the direct chats between two persons with X Chat change. These chats never go back. The keys are behind a passcode of the user. X tells programs never to ask for it, and some wrong tries delete the keys. Thus Tutti does not ask.
   - The chats without encryption are the message requests, the chats with a person who has no X Chat, some groups, and the older messages. For these chats, the older service continues, and X tells no end date for it.
@@ -93,16 +93,16 @@ Google Chat has an official API, so there are two ways:
 | | The official API, with the login of the user | The protocol of the website |
 |---|---|---|
 | Account | The person who makes the app needs [a Business or Enterprise account of Google Workspace](https://developers.google.com/workspace/chat/quickstart/go). A private person has none. | Each Google account |
-| Before the first login | A project of Google Cloud, a Chat app, a page of consent, and a Pub/Sub topic for the events | One copied request |
+| Before the first login | A project of Google Cloud, a Chat app, a page of consent, and a Pub/Sub topic for the events | One login on the page of Google |
 | New messages | Google sends them to the Pub/Sub topic. Without it, Tutti asks again and again. | A live connection, as in the browser |
 | Risk for the account | None | Google can end the session or restrict the account |
 
 Tutti uses the website, because the user has a private account. If the user gets a Workspace account, the official API is the better way.
 
 - The library is gchatmeow of Deniel9204/mautrix-googlechat, at v0.2609.2. The bridge of the mautrix project is a Python program, and its new version in Go is not complete. Tutti takes the messages, the format, and the parts of the live connection from the library. It has its own HTTP client, for two reasons. The library changes the case of the names of the cookies, and it repeats a message after a lost answer.
-- Google changes a cookie of the session often, and ends a session that continues with the old one. Tutti stores each new value at once. For the same reason, the browser must not use the same session, so the user copies it from a private window. A new Chrome can bind a session to one computer, so the form names Firefox.
+- Google changes a cookie of the session often, and ends a session that continues with the old one. Tutti stores each new value at once. For the same reason, the browser must not use the same session, so it comes from the login window of the app, or from a private window. A new Chrome can bind a session to one computer, so the form names Firefox.
 - The session opens the complete Google account. Tutti sends it only to google.com, with HTTPS. The files are on googleusercontent.com, which gets no cookie and no token of the page.
-- Google asks for the key of its page with each request. The key is public and the same for everybody, but it has the form of a secret, so this repository does not contain it. The user copies it from the source code of the library.
+- Google asks for the key of its page with each request. The key is public and the same for everybody, but it has the form of a secret, so this repository does not contain it. The bridge reads it at each login from the public source code of the library. The session never goes there.
 - Tutti sends each message one time. It repeats a request only after Google refused the token of the page, because Google did nothing then. Without an answer, the message fails, and the user looks at Google Chat.
 - Google Chat has topics in each chat. A new message starts a topic. An answer to the first message of a topic is a quote in a new topic, as in a chat. An answer to a message inside a thread goes in this thread.
 - At the start, Tutti reads the 200 chats with the newest messages, with 20 topics each. The protocol gives no way to the older topics, so Tutti has no older messages.
@@ -111,3 +111,17 @@ Tutti uses the website, because the user has a private account. If the user gets
 - A message that Tutti cannot read, for example the card of an app, shows a line that tells it. Tutti has no calls, no own emoji of a company, and no picture of a space. It does not convert bold text.
 
 An unofficial network can block the account of the user. The form shows this before the login, and no network connects without the user.
+
+## The login window
+
+Tutti never asks for the password of a network whose page can do the login. LinkedIn, Instagram, Messenger, X, Google Voice, Google Chat, and SMS open their real page in a window of the app. After the login, the window closes. The page gives the cookies of the session to the hub, as a paste does.
+
+- An `iframe` cannot do this: the networks refuse to load in one, and a page cannot read the cookies of a different website.
+- The window has its own empty store of cookies, and the app empties it at the end. Thus one network can have two accounts, and no login stays on the device.
+- The window always shows the address. No script of Tutti runs in the page, and the page cannot call the app. The window looks only at the address and at the cookies.
+- `internal/connector/bridge/windows.go` has the address and the names of the cookies for each network. The app has its own list in `apps/apple/logins.txt`, and refuses all that is not there. A wrong hub thus cannot ask for the cookies of a bank. A new network needs a change of the two lists, and a new version of the app.
+- The cookies are as strong as a password. They are in no log, no error, and no storage of the page. An error gives only the names of the missing cookies.
+- The window keeps the honest name of the program. Google and Meta can refuse a window in an app. Tutti does not imitate a browser to change that, and a paste stays possible.
+- The window refuses an address that is not a website of the network. Thus the login with Google or Apple on the page of X does not work, and the login through the page of a company neither.
+- LinkedIn sends two more headers from its own page. The window cannot read them without a script, so the bridge uses the values of its library.
+- Zulip still needs its API key. The page of Zulip has no public way to give it to an app, and Tutti does not ask for the password in its place.

@@ -22,4 +22,5 @@ An iPhone stops the app some time after the user leaves it. The hub then sends t
 - Apple can refuse an app that is only a window for a page. The internal testers of TestFlight get it without this examination.
 - A build of TestFlight stops after 90 days. Each commit of `main` makes a new one.
 - A change in `apps/mac/`, `apps/ios/`, or `apps/apple/` needs a new install.
-- No automatic test covers the two apps. The browser tests cover `page.js`, and each build makes sure that the code compiles.
+- The login page of a network opens in `LoginPage.swift`, with a store of cookies that is only in the memory. See ADR 0011. An iPhone gives the cookies only of the websites in `WKAppBoundDomains`, so `apps/ios/Info.plist` names them.
+- On a Mac, a test logs in to a simulated website with `LoginPage.swift`. No other automatic test covers the two apps. The browser tests cover `page.js`, and each build makes sure that the code compiles.

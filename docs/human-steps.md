@@ -11,7 +11,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | Gmail without an app password: create the registration of the hub at Google one time. See "Sign in with Google" below. |
 | 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". If the phone is your only device, enter its number in Tutti. Then select "Link with phone number instead" in WhatsApp, and enter the code of Tutti. WhatsApp can block an account that uses an unofficial app. |
 | 2 | Signal: install Java 25 or newer (`brew install openjdk`), and start Tutti with `make run`, which downloads signal-cli. Then scan the QR code with the phone, in "Settings", "Linked devices". If you disconnect Signal in Tutti, also remove the device "Tutti" on the phone. |
-| 2 | SMS with Android: copy one request of your browser, as the form tells, then select the emoji in Google Messages on the phone. The copied text opens your complete Google account. If the phone removes Tutti later, select "Sign in again". Tutti then needs only the emoji, while Google accepts the session. |
+| 2 | SMS with Android: in the Android, Mac, or iPhone app of Tutti, select "Log in to Google". In a browser, copy one request, as the form tells. Then select the emoji in Google Messages on the phone. The login opens your complete Google account. If the phone removes Tutti later, select "Sign in again". Tutti then needs only the emoji, while Google accepts the session. |
 | 2 | SMS and iMessage with an iPhone: log in to Messages on the Mac, and turn on Text Message Forwarding on the iPhone. Then give Full Disk Access to the program that starts Tutti. |
 | 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |
@@ -24,13 +24,13 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Zulip: in Zulip, open the personal settings, then "Account & privacy". Select "Show/change your API key" and enter your password. Then open Tutti, Settings, Networks, Zulip, and enter the address of the server, your email address, and the key. If you log in to Zulip with Google or GitHub only, create a password first with "Forgot your password?" on the login page of Zulip. |
 | 5 | IRC: choose a server and a nickname. To keep the nickname, register it one time in an IRC program: `/msg NickServ REGISTER password address`, then follow the email. Then open Tutti, Settings, Networks, IRC, and enter the server, the nickname, its password, and your channels. The server must accept TLS, usually on port 6697. To change the channels later, select "Add another account", then enter the same server and nickname, and all your channels. |
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
-| 5 | LinkedIn: copy one request of your browser, as the form tells. Use a private window and close it after the copy. LinkedIn does not permit this and can close the account. |
-| 5 | Instagram: copy one request of your browser, as the form tells. The text of its header `Cookie` is also good. Tutti keeps only the cookies `sessionid`, `csrftoken`, `ds_user_id`, `mid`, and `ig_did`. Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
-| 5 | Messenger: copy one request to facebook.com or messenger.com in your browser, as the form tells. Tutti keeps only the cookies `c_user`, `xs`, and `datr`. Meta does not permit this and can close the account, on Facebook too. Then stay logged in, as for Instagram. Messenger shows Tutti as a new device in its list of devices. If you disconnect Messenger in Tutti, also remove this device there. |
+| 5 | LinkedIn: in the Android, Mac, or iPhone app of Tutti, select "Log in to LinkedIn". In a browser, copy one request, as the form tells. Use a private window for the copy and close it after. LinkedIn does not permit this and can close the account. |
+| 5 | Instagram: in the Android, Mac, or iPhone app of Tutti, select "Log in to Instagram". In a browser, copy one request, as the form tells. The text of its header `Cookie` is also good. Tutti keeps only the cookies `sessionid`, `csrftoken`, `ds_user_id`, `mid`, and `ig_did`. Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
+| 5 | Messenger: in the Android, Mac, or iPhone app of Tutti, select "Log in to Messenger". In a browser, copy one request, as the form tells. Tutti keeps only the cookies `c_user`, `xs`, and `datr`. Meta does not permit this and can close the account, on Facebook too. Then stay logged in, as for Instagram. Messenger shows Tutti as a new device in its list of devices. If you disconnect Messenger in Tutti, also remove this device there. |
 | 5 | Bluesky: in Bluesky, open Settings, then "Privacy and security", then "App passwords". Make a new one, and select "Allow access to your direct messages". Then open Tutti, Settings, Networks, Bluesky, and enter your handle and this app password. If your account is on another server than bsky.social, also enter its address. Bluesky permits this. Tutti shows the direct messages and the group chats only. It has no files, no edit, no typing signal, and no read receipt of the other person, because Bluesky has none for a program. When you delete a message in Bluesky, it stays in Tutti. If Tutti does not run for some months, or if you remove the app password, make a new one and connect again. |
-| 5 | Google Chat: open a private window of Firefox and log in to chat.google.com. Open the developer tools (F12), then "Network", and load the page again. Click the first request to chat.google.com with the right button, and select "Copy as cURL". Close the window without a log out. Then open Tutti, Settings, Networks, Google Chat, and paste the text. The form also needs the key of the page. Open its second link, and copy the value of `apiKey`. The connection is not official. Google can end the session or restrict your account, and the copied text opens your complete Google account. If the account shows "Signed out", copy a new request. Tutti gets the newest messages only. It has no older messages, no calls, and no invitations to a space. Other persons can see you as active while Tutti runs. |
-| 5 | Google Voice: copy one request of your browser, as the form tells. Use a private window of Firefox, and close it after the copy without a log out. Your Google account needs a Google Voice number, which Google gives only in some countries. It reaches only the numbers of the United States and Canada. A message can have one picture of 2 MB at most, and no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice. The connection is not official. |
-| 5 | X: copy one request to x.com in your browser, as the form tells. Tutti keeps only the cookies `auth_token`, `ct0`, and `twid`. X does not permit this and can close the account. Then stay logged in, as for Instagram. Tutti cannot read the encrypted chats of X, so keep the app of X for them. A message can have one JPEG, PNG, or WebP picture of 5 MB at most, and no GIF, no video, and no voice message. Tutti cannot create a group on X. |
+| 5 | Google Chat: in the Android, Mac, or iPhone app of Tutti, select "Log in to Google Chat". In a browser, open a private window of Firefox and log in to chat.google.com. Open the developer tools (F12), then "Network", and load the page again. Click the first request to chat.google.com with the right button, and select "Copy as cURL". Close the window without a log out. Then open Tutti, Settings, Networks, Google Chat, and paste the text. The connection is not official. Google can end the session or restrict your account, and the login opens your complete Google account. If the account shows "Signed out", log in again. Tutti gets the newest messages only. It has no older messages, no calls, and no invitations to a space. Other persons can see you as active while Tutti runs. |
+| 5 | Google Voice: in the Android, Mac, or iPhone app of Tutti, select "Log in to Google Voice". In a browser, copy one request, as the form tells. Use a private window of Firefox for the copy, and close it after without a log out. Your Google account needs a Google Voice number, which Google gives only in some countries. It reaches only the numbers of the United States and Canada. A message can have one picture of 2 MB at most, and no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice. The connection is not official. |
+| 5 | X: in the Android, Mac, or iPhone app of Tutti, select "Log in to X". In a browser, copy one request, as the form tells. Tutti keeps only the cookies `auth_token`, `ct0`, and `twid`. X does not permit this and can close the account. Then stay logged in, as for Instagram. Tutti cannot read the encrypted chats of X, so keep the app of X for them. A message can have one JPEG, PNG, or WebP picture of 5 MB at most, and no GIF, no video, and no voice message. Tutti cannot create a group on X. |
 
 To start, open Tutti and create the first account, with a password, with Google, or with Apple. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 
@@ -43,6 +43,31 @@ To use a model that runs on the computer of Tutti, install Ollama from `https://
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
 
 To install Tutti on a phone or on a Mac, open `https://tutti.example.com`. Android asks you to permit the browser to install apps. macOS blocks the Mac app at the first start, so open System Settings, Privacy & Security, and click "Open Anyway". You do this one time, because the two apps show the web app and get each new version from it.
+
+## Try the login window
+
+No test opened the real login page of a network, so a person must try each one. Install the new Android app from `/tutti.apk` of the server first. Use accounts that are not important to you. In Settings, Networks, select "Connect" beside the network, then "Log in to" with its name.
+
+| Network | What to look at |
+|---|---|
+| X | Try it first, because it needs the fewest steps. The window closes after the login, and the chats arrive. |
+| Instagram | Log in with the password of Instagram. The button "Log in with Facebook" stays in the same window. |
+| Messenger | Log in on facebook.com. If Facebook asks for a code or for an approval, the window waits for it. |
+| LinkedIn | Look at the account again after one hour and after one day. LinkedIn ended a session before when it was not complete. |
+| SMS | Log in to Google with the account of your phone. Then select the emoji in Google Messages. |
+| Google Voice | It needs a Google account with a Google Voice number. |
+| Google Chat | Look at the account again after one day, because Google changes this session often. |
+
+For each network, also close the window before the end one time. Tutti then shows the form again without an error. The window does not open the login with Google or Apple on the page of a different network.
+
+If a login fails, send back:
+
+1. The name of the network, and the version in Settings, Version.
+2. The text below the address in the window, and the red text in the form. They have the names of the missing cookies, but never their values.
+3. The address at the top of the window, without the part after a question mark.
+4. The last thing that the page showed, for example a code, a puzzle, or "This browser may not be secure".
+
+Do not send a picture with your password or a code. A network can refuse a window in an app, or a server in a different country than the phone. Then paste a request.
 
 ## Sign in with Google
 
