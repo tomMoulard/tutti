@@ -502,6 +502,10 @@ func TestPushWithoutFirebase(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Receive("sms", "+33600000001", "Sam", "hello")
+	device := Must(e.ListPushDevices(ctx, &v1.ListPushDevicesRequest{}))(t).Devices[0].Id
+	if _, err := e.TestPush(ctx, &v1.TestPushRequest{DeviceId: device}); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("a test that nothing can carry = %v", err)
+	}
 	browser.quiet()
 	if n := devices(t, e); n != 1 {
 		t.Errorf("%d devices", n)

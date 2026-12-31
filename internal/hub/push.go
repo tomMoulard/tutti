@@ -166,7 +166,7 @@ var errGoneDevice = errors.New("the device is gone")
 func (h *Hub) deliver(ctx context.Context, d db.PushDevice, head letterhead, data []byte) error {
 	device := webpush.Device{Endpoint: d.Endpoint, Key: d.PublicKey, Auth: d.Auth}
 	var err error
-	switch { // The server can lose its account at Firebase, and its key of Apple.
+	switch {
 	case d.Service == "":
 		err = h.push.Send(ctx, device, data)
 	case d.Service == byFirebase && h.firebase != nil:
@@ -175,6 +175,8 @@ func (h *Hub) deliver(ctx context.Context, d db.PushDevice, head letterhead, dat
 		err = h.apple.Send(ctx, device, head.target, data)
 	case d.Service == byDirect:
 		err = h.lines.send(d.SessionHash, device, head.messageID, data)
+	default: // The server lost its account at Firebase, or its key of Apple.
+		err = fmt.Errorf("the server cannot send with %s any more", d.Service)
 	}
 	if errors.Is(err, webpush.ErrGone) || errors.Is(err, firebase.ErrGone) || errors.Is(err, apple.ErrGone) {
 		gone := db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint}

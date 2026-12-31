@@ -1,5 +1,14 @@
 import UserNotifications
 
+/// The mark of a notification that the user asked for with "Test".
+let testMark = "test"
+
+extension UNNotificationContent {
+  /// While the user looks at Tutti, the numbers in the list are sufficient. But the
+  /// user waits for a test in front of the page.
+  var showsInFront: Bool { userInfo[testMark] as? Bool == true }
+}
+
 extension UNMutableNotificationContent {
   /// Fills a notification from the words of the page or of the hub. The system
   /// keeps it longer than the page lives, so it keeps the target too.

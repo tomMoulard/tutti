@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -24,18 +25,39 @@ func TestTheAndroidAppReadsIt(t *testing.T) {
 	testPhone(t, exec.CommandContext(t.Context(), "java", "-cp", classes, "app.tutti.SecretTest")) //nolint:gosec // As before.
 }
 
-// The iPhone app reads it too. Only a Mac can compile its code.
+// The iPhone app reads it too.
 func TestTheIPhoneAppReadsIt(t *testing.T) {
 	t.Parallel()
+	testPhone(t, iPhone(t, "ios/test/main.swift", "apple/shared/Secret.swift"))
+}
+
+// While Tutti is open, the iPhone app shows a notification only when the user asked for a test.
+func TestTheIPhoneShowsATest(t *testing.T) {
+	t.Parallel()
+	phone := iPhone(t, "ios/test/notice/main.swift", "ios/Notice/Notice.swift", "apple/shared/Notices.swift", "apple/shared/Secret.swift")
+	phone.Stdin = strings.NewReader(`{"title":"Bob","body":"","target":"","silent":false}
+{"title":"Tutti","body":"","target":"","silent":false,"test":true}`)
+	out, err := phone.Output()
+	if want := "Bob false\nTutti true\n"; err != nil || string(out) != want {
+		t.Errorf("the phone shows %q, not %q: %v", out, want, err)
+	}
+}
+
+// iPhone compiles a program from files of the iPhone app. Only a Mac can do it.
+func iPhone(t *testing.T, files ...string) *exec.Cmd {
+	t.Helper()
 	if runtime.GOOS != "darwin" {
 		t.Skip("this needs a Mac")
 	}
 	program := filepath.Join(t.TempDir(), "phone")
-	compile := exec.CommandContext(t.Context(), "swiftc", "-o", program, "../../apps/ios/test/main.swift", "../../apps/apple/shared/Secret.swift") //nolint:gosec // The paths are of this test.
-	if out, err := compile.CombinedOutput(); err != nil {
+	args := []string{"-o", program}
+	for _, file := range files {
+		args = append(args, filepath.Join("../../apps", file))
+	}
+	if out, err := exec.CommandContext(t.Context(), "swiftc", args...).CombinedOutput(); err != nil { //nolint:gosec // The paths are of this test.
 		t.Fatalf("the iPhone app needs the command line tools of Xcode: %v\n%s", err, out)
 	}
-	testPhone(t, exec.CommandContext(t.Context(), program)) //nolint:gosec // As before.
+	return exec.CommandContext(t.Context(), program) //nolint:gosec // As before.
 }
 
 // testPhone encrypts texts for a phone that prints what it reads.

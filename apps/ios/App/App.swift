@@ -109,8 +109,8 @@ final class Window: Page, UIWindowSceneDelegate {
     _: UNUserNotificationCenter, willPresent n: UNNotification,
     withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    // While the user looks at Tutti, the numbers in the list are sufficient.
-    done(n.request.trigger is UNPushNotificationTrigger ? [] : [.banner, .list, .sound])
+    let isHidden = n.request.trigger is UNPushNotificationTrigger && !n.request.content.showsInFront
+    done(isHidden ? [] : [.banner, .list, .sound])
   }
 
   /// Each file has its own folder, because two files can have the same name.
