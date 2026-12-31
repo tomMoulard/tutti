@@ -7,6 +7,7 @@ import {
   type Hub,
   type Json,
   messages,
+  nextMessage,
   openMerged,
   openSettings,
   sendWith,
@@ -30,7 +31,7 @@ const open = (page: Page, name: string) =>
 /** Opens the sheet of the location in a chat, when its networks are there. */
 async function locate(page: Page, name: string) {
   await open(page, name);
-  await expect(page.getByRole("button", { name: /^Next message: / })).toBeVisible();
+  await expect(nextMessage(page)).toBeVisible();
   await page.keyboard.press("Alt+Shift+g");
 }
 const card = (page: Page, title: string) => messages(page).getByRole("group", { name: title, exact: true });

@@ -412,13 +412,18 @@ export async function openSettings(page: Page, name: string) {
   await button(page, name).click();
 }
 
+/** The button that tells where the next message goes, for one network or for each one. */
+export const nextMessage = (page: Page, label = ".*") =>
+  page.getByRole("button", {
+    name: new RegExp(`^(Send (by|to) ${label}\\..*Change|${label === ".*" ? "Select a network" : label})$`),
+  });
+
 /** Expects that the next message goes to this network. */
-export const expectTarget = (page: Page, label: string) =>
-  expect(button(page, `Next message: ${label}`)).toBeVisible();
+export const expectTarget = (page: Page, label: string) => expect(nextMessage(page, label)).toBeVisible();
 
 /** Selects the network of the next message. */
 export async function sendWith(page: Page, label: string) {
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   await button(page, `Send with ${label}`).click();
   await expectTarget(page, label);
 }

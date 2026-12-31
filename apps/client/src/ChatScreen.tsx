@@ -46,13 +46,16 @@ import { TimerBar, TimerSheet, timerOf } from "./Timers";
 import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
 import {
   accountName,
+  mailTargets,
   networksOf,
   offered,
   othersFor,
+  readMail,
   readTarget,
   targetId,
   targetOf,
   targetsOf,
+  undoneTarget,
   wayOf,
   whoThere,
 } from "./targets";
@@ -274,7 +277,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
   const [timing, setTiming] = useState(false);
-  const { asksNetwork, threadsOn } = usePrefs();
+  const { asksNetwork, newEmail, threadsOn } = usePrefs();
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error, old, reload } = useLive(
     `${personId}/${filterKey}`,
@@ -551,7 +554,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onPress={() => setSheet("call")}
           />
         )}
-        <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
+        <IconButton label="Chat options" icon={More} onPress={() => setSheet("more")} />
       </Header>
       {/* Not the known ones, which are from before the network stopped. */}
       <OfflineBar networks={props.networks.filter((n) => known.networks.some((k) => k.id === n.id))} />
@@ -639,7 +642,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               const name = accountName(network(m.network), m.accountId);
               return name && `${m.fromMe ? "from" : "to"} ${name}`;
             }}
-            onUndo={(message) => setPut({ undo: { message, target: targetOf(props.networks, message) } })}
+            onUndo={(message) => setPut({ undo: { message, target: undoneTarget(props.networks, message) } })}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
             others={(m) => othersFor(mine, m)}
           />
@@ -669,7 +672,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             detail: address(n.id),
             first: data?.newNetworks.includes(n.id),
           }),
-        ).map((x) => ({ ...x, timer: timerOf(timers, x.id, shortName) }))}
+        )
+          .flatMap((x) => mailTargets(x, data?.mailThreads ?? [], newEmail))
+          .map((x) => ({ ...x, timer: timerOf(timers, x.id, shortName) }))}
         onTimer={openTimers}
         defaultTarget={
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
@@ -691,15 +696,24 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             network: to.network,
             way: `by ${label(to.network)}`,
             account: accounts.length === 1 ? accounts[0]?.id : undefined,
-            person: { personId, ...to, topicId: topicId === noTopic ? "" : topicId, ...m },
+            person: {
+              personId,
+              ...to,
+              topicId: topicId === noTopic ? "" : topicId,
+              // An answer is in the discussion of its question.
+              ...(!m.replyTo && readMail(target)),
+              ...m,
+            },
           });
         }}
         onDraft={
           canDraft
             ? async (target, draft) => {
                 const { network } = readTarget(target);
+                // The message that the draft answers can be in a different discussion.
+                const threadId = draft.messageId ? undefined : readMail(target).threadId;
                 const to = { case: "personId", value: personId } as const;
-                return (await api.draftReply({ target: to, network, ...draft })).body;
+                return (await api.draftReply({ target: to, network, threadId, ...draft })).body;
               }
             : undefined
         }
@@ -970,7 +984,7 @@ function TeamView(props: Common & { teamId: string }) {
         onBack={props.onBack}
       >
         {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}
-        <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
+        <IconButton label="Chat options" icon={More} onPress={() => setSheet("more")} />
       </Header>
       <OfflineBar networks={nets} />
       {places.length > 1 && (
@@ -1061,7 +1075,7 @@ function TeamView(props: Common & { teamId: string }) {
           filterKey={filterKey}
           put={put}
           messages={data?.messages}
-          onSend={({ target, files, ...m }) => {
+          onSend={({ target, subject: _s, files, ...m }) => {
             const place = places.find((x) => x.id === target);
             return sendOrWait({
               key: teamId,

@@ -107,6 +107,7 @@ export function usePrefs() {
     warnPeople: s.warnPeople,
     // Undefined leaves the decision to the device.
     spelling: s.noSpelling ? false : s.alwaysSpelling || undefined,
+    newEmail: s.newEmail,
     asksNetwork: s.replyBy === ReplyBy.ASK,
     plainText: s.plainText,
     forwardSilent: s.forwardSilent,

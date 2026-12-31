@@ -57,6 +57,7 @@ import {
   MediaTile,
   MenuRow,
   MessageBox,
+  MomentField,
   NavItem,
   Net,
   NewLine,
@@ -89,6 +90,7 @@ import {
   T,
   Tap,
   Thumb,
+  TileButton,
   Toolbar,
   TopDialog,
   useAnchor,
@@ -458,6 +460,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
+      TileButton: () => (
+        <>
+          <Presses>
+            <TileButton icon={Search} label="Search" onPress={nothing} />
+          </Presses>
+          <Shown name="High">
+            <TileButton high icon={Search} label="Search" onPress={nothing} />
+          </Shown>
+        </>
+      ),
       EmojiButton: () => (
         <>
           {(["grid", "bar", "large"] as const).map((look) => (
@@ -625,6 +637,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <Field large label="Search everything" hideLabel icon={Search} placeholder="Search everything" />
           </Shown>
         </>
+      ),
+      MomentField: () => (
+        <Shown name="A date and a time" wide>
+          <MomentField label="Date and time" value="2027-01-31T09:30" onChange={nothing} />
+        </Shown>
       ),
       Input: () => (
         <Shown name="Without a border" wide>

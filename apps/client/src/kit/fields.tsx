@@ -129,6 +129,43 @@ export function Range(props: {
   });
 }
 
+/** A date and a time in the time zone of the device. The browser shows its own calendar and clock. */
+export function MomentField(props: {
+  label: string;
+  /** As "2027-01-31T09:30". Empty until the date and the time are complete. */
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <T size={sizes.text.second} weight="medium">
+        {props.label}
+      </T>
+      {Platform.OS === "web" &&
+        createElement("input", {
+          type: "datetime-local",
+          "aria-label": props.label,
+          value: props.value,
+          onChange: (e: { target: { value: string } }) => props.onChange(e.target.value),
+          style: {
+            boxSizing: "border-box",
+            width: "100%",
+            minHeight: 46,
+            padding: "0 14px",
+            border: `1px solid ${t.edge}`,
+            borderRadius: corners.control,
+            backgroundColor: t.surface,
+            color: t.ink,
+            colorScheme: t.dark ? "dark" : "light",
+            fontSize: sizes.text.normal * t.scale,
+            ...fontStyle(t.font),
+          },
+        })}
+    </View>
+  );
+}
+
 /** A number between two limits. It tells the value after the last move. */
 export function Slider(props: {
   label: string;

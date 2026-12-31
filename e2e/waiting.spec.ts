@@ -222,7 +222,7 @@ test("a team and a thread also keep their messages", async ({ page, hub, context
   await context.setOffline(true);
   await expect(bar(page, "This computer is offline")).toBeVisible();
   await field(page).fill("For the team");
-  await button(page, /^Send (by|to) /).click();
+  await button(page, /^Send (by|to) [^.]*$/).click();
   await expect(waiting(page)).toHaveCount(1);
   await context.setOffline(false);
   await expect.poll(async () => (await hub.sent()).join()).toContain("For the team");
@@ -233,12 +233,12 @@ test("a team and a thread also keep their messages", async ({ page, hub, context
   await context.setOffline(true);
   await expect(bar(page, "This computer is offline")).toBeVisible();
   await thread.getByLabel("Reply in this thread").fill("In the thread");
-  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const mine = thread.getByRole("article", { name: /^You, waiting/ });
   await expect(mine).toContainText("In the thread");
   await mine.getByRole("button", { name: "Do not send" }).click();
   await expect(thread.getByLabel("Reply in this thread")).toHaveValue("In the thread");
-  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   await expect(mine).toHaveCount(1);
   await context.setOffline(false);
   await expect.poll(async () => (await hub.sent()).join()).toContain("In the thread");
@@ -331,7 +331,7 @@ test("a reply that waits for its network goes back to the field of its thread", 
   const thread = page.getByRole("region", { name: "Thread in Carol Diaz" });
   const reply = thread.getByLabel("Reply in this thread");
   await reply.fill("A long reply");
-  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const mine = thread.getByRole("article").filter({ hasText: "A long reply" });
   await expect(mine).toContainText("Waits for a connection");
   await expect(reply).toHaveValue("");

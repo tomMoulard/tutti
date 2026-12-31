@@ -232,7 +232,7 @@ test.describe("a draft that the assistant writes when a message arrives", () => 
     await write(hub, "Can we meet?");
     await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
     expect(await hub.sent()).toEqual([]);
-    await button(page, "Remove the draft").click();
+    await button(page, "Clear the draft").click();
     await expect(text(page)).toHaveValue("");
     await expect.poll(() => waits(hub)).toBe(0);
 
@@ -330,8 +330,8 @@ test.describe("a draft that the assistant writes when a message arrives", () => 
     await button(page, "Chats").click();
     await bob(page).click();
     await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
-    await expect(button(page, "Write a different draft")).toHaveCount(0);
-    await button(page, "Remove the draft").click();
+    await expect(button(page, "Another draft")).toHaveCount(0);
+    await button(page, "Clear the draft").click();
     await expect(text(page)).toHaveValue("");
     await expect.poll(() => waits(hub)).toBe(0);
   });
@@ -354,7 +354,7 @@ test("the buttons of the assistant work in each chat until the user stops it", a
   await button(page, "Chats").click();
   await expect(button(page, "Attach")).toBeVisible();
   await expect(button(page, "Draft a reply")).toHaveCount(0);
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText(
     "You stopped the assistant.",
   );
@@ -386,7 +386,7 @@ test("a team has one choice: the assistant can read it by itself", async ({ page
   await expect(reads).toHaveAttribute("aria-checked", "true");
   await button(page, "Chats").click();
   await page.getByRole("button", { name: /^Climbing(?! gear)/ }).click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   const same = page.getByRole("switch", { name: "The assistant can read it by itself" });
   await expect(same).toHaveAttribute("aria-checked", "true");
   await same.click();

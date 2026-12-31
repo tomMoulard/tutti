@@ -169,7 +169,7 @@ test("a person becomes a VIP in the chat options, on its page, and in the notifi
 }) => {
   const isVip = async (name: string) => (await chat(hub, name)).options?.vip ?? false;
   await row(page, "Bob Chen").click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await dialog(page).getByRole("switch", { name: "VIP" }).click();
   await expect.poll(() => isVip("Bob Chen")).toBe(true);
   await button(page, "Person and topics").click();

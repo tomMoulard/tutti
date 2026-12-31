@@ -31,7 +31,7 @@ import {
   Sheet,
   SwitchRow,
   T,
-  Tap,
+  TileButton,
   useAnchor,
 } from "./kit";
 import { LanguageSelect } from "./LanguageSheet";
@@ -395,22 +395,10 @@ export const aiRows = (onAnalyze: () => void, onWorkflows: () => void) => [
 
 /** Pin, mute, archive, and hide, as four large buttons. */
 function FlagTiles(props: { chat: Chat; run: Run }) {
-  const t = useTheme();
   const { chat } = props;
   const f = chat.flags;
-  const tile = (Icon: Icon, label: string, flag: Flag) => (
-    <Tap
-      label={label}
-      kind="tile"
-      corner="bar"
-      onPress={() => void props.run(() => toggleFlag(chat, flag))}
-      style={{ flex: 1, minHeight: 68, alignItems: "center", justifyContent: "center", gap: 4 }}
-    >
-      <Icon color={t.ink} />
-      <T size={13} weight="medium">
-        {label}
-      </T>
-    </Tap>
+  const tile = (icon: Icon, label: string, flag: Flag) => (
+    <TileButton icon={icon} label={label} onPress={() => void props.run(() => toggleFlag(chat, flag))} />
   );
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>

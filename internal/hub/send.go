@@ -1194,7 +1194,7 @@ func (h *Hub) staysHere(ctx context.Context, q *db.Queries, m db.Message) (strin
 	if err != nil || !wrote {
 		return "", err
 	}
-	return "Not sent: you wrote in this chat after you planned this message. Do you still want to send it?", nil
+	return "You wrote in this chat after you planned this message.", nil
 }
 
 // release gives a message that waited to the send queues, or marks it as

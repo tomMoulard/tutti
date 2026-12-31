@@ -152,7 +152,7 @@ test("a search in a chat opens the thread of a reply", async ({ page }) => {
     .getByRole("button", { name: /Here is the first page/ })
     .last()
     .click();
-  await expect(page.getByRole("heading", { name: "Thread", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Thread", exact: true })).toBeVisible();
 });
 
 test("the threads of a chat are only its threads, and the way back is the page about it", async ({

@@ -2,8 +2,8 @@ import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
 import { api, useAction } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Field, ListRow, Sheet, T } from "./kit";
-import { laterChoices, parseLocal, whenLater } from "./time";
+import { Button, Card, ErrorText, ListRow, MomentField, Sheet, T } from "./kit";
+import { laterChoices, whenLater } from "./time";
 
 /** Shows a message again at a later time. Nobody else sees it. */
 export function RemindSheet(props: { message: Message; onClose: () => void }) {
@@ -15,8 +15,8 @@ export function RemindSheet(props: { message: Message; onClose: () => void }) {
     void run(() => api.setReminder({ messageId: m.id, at: date && timestampFromDate(date) })).then(
       (ok) => ok && props.onClose(),
     );
-  const own = parseLocal(custom);
-  const future = own && own.getTime() > Date.now() ? own : undefined;
+  const own = new Date(custom);
+  const future = own.getTime() > Date.now() ? own : undefined;
   return (
     <Sheet title="Remind me" onClose={props.onClose}>
       <T size={14} muted>
@@ -32,7 +32,7 @@ export function RemindSheet(props: { message: Message; onClose: () => void }) {
           />
         ))}
       </Card>
-      <Field label="Date and time" placeholder="2027-01-31 09:30" value={custom} onChangeText={setCustom} />
+      <MomentField label="Date and time" value={custom} onChange={setCustom} />
       <Button
         kind="solid"
         label={future ? `Remind me ${whenLater(future)}` : "Select a future time"}

@@ -246,7 +246,7 @@ test("a draft of a workflow waits until the one of the assistant leaves the fiel
   const one = /^Hello from the fake LLM[^\n]*$/;
   await expect(field).toHaveValue(one);
   expect((await hub.call("ListWorkflows")).drafts).toHaveLength(1);
-  await button(page, "Remove the draft").click();
+  await button(page, "Clear the draft").click();
   await expect(field).toHaveValue(one);
   expect((await hub.call("ListWorkflows")).drafts ?? []).toEqual([]);
   expect(await hub.sent()).toEqual([]);

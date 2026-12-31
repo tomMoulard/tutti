@@ -35,7 +35,7 @@ test("the list counts the new messages, and a look at the chat clears them", asy
   await bob.click();
   await expect(bob).toHaveAccessibleName(/SMS$/);
   await button(page, "Mute").count();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Mute").click();
   await expect(button(page, "Unmute")).toBeVisible();
   await button(page, "Close").click();
@@ -204,14 +204,14 @@ test("a Slack thread opens beside the chat, and an answer stays in it", async ({
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await expect(thread).toContainText("Here is the first page");
   await thread.getByLabel("Reply in this thread").fill("It is fine");
-  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   await expect(thread.getByRole("log")).toContainText("It is fine");
   await expect(messages(page)).not.toContainText("It is fine");
   await expect(messages(page).getByRole("button", { name: /^3 replies/ })).toBeVisible();
   await expect.poll(async () => (await hub.call("ListSent")).messages?.[0]?.replyTo).toBeTruthy();
   await thread.getByRole("checkbox", { name: "Also show in Carol Diaz" }).click();
   await thread.getByLabel("Reply in this thread").fill("Everyone sees this");
-  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   await expect(messages(page)).toContainText("Everyone sees this");
   await button(page, "Close the thread").click();
   await expect(thread).toHaveCount(0);
@@ -250,7 +250,7 @@ test("a forward goes only to the selected chats, with the name of the author", a
   const sheet = page.getByRole("dialog", { name: "Forward" });
   await sheet.getByLabel("Find a person or a team").fill("bob");
   await sheet.getByRole("checkbox", { name: "Bob Chen, SMS" }).click();
-  await expect(sheet).toContainText("Bob Chen by SMS");
+  await expect(sheet).toContainText("Bob by SMS");
   await sheet.getByLabel("Add a message").fill("Do you play?");
   await sheet.getByRole("button", { name: "Forward the message" }).click();
   await expect(sheet).toHaveCount(0);
@@ -315,7 +315,7 @@ test("sections group the chats", async ({ page }, info) => {
   await button(page, "Chats").click();
   await expect(page.getByRole("button", { name: /^Job/ })).toBeVisible();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Section: Everything else").click();
   await button(page, "Family").click();
   await expect(button(page, "Section: Family")).toBeVisible();
@@ -552,7 +552,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await button(page, "Change the draft").click();
     await button(page, "Shorter").click();
     await expect(text).toHaveValue("Fake draft, shorter.");
-    await button(page, "Remove the draft").click();
+    await button(page, "Clear the draft").click();
     await expect(text).toHaveValue("");
     expect(await hub.sent()).toEqual([]);
 
@@ -630,7 +630,7 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
   await button(page, "Chats").click();
   const bob = page.getByRole("button", { name: row("Bob Chen") });
   await bob.click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Hide").click();
   await button(page, "Close").click();
   await button(page, "Lock now").click();
@@ -717,7 +717,7 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
       .evaluate((e, n) => getComputedStyle(e).getPropertyValue(n), name);
   await openMerged(page, "Sam Rivera");
   await expect.poll(() => style("font-family")).toContain("Geist");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await page.getByRole("button", { name: /^Font/ }).click();
   await page.getByText("Serif", { exact: true }).click();
   const chooser = page.waitForEvent("filechooser");

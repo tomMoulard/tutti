@@ -86,7 +86,7 @@ import { LinkCard } from "./LinkCard";
 import { useUser } from "./Login";
 import { giveMyPosition } from "./live";
 import { Backdrop } from "./look";
-import { AddedLine } from "./mail";
+import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
 import { firstName, names } from "./names";
@@ -264,6 +264,8 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     a.accountId === b.accountId &&
     a.teamId === b.teamId &&
     a.onlyPersonId === b.onlyPersonId &&
+    !a.onlySome &&
+    !b.onlySome &&
     a.topicId === b.topicId &&
     a.automated === b.automated &&
     a.workflowName === b.workflowName &&
@@ -623,14 +625,22 @@ function Selectable(props: { message: Message; first: boolean; selection: Select
   );
 }
 
+/** Your first email of a discussion with one person, from Tutti. */
+const startsMail = (m: Message) =>
+  m.fromMe && m.network === "email" && !m.teamId && !m.threadId && m.deliveries.length > 0;
+
+/** The subject that the user wrote for a new email. Without one, it is the start of the text. */
+const subjectOfNew = (m: Message) =>
+  startsMail(m) && !m.deleted && !m.body.startsWith(m.subject.replace(/\.\.\.$/, "")) ? m.subject : "";
+
 function kindOf(m: Message): BubbleKind {
   if (m.deleted) return "deleted";
   if (m.authorDeleted) return "kept";
   if (!m.fromMe) return "theirs";
   if (waitsFor(m).length > 0) return "later";
   if (nobody(m)) return "failed";
-  if (moves(m)) return "waits";
-  return m.onlyPersonId ? "private" : "mine";
+  if (m.onlyPersonId || m.onlySome) return "private";
+  return moves(m) ? "waits" : "mine";
 }
 
 const sides = {
@@ -791,25 +801,30 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       </T>
     );
   }
-  // The first email of a discussion starts with its subject.
+  const newSubject = subjectOfNew(m);
+  // The first email of a discussion starts with its subject. One from Tutti has it apart.
   const withSubject =
-    m.subject !== "" && !m.deleted && (m.body === m.subject || m.body.startsWith(`${m.subject}\n\n`));
+    m.subject !== "" &&
+    !m.deleted &&
+    !startsMail(m) &&
+    (m.body === m.subject || m.body.startsWith(`${m.subject}\n\n`));
   // The first message of a topic shows its name. The other ones are in its thread.
   const topic = !withSubject && !m.deleted && m.network !== "email" && !m.threadId ? m.subject : "";
   const body = shown?.body ?? m.body;
   // A translation keeps the empty line below the subject, or it has no subject.
   const end = shown ? body.indexOf("\n\n") : m.subject.length;
-  const subject = withSubject && end > 0 ? body.slice(0, end) : "";
-  const text = subject ? body.slice(end).trim() : body;
+  const subject = withSubject && end > 0 ? body.slice(0, end) : newSubject;
+  const text = withSubject && subject ? body.slice(end).trim() : body;
   // The names have their places in the original only.
   const mentions = shown ? [] : m.mentions;
   const onlyName = firstName(m.receivers[0]?.name ?? "");
+  const gotIt = state(m) === undefined && !m.held && !m.scheduledAt;
   const unseen = (props.mail?.members ?? [])
     .filter((x) => x.personId !== m.onlyPersonId)
     .map((x) => firstName(x.name));
   const stranger = !mine && props.mail?.members.some((x) => x.new && x.address === m.senderAddress);
   const waiting = m.deleted ? [] : waitsFor(m);
-  // It waited too long, so it asks. Each other failure tells its reason.
+  // It waited too long, or the user wrote after it, so it asks. Each other failure tells its reason.
   const late = waiting.filter((d) => d.status === DeliveryStatus.FAILED);
   const failed = m.deleted
     ? []
@@ -1033,11 +1048,12 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           }}
         >
           {!oneLine && title}
-          {m.onlyPersonId !== "" && (
+          {(m.onlyPersonId !== "" || m.onlySome) && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
-              <Lock size={14} color={t.ink} />
-              <T size={13} weight="medium">
-                Only {onlyName} {state(m) === undefined && !m.held && !m.scheduledAt ? "got" : "gets"} this
+              <Lock size={16} color={t.ink} />
+              <T size={13} bold>
+                {m.onlySome ? whoGot(m) : `Only ${onlyName}`} {gotIt ? "got" : m.onlySome ? "get" : "gets"}{" "}
+                this
               </T>
             </View>
           )}
@@ -1268,6 +1284,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {late[0]?.waitsSince && (
             <LateCard
               text={summary(m)}
+              why={late[0].error.startsWith("You ") ? late[0].error : undefined}
               since={timestampMs(late[0].waitsSince)}
               goes={late
                 .map(

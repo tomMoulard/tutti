@@ -161,8 +161,13 @@ func (h *Hub) messagesToAnswer(ctx context.Context, t task, threadID string) ([]
 		return nil, err
 	}
 	messages, err := h.loadMessages(ctx, ids[max(0, len(ids)-llmMessages):])
-	// Everybody can get the draft, so it uses no answer to only some of the people.
-	return slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return m.OnlyPersonId != "" || m.OnlySome }), err
+	return slices.DeleteFunc(messages, staysOut), err
+}
+
+// staysOut tells if a draft for a thread cannot use a message. Everybody can
+// get the draft, so it uses no answer to only some of the people.
+func staysOut(m *tuttiv1.Message) bool {
+	return m.OnlyPersonId != "" || m.OnlySome || m.AuthorDeleted
 }
 
 // draftOptions returns the options of the chat that gets the draft.

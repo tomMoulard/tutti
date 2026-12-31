@@ -156,16 +156,6 @@ export function whenFull(d: Date): string {
   return `${dateText(d, { ...dateOf(d), weekday: "short" })}, ${time}`;
 }
 
-/** Reads "2027-01-31 09:30" in the time zone of the device. */
-export function parseLocal(text: string): Date | undefined {
-  const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d{1,2}):(\d\d)$/.exec(text.trim());
-  if (!m) return undefined;
-  const [y, mo, d, h, mi] = m.slice(1).map(Number) as [number, number, number, number, number];
-  const date = new Date(y, mo - 1, d, h, mi);
-  // Refuse a date such as February 31, which JavaScript moves to March.
-  return date.getDate() === d && date.getHours() === h && date.getMinutes() === mi ? date : undefined;
-}
-
 export function minutesOfDay(text: string): number | undefined {
   const m = /^(\d{1,2}):(\d\d)$/.exec(text.trim());
   if (!m) return undefined;

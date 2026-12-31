@@ -27,6 +27,12 @@ const firsts = (list: { name: string }[]) => list.map((x) => firstName(x.name));
 export const peopleTitle = (all: string[]) =>
   all.length > 3 ? `${all[0]}, ${all[1]} and ${all.length - 2} more` : all.join(", ");
 
+/** For example "Priya, Theo and 2 more": the people who got an email that others did not get. */
+export function whoGot(m: Message): string {
+  const got = firsts(m.receivers);
+  return got.length > 3 ? `${got.slice(0, 2).join(", ")} and ${got.length - 2} more` : names(got);
+}
+
 /** For example "From Inès. To you and Theo. Copy Camille." */
 export function mailLine(m?: Message): string {
   if (!m || m.receivers.length === 0) return "";
@@ -53,7 +59,7 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
   const size = props.size ?? 46;
   const more = props.names.length > 3 ? props.names.length - 2 : 0;
   // Three circles are smaller than two, so that they do not cover each other.
-  const small = more ? Math.round((size - 2) / 2) : Math.round(size * 0.56);
+  const small = more ? Math.round((size - 2) / 2) : Math.round(size * 0.575);
   const places = more
     ? [
         { left: 0, top: 2 },
@@ -107,11 +113,11 @@ export function AddedLine(props: { by: string; who: string }) {
     >
       <Avatar name={props.who} size={26} />
       <T size={14} muted style={{ flexShrink: 1 }}>
-        <T size={14} weight="medium">
+        <T size={14} bold>
           {props.by}
         </T>{" "}
         added{" "}
-        <T size={14} weight="medium">
+        <T size={14} bold>
           {props.who}
         </T>
       </T>
@@ -158,13 +164,14 @@ export function useMailReply(
   const all = key(list ?? []) === key(everyone);
   const added = team.members.filter((m) => m.new && list?.some((r) => r.address === m.address));
   const out = everyone.filter((r) => !list?.some((x) => x.address === r.address));
+  const extra = list?.filter((r) => !everyone.some((x) => x.address === r.address)) ?? [];
   const who = !list
     ? "Who gets this?"
     : list.length === 0
       ? "Nobody"
-      : all && list.length > 4
+      : all && list.length > 3
         ? `All ${list.length}: ${firsts(list.slice(0, 2)).join(", ")} and ${list.length - 2} more`
-        : list.length > 4
+        : list.length > 3
           ? `${list.length} people: ${firsts(list.slice(0, 2)).join(", ")} and ${list.length - 2} more`
           : list.length === 1 && everyone.length > 1
             ? `Only ${firsts(list)[0]}`
@@ -175,11 +182,11 @@ export function useMailReply(
       ? `The other ${out.length} do not get it`
       : out.length > 0
         ? `${names(firsts(out))} ${out.length === 1 ? "does" : "do"} not get it`
-        : all && added.length > 0
-          ? `${names(firsts(added))} ${added.length === 1 ? "is" : "are"} new here`
-          : all
-            ? "Everyone in this email"
-            : "Everyone in this email, and more people";
+        : extra.length > 0
+          ? `${names(firsts(extra))} only for this reply`
+          : added.length > 0
+            ? `${names(firsts(added))} ${added.length === 1 ? "is" : "are"} new here`
+            : "Everyone in this email";
   const outside = team.members.filter((m) => m.outside && list?.some((r) => r.address === m.address));
   const strangers = outside.filter((m) => m.new);
   const limit = warnPeople || 10;
@@ -325,6 +332,9 @@ function PersonName(props: { name: string; address: string; personId: string }) 
   );
 }
 
+/** The people of a large email that the sheet shows before the user asks for the other ones. */
+const shownPeople = 6;
+
 /** Who gets this reply. Each person gets it, gets a copy, or is out. */
 export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; onClose: () => void }) {
   const { reply: r } = props;
@@ -337,6 +347,9 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
     ...r.everyone,
     ...list.filter((x) => !r.everyone.some((y) => y.address === x.address)),
   ]);
+  // One more person takes the space of the line that opens the others.
+  const [open, setOpen] = useState(people.length <= shownPeople + 1);
+  const others = open ? [] : people.slice(shownPeople);
   const place = (address: string) => list.find((x) => x.address === address);
   const change = (p: Receiver, to: "to" | "copy" | "out") => {
     const next = people.flatMap((x) => {
@@ -362,15 +375,16 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
       ? [{ name: words, address: words, personId: "" }]
       : [];
   const add = (x: { name: string; address: string }) => {
-    const person = { ...x, personId: "", copy: false } as Receiver;
+    const person = { ...x, personId: "", copy: true } as Receiver;
     setPeople([...people, person]);
+    setOpen(true);
     r.choose([...list, person]);
     setText("");
   };
   const content = (
     <View style={{ gap: 10 }}>
       <View>
-        {people.map((p) => {
+        {people.slice(0, people.length - others.length).map((p) => {
           const now = place(p.address);
           return (
             <PersonLine key={p.address} name={p.name} address={p.address} personId={p.personId}>
@@ -389,6 +403,18 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
             </PersonLine>
           );
         })}
+        {others.length > 0 && (
+          <Tap
+            corner="control"
+            label={`Show ${others.length} more people`}
+            onPress={() => setOpen(true)}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <T size={14} muted>
+              and {others.length} more people{others.every((p) => place(p.address)?.copy) && " in copy"}
+            </T>
+          </Tap>
+        )}
       </View>
       <View style={{ gap: 2 }}>
         <Field
@@ -432,8 +458,8 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
         <T size={13} muted style={{ flex: 1 }}>
           Only for this reply. The next one goes to everyone again.
         </T>
-        <Button label="Everyone" hint="Select everyone" onPress={() => r.choose(r.everyone)} />
-        <Button kind="solid" label="Done" onPress={props.onClose} />
+        <Button small label="Everyone" hint="Select everyone" onPress={() => r.choose(r.everyone)} />
+        <Button small kind="solid" label="Done" onPress={props.onClose} />
       </View>
     </View>
   );

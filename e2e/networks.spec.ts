@@ -6,6 +6,7 @@ import {
   expectTarget,
   type Hub,
   messages,
+  nextMessage,
   openMerged,
   openNetwork,
   openSettings,
@@ -145,7 +146,7 @@ test("a hidden network is not in the composer, but it can answer", async ({ page
   await page.getByRole("switch", { name: "Show in the composer" }).click();
   await off;
   await openMerged(page, "Sam Rivera");
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   await expect(page.getByRole("button", { name: /^Send with / }).first()).toBeVisible();
   await expect(button(page, "Send with WhatsApp")).toHaveCount(0);
   await page.keyboard.press("Escape");

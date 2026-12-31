@@ -2,7 +2,7 @@ import type { ViewStyle } from "react-native";
 import { Emoji, type Icon, Next } from "../icons";
 import { corners, sizes, spaces, type Theme, useTheme } from "../theme";
 import { Net } from "./networks";
-import { Touch } from "./press";
+import { Tap, Touch } from "./press";
 import { T } from "./text";
 
 export function Button(props: {
@@ -129,6 +129,32 @@ export function EmojiButton(props: {
     >
       {props.emoji ? <T size={look.size / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
     </Touch>
+  );
+}
+
+/** A large button with an icon above its name. A row of them shares its width. */
+export function TileButton(props: { label: string; icon: Icon; high?: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Tap
+      label={props.label}
+      kind="tile"
+      corner="bar"
+      onPress={props.onPress}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: props.high ? 76 : 68,
+        alignItems: "center",
+        justifyContent: "center",
+        gap: props.high ? 6 : 4,
+      }}
+    >
+      <props.icon size={props.high ? 22 : undefined} color={t.ink} />
+      <T size={13} weight="medium" lines={1}>
+        {props.label}
+      </T>
+    </Tap>
   );
 }
 

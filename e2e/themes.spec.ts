@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { colorSets } from "../apps/client/src/colorSets.ts";
 import { contrastOf, makeTheme, type Theme } from "../apps/client/src/theme.ts";
-import { button, expect, type Hub, type Json, openSettings, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, nextMessage, openSettings, test } from "./hub.ts";
 
 const change = async (hub: Hub, values: Json) => {
   const { settings } = await hub.call("GetSettings");
@@ -159,7 +159,7 @@ test("a network is a white sign on a tile in its color, and a yellow line marks 
     .getByRole("list", { name: "Chats" })
     .getByRole("button", { name: /^Sam Rivera, WhatsApp/ })
     .click();
-  const next = button(page, "Next message: WhatsApp").locator('[data-network="whatsapp"]');
+  const next = nextMessage(page, "WhatsApp").locator('[data-network="whatsapp"]');
   await expect(next).toHaveCSS("background-color", "rgb(18, 140, 74)");
   await expect(next).toHaveCSS("box-shadow", /^rgb\(255, 221, 51\) 0px 0px 0px 3px, rgba\(0, 0, 0, 0\)/);
   // White is not visible on a white page, so it has a thin edge.
@@ -188,10 +188,7 @@ test("the number of people who get the next message has an edge when its color i
     .getByRole("list", { name: "Chats" })
     .getByRole("button", { name: /^Climbers/ })
     .click();
-  const count = page
-    .getByRole("button", { name: /^Next message: / })
-    .getByText("2", { exact: true })
-    .locator("..");
+  const count = nextMessage(page).getByText("2", { exact: true }).locator("..");
   await expect(count).toHaveCSS("box-shadow", /^rgba\(0, 0, 0, 0\)/);
   await change(hub, { colors: { highlight: "#FFFFFF" } });
   await expect(count).toHaveCSS("box-shadow", "rgb(138, 140, 144) 0px 0px 0px 1px");

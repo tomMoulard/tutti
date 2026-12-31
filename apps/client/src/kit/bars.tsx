@@ -56,7 +56,7 @@ export function Header(props: {
       </View>
       {props.below ??
         (props.subtitle ? (
-          <T size={sizes.text.small} muted lines={1}>
+          <T size={props.foot ? sizes.text.second : sizes.text.small} muted lines={1}>
             {props.subtitle}
           </T>
         ) : null)}
@@ -132,7 +132,7 @@ export function Header(props: {
         <T
           size={sizes.text.small}
           muted
-          lines={1}
+          lines={2}
           style={{ paddingLeft: Math.max(start, 16), paddingRight: 20, paddingBottom: 10 }}
         >
           {props.foot}

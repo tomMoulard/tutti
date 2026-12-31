@@ -36,6 +36,7 @@ import {
   Tap,
 } from "./kit";
 import { Bubble, threadFailed } from "./Messages";
+import { useDrafts } from "./Models";
 import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
 import { firstName, names } from "./names";
@@ -212,6 +213,7 @@ function ThreadComposer(props: {
 }) {
   const { thread, reply } = props;
   const { repliesInChat } = usePrefs();
+  const canDraft = useDrafts();
   const { replyTo } = reply;
   const root = thread.messages[0];
   const key = root ? draftKey(root) : "";
@@ -235,7 +237,16 @@ function ThreadComposer(props: {
           chat: reply.chat,
         }}
         sender={reply.sender}
-        onSend={({ target: to, receivers, mentions, files, ...m }) => {
+        onDraft={
+          canDraft
+            ? async (_, draft) => {
+                const target = root.teamId ? ({ case: "teamId", value: root.teamId } as const) : thread.chat;
+                const { network } = reply.target;
+                return (await api.draftReply({ target, network, threadId: root.id, ...draft })).body;
+              }
+            : undefined
+        }
+        onSend={({ target: to, receivers, mentions, subject: _s, files, ...m }) => {
           const { network, label } = reply.target;
           const letter = {
             key,
@@ -269,9 +280,9 @@ export function ThreadPanel(props: {
   );
   const root = data?.messages[0];
   const [put, onStop] = usePut(props.put);
+  const facts = root && `${replies(data.messages.length - 1)}. ${people(data.messages)}.`;
   const { run, error: unreadError } = useAction();
   const stopReading = useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
-  const count = (data?.messages.length ?? 1) - 1;
   useBack(props.onClose);
   const side = useWindowDimensions().width < 600 ? 16 : 28;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -289,12 +300,16 @@ export function ThreadPanel(props: {
     <View role="region" aria-label="Thread" style={{ flex: 1, minWidth: 0 }}>
       <Header
         start={side}
-        title={root ? (root.fromMe ? "Replies to you" : `Replies to ${root.senderName}`) : "Thread"}
+        title={
+          !root
+            ? "Thread"
+            : root.subject || (root.fromMe ? "Replies to you" : `Replies to ${root.senderName}`)
+        }
         subtitle={
           root &&
           (root.thread?.fromQuotes
             ? "Built from the quotes in this chat"
-            : firstLine(root) || `${replies(count)}. ${people(data?.messages ?? [])}.`)
+            : (!root.subject && firstLine(root)) || facts)
         }
       >
         <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />

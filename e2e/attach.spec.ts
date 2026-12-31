@@ -1,5 +1,16 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, messages, openMerged, sendWith, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  type Json,
+  messages,
+  nextMessage,
+  openMerged,
+  sendWith,
+  test,
+} from "./hub.ts";
 
 const field = "Message";
 const open = (page: Page, name: string) =>
@@ -58,7 +69,7 @@ test("the sheet sends photos and files, with a message", async ({ page, hub }, i
   await page.keyboard.press("Alt+f");
   await expect(dialog(page)).toHaveAccessibleName(/^Send files to /);
   await expect(dialog(page).getByRole("button", { name: "Camera" })).toHaveCount(0);
-  await expect(dialog(page).getByRole("button", { name: "Send by WhatsApp" })).toBeDisabled();
+  await expect(dialog(page).getByRole("button", { name: "Send by WhatsApp", exact: true })).toBeDisabled();
   await choose(page, "File", {
     name: "plan.pdf",
     mimeType: "application/pdf",
@@ -331,7 +342,7 @@ test.describe("on a phone", () => {
 
   test("the sheet has the camera", async ({ page }, info) => {
     await open(page, "Dan Okafor");
-    await button(page, "Attach").click();
+    await button(page, "Add").click();
     const chooser = page.waitForEvent("filechooser");
     await button(page, "Camera").click();
     const input = (await chooser).element();
@@ -423,7 +434,7 @@ test.describe("with the programs for text", () => {
     await button(page, "Voice").click();
     await expect(text(page)).toBeHidden();
     // The sheet shows what leaves.
-    await button(page, "Next message: Telegram").click();
+    await nextMessage(page, "Telegram").click();
     await page.getByRole("button", { name: "Send later" }).click();
     await expect(dialog(page)).toContainText("Voice message");
     await expect(dialog(page)).not.toContainText("not yet");

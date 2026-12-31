@@ -273,7 +273,7 @@ test.describe("with a device in French", () => {
     await expect(messages(page).locator('[aria-busy="true"]')).toHaveCount(0);
     await expect(messages(page).getByText(/^Translated/)).toHaveCount(0);
 
-    await button(page, "More").click();
+    await button(page, "Chat options").click();
     await button(page, "Translate messages into: As in settings, Français").click();
     await button(page, "Deutsch").click();
     await button(page, "Done").click();
@@ -284,7 +284,7 @@ test.describe("with a device in French", () => {
     await expect(messages(page).getByText("Translated from French")).toBeVisible();
     await expect(messages(page)).toContainText("Translation of: Bonjour Tom");
 
-    await button(page, "More").click();
+    await button(page, "Chat options").click();
     await button(page, "Translate messages into: Deutsch").click();
     await button(page, "Do not translate").click();
     await button(page, "Done").click();
@@ -297,7 +297,7 @@ test.describe("with a device in French", () => {
     // Without the option for all the chats, this chat has no translation.
     const { settings } = await hub.call("GetSettings");
     await hub.call("UpdateSettings", { settings: { ...settings, autoTranslate: false } });
-    await button(page, "More").click();
+    await button(page, "Chat options").click();
     await button(page, "Translate messages into: Do not translate").click();
     await button(page, "As in settings").click();
     await button(page, "Done").click();

@@ -112,7 +112,7 @@ test("a pinned reply opens its thread", async ({ page, hub }) => {
   await bubble(page, "I pushed the new mockups").getByRole("button", { name: "Reply in a thread" }).click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await thread.getByLabel("Reply in this thread").fill("Very good");
-  await thread.getByRole("button", { name: /^Reply by Slack/ }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const answer = thread.getByRole("article").filter({ hasText: "Very good" });
   await answer.hover();
   await answer.getByRole("button", { name: "More actions" }).click();
@@ -310,7 +310,7 @@ const signals = async (hub: Hub) => ((await hub.call("ListSignals")).signals ?? 
 const write = async (page: Page, text: string) => {
   await page.getByLabel("Message", { exact: true }).fill(text);
   // Nothing leaves while the chat loads.
-  await expect(button(page, /^Send by /)).toBeEnabled();
+  await expect(button(page, /^Send by [^.]*$/)).toBeEnabled();
   await page.getByLabel("Message", { exact: true }).press("Enter");
   await expect(bubble(page, text)).toHaveAccessibleName(/^You, .*, sent$/);
 };

@@ -250,7 +250,7 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
   await select(page, "When unlocked, show them", "In their own section");
   await button(page, "Chats").click();
   await row(page, "Bob Chen").click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Hide").click();
   // The language of this chat does nothing now, and the sheet tells it.
   await button(page, "Translate messages into: As in settings, off").click();

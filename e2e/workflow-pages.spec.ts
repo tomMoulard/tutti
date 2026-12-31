@@ -113,7 +113,7 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
     });
   });
   await button(page, /^Bob Chen/).click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await dialog(page).getByRole("button", { name: "Workflows" }).click();
   await button(page, "New workflow").click();
   await page.getByLabel("Ask the assistant").fill("Say hello");

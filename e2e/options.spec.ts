@@ -333,7 +333,7 @@ test("the composer asks for the network of each message", async ({ page, hub }) 
   await button(page, "Show only SMS").click();
   await button(page, "Show only WhatsApp").click();
   // A chat with its own network does not ask.
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await expect(dialog(page)).toContainText("Tutti asks for the network of each message, as in the settings.");
   await dialog(page).getByRole("button", { name: "SMS", exact: true }).click();
   await dialog(page).getByRole("button", { name: "Close" }).click();

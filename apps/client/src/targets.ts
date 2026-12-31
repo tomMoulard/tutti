@@ -1,5 +1,12 @@
 import type { Target } from "./Composer";
-import { type Identity, LiveWay, type Message, type Network, type Person } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Identity,
+  LiveWay,
+  type MailThread,
+  type Message,
+  type Network,
+  type Person,
+} from "./gen/tutti/v1/tutti_pb";
 
 /** The address when a person can read it. Many networks have only a code, which tells nothing. */
 export const readable = (address: string) => (/^\+\d|^@|@.+\./.test(address) ? address : "");
@@ -35,6 +42,41 @@ export function targetId(n: Network | undefined, accountId = ""): string {
 export function readTarget(id: string): { network: string; accountId: string } {
   const [network = "", accountId = ""] = id.split("/");
   return { network, accountId };
+}
+
+const newEmail = "new";
+
+/** The discussion of a target, for the hub. Only an email to one person has it. */
+export function readMail(id: string): { threadId?: string; newEmail?: boolean } {
+  const thread = id.split("/")[2];
+  return thread === newEmail ? { newEmail: true } : { threadId: thread };
+}
+
+/**
+ * One target for each discussion that an email to this person can continue, and one that starts a
+ * discussion. The first one is the usual one. Without a discussion, the target stays as it is.
+ */
+export function mailTargets(x: Target, threads: MailThread[], startsNew: boolean): Target[] {
+  const { accountId } = readTarget(x.id);
+  const mine = threads.filter((m) => !accountId || m.accountId === accountId);
+  if (x.network !== "email" || mine.length === 0) return [x];
+  const place = (id: string, discussion: string) => ({
+    ...x,
+    id: `email/${accountId}/${id || newEmail}`,
+    discussion,
+  });
+  const old = mine.map((m) => place(m.id, m.subject));
+  return startsNew ? [place("", ""), ...old] : [...old, place("", "")];
+}
+
+/** The target with this ID, or the first one of the same network and account. */
+export function findTarget(targets: Target[], id = ""): Target | undefined {
+  const { network, accountId } = readTarget(id);
+  const same = (x: Target) => {
+    const other = readTarget(x.id);
+    return other.network === network && (!accountId || other.accountId === accountId);
+  };
+  return targets.find((x) => x.id === id) ?? targets.find(same);
 }
 
 /** The networks where this person has an address. */
@@ -91,3 +133,11 @@ export const targetOf = (networks: Network[], m: Message) =>
     networks.find((n) => n.id === m.network),
     m.accountId,
   );
+
+/** Where an undone message goes back to: an email also has its discussion. */
+export function undoneTarget(networks: Network[], m: Message): string {
+  const id = targetOf(networks, m);
+  return m.network === "email" && !m.replyTo
+    ? `email/${readTarget(id).accountId}/${m.threadId || newEmail}`
+    : id;
+}

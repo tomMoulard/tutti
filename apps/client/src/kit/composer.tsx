@@ -35,12 +35,19 @@ export function SendBox(props: {
 }
 
 /** Where a message goes, for a line that the user presses: its mark, a title, and a note. */
-export function Destination(props: { mark: ReactNode; title: string; note?: string; danger?: boolean }) {
+export function Destination(props: {
+  mark: ReactNode;
+  title: string;
+  /** An address must be complete, also on two lines. */
+  whole?: boolean;
+  note?: string;
+  danger?: boolean;
+}) {
   return (
     <>
       {props.mark}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T bold lines={1}>
+        <T bold lines={props.whole ? 2 : 1}>
           {props.title}
         </T>
         {props.note ? (

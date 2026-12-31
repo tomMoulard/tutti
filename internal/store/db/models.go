@@ -265,11 +265,11 @@ type Message struct {
 	QuotedText       string
 	QuotedName       string
 	QuotedMine       bool
-	PlannedAt        *time.Time
-	OnlySome         bool
 	DeleteDue        *time.Time
 	DeleteError      string
 	AuthorDeletedAt  *time.Time
+	PlannedAt        *time.Time
+	OnlySome         bool
 }
 
 type MessageReceipt struct {

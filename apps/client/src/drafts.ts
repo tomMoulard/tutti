@@ -18,11 +18,14 @@ export const newClientId = () => `${Date.now().toString(36)}-${Math.random().toS
 export type NamePick = { at: number; id: string };
 
 /** What makes two messages the same one. */
-export type Content = { text: string; target?: string; files: string[] };
+export type Content = { text: string; subject: string; target?: string; files: string[] };
 
 /** A target that the user did not select yet is not a change. */
 export const isSame = (a: Content, b: Content) =>
-  a.text === b.text && a.files.join() === b.files.join() && (!a.target || !b.target || a.target === b.target);
+  a.text === b.text &&
+  a.subject === b.subject &&
+  a.files.join() === b.files.join() &&
+  (!a.target || !b.target || a.target === b.target);
 
 /** A message that the user did not send. */
 export type Saved = {
@@ -43,6 +46,8 @@ export type Saved = {
   possiblySent?: Content;
   /** The people that the user selected for an email, and the team of the email. */
   receivers?: { team: string; list: Receiver[] };
+  /** The subject of a new email. */
+  subject?: string;
   /** Two members can have one name. */
   names?: NamePick[];
   /** The chat of a thread. The draft of a chat has it as its key. */
@@ -55,7 +60,17 @@ export type Saved = {
 
 type Written = Pick<
   Saved,
-  "text" | "picked" | "clientId" | "possiblySent" | "as" | "spoken" | "small" | "names" | "chat" | "space"
+  | "text"
+  | "picked"
+  | "clientId"
+  | "possiblySent"
+  | "subject"
+  | "as"
+  | "spoken"
+  | "small"
+  | "names"
+  | "chat"
+  | "space"
 > & {
   reply?: JsonValue;
   files?: JsonValue[];
@@ -101,6 +116,7 @@ const toDisk = (d: Saved): Written => ({
   picked: d.picked,
   clientId: d.clientId,
   possiblySent: d.possiblySent,
+  subject: d.subject,
   as: d.as,
   spoken: d.spoken,
   small: d.small,
@@ -127,6 +143,7 @@ const fromDisk = (d: Written): Saved => ({
   picked: d.picked,
   clientId: d.clientId,
   possiblySent: d.possiblySent,
+  subject: d.subject,
   as: d.as,
   spoken: d.spoken,
   small: d.small,

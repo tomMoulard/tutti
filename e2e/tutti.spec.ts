@@ -6,6 +6,7 @@ import {
   expectTarget,
   type Json,
   messages,
+  nextMessage,
   openDatabase,
   openMerged,
   openNetwork,
@@ -139,7 +140,7 @@ test("the selector follows an answer that arrives together with my message", asy
 
 test("topics filter by rule and by message", async ({ page }) => {
   await openMerged(page, "Sam Rivera");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Person and topics").click();
   await button(page, "Topic for WhatsApp: No topic").click();
   await button(page, "Work").click();
@@ -267,12 +268,14 @@ test("calls: select the provider, talk, end, and answer", async ({ page, hub }) 
 test("a message can leave later, and can change before that", async ({ page, hub }) => {
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   await page.getByLabel("Message", { exact: true }).fill("Happy birthday");
-  await button(page, "Next message: SMS").click();
+  await nextMessage(page, "SMS").click();
   await button(page, "Send later").click();
   await button(page, "Pick a date and time").click();
-  await page.getByLabel("Date and time", { exact: true }).fill("2099-02-31 09:30");
   await expect(button(page, "Select a future time")).toBeDisabled();
-  await page.getByLabel("Date and time", { exact: true }).fill("2099-01-31 09:30");
+  await page.getByLabel("Date and time", { exact: true }).fill("2099-01-31T09:30");
+  await expect(dialog(page)).toContainText(
+    "Goes to Bob Chen, +33600000003. If you write to Bob before then, Tutti asks again.",
+  );
   await button(page, /^Send by SMS, .*2099/).click();
   const scheduled = page.getByRole("region", { name: "Scheduled" });
   await expect(scheduled).toContainText("Happy birthday");
@@ -309,13 +312,13 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "Chats").click();
 
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Analyze with AI").click();
   await button(page, "Analyze").click();
   await expect(page.getByText("Fake analysis of 1 messages.")).toBeVisible();
   await button(page, "Close").click();
 
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await dialog(page).getByRole("button", { name: "Workflows" }).click();
   await button(page, "New workflow").click();
   await button(page, "Build it myself").click();
@@ -356,7 +359,7 @@ test("a hidden chat needs the passphrase", async ({ page }) => {
   await button(page, "Chats").click();
   await bob.click();
   await expect(messages(page)).toContainText("in the train");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Hide").click();
   await expect(bob).toHaveCount(0);
   await expect(page.getByText("in the train")).toHaveCount(0);
@@ -381,7 +384,7 @@ test("a hidden chat needs the passphrase", async ({ page }) => {
 
 test("pin, archive, dark theme, and a phone screen", async ({ page }, info) => {
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Pin").click();
   await expect(button(page, "Unpin")).toBeVisible();
   await button(page, "Close").click();
@@ -584,18 +587,18 @@ test("the user selects which of two accounts sends the message", async ({ page, 
   // The selector starts on the account of the latest message.
   await expect(messages(page)).toContainText("to your first account");
   await expect(messages(page)).toContainText("to me@work.example");
-  const account = page.getByRole("button", { name: "Next message: Email" });
-  await expect(account).toHaveText("me@work.example");
+  const account = nextMessage(page, "Email");
+  await expect(account).toHaveText("me@work.exampleEmail, Eve Stone, eve@example.com");
   const send = async (body: string) => {
     await page.getByLabel("Message", { exact: true }).fill(body);
     await button(page, "Send by Email").click();
     await expect(messages(page)).toContainText(body);
   };
   await send("from work");
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   await page.screenshot({ path: info.outputPath("accounts.png") });
   await page.getByRole("button", { name: "Send with Email from your first account" }).click();
-  await expect(account).toHaveText("Your first account");
+  await expect(account).toHaveText("Your first accountEmail, Eve Stone, eve@example.com");
   await send("from home");
   await expect.poll(hub.sent).toEqual(["email:me@work.example:from work", "email:from home"]);
 });

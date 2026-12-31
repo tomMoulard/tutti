@@ -35,10 +35,10 @@ test("the quotes of WhatsApp are a thread, and a reply there quotes the last one
     .click();
   await expect(thread(page)).toContainText("Replies to Inès Carrel");
   await expect(thread(page)).toContainText("Built from the quotes in this chat");
-  await expect(button(page, "WhatsApp. Goes with a quote of the last reply. Change")).toBeVisible();
+  await expect(button(page, "Reply by WhatsApp. Goes with a quote of the last reply. Change")).toBeVisible();
   await expect(thread(page).getByRole("checkbox")).toHaveCount(0);
   await field(page).fill("Good, I come at six");
-  await thread(page).getByRole("button", { name: "Reply by WhatsApp" }).click();
+  await thread(page).getByRole("button", { name: "Reply by WhatsApp", exact: true }).click();
   await expect(thread(page).getByRole("log")).toContainText("Good, I come at six");
   await expect(messages(page).getByRole("button", { name: /^2 replies/ })).toBeVisible();
   await expect(messages(page)).not.toContainText("Good, I come at six");
@@ -238,4 +238,21 @@ test("a reply that did not leave says so in the list, and a different network ca
     .click();
   await button(page, "Send by SMS instead").click();
   await expect.poll(hub.sent).toEqual(["sms:At 17:30."]);
+});
+
+test("the assistant drafts a reply in a thread from this thread only", async ({ page, hub }) => {
+  await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
+  await askAndQuote(hub);
+  await receive(hub, "whatsapp", { ...ines, body: "Did you see the window?" });
+  await openInes(page);
+  await messages(page)
+    .getByRole("button", { name: /^1 reply/ })
+    .click();
+  const asked = page.waitForRequest("**/DraftReply");
+  await thread(page).getByRole("button", { name: "Draft a reply" }).click();
+  expect((await asked).postDataJSON().threadId).toBeTruthy();
+  await expect(field(page)).toHaveValue("Fake draft from 2 messages.");
+  await thread(page).getByRole("button", { name: "Clear the draft" }).click();
+  await expect(field(page)).toHaveValue("");
+  expect(await hub.sent()).toEqual([]);
 });

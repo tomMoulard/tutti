@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openSettings, test, user } from "./hub.ts";
+import {
+  button,
+  expect,
+  type Hub,
+  type Json,
+  messages,
+  nextMessage,
+  openSettings,
+  test,
+  user,
+} from "./hub.ts";
 import { pushKeys } from "./push.ts";
 
 type Calls = { name: string; args: unknown[] }[];
@@ -70,7 +80,7 @@ test("the app opens its settings when it cannot see where the user is", async ({
   });
   await page.reload();
   await open(page, "Bob Chen");
-  await expect(page.getByRole("button", { name: /^Next message: / })).toBeVisible();
+  await expect(nextMessage(page)).toBeVisible();
   await page.keyboard.press("Alt+Shift+g");
   await expect(page.getByRole("status")).toContainText("Allow it in the phone settings");
   await button(page, "Open settings").click();
@@ -96,7 +106,7 @@ test("the back button of the phone closes one thing at a time", async ({ page })
 
   await open(page, "Bob Chen");
   await expect(messages(page)).toBeVisible();
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   await expect(page.getByRole("menu")).toBeVisible();
   expect(await back(page)).toBe(true);
   await expect(page.getByRole("menu")).toHaveCount(0);

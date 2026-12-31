@@ -8,6 +8,7 @@ import {
   type Json,
   lockAgain,
   messages,
+  nextMessage,
   openMerged,
   openSettings,
   quotesInChat,
@@ -680,7 +681,7 @@ test("a team has a filter, an analysis, workflows, and a call to order", async (
   const only = page.getByRole("button", { name: /^Show only Telegram/ });
   await only.click();
   await expect(messages(page)).not.toContainText("Who comes on Sunday?");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Analyze with AI").click();
   await expect(page.getByText(/^Tutti sends the messages of Telegram/)).toBeVisible();
   await button(page, "Open questions").click();
@@ -916,7 +917,7 @@ test("files come from the clipboard and from a drag, and one can fail", async ({
   const later = page.getByRole("dialog", { name: "Send later" });
   await expect(later).toContainText("dropped.txt");
   await later.getByRole("button", { name: "Pick a date and time" }).click();
-  await later.getByLabel("Date and time", { exact: true }).fill("2099-01-31 09:30");
+  await later.getByLabel("Date and time", { exact: true }).fill("2099-01-31T09:30");
   await later.getByRole("button", { name: /^Send by WhatsApp, / }).click();
   const scheduled = page.getByRole("region", { name: "Scheduled" });
   await expect(scheduled).toContainText("dropped.txt");
@@ -959,7 +960,7 @@ test("a draft of the assistant does not replace what the user wrote in that time
   await expect(button(page, "Draft a reply")).toBeEnabled();
   await expect(text).toHaveValue("I write this myself");
   // It is not a text of the assistant, so nothing offers to remove it.
-  await expect(button(page, "Remove the draft")).toHaveCount(0);
+  await expect(button(page, "Clear the draft")).toHaveCount(0);
   expect(await hub.sent()).toEqual([]);
 });
 
@@ -967,7 +968,7 @@ test("a text that the user writes while a message leaves stays in the field", as
   await open(page, "Bob Chen");
   const text = page.getByLabel(field, { exact: true });
   await text.fill("ok");
-  await expect(button(page, /^Send by /)).toBeEnabled();
+  await expect(button(page, /^Send by [^.]*$/)).toBeEnabled();
   const answer = Promise.withResolvers<void>();
   await page.route("**/SendMessage", (r) => answer.promise.then(() => r.continue()));
   const asked = page.waitForRequest("**/SendMessage");
@@ -1178,7 +1179,7 @@ test("the threads: answer, forward, and read all", async ({ page, hub }) => {
   await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
   // The newest thread has its field ready.
   await card.getByLabel("Reply in this thread").fill("Smaller, please");
-  await card.getByRole("button", { name: "Reply by Slack" }).click();
+  await card.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   await expect(card.getByRole("log")).toContainText("Smaller, please");
   await expect.poll(hub.sent).toEqual(["slack:Smaller, please"]);
   await expect(page.getByText("1 thread, 1 with new replies")).toBeVisible();
@@ -1389,7 +1390,7 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
 
 test("the analysis reads only the selected networks", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Analyze with AI").click();
   await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
   await button(page, "Close").click();
@@ -1653,7 +1654,7 @@ test.describe("on a Mac", () => {
     await page.getByRole("button", { name: /^Bob Chen/ }).click();
     const text = page.getByLabel(field, { exact: true });
     // Before the chat is here, there is no message to send later, and no shortcut for it.
-    await expect(page.getByRole("button", { name: "Next message: SMS" })).toBeVisible();
+    await expect(nextMessage(page, "SMS")).toBeVisible();
     await text.focus();
     /** Returns false when Tutti took the key for a shortcut. */
     const press = (key: string, code: string, to = text) =>
@@ -1678,7 +1679,7 @@ test.describe("on a Mac", () => {
 
 test("the options of a chat are side by side, and a large text has a menu", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   const sheet = page.getByRole("dialog", { name: "Chat options" });
   await expect(sheet.getByRole("button", { name: "Person and topics" })).toContainText("2 networks");
   const reply = sheet.getByRole("group", { name: "Reply by" });
@@ -1702,7 +1703,7 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
   // On a phone, three choices fit on one line, but not with a large text.
   await button(page, "Close").click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   const assistant = sheet.getByRole("group", { name: "When a message arrives" });
   await expect(assistant.getByRole("button")).toHaveCount(3);
   const { settings } = await hub.call("GetSettings");

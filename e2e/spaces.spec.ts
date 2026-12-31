@@ -7,6 +7,7 @@ import {
   type Hub,
   type Json,
   messages,
+  nextMessage,
   openNetwork,
   openSettings,
   select,
@@ -137,7 +138,7 @@ test("a person in two spaces shows one half at a time", async ({ page, hub }, in
   await expect(elsewhere).toBeVisible();
   await expectTarget(page, "WhatsApp");
   await expect(messages(page)).not.toContainText("The demo is at 15:00.");
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   await expect(button(page, "Send with Slack")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.screenshot({ path: info.outputPath("person.png"), animations: "disabled" });

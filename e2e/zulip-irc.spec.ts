@@ -35,7 +35,7 @@ test.describe("with real accounts", () => {
       await expect(thread).toContainText("I do.");
       await thread.getByLabel("Reply in this thread").fill("Thank you");
       await thread
-        .getByRole("button", { name: /^Reply by Zulip|^Reply/ })
+        .getByRole("button", { name: /^Reply[^.]*$/ })
         .last()
         .click();
       await expect(thread.getByRole("article").filter({ hasText: "Thank you" })).toHaveAccessibleName(

@@ -225,7 +225,7 @@ for (const width of [390, 1360]) {
     await page.goto(page.url().replace(/#.*|\?.*/g, ""));
     await hub.call("Receive", { ...ines, body: "Hello" });
     await open(page, "Inès Carrel");
-    await button(page, "More").click();
+    await button(page, "Chat options").click();
     const here = page.getByRole("switch", { name: "Keep messages that Inès deletes" });
     await expect(page.getByText("Only you see them. Inès is not told.")).toBeVisible();
     await here.scrollIntoViewIfNeeded();

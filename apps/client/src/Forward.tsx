@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { shortName } from "./Composer";
 import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network, type OtherSpace } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
@@ -25,6 +26,7 @@ import {
 import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
+import { placeName } from "./targets";
 import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
@@ -58,6 +60,14 @@ function whatIs(messages: Message[]): string {
   if (files.length === 0) return "The message is";
   if (files.length > 1) return `The ${files.length} files are`;
   return files[0]?.mediaType.startsWith("image/") ? "The photo is" : "The file is";
+}
+
+/** For example "Slack, @theo". Empty for a person who gets nothing. */
+function placeOf(c: Chat, network: string | undefined, label: (id: string) => string): string {
+  if (!network) return "";
+  // With two addresses on a network, the hub selects the one of the last message.
+  const [there, other] = c.identities.filter((i) => i.network === network);
+  return [label(network), !other && placeName(there)].filter(Boolean).join(", ");
 }
 
 /** The chats and the networks of a space that can get a copy. The page has the ones of the open space. */
@@ -201,7 +211,7 @@ export function ForwardSheet(props: {
   const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
   const place = (c: Chat) => {
     const network = to[chatKey(c)];
-    return network ? `${c.title} by ${label(network)}` : c.title;
+    return network ? `${shortName(c.title)} by ${label(network)}` : c.title;
   };
   const toggle = (c: Chat) => {
     const next = { ...to };
@@ -328,7 +338,9 @@ export function ForwardSheet(props: {
               subtitle={
                 off
                   ? `${c.networks.map(label).join(" and ")} cannot carry files`
-                  : c.networks.map(label).join(", ")
+                  : person
+                    ? placeOf(c, to[key], label)
+                    : `${c.members} people`
               }
               hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}
               left={<Avatar name={c.title} of={c.target} group={!person} size={40} />}

@@ -4,7 +4,7 @@ import { thisDevice } from "./device";
 import { type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
 import { useOffline } from "./hubState";
 import { Beside, BubbleText, Button, Card, ErrorText, Net, Row, T } from "./kit";
-import { filesOf, type Kept, remove, sendKept, useLeaving, waitedLong } from "./outbox";
+import { filesOf, type Kept, remove, sendKept, subjectOf, useLeaving, waitedLong } from "./outbox";
 import { plural } from "./Topics";
 
 /** For example "3 hours". */
@@ -16,6 +16,8 @@ function longTime(since: number): string {
 /** Asks if a message still leaves after a long wait. */
 export function LateCard(props: {
   text: string;
+  /** Why it asks, when the wait is not the reason. */
+  why?: string;
   /** When the wait started. */
   since: number;
   /** Where it goes, for example "to Sam by SMS". */
@@ -44,7 +46,7 @@ export function LateCard(props: {
             Send “{props.text}”?
           </T>
           <T size={14} muted>
-            It waited {longTime(props.since)}. It goes {props.goes}.
+            {props.why ?? `It waited ${longTime(props.since)}.`} It goes {props.goes}.
           </T>
         </View>
         <Row end>
@@ -67,7 +69,11 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
   const leaves = useLeaving() === x.clientId;
   const stop = () => {
     remove(x);
-    const message = create(MessageSchema, { body: x.body, attachments: filesOf(x) });
+    const message = create(MessageSchema, {
+      body: x.body,
+      subject: subjectOf(x),
+      attachments: filesOf(x),
+    });
     props.onStop({ message, target: x.target, clientId: x.clientId });
   };
   const late = waitedLong(x) && !offline;

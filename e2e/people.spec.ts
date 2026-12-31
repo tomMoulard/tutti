@@ -97,7 +97,7 @@ test("the merge sheet shows the chat before the merge", async ({ page, hub }) =>
 test("a chat merges from its options, and one network gets its own chat again", async ({ page, hub }) => {
   await noSuggestions(hub);
   await chat(page, "Bob Chen").click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await expect(button(page, "Split this chat")).toHaveCount(0);
   await hub.call("ImportContacts", {
     source: "CONTACT_SOURCE_PHONE",
@@ -111,7 +111,7 @@ test("a chat merges from its options, and one network gets its own chat again", 
   await button(page, "Merge 2 chats").click();
   await expect(messages(page)).toContainText("I pushed the new mockups.");
 
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Split this chat").click();
   await expect(page.getByText("One person, two addresses.")).toBeVisible();
   // The network of the next message has the label, and no button.
@@ -157,7 +157,7 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   await expect.poll(async () => (await hub.sent()).length).toBe(3);
 
   // A new member: the network is a choice, and the others see who joined.
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Team and members").click();
   await expect(page.getByText("Tutti copies the messages between their networks.")).toBeVisible();
   await addTo(page, "Dan Okafor, Telegram");

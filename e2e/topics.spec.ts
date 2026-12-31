@@ -15,7 +15,7 @@ async function useAssistant(hub: Hub, more = {}) {
 }
 
 async function openTopics(page: Page) {
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await button(page, "Person and topics").click();
   await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
 }
@@ -50,7 +50,7 @@ test("the assistant sorts the messages of a person by topic", async ({ page, hub
   await expect(messages(page)).toContainText("Here is the plan");
   await expect(messages(page)).not.toContainText("waffles");
   await expect(button(page, "Show only the topic Flat visit")).toHaveAttribute("aria-pressed", "true");
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText("2 networks, 2 topics");
   await button(page, "Person and topics").click();
 
@@ -136,7 +136,7 @@ test("a chat forgets the filter of a topic that a merge deleted", async ({ page,
   await expect(messages(page)).toContainText("beer on Friday");
   await expect(messages(page)).toContainText("two rooms");
   await page.getByLabel("Message", { exact: true }).fill("I take it");
-  await button(page, /^Send by/).click();
+  await button(page, /^Send by [^.]*$/).click();
   await expect(messages(page)).toContainText("I take it");
   await expect(page.getByText("topic not found")).toHaveCount(0);
 });

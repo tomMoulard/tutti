@@ -1,8 +1,28 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, messages, openMerged, sendWith, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  expectTarget,
+  type Hub,
+  type Json,
+  messages,
+  nextMessage,
+  openMerged,
+  sendWith,
+  test,
+} from "./hub.ts";
 
 const text = (page: Page) => page.getByLabel("Message", { exact: true });
-const place = (page: Page) => page.getByRole("button", { name: /^Next message: / });
+/** On a phone, the files have a tile of the sheet, and the sheet of the files opens after the choice. */
+async function openFiles(page: Page) {
+  await button(page, "Add").click();
+  const chooser = page.waitForEvent("filechooser");
+  await dialog(page).getByRole("button", { name: "File" }).click();
+  await (await chooser).setFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
+  await expect(dialog(page)).toHaveAccessibleName(/^Send /);
+}
+const place = (page: Page) => nextMessage(page);
 const box = async (page: Page, name: string) => {
   const at = await button(page, name).boundingBox();
   if (!at) throw new Error(`${name} is not on the screen`);
@@ -37,7 +57,7 @@ test("the icon says where the message goes, and words come only when it is not e
   await sendWith(page, "WhatsApp");
   await expect(place(page)).toHaveText("");
   await expect(place(page)).toHaveAttribute("title", "WhatsApp. Sam Rivera, +33600000001");
-  expect(await box(page, "Next message: WhatsApp")).toMatchObject({ width: 44, height: 44 });
+  expect(await place(page).boundingBox()).toMatchObject({ width: 44, height: 44 });
   await expect(text(page)).toHaveAttribute("placeholder", "Message to Sam");
 
   // The first message to a person is a surprise for them, so the bar says it.
@@ -47,7 +67,9 @@ test("the icon says where the message goes, and words come only when it is not e
   await page.getByLabel("Phone number or email address 1", { exact: true }).fill("ines@carrel.example");
   await button(page, "Save").click();
   await button(page, "Write with Email").click();
-  await expect(button(page, "Next message: Email")).toHaveText("First email to Inès");
+  await expect(nextMessage(page, "Email")).toHaveText(
+    "First email to InèsYou never sent Inès an email from Tutti",
+  );
 
   // The people of a team, when each has their own network.
   const { chats } = await hub.call("ListChats");
@@ -61,7 +83,7 @@ test("the icon says where the message goes, and words come only when it is not e
     ],
   });
   await page.getByRole("button", { name: /^Climbers/ }).click();
-  await expect(place(page)).toHaveText(/^\dpeople$/);
+  await expect(place(page)).toHaveText("2To 2 peopleEach on their own network");
   await expect(text(page)).toHaveAttribute("placeholder", "Message to the team");
 });
 
@@ -132,10 +154,11 @@ test.describe("on a phone", () => {
     await page.reload();
     await page.getByRole("button", { name: /^Dan Okafor/ }).click();
     await expect(button(page, "Draft a reply")).toBeVisible();
-    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 114, below: 28 });
+    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 92, below: 28 });
     await button(page, "Draft a reply").click();
-    await expect(button(page, "Remove the draft")).toBeVisible();
-    expect((await bar(page)).height).toBe(114);
+    await expect(button(page, "Clear the draft")).toBeVisible();
+    await expect(button(page, "Record a voice message")).toHaveCount(0);
+    expect((await bar(page)).height).toBe(92);
     await button(page, "Change the draft").click();
     const panel = page.getByRole("region", { name: "Change the draft" });
     expect((await panel.boundingBox())?.height).toBe(174);
@@ -145,11 +168,51 @@ test.describe("on a phone", () => {
 
     // On a very small screen the row wraps, and each button stays in the bar.
     await page.setViewportSize({ width: 320, height: 568 });
-    for (const name of ["Write a different draft", "Attach", "Send by Telegram"]) {
+    for (const name of ["Another draft", "Add", "Send by Telegram"]) {
       const at = await box(page, name);
       expect(at.x).toBeGreaterThan(12);
       expect(at.x + at.width).toBeLessThan(308);
     }
+  });
+
+  test("the button Add has all that a message can have", async ({ page, hub }, info) => {
+    await useAssistant(hub);
+    await page.reload();
+    await page.getByRole("button", { name: /^Dan Okafor/ }).click();
+    await button(page, "Add").click();
+    const sheet = dialog(page);
+    const tiles = ["Photo", "Camera", "File", "Emoji", "Location", "Later", "Draft"];
+    const boxes = await Promise.all(tiles.map((name) => sheet.getByRole("button", { name }).boundingBox()));
+    expect(boxes.map((b) => b?.height)).toEqual(tiles.map(() => 76));
+    expect(new Set(boxes.map((b) => Math.round(b?.width ?? 0))).size).toBe(1);
+    await page.screenshot({ path: info.outputPath("add.png") });
+
+    const chooser = page.waitForEvent("filechooser");
+    await sheet.getByRole("button", { name: "File" }).click();
+    await (await chooser).setFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
+    // The files show before they leave.
+    await expect(dialog(page)).toHaveAccessibleName("Send 1 file to Dan Okafor");
+    await dialog(page).getByRole("button", { name: "Remove plan.txt" }).click();
+    await dialog(page).getByRole("button", { name: "Close" }).click();
+
+    await button(page, "Add").click();
+    await sheet.getByRole("button", { name: "Emoji" }).click();
+    await expect(dialog(page)).toHaveAccessibleName("Emoji");
+    await dialog(page).getByRole("button", { name: "🎉" }).click();
+    await expect(text(page)).toHaveValue("🎉");
+    await button(page, "Add").click();
+    await sheet.getByRole("button", { name: "Later" }).click();
+    await expect(dialog(page)).toHaveAccessibleName("Send later");
+    await dialog(page).getByRole("button", { name: "Close" }).click();
+    await button(page, "Add").click();
+    await sheet.getByRole("button", { name: "Location" }).click();
+    await expect(dialog(page)).toHaveAccessibleName("Send a location to Dan Okafor");
+    await dialog(page).getByRole("button", { name: "Close" }).click();
+    await text(page).fill("");
+    await button(page, "Add").click();
+    await sheet.getByRole("button", { name: "Draft" }).click();
+    await expect(button(page, "Clear the draft")).toBeVisible();
+    expect(await hub.sent()).toEqual([]);
   });
 
   test("two accounts that start with the same letters show their complete address", async ({ page, hub }) => {
@@ -165,16 +228,15 @@ test.describe("on a phone", () => {
     }
     await page.getByRole("button", { name: /^Eve Stone/ }).click();
     // Nothing of the words is cut, to the side or below.
-    const complete = () =>
-      place(page)
+    const complete = (button = place(page)) =>
+      button
         .getByText("thomas.moulard@work.example", { exact: true })
         .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
     for (const width of [390, 360, 320]) {
       await page.setViewportSize({ width, height: 640 });
       expect(await complete()).toBe(true);
-      await button(page, "Attach").click();
-      await expect(dialog(page)).toBeVisible();
-      expect(await complete()).toBe(true);
+      await openFiles(page);
+      expect(await complete(dialog(page).getByRole("button", { name: /Change$/ }))).toBe(true);
       // The sheet listens to the keyboard when it has the focus, some milliseconds after it shows.
       await expect(page.locator("[aria-modal] :focus")).toHaveCount(1);
       await page.keyboard.press("Escape");
@@ -193,7 +255,7 @@ test.describe("on a phone", () => {
       copy: [{ address: "camille@agence.example", name: "Camille Roy" }],
     });
     await page.getByRole("button", { name: /^Inès Carrel, Camille Roy/ }).click();
-    await button(page, "Attach").click();
+    await openFiles(page);
     const middle = async (name: string | RegExp) => {
       const at = await dialog(page).getByRole("button", { name }).boundingBox();
       return at ? at.y + at.height / 2 : Number.NaN;
@@ -261,11 +323,40 @@ test("the send menu names the person, and shows no code of a network", async ({ 
   );
   await hub.call("MergePersons", { keepPersonId: keep, mergePersonId: merge });
   await page.getByRole("button", { name: /^Lou, WhatsApp and LinkedIn/ }).click();
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   const menu = page.getByRole("menu", { name: "Send with" });
   await expect(menu).toContainText("Lou, +33600000951");
   await expect(menu).toContainText("Lou Martin");
   await expect(page.getByText("ACoAAAA2ogkB3H")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("menu.png") });
   await page.keyboard.press("Escape");
+});
+
+test("a later message asks again when the user wrote in the chat after it", async ({ page, hub }, info) => {
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await expectTarget(page, "SMS");
+  await text(page).fill("Are we still on for today?");
+  await page.keyboard.press("Alt+l");
+  const sheet = dialog(page);
+  await expect(sheet).toContainText("If you write to Bob before then, Tutti asks again.");
+  await sheet.getByRole("button", { name: "Pick a date and time" }).click();
+  await page.screenshot({ path: info.outputPath("later.png") });
+  await page.keyboard.press("Escape");
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SendMessage", {
+    personId,
+    network: "sms",
+    body: "Are we still on for today?",
+    sendAt: new Date(Date.now() + 4000).toISOString(),
+  });
+  await text(page).fill("I am there at six");
+  await text(page).press("Enter");
+  await expect(messages(page)).toContainText("You wrote in this chat after you planned this message.", {
+    timeout: 20_000,
+  });
+  expect(await hub.sent()).toEqual(["sms:I am there at six"]);
+  await page.screenshot({ path: info.outputPath("again.png") });
+  await messages(page).getByRole("button", { name: "Send it now" }).click();
+  await expect.poll(hub.sent).toEqual(["sms:I am there at six", "sms:Are we still on for today?"]);
 });

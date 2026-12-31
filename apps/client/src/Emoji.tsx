@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { onlyTouch } from "./device";
 import { Emoji, Search } from "./icons";
-import { EmojiButton, Field, IconButton, Popover, T, useAnchor } from "./kit";
+import { EmojiButton, Field, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
 import { useKept } from "./prefs";
 
 // The first ones are in the order of the design. A search finds all the others.
@@ -10,8 +10,7 @@ const common =
   "😀 😂 😊 😍 😉 😎 🤔 😅 😭 😴 😬 🙄 👍 👎 👏 🙏 💪 👋 🤝 👌 ❤️ 🔥 🎉 ✨ ✅ ❌ ⏰ 📍 🏠 🔑 🚚 📦 ☕ 🍕 🎂 🚆 " +
   "😄 🤣 😘 🙂 🙃 😢 😡 🥳 🤯 🤗 😇 🥲 ✌️ 🤞 🤷 👀 🧡 💛 💚 💙 💜 🖤 💔 💯 ⭐ 🎁 🍻 🚗 ✈️ 📅 📞 💼 💡 📎 ⚠️ ☀️ 🌧️ ⚽ 🎵";
 
-const columns = 9;
-const maxFound = columns * 8;
+const maxFound = 72;
 
 /** The emoji whose names have all the words. A name that starts with the text is first. */
 export function findEmoji(names: Record<string, string[]>, text: string): string[] {
@@ -40,6 +39,15 @@ export function findEmoji(names: Record<string, string[]>, text: string): string
     .map((x) => x.emoji);
 }
 
+/** The emoji in a sheet, for a phone. */
+export function EmojiSheet(props: { onPick: (emoji: string) => void; onClose: () => void }) {
+  return (
+    <Sheet title="Emoji" onClose={props.onClose}>
+      <Picker columns={7} onPick={props.onPick} />
+    </Sheet>
+  );
+}
+
 /** Opens a window with a search, the emoji that the user picks often, and the common ones. */
 export function EmojiMenu(props: {
   onPick: (emoji: string) => void;
@@ -50,6 +58,11 @@ export function EmojiMenu(props: {
   children?: (open: () => void) => ReactNode;
 }) {
   const { ref, anchor, open, close } = useAnchor();
+  const phone = useWindowDimensions().width < 600;
+  const pick = (emoji: string) => {
+    close();
+    props.onPick(emoji);
+  };
   return (
     <>
       <View ref={ref}>
@@ -63,21 +76,20 @@ export function EmojiMenu(props: {
           />
         )}
       </View>
-      {anchor && (
+      {anchor && phone && <EmojiSheet onPick={pick} onClose={close} />}
+      {anchor && !phone && (
         <Popover anchor={anchor} label="Emoji" width={440} height={420} radius={20} onClose={close}>
-          <Picker
-            onPick={(emoji) => {
-              close();
-              props.onPick(emoji);
-            }}
-          />
+          <View style={{ padding: 8 }}>
+            <Picker columns={9} onPick={pick} />
+          </View>
         </Popover>
       )}
     </>
   );
 }
 
-function Picker(props: { onPick: (emoji: string) => void }) {
+function Picker(props: { columns: number; onPick: (emoji: string) => void }) {
+  const { columns } = props;
   const [text, setText] = useState("");
   const [names, setNames] = useState<Record<string, string[]>>();
   const [counts, setCounts] = useKept<Record<string, number>>("emoji", {});
@@ -113,7 +125,7 @@ function Picker(props: { onPick: (emoji: string) => void }) {
     </View>
   );
   return (
-    <View style={{ padding: 8 }}>
+    <View>
       <Field
         label="Search emojis"
         hideLabel

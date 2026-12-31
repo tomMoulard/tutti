@@ -40,7 +40,7 @@ func TestLaterMessageAsksAgain(t *testing.T) {
 		failed = m[i].Deliveries[0]
 		return failed.Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
 	})
-	if !strings.Contains(failed.Error, "you wrote in this chat after you planned this message") {
+	if !strings.Contains(failed.Error, "You wrote in this chat after you planned this message") {
 		t.Errorf("error = %q", failed.Error)
 	}
 	e.Eventually("the message that the user changed", func() bool { return slices.Contains(e.Sent(), "whatsapp:See you tonight") })
@@ -159,6 +159,11 @@ func TestDraftReplyReadsOneThread(t *testing.T) {
 	Must(e.DraftReply(ctx, r))(t)
 	if p := prompt(); !strings.Contains(p, "Here they are.") || !strings.Contains(p, "Which one?") || strings.Contains(p, "Friday?") {
 		t.Errorf("prompt = %s", p)
+	}
+	Must(e.Pool.Exec(ctx, "UPDATE message SET author_deleted_at = now() WHERE body = 'Here they are.'"))(t)
+	Must(e.DraftReply(ctx, r))(t)
+	if p := prompt(); strings.Contains(p, "Here they are.") {
+		t.Errorf("a model got a message that its author deleted: %s", p)
 	}
 	r.ThreadId = "nothing"
 	_, err := e.DraftReply(ctx, r)
