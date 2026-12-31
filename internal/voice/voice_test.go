@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/tomMoulard/tutti/internal/gifs"
 )
 
 func TestConvert(t *testing.T) {
@@ -48,6 +50,22 @@ func TestRealProgram(t *testing.T) {
 		if err != nil || !bytes.Contains(data[:min(len(data), 12)], []byte(mark)) {
 			t.Errorf("%s: %.12q, %v", mediaType, data, err)
 		}
+	}
+}
+
+func TestRealGIF(t *testing.T) {
+	t.Parallel()
+	c := Find()
+	if c == nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	moving, err := gifs.Simulated().Get(t.Context(), "train", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, data, err := c.Convert(t.Context(), "train.gif", moving, "video/mp4")
+	if err != nil || name != "train.mp4" || !bytes.Contains(data[:min(len(data), 12)], []byte("ftyp")) {
+		t.Errorf("%s: %.12q, %v", name, data, err)
 	}
 }
 

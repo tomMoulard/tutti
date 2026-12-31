@@ -32,6 +32,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/fonts"
+	"github.com/tomMoulard/tutti/internal/gifs"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
 	"github.com/tomMoulard/tutti/internal/secret"
@@ -83,9 +84,14 @@ type Config struct {
 	Logs *LogBook
 	// World gets the map.
 	World *worldmap.Map
+	// Gifs searches for GIFs. It is nil when the operator gave no key.
+	Gifs *gifs.Library
 	// LiveURL starts the address of each public page of a live location. It is
 	// empty for a hub without a public address.
 	LiveURL string
+	// FileURL starts the address of each file that left as a link. It is empty for
+	// a hub without a public address.
+	FileURL string
 	Pool    *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
@@ -154,7 +160,9 @@ type Hub struct {
 	ollama      *ollama.Server
 	localModel  localModelDownload
 	world       *worldmap.Map
+	gifs        *gifs.Library
 	liveURL     string
+	fileURL     string
 	// liveMu makes the end of a live location the last thing that a network gets.
 	liveMu sync.Mutex
 	// previewSlots limits the pages that load at the same time.
@@ -183,7 +191,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, fonts: cfg.Fonts, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, fonts: cfg.Fonts, voice: cfg.Voice, world: cfg.World, gifs: cfg.Gifs, liveURL: cfg.LiveURL, fileURL: cfg.FileURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), deletionWake: make(chan struct{}, 1), spaceWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {

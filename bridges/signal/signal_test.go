@@ -214,6 +214,8 @@ func (f *fakeCLI) handle(method string, params map[string]any) (any, error) {
 			return nil, &problem{Code: -1, Message: "Failed"}
 		}
 		return nil, &problem{Code: -1, Message: "Could not find avatar"}
+	case "sendPollCreate":
+		return map[string]any{"timestamp": time.Now().UnixMilli()}, nil
 	case "getAttachment", "getSticker":
 		return map[string]any{"data": []byte(fmt.Sprint(method, " ", params["id"], " ", params["packId"], " ", params["stickerId"]))}, nil
 	}
@@ -359,8 +361,6 @@ func TestMessages(t *testing.T) {
 	}
 
 	for body, message := range map[string]string{
-		"[Contact: Bob B]":                                `{"contacts":[{"name":{"given":"Bob","family":"B"}}]}`,
-		"[Poll in Signal: When?]":                         `{"pollCreate":{"question":"When?"}}`,
 		"[Payment in Signal]":                             `{"payment":{}}`,
 		"[Open Signal on the phone to see this one time]": `{"viewOnce":true,"attachments":[{"id":"a"}]}`,
 	} {

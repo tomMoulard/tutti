@@ -192,6 +192,7 @@ func TestUsersAreSeparate(t *testing.T) {
 	here := &v1.Place{Latitude: 48.865, Longitude: 2.378}
 	gina := e.Receive("telegram", "@gina", "Gina", "where?")
 	live := left(t, e, Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60}))(t).MessageId).Id
+	poll := sendCard(t, e, gina, "telegram", lunch(false)).Id
 	Must(ana.StopLive(ctx, &v1.StopLiveRequest{MessageId: live}))(t) // It stops nothing of Tom.
 	if own, other := Must(e.ListLive(ctx, &v1.ListLiveRequest{}))(t).Shares, Must(ana.ListLive(ctx, &v1.ListLiveRequest{}))(t).Shares; len(own) != 1 || len(other) != 0 {
 		t.Errorf("Tom shares %v, and Ana sees %v", own, other)
@@ -240,6 +241,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"reply":            run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: own, Network: "sms", Body: "x", ReplyTo: m.Id})(ctx),
 		"GetThread":        run1(ana.GetThread, &v1.GetThreadRequest{MessageId: m.Id})(ctx),
 		"SetReaction":      run1(ana.SetReaction, &v1.SetReactionRequest{MessageId: m.Id, Emoji: "👍"})(ctx),
+		"AnswerCard":       run1(ana.AnswerCard, &v1.AnswerCardRequest{MessageId: poll, Choices: []int32{0}})(ctx),
 		"ForwardMessage":   run1(ana.ForwardMessage, &v1.ForwardMessageRequest{MessageId: m.Id, Targets: []*v1.ForwardTarget{{PersonId: own, Network: "sms"}}})(ctx),
 		"TranscribeFile":   run1(ana.TranscribeFile, &v1.TranscribeFileRequest{FileId: file})(ctx),
 		"AskAboutFile":     run1(ana.AskAboutFile, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: file}}, Question: "x"})(ctx),

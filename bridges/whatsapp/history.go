@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
 	"go.mau.fi/whatsmeow/types"
+
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // history remembers who wrote each message. WhatsApp needs the author for an
@@ -41,6 +44,7 @@ func newHistory(ctx context.Context, db *sql.DB) (*history, error) {
 			chat TEXT NOT NULL, id TEXT NOT NULL, sender TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL,
 			seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, id)
 		);
+		CREATE TABLE IF NOT EXISTS tutti_card (chat TEXT NOT NULL, id TEXT NOT NULL, sender TEXT NOT NULL, card TEXT NOT NULL, PRIMARY KEY (chat, id));
 		CREATE INDEX IF NOT EXISTS tutti_message_unseen ON tutti_message (chat, at) WHERE seen = 0;`)
 	return &history{db: db}, err
 }
@@ -68,6 +72,33 @@ func (h *history) get(ctx context.Context, chat types.JID, id string) (entry, er
 		e.sender, err = types.ParseJID(sender)
 	}
 	return e, err
+}
+
+// addCard keeps a poll or an event, because an answer to it names only its ID.
+// sender is the ID that the network uses in this chat, also for the owner.
+func (h *history) addCard(ctx context.Context, chat types.JID, id string, sender types.JID, c core.MessageCard) error {
+	data, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	_, err = h.db.ExecContext(ctx, `INSERT INTO tutti_card (chat, id, sender, card) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, h.key(chat), id, sender.String(), data)
+	return err
+}
+
+func (h *history) card(ctx context.Context, chat types.JID, id string) (sender types.JID, c core.MessageCard, err error) {
+	var from string
+	var data []byte
+	err = h.db.QueryRowContext(ctx, `SELECT sender, card FROM tutti_card WHERE chat = ? AND id = ?`, h.key(chat), id).Scan(&from, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sender, c, errors.New("the bridge does not know this message")
+	}
+	if err != nil {
+		return sender, c, err
+	}
+	if sender, err = types.ParseJID(from); err != nil {
+		return sender, c, err
+	}
+	return sender, c, json.Unmarshal(data, &c)
 }
 
 // unseen returns the messages of other people up to a time, by author.

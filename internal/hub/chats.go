@@ -165,7 +165,7 @@ func (h *Hub) listChats(ctx context.Context, files bool) (*tuttiv1.ListChatsResp
 		}
 		c := &tuttiv1.Chat{
 			Target: &tuttiv1.Chat_PersonId{PersonId: r.ID}, Title: r.Name, Networks: h.personNetworks(persons[r.ID]),
-			LastBody: r.Body, LastNetwork: r.Network, Flags: protoFlags(flags, r.ID), Identities: persons[r.ID].Identities,
+			LastBody: r.Body, LastIsGif: r.IsGif, LastNetwork: r.Network, Flags: protoFlags(flags, r.ID), Identities: persons[r.ID].Identities,
 		}
 		for _, i := range persons[r.ID].Identities {
 			if core.IsMail(i.Network) && c.Email == "" {
@@ -207,7 +207,7 @@ func (h *Hub) listChats(ctx context.Context, files bool) (*tuttiv1.ListChatsResp
 				if c.People != nil {
 					c.Subject = dir.teams[r.ID].Name
 				}
-				lastAt, c.LastBody, c.LastNetwork, c.LastAt = r.LastAt, r.Body, r.Network, timestamppb.New(r.LastAt)
+				lastAt, c.LastBody, c.LastIsGif, c.LastNetwork, c.LastAt = r.LastAt, r.Body, r.IsGif, r.Network, timestamppb.New(r.LastAt)
 				c.LastSender = r.Sender
 				if r.Sender == "" && r.HasMessages {
 					c.LastSender = ownSender(r.Notice)

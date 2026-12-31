@@ -55,6 +55,10 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return h.ingestDeletion(ctx, x, e)
 	case connector.PositionChanged:
 		return h.ingestPosition(ctx, x, e)
+	case connector.CardAnswered:
+		return h.ingestAnswer(ctx, x, e)
+	case connector.CardCounted:
+		return h.ingestCounts(ctx, x, e)
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, x, e, false)
 	case connector.ReactionsCounted:
@@ -216,6 +220,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		}
 		if e.LiveUntil.IsZero() {
 			msg.Place = storePlace(e.Place)
+			msg.Card = storeCard(e.Card)
 		}
 		_, err = q.CreateMessage(ctx, msg)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -253,6 +258,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if history || e.Notice {
 			return nil
 		}
+		if err := h.readNumbers(ctx, q, msg); err != nil {
+			return err
+		}
 		if answered, err = h.closeDrafts(ctx, q, db.DismissDraftsParams{ConversationID: msg.ConversationID}); err != nil {
 			return err
 		}
@@ -285,7 +293,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if !e.LiveUntil.IsZero() {
 			body = strings.TrimSpace(body + "\n[Live location, only on " + core.Label(network) + "]")
 		} else {
-			copied.place = e.Place
+			copied.place, copied.card = e.Place, e.Card
 		}
 		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, body, copied)
 	})

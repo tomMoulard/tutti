@@ -51,6 +51,9 @@ const (
 	// FakeServiceReactReceivedProcedure is the fully-qualified name of the FakeService's ReactReceived
 	// RPC.
 	FakeServiceReactReceivedProcedure = "/tutti.v1.FakeService/ReactReceived"
+	// FakeServiceAnswerReceivedProcedure is the fully-qualified name of the FakeService's
+	// AnswerReceived RPC.
+	FakeServiceAnswerReceivedProcedure = "/tutti.v1.FakeService/AnswerReceived"
 	// FakeServiceSetBehaviorProcedure is the fully-qualified name of the FakeService's SetBehavior RPC.
 	FakeServiceSetBehaviorProcedure = "/tutti.v1.FakeService/SetBehavior"
 	// FakeServiceListSentProcedure is the fully-qualified name of the FakeService's ListSent RPC.
@@ -94,6 +97,8 @@ type FakeServiceClient interface {
 	DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error)
 	// ReactReceived simulates a reaction of another person.
 	ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error)
+	// AnswerReceived simulates the answer of another person to a poll or an event.
+	AnswerReceived(context.Context, *v1.AnswerReceivedRequest) (*v1.AnswerReceivedResponse, error)
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
@@ -168,6 +173,12 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+FakeServiceReactReceivedProcedure,
 			connect.WithSchema(fakeServiceMethods.ByName("ReactReceived")),
+			connect.WithClientOptions(opts...),
+		),
+		answerReceived: connect.NewClient[v1.AnswerReceivedRequest, v1.AnswerReceivedResponse](
+			httpClient,
+			baseURL+FakeServiceAnswerReceivedProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("AnswerReceived")),
 			connect.WithClientOptions(opts...),
 		),
 		setBehavior: connect.NewClient[v1.SetBehaviorRequest, v1.SetBehaviorResponse](
@@ -248,6 +259,7 @@ type fakeServiceClient struct {
 	moveReceived    *connect.Client[v1.MoveReceivedRequest, v1.MoveReceivedResponse]
 	deleteReceived  *connect.Client[v1.DeleteReceivedRequest, v1.DeleteReceivedResponse]
 	reactReceived   *connect.Client[v1.ReactReceivedRequest, v1.ReactReceivedResponse]
+	answerReceived  *connect.Client[v1.AnswerReceivedRequest, v1.AnswerReceivedResponse]
 	setBehavior     *connect.Client[v1.SetBehaviorRequest, v1.SetBehaviorResponse]
 	listSent        *connect.Client[v1.ListSentRequest, v1.ListSentResponse]
 	readReceived    *connect.Client[v1.ReadReceivedRequest, v1.ReadReceivedResponse]
@@ -318,6 +330,15 @@ func (c *fakeServiceClient) DeleteReceived(ctx context.Context, req *v1.DeleteRe
 // ReactReceived calls tutti.v1.FakeService.ReactReceived.
 func (c *fakeServiceClient) ReactReceived(ctx context.Context, req *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error) {
 	response, err := c.reactReceived.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AnswerReceived calls tutti.v1.FakeService.AnswerReceived.
+func (c *fakeServiceClient) AnswerReceived(ctx context.Context, req *v1.AnswerReceivedRequest) (*v1.AnswerReceivedResponse, error) {
+	response, err := c.answerReceived.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -437,6 +458,8 @@ type FakeServiceHandler interface {
 	DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error)
 	// ReactReceived simulates a reaction of another person.
 	ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error)
+	// AnswerReceived simulates the answer of another person to a poll or an event.
+	AnswerReceived(context.Context, *v1.AnswerReceivedRequest) (*v1.AnswerReceivedResponse, error)
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
@@ -507,6 +530,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		FakeServiceReactReceivedProcedure,
 		svc.ReactReceived,
 		connect.WithSchema(fakeServiceMethods.ByName("ReactReceived")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceAnswerReceivedHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceAnswerReceivedProcedure,
+		svc.AnswerReceived,
+		connect.WithSchema(fakeServiceMethods.ByName("AnswerReceived")),
 		connect.WithHandlerOptions(opts...),
 	)
 	fakeServiceSetBehaviorHandler := connect.NewUnaryHandlerSimple(
@@ -591,6 +620,8 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 			fakeServiceDeleteReceivedHandler.ServeHTTP(w, r)
 		case FakeServiceReactReceivedProcedure:
 			fakeServiceReactReceivedHandler.ServeHTTP(w, r)
+		case FakeServiceAnswerReceivedProcedure:
+			fakeServiceAnswerReceivedHandler.ServeHTTP(w, r)
 		case FakeServiceSetBehaviorProcedure:
 			fakeServiceSetBehaviorHandler.ServeHTTP(w, r)
 		case FakeServiceListSentProcedure:
@@ -648,6 +679,10 @@ func (UnimplementedFakeServiceHandler) DeleteReceived(context.Context, *v1.Delet
 
 func (UnimplementedFakeServiceHandler) ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ReactReceived is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) AnswerReceived(context.Context, *v1.AnswerReceivedRequest) (*v1.AnswerReceivedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.AnswerReceived is not implemented"))
 }
 
 func (UnimplementedFakeServiceHandler) SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error) {

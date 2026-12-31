@@ -117,7 +117,25 @@ type Capabilities struct {
 	// Live tells that Send carries a live location. The connector is then a
 	// Locator.
 	Live bool
+	// PollAnswers is the most answers of a poll that Send carries. Zero means that
+	// the network has no polls. With polls or with Events, the connector is an
+	// Answerer.
+	PollAnswers int
+	// Events tells that Send carries an event with a time.
+	Events bool
+	// GIFType is the media type of a GIF on the network, for example "video/mp4".
+	// The hub changes a picture that moves to it. Empty means that the picture
+	// can stay as it is.
+	GIFType string
 }
+
+// Shows tells if the network shows this card itself.
+func (c Capabilities) Shows(x *core.MessageCard) bool {
+	return x.Poll != nil && len(x.Poll.Answers) <= c.PollAnswers || x.Event != nil && c.Events && !x.Event.AllDay
+}
+
+// CarriesCalendar tells if a calendar file can leave together with a text.
+func (c Capabilities) CarriesCalendar() bool { return c.Files && !c.NoCaption && !c.MediaOnly }
 
 // VoiceWithText tells if one message carries a recording together with a text.
 func (c Capabilities) VoiceWithText() bool { return !c.NoCaption && !c.NoVoiceCaption }
@@ -133,6 +151,8 @@ type File struct {
 	// Voice is true for a recording from a microphone.
 	Voice    bool
 	Duration time.Duration
+	// GIF is true for a video that the network shows as a GIF.
+	GIF bool
 	// Data is nil when Remote tells how to download the file.
 	Data   []byte
 	Remote string
@@ -225,6 +245,20 @@ type Locator interface {
 	// MoveLive gives the new position, or ends the live location. The network can
 	// echo it as an event.
 	MoveLive(ctx context.Context, p PositionChanged) error
+}
+
+// Answerer is a connector that answers a poll or an event.
+type Answerer interface {
+	// AnswerCard replaces the last answer of the owner. The network can echo it as
+	// an event.
+	AnswerCard(ctx context.Context, a Answer) error
+}
+
+// Answer is the answer of the owner to a card. No choice takes it back.
+type Answer struct {
+	ConversationID, ExternalID string
+	Card                       core.MessageCard
+	Choices                    []int
 }
 
 // Edit is a new text for a message of the owner.
@@ -333,6 +367,8 @@ type Outgoing struct {
 	// first position of a live location that ends after this time.
 	Place   *core.Place
 	LiveFor time.Duration
+	// Card takes the place of the text and the files.
+	Card *core.MessageCard
 }
 
 // Receiver is a person who gets an email.
@@ -411,7 +447,7 @@ func Deliver(ctx context.Context, sink Sink, e Event) error {
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
 // ReactionChanged, ReactionsCounted, MessagesArrived, MessagesRead, Typing,
 // CallReceived, CallChanged, PhotoChanged, TimerChanged, BlocksChanged, PresenceChanged,
-// or PositionChanged.
+// PositionChanged, CardAnswered, or CardCounted.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -468,6 +504,27 @@ type MessageReceived struct {
 	Place *core.Place
 	// LiveUntil is the end of a live location. It is zero for a place that stays.
 	LiveUntil time.Time
+	// Card is set when the message is a poll, an event, or contacts. The body is
+	// then empty.
+	Card *core.MessageCard
+}
+
+// CardAnswered is the complete answer of a person to a poll or an event. Without
+// a choice, the person took it back.
+type CardAnswered struct {
+	ConversationID, ExternalID string
+	// From is nil when the owner answered.
+	From    *Contact
+	Choices []int
+	At      time.Time
+}
+
+// CardCounted tells how many people selected each choice, with the owner and
+// with the people that the network names.
+type CardCounted struct {
+	ConversationID, ExternalID string
+	Counts                     []int
+	People                     int
 }
 
 // Quote is a question as an answer shows it. The hub uses it only when it does
@@ -585,3 +642,5 @@ func (CallReceived) event()     {}
 func (CallChanged) event()      {}
 func (PhotoChanged) event()     {}
 func (PositionChanged) event()  {}
+func (CardAnswered) event()     {}
+func (CardCounted) event()      {}

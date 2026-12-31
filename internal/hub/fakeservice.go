@@ -80,11 +80,14 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 		m.Quote = &connector.Quote{Body: r.QuoteBody, Author: r.QuoteAuthor}
 	}
 	for _, f := range r.Files {
-		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data, Once: f.Once})
+		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data, Once: f.Once, GIF: f.Gif})
 	}
 	if r.Place != nil {
 		p := readPlace(r.Place)
 		m.Place = &p
+	}
+	if r.Card != nil {
+		m.Card = readCard(r.Card, time.UTC)
 	}
 	if r.LiveMinutes > 0 {
 		m.LiveUntil = m.At.Add(time.Duration(r.LiveMinutes) * time.Minute)
@@ -152,6 +155,25 @@ func (s *FakeService) EditReceived(_ context.Context, r *tuttiv1.EditReceivedReq
 	}
 	n.Emit(connector.MessageEdited{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Body: r.Body, Mentions: fakeMentions(r.Mentions), At: time.Now()})
 	return &tuttiv1.EditReceivedResponse{}, nil
+}
+
+// AnswerReceived implements the API.
+func (s *FakeService) AnswerReceived(_ context.Context, r *tuttiv1.AnswerReceivedRequest) (*tuttiv1.AnswerReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	if r.FromAddress == "" {
+		counted := connector.CardCounted{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Counts: ints(r.Counts)}
+		for _, n := range counted.Counts {
+			counted.People += n // Each person selected one answer.
+		}
+		n.Emit(counted)
+		return &tuttiv1.AnswerReceivedResponse{}, nil
+	}
+	from := connector.Contact{Address: r.FromAddress, Name: r.FromName}
+	n.Emit(connector.CardAnswered{ConversationID: r.ConversationId, ExternalID: r.ExternalId, From: &from, Choices: ints(r.Choices), At: time.Now()})
+	return &tuttiv1.AnswerReceivedResponse{}, nil
 }
 
 // MoveReceived implements the API.
@@ -291,6 +313,7 @@ func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tutt
 			Network:  m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
 			ExternalId: m.ExternalID, ReplyTo: m.ReplyTo, FileNames: m.Files, FileData: m.Data, NewThread: m.NewThread,
 			Copy: m.Copy, Subject: m.Subject, Names: m.Names,
+			Card:  protoCard(m.Card),
 			Place: protoPlace(m.Place), LiveMinutes: int32(m.LiveFor.Round(time.Minute) / time.Minute), //nolint:gosec // 8 hours at most.
 		})
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/fonts"
+	"github.com/tomMoulard/tutti/internal/gifs"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
 	"github.com/tomMoulard/tutti/internal/secret"
@@ -82,6 +83,8 @@ type ServerConfig struct {
 	SignOfLife time.Duration
 	// World gets the map for all the users.
 	World *worldmap.Map
+	// Gifs searches for GIFs for all the users. It is nil without a key.
+	Gifs *gifs.Library
 	// Site has the addresses of a hub on the internet, or is zero at home.
 	Site Site
 	// Install tells how this server was installed.
@@ -195,7 +198,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Fonts: s.cfg.Fonts, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Fonts: s.cfg.Fonts, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Gifs: s.cfg.Gifs, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}
@@ -204,6 +207,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	}
 	if cfg.Public {
 		cfg.LiveURL = s.cfg.Site.app.String() + livePath
+		cfg.FileURL = s.cfg.Site.app.String() + filePath
 	}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
@@ -216,6 +220,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	mux := http.NewServeMux()
 	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h, connect.WithReadMaxBytes(maxRequest)))
 	mux.HandleFunc("GET /files/{id}", h.serveFile)
+	mux.HandleFunc("GET "+gifPath, h.serveGif)
 	mux.HandleFunc("POST /files/{id}/open", h.serveOnce)
 	mux.HandleFunc("POST /files", h.uploadFile)
 	mux.HandleFunc("GET /device/{name}", h.serveDeviceFile)
@@ -360,7 +365,7 @@ func (d *devices) sessions() (all [][]byte) {
 // ownedTables have the data of a user, in an order that the links between them
 // permit. A test makes sure that no table is missing.
 var ownedTables = []string{
-	"font", "photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "unnamed_reaction", "attachment", "delivery", "workflow_run",
+	"font", "photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "unnamed_reaction", "card_answer", "file_link", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "live_location", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "space_chat", "section",
 	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "settings_version", "profile", "webhook", "agent", "space", "account",

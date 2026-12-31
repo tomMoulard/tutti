@@ -33,6 +33,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/fonts"
+	"github.com/tomMoulard/tutti/internal/gifs"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
@@ -180,6 +181,17 @@ func appleSender() (*apple.Sender, error) {
 	return s, nil
 }
 
+// gifLibrary returns the GIF search, or nil when the operator gave no key.
+func gifLibrary(simulated bool) *gifs.Library {
+	if simulated {
+		return gifs.Simulated()
+	}
+	if key := os.Getenv("TUTTI_GIPHY_KEY"); key != "" {
+		return gifs.New(key)
+	}
+	return nil
+}
+
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
@@ -269,7 +281,7 @@ func run(ctx context.Context) error {
 	deviceFiles := filepath.Join(filepath.Dir(*keyFile), "speech")
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, AppleLogin: withApple, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, AppleLogin: withApple, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world, Gifs: gifLibrary(*fakes),
 		Logs:     logs,
 		Fonts:    letters,
 		OnDevice: ondevice.New(deviceFiles, ondevice.Speech, ondevice.Translation),

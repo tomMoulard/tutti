@@ -76,6 +76,8 @@ const (
 	// TuttiServiceSetReactionProcedure is the fully-qualified name of the TuttiService's SetReaction
 	// RPC.
 	TuttiServiceSetReactionProcedure = "/tutti.v1.TuttiService/SetReaction"
+	// TuttiServiceAnswerCardProcedure is the fully-qualified name of the TuttiService's AnswerCard RPC.
+	TuttiServiceAnswerCardProcedure = "/tutti.v1.TuttiService/AnswerCard"
 	// TuttiServiceSetReminderProcedure is the fully-qualified name of the TuttiService's SetReminder
 	// RPC.
 	TuttiServiceSetReminderProcedure = "/tutti.v1.TuttiService/SetReminder"
@@ -262,6 +264,8 @@ const (
 	TuttiServiceSendTeamMessageProcedure = "/tutti.v1.TuttiService/SendTeamMessage"
 	// TuttiServiceFindPlacesProcedure is the fully-qualified name of the TuttiService's FindPlaces RPC.
 	TuttiServiceFindPlacesProcedure = "/tutti.v1.TuttiService/FindPlaces"
+	// TuttiServiceFindGifsProcedure is the fully-qualified name of the TuttiService's FindGifs RPC.
+	TuttiServiceFindGifsProcedure = "/tutti.v1.TuttiService/FindGifs"
 	// TuttiServiceLookAroundProcedure is the fully-qualified name of the TuttiService's LookAround RPC.
 	TuttiServiceLookAroundProcedure = "/tutti.v1.TuttiService/LookAround"
 	// TuttiServiceMoveLiveProcedure is the fully-qualified name of the TuttiService's MoveLive RPC.
@@ -526,6 +530,9 @@ type TuttiServiceClient interface {
 	// ForwardMessage sends a copy of a message to other chats.
 	ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error)
 	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
+	// AnswerCard gives your answer to a poll or an event. It replaces your last
+	// one, and each network that shows the card gets it.
+	AnswerCard(context.Context, *v1.AnswerCardRequest) (*v1.AnswerCardResponse, error)
 	// Shows a message again at a later time, in the activity.
 	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
 	// Keeps a message at the top of its chat. Nobody else sees it.
@@ -684,6 +691,9 @@ type TuttiServiceClient interface {
 	// service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
 	// picture of the map.
 	FindPlaces(context.Context, *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error)
+	// FindGifs asks a service on the internet, which gets the words of the
+	// search. It works only when has_gifs is true.
+	FindGifs(context.Context, *v1.FindGifsRequest) (*v1.FindGifsResponse, error)
 	// LookAround returns the address of a point, and the places near it.
 	LookAround(context.Context, *v1.LookAroundRequest) (*v1.LookAroundResponse, error)
 	// MoveLive gives a new position to one of your live locations. The hub keeps
@@ -955,6 +965,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceSetReactionProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetReaction")),
+			connect.WithClientOptions(opts...),
+		),
+		answerCard: connect.NewClient[v1.AnswerCardRequest, v1.AnswerCardResponse](
+			httpClient,
+			baseURL+TuttiServiceAnswerCardProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("AnswerCard")),
 			connect.WithClientOptions(opts...),
 		),
 		setReminder: connect.NewClient[v1.SetReminderRequest, v1.SetReminderResponse](
@@ -1375,6 +1391,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceFindPlacesProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("FindPlaces")),
+			connect.WithClientOptions(opts...),
+		),
+		findGifs: connect.NewClient[v1.FindGifsRequest, v1.FindGifsResponse](
+			httpClient,
+			baseURL+TuttiServiceFindGifsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("FindGifs")),
 			connect.WithClientOptions(opts...),
 		),
 		lookAround: connect.NewClient[v1.LookAroundRequest, v1.LookAroundResponse](
@@ -1943,6 +1965,7 @@ type tuttiServiceClient struct {
 	resendDelivery         *connect.Client[v1.ResendDeliveryRequest, v1.ResendDeliveryResponse]
 	forwardMessage         *connect.Client[v1.ForwardMessageRequest, v1.ForwardMessageResponse]
 	setReaction            *connect.Client[v1.SetReactionRequest, v1.SetReactionResponse]
+	answerCard             *connect.Client[v1.AnswerCardRequest, v1.AnswerCardResponse]
 	setReminder            *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
 	pinMessage             *connect.Client[v1.PinMessageRequest, v1.PinMessageResponse]
 	starMessage            *connect.Client[v1.StarMessageRequest, v1.StarMessageResponse]
@@ -2013,6 +2036,7 @@ type tuttiServiceClient struct {
 	listImports            *connect.Client[v1.ListImportsRequest, v1.ListImportsResponse]
 	sendTeamMessage        *connect.Client[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse]
 	findPlaces             *connect.Client[v1.FindPlacesRequest, v1.FindPlacesResponse]
+	findGifs               *connect.Client[v1.FindGifsRequest, v1.FindGifsResponse]
 	lookAround             *connect.Client[v1.LookAroundRequest, v1.LookAroundResponse]
 	moveLive               *connect.Client[v1.MoveLiveRequest, v1.MoveLiveResponse]
 	stopLive               *connect.Client[v1.StopLiveRequest, v1.StopLiveResponse]
@@ -2235,6 +2259,15 @@ func (c *tuttiServiceClient) ForwardMessage(ctx context.Context, req *v1.Forward
 // SetReaction calls tutti.v1.TuttiService.SetReaction.
 func (c *tuttiServiceClient) SetReaction(ctx context.Context, req *v1.SetReactionRequest) (*v1.SetReactionResponse, error) {
 	response, err := c.setReaction.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AnswerCard calls tutti.v1.TuttiService.AnswerCard.
+func (c *tuttiServiceClient) AnswerCard(ctx context.Context, req *v1.AnswerCardRequest) (*v1.AnswerCardResponse, error) {
+	response, err := c.answerCard.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2865,6 +2898,15 @@ func (c *tuttiServiceClient) SendTeamMessage(ctx context.Context, req *v1.SendTe
 // FindPlaces calls tutti.v1.TuttiService.FindPlaces.
 func (c *tuttiServiceClient) FindPlaces(ctx context.Context, req *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error) {
 	response, err := c.findPlaces.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// FindGifs calls tutti.v1.TuttiService.FindGifs.
+func (c *tuttiServiceClient) FindGifs(ctx context.Context, req *v1.FindGifsRequest) (*v1.FindGifsResponse, error) {
+	response, err := c.findGifs.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3715,6 +3757,9 @@ type TuttiServiceHandler interface {
 	// ForwardMessage sends a copy of a message to other chats.
 	ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error)
 	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
+	// AnswerCard gives your answer to a poll or an event. It replaces your last
+	// one, and each network that shows the card gets it.
+	AnswerCard(context.Context, *v1.AnswerCardRequest) (*v1.AnswerCardResponse, error)
 	// Shows a message again at a later time, in the activity.
 	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
 	// Keeps a message at the top of its chat. Nobody else sees it.
@@ -3873,6 +3918,9 @@ type TuttiServiceHandler interface {
 	// service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
 	// picture of the map.
 	FindPlaces(context.Context, *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error)
+	// FindGifs asks a service on the internet, which gets the words of the
+	// search. It works only when has_gifs is true.
+	FindGifs(context.Context, *v1.FindGifsRequest) (*v1.FindGifsResponse, error)
 	// LookAround returns the address of a point, and the places near it.
 	LookAround(context.Context, *v1.LookAroundRequest) (*v1.LookAroundResponse, error)
 	// MoveLive gives a new position to one of your live locations. The hub keeps
@@ -4140,6 +4188,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceSetReactionProcedure,
 		svc.SetReaction,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetReaction")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceAnswerCardHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceAnswerCardProcedure,
+		svc.AnswerCard,
+		connect.WithSchema(tuttiServiceMethods.ByName("AnswerCard")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSetReminderHandler := connect.NewUnaryHandlerSimple(
@@ -4560,6 +4614,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceFindPlacesProcedure,
 		svc.FindPlaces,
 		connect.WithSchema(tuttiServiceMethods.ByName("FindPlaces")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceFindGifsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceFindGifsProcedure,
+		svc.FindGifs,
+		connect.WithSchema(tuttiServiceMethods.ByName("FindGifs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceLookAroundHandler := connect.NewUnaryHandlerSimple(
@@ -5140,6 +5200,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceForwardMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceSetReactionProcedure:
 			tuttiServiceSetReactionHandler.ServeHTTP(w, r)
+		case TuttiServiceAnswerCardProcedure:
+			tuttiServiceAnswerCardHandler.ServeHTTP(w, r)
 		case TuttiServiceSetReminderProcedure:
 			tuttiServiceSetReminderHandler.ServeHTTP(w, r)
 		case TuttiServicePinMessageProcedure:
@@ -5280,6 +5342,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSendTeamMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceFindPlacesProcedure:
 			tuttiServiceFindPlacesHandler.ServeHTTP(w, r)
+		case TuttiServiceFindGifsProcedure:
+			tuttiServiceFindGifsHandler.ServeHTTP(w, r)
 		case TuttiServiceLookAroundProcedure:
 			tuttiServiceLookAroundHandler.ServeHTTP(w, r)
 		case TuttiServiceMoveLiveProcedure:
@@ -5529,6 +5593,10 @@ func (UnimplementedTuttiServiceHandler) ForwardMessage(context.Context, *v1.Forw
 
 func (UnimplementedTuttiServiceHandler) SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetReaction is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) AnswerCard(context.Context, *v1.AnswerCardRequest) (*v1.AnswerCardResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AnswerCard is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error) {
@@ -5809,6 +5877,10 @@ func (UnimplementedTuttiServiceHandler) SendTeamMessage(context.Context, *v1.Sen
 
 func (UnimplementedTuttiServiceHandler) FindPlaces(context.Context, *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.FindPlaces is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) FindGifs(context.Context, *v1.FindGifsRequest) (*v1.FindGifsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.FindGifs is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) LookAround(context.Context, *v1.LookAroundRequest) (*v1.LookAroundResponse, error) {

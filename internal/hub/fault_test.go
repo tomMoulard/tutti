@@ -138,6 +138,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	}
 	soon := timestamppb.New(time.Now().Add(time.Hour))
 	here, gina := &v1.Place{Latitude: 48.865, Longitude: 2.378}, w.Receive("telegram", "@gina", "Gina", "where?")
+	poll := sendCard(t, w.Env, gina, "telegram", lunch(false)).Id
 	share := func() string {
 		return left(t, w.Env, Must(w.SendMessage(t.Context(), &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60}))(t).MessageId).Id
 	}
@@ -269,7 +270,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			})
 		}
 	}
-	if s := w.Sent(); len(s) != 3 { // The notices of the relay team.
+	if s := w.Sent(); len(s) != 4 { // The notices of the relay team, and the poll.
 		t.Errorf("a call without a message sent %v", s)
 	}
 
@@ -534,7 +535,9 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"MoveLive": func() func(context.Context) error {
 			return run1(h.MoveLive, &v1.MoveLiveRequest{MessageId: share(), Place: here})
 		},
-		"StopLive": func() func(context.Context) error { return run1(h.StopLive, &v1.StopLiveRequest{MessageId: share()}) },
+		"SendMessage with an event": always(run1(h.SendMessage, &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Card: dinner()})),
+		"AnswerCard":                always(run1(h.AnswerCard, &v1.AnswerCardRequest{MessageId: poll, Choices: []int32{0}})),
+		"StopLive":                  func() func(context.Context) error { return run1(h.StopLive, &v1.StopLiveRequest{MessageId: share()}) },
 		"UpdateSettings": func() func(context.Context) error {
 			s := Must(h.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
 			return run1(h.UpdateSettings, &v1.UpdateSettingsRequest{Settings: s})

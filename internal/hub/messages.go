@@ -44,11 +44,11 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, OnlySome: r.OnlySome, SenderAddress: r.SenderAddress, SenderPersonId: r.SenderPersonID,
 			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
-			Place: protoPlace(storedPlace(r.Place)), AuthorDeleted: r.AuthorDeletedAt != nil && r.DeletedAt == nil,
+			Place: protoPlace(storedPlace(r.Place)), Card: protoCard(storedCard(r.Card)), AuthorDeleted: r.AuthorDeletedAt != nil && r.DeletedAt == nil,
 		}
 		if m.Deleted {
 			// The content stays until the end of the wait, for an undo only.
-			m.Body, m.Subject, m.Mentions, m.Place = "", "", nil, nil
+			m.Body, m.Subject, m.Mentions, m.Place, m.Card = "", "", nil, nil, nil
 			m.DeletedByMe = m.FromMe || r.Removed
 		}
 		if r.TimerSeconds > 0 {
@@ -81,7 +81,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		return nil, err
 	}
 	for _, fill := range []func(context.Context, []string, map[string]*tuttiv1.Message) error{
-		h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers, h.addLives,
+		h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers, h.addLives, h.addCards,
 	} {
 		if err := fill(ctx, ids, byID); err != nil {
 			return nil, err
@@ -212,7 +212,7 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 		m.Attachments = append(m.Attachments, &tuttiv1.Attachment{
 			Id: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size, Voice: r.Voice, DurationMs: r.DurationMs, Transcript: r.Transcript,
 			Once: r.Once, Opened: onceOpened(r.OpenedAt, r.Remote), OnlyThere: r.Once && r.OpenedAt == nil && r.Remote == "",
-			Clear: protoClear[value(r.Clear)],
+			Clear: protoClear[value(r.Clear)], Gif: r.Gif || r.MediaType == gifType, LinkEndsAt: timestamp(r.LinkEndsAt),
 		})
 	}
 	return err

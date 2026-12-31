@@ -63,6 +63,9 @@ type outgoing struct {
 	// position of a live location.
 	place *core.Place
 	live  *live
+	card  *core.MessageCard // It also takes the place of the text and the files.
+	// asLink sends links to the files, also to a network that carries files.
+	asLink bool
 }
 
 // draft is a message that is ready to go in the queue.
@@ -78,6 +81,8 @@ type draft struct {
 	private   bool // Only one of them gets it.
 	place     *core.Place
 	live      *live
+	card      *core.MessageCard
+	links     []fileLink
 }
 
 type draftDelivery struct {
@@ -105,8 +110,8 @@ func (o outgoing) check() error {
 	if o.count() > maxFiles {
 		return invalid("a message can have %d files", maxFiles)
 	}
-	if (o.count() > 0 || o.place != nil) && len(o.body) <= maxBody {
-		return nil // A file and a place need no text.
+	if (o.count() > 0 || o.place != nil || o.card != nil) && len(o.body) <= maxBody {
+		return nil // A file, a place, and a card need no text.
 	}
 	return checkBody(o.body)
 }
@@ -123,6 +128,10 @@ type envelope struct {
 	rules map[string]*tuttiv1.NetworkRules
 	place *core.Place
 	live  *live
+	card  *core.MessageCard
+	// links has the address of each file, or is empty when no link can leave.
+	links  []string
+	asLink bool
 }
 
 // wire returns the text for one conversation. A network that cannot show a
@@ -133,9 +142,12 @@ func (e envelope) wire(network string, caps connector.Capabilities, isGroup bool
 	if e.place != nil {
 		body = e.withPlace(caps, isGroup, body)
 	}
+	if e.card != nil && (!caps.Shows(e.card) || !e.alone(caps, isGroup, body)) {
+		body = strings.TrimSpace(body + "\n" + e.card.Note())
+	}
 	body = core.ForwardBody(e.forwardedFrom, body)
-	if len(e.files) > 0 && !caps.Files {
-		body = core.FilesNote(body, e.files)
+	if len(e.files) > 0 && (!caps.Files || e.asLink) {
+		body = e.nameFiles(body)
 	}
 	if written {
 		body = core.Sign(body, e.rules[network].GetSignature())
@@ -150,20 +162,30 @@ func (e envelope) wire(network string, caps connector.Capabilities, isGroup bool
 	return core.RelayBody(e.tag, isGroup, e.sender, body)
 }
 
+// nameFiles adds the files that do not leave as files to a text.
+func (e envelope) nameFiles(body string) string {
+	if len(e.links) == 0 {
+		return core.FilesNote(body, e.files)
+	}
+	return core.LinksNote(body, e.files, e.links, fileLinkDays)
+}
+
 // leavesApart tells if a recording and its text can leave as two messages. The
 // name of the first author must stay together with the recording.
 func (e envelope) leavesApart(body string) bool {
-	return e.voice && body != "" && e.forwardedFrom == ""
+	return e.voice && body != "" && e.forwardedFrom == "" && !e.asLink
 }
 
 // prepare fills the parts of a draft that a person and a team have in common.
 // inChat tells if the question is in the same chat.
 func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, inChat func(*tuttiv1.Message, string) error) (envelope, error) {
-	e := envelope{forwardedFrom: o.forwardedFrom, place: o.place, live: o.live}
-	d.place, d.live = o.place, o.live
+	e := envelope{forwardedFrom: o.forwardedFrom, place: o.place, live: o.live, card: o.card, asLink: o.asLink}
+	d.place, d.live, d.card = o.place, o.live, o.card
+	d.msg.Card = storeCard(o.card)
 	if o.live == nil {
 		d.msg.Place = storePlace(o.place)
 	}
+	var ids []string
 	if len(o.files) > 0 {
 		uploads, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: h.ownerID, Ids: o.files})
 		if err != nil {
@@ -174,14 +196,18 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 		}
 		for _, u := range uploads {
 			e.files = append(e.files, u.Name)
+			ids = append(ids, u.ID)
 			e.voice = u.Voice
 		}
 		d.files = o.files
 	}
 	for _, f := range o.moved {
 		e.files = append(e.files, f.Name)
+		ids = append(ids, f.Id)
 		e.voice = f.Voice
 	}
+	d.links = h.linkFiles(ids)
+	e.links = h.addresses(d.links)
 	e.voice = e.voice && len(e.files) == 1
 	if !o.copied && o.forwardedFrom == "" {
 		s, err := h.options(ctx)
@@ -263,7 +289,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 		return none, err
 	}
 	caps := from.connector.Capabilities()
-	if o.count() > 0 && !caps.Files {
+	if o.count() > 0 && (!caps.Files || o.asLink) && h.fileURL == "" {
 		return none, precondition("%s cannot send files", core.Label(network))
 	}
 	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
@@ -305,7 +331,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 			return none, err
 		}
 	}
-	if err := checkFiles(network, caps, e, o.body, core.ForwardBody(o.forwardedFrom, o.body)); err != nil {
+	if err := checkFiles(network, caps, e, o.body, core.ForwardBody(o.forwardedFrom, o.body)); err != nil && !o.asLink {
 		return none, err
 	}
 	text := e.wire(network, caps, false, o.body)
@@ -443,6 +469,11 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 	if err := h.storeLive(ctx, tx, q, id, d); err != nil {
 		return "", err
 	}
+	if d.card != nil && d.card.Event != nil { // A person who invites comes too.
+		if err := storeAnswer(ctx, q, h.ownerID, id, nil, []int{core.Going}, now); err != nil {
+			return "", err
+		}
+	}
 	if len(d.files) > 0 {
 		n, err := q.AttachFiles(ctx, db.AttachFilesParams{MessageID: id, OwnerID: h.ownerID, Ids: d.files})
 		if err != nil {
@@ -450,6 +481,9 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 		}
 		if int(n) != len(d.files) {
 			return "", invalid("a different message has this file: add it again")
+		}
+		if err := h.storeLinks(ctx, q, d); err != nil {
+			return "", err
 		}
 	}
 	for _, delivery := range d.deliveries {
@@ -645,6 +679,9 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 	if err := h.addPlace(&o, r.Place, r.LiveMinutes, r.SendAt != nil); err != nil {
 		return nil, err
 	}
+	if err := h.addCard(ctx, &o, r.Card); err != nil {
+		return nil, err
+	}
 	d, err := h.draftToPerson(ctx, r.PersonId, r.Network, o)
 	if err != nil {
 		return nil, err
@@ -716,6 +753,9 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 	if err := h.addPlace(&o, r.Place, r.LiveMinutes, r.SendAt != nil); err != nil {
 		return nil, err
 	}
+	if err := h.addCard(ctx, &o, r.Card); err != nil {
+		return nil, err
+	}
 	d, err := h.draftToTeam(ctx, r.TeamId, o)
 	if err != nil {
 		return nil, err
@@ -774,7 +814,10 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 		if err != nil {
 			return err
 		}
-		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom, copied: failed.Copied, moved: old.Attachments}
+		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom, copied: failed.Copied, moved: old.Attachments, asLink: r.AsLink && len(old.Attachments) > 0}
+		if err := h.addCard(ctx, &o, old.Card); err != nil {
+			return err
+		}
 		if failed.TopicIsManual {
 			o.topicID = value(failed.TopicID)
 		}
@@ -899,7 +942,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			return nil
 		}
 		for n, source := range sources {
-			if len(source.Attachments) > 0 && t.TeamId == "" && !h.capabilities(t.Network).Files {
+			if len(source.Attachments) > 0 && t.TeamId == "" && !h.capabilities(t.Network).Files && h.fileURL == "" {
 				return nil, precondition("%s cannot send files", core.Label(t.Network))
 			}
 			files, err := h.copyFiles(ctx, source.Attachments)
@@ -919,6 +962,9 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			if source.Place != nil {
 				p := readPlace(source.Place)
 				o.place = &p
+			}
+			if err := h.copyCard(ctx, &o, source.Card); err != nil {
+				return nil, err
 			}
 			if err := add(o, name); err != nil {
 				return nil, err
@@ -1080,33 +1126,9 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 		return err
 	}
 	out.NewThread = startsThread(s, d)
-	if caps.Files {
-		files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
-		if err != nil {
-			return err
-		}
-		for _, f := range files {
-			data, err := h.fileData(ctx, f.ID)
-			if err != nil {
-				return fmt.Errorf("the file %s: %w", f.Name, err)
-			}
-			if !s.KeepPhotoPlace {
-				data = core.WithoutPlace(data)
-			}
-			name, mediaType := f.Name, f.MediaType
-			if f.Voice && caps.VoiceType != "" {
-				if !voice.Is(mediaType, caps.VoiceType) {
-					if name, data, err = h.convertVoice(ctx, d.Network, name, data, caps.VoiceType); err != nil {
-						return err
-					}
-				}
-				mediaType = caps.VoiceType // With its options, which the database does not keep.
-			}
-			out.Files = append(out.Files, connector.File{
-				Name: name, MediaType: mediaType, Size: int64(len(data)), Voice: f.Voice,
-				Duration: time.Duration(f.DurationMs) * time.Millisecond, Data: data,
-			})
-		}
+	cardToSend(out, d, caps)
+	if err := h.addFiles(ctx, out, d, caps, s.KeepPhotoPlace); err != nil {
+		return err
 	}
 	if core.IsMail(d.Network) {
 		if err := h.addMail(ctx, out, d); err != nil {
@@ -1123,6 +1145,60 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 		}
 	}
 	return err
+}
+
+// addFiles adds the files that do not leave as a link.
+func (h *Hub) addFiles(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow, caps connector.Capabilities, keepPlace bool) error {
+	files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
+	if err != nil {
+		return err
+	}
+	if files, err = h.leaveAsLinks(ctx, d, files); err != nil || !caps.Files {
+		return err
+	}
+	for _, f := range files {
+		data, err := h.fileData(ctx, f.ID)
+		if err != nil {
+			return fmt.Errorf("the file %s: %w", f.Name, err)
+		}
+		if !keepPlace {
+			data = core.WithoutPlace(data)
+		}
+		file := connector.File{
+			Name: f.Name, MediaType: f.MediaType, Voice: f.Voice, GIF: f.Gif || f.MediaType == gifType,
+			Duration: time.Duration(f.DurationMs) * time.Millisecond, Data: data,
+		}
+		if file.GIF {
+			h.convertGIF(ctx, &file, caps.GIFType)
+		}
+		if f.Voice && caps.VoiceType != "" {
+			if !voice.Is(file.MediaType, caps.VoiceType) {
+				if file.Name, file.Data, err = h.convertVoice(ctx, d.Network, file.Name, data, caps.VoiceType); err != nil {
+					return err
+				}
+			}
+			file.MediaType = caps.VoiceType // With its options, which the database does not keep.
+		}
+		file.Size = int64(len(file.Data))
+		out.Files = append(out.Files, file)
+	}
+	return nil
+}
+
+const gifType = "image/gif"
+
+// convertGIF gives a GIF the format of a network. When that fails, it leaves as
+// a usual file, which each phone can open.
+func (h *Hub) convertGIF(ctx context.Context, f *connector.File, mediaType string) {
+	if mediaType == "" || voice.Is(f.MediaType, mediaType) {
+		return
+	}
+	name, data, err := h.voice.Convert(ctx, f.Name, f.Data, mediaType)
+	if err != nil {
+		slog.Warn("a GIF leaves as a file", "problem", err)
+		return
+	}
+	f.Name, f.Data, f.MediaType = name, data, mediaType
 }
 
 // convertVoice gives a recording the format of a network. After an error, the
@@ -1286,6 +1362,9 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 	if m.Place != nil {
 		return invalid("a place has no text")
 	}
+	if m.Card != nil {
+		return invalid("a poll and an event have no text")
+	}
 	deliveries, err := q.ListQueuedDeliveries(ctx, m.ID)
 	if err != nil {
 		return err
@@ -1329,11 +1408,16 @@ func (h *Hub) envelopeOf(ctx context.Context, q *db.Queries, m db.Message) (enve
 		return e, err
 	}
 	e.question = loaded[0].ReplyTo.GetBody()
-	for _, f := range loaded[0].Attachments {
+	files, err := q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: []string{m.ID}})
+	for _, f := range files {
 		e.files = append(e.files, f.Name)
+		if f.Secret != "" {
+			e.links = append(e.links, h.fileURL+f.Secret)
+		}
 	}
-	e.voice = len(e.files) == 1 && loaded[0].Attachments[0].Voice
-	return e, nil
+	e.voice = len(files) == 1 && files[0].Voice
+	e.asLink = len(e.links) > 0 && m.TeamID == nil // A network of a team can carry the file.
+	return e, err
 }
 
 // CancelScheduled implements the API.

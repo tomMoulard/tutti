@@ -38,6 +38,9 @@ service TuttiService {
   // ForwardMessage sends a copy of a message to other chats.
   rpc ForwardMessage(ForwardMessageRequest) returns (ForwardMessageResponse);
   rpc SetReaction(SetReactionRequest) returns (SetReactionResponse);
+  // AnswerCard gives your answer to a poll or an event. It replaces your last
+  // one, and each network that shows the card gets it.
+  rpc AnswerCard(AnswerCardRequest) returns (AnswerCardResponse);
   // Shows a message again at a later time, in the activity.
   rpc SetReminder(SetReminderRequest) returns (SetReminderResponse);
   // Keeps a message at the top of its chat. Nobody else sees it.
@@ -204,6 +207,9 @@ service TuttiService {
   // service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
   // picture of the map.
   rpc FindPlaces(FindPlacesRequest) returns (FindPlacesResponse);
+  // FindGifs asks a service on the internet, which gets the words of the
+  // search. It works only when has_gifs is true.
+  rpc FindGifs(FindGifsRequest) returns (FindGifsResponse);
   // LookAround returns the address of a point, and the places near it.
   rpc LookAround(LookAroundRequest) returns (LookAroundResponse);
   // MoveLive gives a new position to one of your live locations. The hub keeps
@@ -446,6 +452,21 @@ message Network {
   bool has_places = 520;
   // How the network shows your live location.
   LiveWay live = 521;
+  // The most answers of a poll on this network. 0 means that it has no polls:
+  // a poll then leaves as a numbered list.
+  int32 poll_answers = 2290;
+  EventWay event_way = 2291;
+  // Set when the network cannot carry a file, but a link to it can leave. The
+  // link opens the file for this number of days.
+  int32 file_link_days = 2292;
+}
+// EventWay tells how an event leaves on a network.
+enum EventWay {
+  // As a text.
+  EVENT_WAY_UNSPECIFIED = 0;
+  EVENT_WAY_NETWORK = 1;
+  // As a text with a calendar file.
+  EVENT_WAY_FILE = 2;
 }
 enum LiveWay {
   // Not at all: the hub has no public address for a link.
@@ -630,6 +651,46 @@ message Message {
   // True for your email that some of the people of the discussion did not get.
   // receivers tells who got it.
   bool only_some = 2210;
+  // Set when the message is a poll, an event, or contacts. The body is then empty.
+  Card card = 2290;
+}
+
+// Card is one of a poll, an event, and shared contacts.
+message Card {
+  Poll poll = 1;
+  PlannedEvent event = 2;
+  repeated SharedContact contacts = 3;
+  // Only the choices that a person selected. An event has the choices 0 for
+  // "going", 1 for "maybe", and 2 for "no".
+  repeated CardChoice choices = 4;
+  // How many people answered.
+  int32 people = 5;
+}
+message Poll {
+  string question = 1;
+  repeated string answers = 2;
+  // A person can select more than one answer.
+  bool several = 3;
+}
+message PlannedEvent {
+  string name = 1;
+  google.protobuf.Timestamp start = 2;
+  // The event has no time. start is then midnight in UTC.
+  bool all_day = 3;
+  // An address or a link. It can be empty.
+  string place = 4;
+}
+message SharedContact {
+  string name = 1;
+  repeated string phones = 2;
+  repeated string emails = 3;
+}
+message CardChoice {
+  int32 index = 1;
+  bool mine = 2;
+  repeated Reactor people = 3;
+  // How many more persons selected it. The network does not say who they are.
+  int32 unnamed = 4;
 }
 
 // MessageCopy is one place on a network that has your message.
@@ -731,6 +792,11 @@ message Attachment {
   bool only_there = 922;
   // Set for a picture or a video with a clear background, from its own pixels.
   Clear clear = 2200;
+  // The picture moves, or it is a video that a network shows as a GIF.
+  bool gif = 2290;
+  // The end of the link that left in place of the file. Not set without a link,
+  // and before it left.
+  google.protobuf.Timestamp link_ends_at = 2291;
 }
 // Clear tells what a file with a clear background shows on it.
 enum Clear {
@@ -1029,6 +1095,8 @@ message Chat {
   string space_id = 2020;
   // The time of the last message with a file. Only in a list with files.
   google.protobuf.Timestamp last_file_at = 2241;
+  // The last message is a GIF without a text.
+  bool last_is_gif = 2290;
 }
 
 message ListChatsRequest {
@@ -1981,6 +2049,8 @@ message GetSettingsResponse {
   google.protobuf.Timestamp passphrase_set_at = 290;
   // The emoji of most of your reactions. 👍 before the first one.
   string top_emoji = 2220;
+  // The hub can search for GIFs.
+  bool has_gifs = 2290;
 }
 message UpdateSettingsRequest {
   Settings settings = 1;
@@ -2379,6 +2449,8 @@ message SendMessageRequest {
   // The subject of a new email. Empty means its first words, or
   // the name of its first file.
   string subject = 2212;
+  // Sends a poll or an event in place of a text and files.
+  Card card = 2290;
 }
 message SendMessageResponse {
   string message_id = 1;
@@ -2410,6 +2482,8 @@ message RetryDeliveryResponse {}
 message ResendDeliveryRequest {
   string delivery_id = 1;
   string network = 2;
+  // Sends links to the files, for a network that refused them.
+  bool as_link = 2290;
 }
 message ResendDeliveryResponse {
   string message_id = 1;
@@ -2460,6 +2534,25 @@ message SetReactionRequest {
   bool remove = 3;
 }
 message SetReactionResponse {}
+message AnswerCardRequest {
+  string message_id = 1;
+  // The indexes of the choices. Empty takes your answer back.
+  repeated int32 choices = 2;
+}
+message AnswerCardResponse {}
+message FindGifsRequest {
+  // Empty returns the GIFs that many people like now.
+  string query = 1;
+}
+message FindGifsResponse {
+  repeated Gif gifs = 1;
+}
+// Gif is a result of a search. "GET /gifs/{id}" returns a small copy of it, and
+// "GET /gifs/{id}?full" the one to send.
+message Gif {
+  string id = 1;
+  string title = 2;
+}
 message MarkReadRequest {
   oneof target {
     string person_id = 1;
@@ -3287,6 +3380,8 @@ message SendTeamMessageRequest {
   // 15, 60, or 480 shares your live location for this time. The place is then
   // the first position, and MoveLive gives the next ones.
   int32 live_minutes = 521;
+  // Sends a poll or an event in place of a text and files.
+  Card card = 2290;
 }
 message SendTeamMessageResponse {
   string message_id = 1;

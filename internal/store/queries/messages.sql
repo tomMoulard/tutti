@@ -12,8 +12,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
                      unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place,
-                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, written_at, only_some)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
+                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, written_at, only_some, card)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -268,7 +268,7 @@ SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')
        coalesce(i.address, '')::text AS sender_address, coalesce(i.person_id, '')::text AS sender_person_id, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id, coalesce(peer.display_name, '')::text AS peer_name,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
-       (CASE WHEN q.deleted_at IS NULL AND q.author_deleted_at IS NULL THEN coalesce(q.body, '') ELSE '' END)::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
+       (CASE WHEN q.deleted_at IS NULL AND q.author_deleted_at IS NULL THEN coalesce(nullif(q.body, ''), q.card ->> 'title', '') ELSE '' END)::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
        coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL OR q.author_deleted_at IS NOT NULL)::boolean AS quote_deleted,
        (q.place IS NOT NULL OR EXISTS (SELECT 1 FROM live_location l WHERE l.message_id = q.id))::boolean AS quote_place
 FROM message m
@@ -676,7 +676,7 @@ GROUP BY 1;
 SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me,
-       coalesce(m.notice, false)::boolean AS notice
+       coalesce(m.notice, false)::boolean AS notice, coalesce(m.is_gif, false)::boolean AS is_gif
 FROM person p
 LEFT JOIN LATERAL (
     -- The index gives the last message of one conversation without a sort, so
@@ -684,12 +684,13 @@ LEFT JOIN LATERAL (
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1),
                     (SELECT 'Live location' FROM live_location l WHERE l.message_id = msg.id),
-                    CASE WHEN msg.place IS NOT NULL THEN 'Location' END, '') AS body,
+                    CASE WHEN msg.place IS NOT NULL THEN 'Location' END, msg.card ->> 'title', '') AS body,
+           msg.deleted_at IS NULL AND msg.body = '' AND EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = msg.id AND (a.gif OR a.media_type = 'image/gif')) AS is_gif,
            c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me, msg.notice
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
     JOIN LATERAL (
-        SELECT one.id, one.body, one.place, one.sent_at, one.sender_identity_id, one.deleted_at, one.notice FROM message one
+        SELECT one.id, one.body, one.place, one.card, one.sent_at, one.sender_identity_id, one.deleted_at, one.notice FROM message one
         WHERE one.conversation_id = c.id AND one.team_id IS NULL AND one.scheduled_at IS NULL AND NOT one.removed
         ORDER BY one.sent_at DESC, one.id DESC LIMIT 1
     ) msg ON true
@@ -702,13 +703,14 @@ WHERE p.owner_id = @owner_id AND p.merged_into IS NULL;
 SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, t.created_at)::timestamptz AS last_at,
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.sender, '')::text AS sender,
-       coalesce(m.notice, false)::boolean AS notice
+       coalesce(m.notice, false)::boolean AS notice, coalesce(m.is_gif, false)::boolean AS is_gif
 FROM team t
 LEFT JOIN LATERAL (
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1),
                     (SELECT 'Live location' FROM live_location l WHERE l.message_id = msg.id),
-                    CASE WHEN msg.place IS NOT NULL THEN 'Location' END, '') AS body,
+                    CASE WHEN msg.place IS NOT NULL THEN 'Location' END, msg.card ->> 'title', '') AS body,
+           msg.deleted_at IS NULL AND msg.body = '' AND EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = msg.id AND (a.gif OR a.media_type = 'image/gif')) AS is_gif,
            c.network, msg.sent_at, p.name AS sender, msg.notice
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
     LEFT JOIN identity i ON i.id = msg.sender_identity_id LEFT JOIN person p ON p.id = i.person_id
@@ -779,7 +781,7 @@ ORDER BY d.id;
 
 -- name: GetDelivery :one
 SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.thread_id, m.subject,
-       m.body AS message_body, m.mentions, m.place, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
+       m.body AS message_body, m.mentions, m.place, m.card, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -997,8 +999,9 @@ WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = @id::te
      news AS (DELETE FROM activity a WHERE a.message_id = @id::text),
      quiet AS (DELETE FROM silent_message s WHERE s.message_id = @id::text),
      live AS (DELETE FROM live_location l WHERE l.message_id = @id::text),
+     answers AS (DELETE FROM card_answer c WHERE c.message_id = @id::text),
      translations AS (DELETE FROM message_translation t WHERE t.message_id = @id::text)
-UPDATE message m SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
+UPDATE message m SET body = '', quoted_text = '', mentions = NULL, place = NULL, card = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
        delete_due = NULL, delete_error = '', unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
 WHERE m.owner_id = @owner_id AND m.id = @id::text;
 

@@ -42,14 +42,20 @@ func (s *Server) servesLive(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+livePath+"{secret}/map/{z}/{x}/{y}", s.liveTile)
 }
 
-// findLive returns the live location of a request, or writes the end of the
-// answer. A secret that never existed and one that ended look the same.
-func (s *Server) findLive(w http.ResponseWriter, r *http.Request) (db.FindLiveBySecretRow, core.Place, bool) {
+// hideVisit keeps the secret of a public page out of a cache, a search engine,
+// and the next page.
+func hideVisit(w http.ResponseWriter) {
 	header := w.Header()
 	header.Set("Cache-Control", "no-store")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Robots-Tag", "noindex, nofollow")
 	header.Set("X-Content-Type-Options", "nosniff")
+}
+
+// findLive returns the live location of a request, or writes the end of the
+// answer. A secret that never existed and one that ended look the same.
+func (s *Server) findLive(w http.ResponseWriter, r *http.Request) (db.FindLiveBySecretRow, core.Place, bool) {
+	hideVisit(w)
 	row, err := s.q.FindLiveBySecret(r.Context(), r.PathValue("secret"))
 	if err == nil {
 		return row, *storedPlace(row.Place), true

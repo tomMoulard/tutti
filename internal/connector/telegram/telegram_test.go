@@ -27,6 +27,7 @@ const me, alice, bob = 1, 2, 3
 // server answers the requests of the connector as Telegram does. Each request
 // and each answer goes through the binary format of the protocol.
 type server struct {
+	bobVoted bool // In each poll, for the first answer.
 	mu       sync.Mutex
 	handler  telegram.UpdateHandler
 	pts, id  int
@@ -224,6 +225,9 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		defer s.mu.Unlock()
 		data := s.files[r.Location.(*tg.InputDocumentFileLocation).ID]
 		return &tg.UploadFile{Type: &tg.StorageFileUnknown{}, Bytes: data[min(int(r.Offset), len(data)):]}, nil
+	case *tg.MessagesSendVoteRequest:
+		m := s.find(func(m *tg.Message) bool { return m.ID == r.MsgID }).Messages[0].(*tg.Message)
+		return &tg.Updates{Users: users(), Updates: []tg.UpdateClass{&tg.UpdateMessagePoll{PollID: m.Media.(*tg.MessageMediaPoll).Poll.ID, Results: s.votes(r.Options)}}}, nil
 	case *tg.MessagesSendReactionRequest:
 		list := tg.MessageReactions{}
 		var recent []tg.MessagePeerReaction
@@ -276,6 +280,12 @@ func shown(in tg.InputMediaClass) tg.MessageMediaClass {
 		return &tg.GeoPointEmpty{}
 	}
 	switch in := in.(type) {
+	case *tg.InputMediaPoll:
+		for i, a := range in.Poll.Answers {
+			in.Poll.Answers[i] = &tg.PollAnswer{Text: a.GetText(), Option: []byte{'a' + byte(i)}}
+		}
+		in.Poll.ID = 7
+		return &tg.MessageMediaPoll{Poll: in.Poll}
 	case *tg.InputMediaVenue:
 		return &tg.MessageMediaVenue{Geo: point(in.GeoPoint), Title: in.Title, Address: in.Address}
 	case *tg.InputMediaGeoLive:

@@ -43,6 +43,9 @@ func (h *Hub) transcript(messages []*tuttiv1.Message, loc *time.Location) string
 		if m.Place != nil || m.Live != nil {
 			body = "[Location]" // Never the position.
 		}
+		if m.Card != nil {
+			body = "[" + readCard(m.Card, loc).Brief(loc) + "]"
+		}
 		fmt.Fprintf(&b, "[%s%s] %s: %s\n", m.SentAt.AsTime().In(loc).Format("2006-01-02 15:04"), via, name, body)
 	}
 	return b.String()

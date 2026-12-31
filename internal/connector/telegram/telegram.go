@@ -58,12 +58,15 @@ type Connector struct {
 	places    map[int]string      // The conversation of a message, because a deletion does not tell it.
 	numbers   map[string][]int    // The messages of a conversation, because a receipt can name a different one.
 	reactions map[string][]string // The last known reactions of a message: "person emoji".
+	polls     map[int64]pollPlace
+	sink      connector.Sink // Nil before Run.
 }
 
 var (
 	_ connector.Connector = (*Connector)(nil)
 	_ connector.Historian = (*Connector)(nil)
 	_ connector.Locator   = (*Connector)(nil)
+	_ connector.Answerer  = (*Connector)(nil)
 )
 
 // New creates a connector for a complete login.
@@ -94,7 +97,7 @@ func New(l Login) *Connector {
 func newConnector(d dial) *Connector {
 	return &Connector{
 		dial: d, sleep: sleep, users: map[int64]*tg.User{}, chats: map[int64]*tg.Chat{}, channels: map[int64]*tg.Channel{},
-		members: map[int64][]connector.Contact{}, places: map[int]string{}, numbers: map[string][]int{}, reactions: map[string][]string{},
+		members: map[int64][]connector.Contact{}, places: map[int]string{}, numbers: map[string][]int{}, reactions: map[string][]string{}, polls: map[int64]pollPlace{},
 	}
 }
 
@@ -115,7 +118,7 @@ func (*Connector) Network() string { return "telegram" }
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
 		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, FillsClear: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
-		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true,
+		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true, PollAnswers: 10,
 	}
 }
 
@@ -250,7 +253,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	}
 	mentions := c.writeMentions(m.Mentions)
 	var sent tg.UpdatesClass
-	if len(m.Files) == 0 && m.Place == nil {
+	if len(m.Files) == 0 && m.Place == nil && m.Card == nil {
 		r := &tg.MessagesSendMessageRequest{Peer: peer, Message: m.Body, RandomID: randomID(m.Ref)}
 		if reply != nil {
 			r.SetReplyTo(reply)
@@ -261,10 +264,15 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		sent, err = api.MessagesSendMessage(ctx, r)
 	} else {
 		var media tg.InputMediaClass
-		if m.Place != nil {
+		switch {
+		case m.Place != nil:
 			media = placeMedia(*m.Place, m.LiveFor)
-		} else if media, err = upload(ctx, api, m.Files[0]); err != nil {
-			return "", err
+		case m.Card != nil:
+			media = pollMedia(*m.Card.Poll)
+		default:
+			if media, err = upload(ctx, api, m.Files[0]); err != nil {
+				return "", err
+			}
 		}
 		r := &tg.MessagesSendMediaRequest{Peer: peer, Media: media, Message: m.Body, RandomID: randomID(m.Ref)}
 		if reply != nil {
@@ -297,6 +305,9 @@ func upload(ctx context.Context, api *tg.Client, f connector.File) (tg.InputMedi
 		return &tg.InputMediaUploadedPhoto{File: file}, nil
 	}
 	attributes := []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: f.Name}}
+	if f.MediaType == "image/gif" {
+		attributes = append(attributes, &tg.DocumentAttributeAnimated{})
+	}
 	if f.Voice {
 		attributes = append(attributes, &tg.DocumentAttributeAudio{Voice: true, Duration: int(f.Duration / time.Second)})
 	}
@@ -666,6 +677,8 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 		}
 		f.Remote = string(place)
 		e.Files = []connector.File{f}
+	} else if e.Card = c.cardOfMessage(m); e.Card != nil {
+		e.Body, e.Mentions = "", nil
 	} else if e.Place, e.LiveUntil = placeOfMessage(m); e.Place == nil && e.Body == "" {
 		e.Body = "[This message is only in Telegram]"
 	}
@@ -766,6 +779,8 @@ func fileOf(m *tg.Message) (connector.File, bool) {
 			switch a := a.(type) {
 			case *tg.DocumentAttributeFilename:
 				f.Name = a.FileName
+			case *tg.DocumentAttributeAnimated:
+				f.GIF = true
 			case *tg.DocumentAttributeAudio:
 				if f.Voice, f.Duration = a.Voice, time.Duration(a.Duration)*time.Second; a.Voice {
 					f.Name = fmt.Sprintf("voice-%d.ogg", m.ID)
@@ -804,27 +819,11 @@ func (c *Connector) Download(ctx context.Context, place string) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	var found tg.MessagesMessagesClass
-	ids := []tg.InputMessageClass{&tg.InputMessageID{ID: r.Message}}
-	if strings.HasPrefix(r.Conversation, channelPrefix) {
-		p, err := c.peer(r.Conversation)
-		if err != nil {
-			return nil, err
-		}
-		ch, ok := p.(*tg.InputPeerChannel)
-		if !ok {
-			return nil, fmt.Errorf("unknown conversation %q", r.Conversation)
-		}
-		found, err = api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
-			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, ID: ids,
-		})
-		if err != nil {
-			return nil, err
-		}
-	} else if found, err = api.MessagesGetMessages(ctx, ids); err != nil {
+	found, err := c.again(ctx, api, r.Conversation, r.Message)
+	if err != nil {
 		return nil, err
 	}
-	for _, m := range messagesOf(found) {
+	for _, m := range found {
 		if location := locationOf(m); location != nil {
 			var b bytes.Buffer
 			c.mu.Lock()
@@ -835,6 +834,27 @@ func (c *Connector) Download(ctx context.Context, place string) ([]byte, error) 
 		}
 	}
 	return nil, errors.New("the file is not on Telegram anymore")
+}
+
+// again reads a message one more time.
+func (c *Connector) again(ctx context.Context, api *tg.Client, conversation string, id int) ([]*tg.Message, error) {
+	ids := []tg.InputMessageClass{&tg.InputMessageID{ID: id}}
+	if !strings.HasPrefix(conversation, channelPrefix) {
+		found, err := api.MessagesGetMessages(ctx, ids)
+		return messagesOf(found), err
+	}
+	p, err := c.peer(conversation)
+	if err != nil {
+		return nil, err
+	}
+	ch, ok := p.(*tg.InputPeerChannel)
+	if !ok {
+		return nil, fmt.Errorf("unknown conversation %q", conversation)
+	}
+	found, err := api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
+		Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, ID: ids,
+	})
+	return messagesOf(found), err
 }
 
 // Photo implements connector.Photographer.
@@ -924,6 +944,9 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	dispatcher := tg.NewUpdateDispatcher()
 	manager := updates.New(updates.Config{Handler: dispatcher})
 	c.listen(dispatcher, sink)
+	c.mu.Lock()
+	c.sink = sink
+	c.mu.Unlock()
 	watch(dispatcher, sink)
 	err := c.dial(ctx, manager, func(ctx context.Context, api *tg.Client, files downloader.Client) error {
 		me, err := api.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
@@ -1064,7 +1087,12 @@ func (c *Connector) give(ctx context.Context, sink connector.Sink, conv string, 
 		return err
 	}
 	if r, ok := m.GetReactions(); ok {
-		return c.react(ctx, sink, conv, m.ID, r)
+		if err := c.react(ctx, sink, conv, m.ID, r); err != nil {
+			return err
+		}
+	}
+	if poll, ok := m.Media.(*tg.MessageMediaPoll); ok {
+		return c.count(ctx, sink, poll.Poll.ID, poll.Results)
 	}
 	return nil
 }
@@ -1259,6 +1287,10 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 	d.OnMessageReactions(func(ctx context.Context, e tg.Entities, u *tg.UpdateMessageReactions) error {
 		entities(e)
 		return c.react(ctx, sink, conversationID(u.Peer), u.MsgID, u.Reactions)
+	})
+	d.OnMessagePoll(func(ctx context.Context, e tg.Entities, u *tg.UpdateMessagePoll) error {
+		entities(e)
+		return c.count(ctx, sink, u.PollID, u.Results)
 	})
 }
 

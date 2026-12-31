@@ -171,6 +171,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 		"MarkUnread":          run1(e.MarkUnread, &v1.MarkUnreadRequest{MessageId: id}),
 		"ForwardMessage":      run1(e.ForwardMessage, &v1.ForwardMessageRequest{MessageId: id, Targets: []*v1.ForwardTarget{{PersonId: person, Network: "whatsapp"}}}),
 		"SetReaction":         run1(e.SetReaction, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"}),
+		"AnswerCard":          run1(e.AnswerCard, &v1.AnswerCardRequest{MessageId: id}),
 		"EditMessage":         run1(e.EditMessage, &v1.EditMessageRequest{MessageId: id, Body: "x"}),
 		"DeleteMessage":       run1(e.DeleteMessage, &v1.DeleteMessageRequest{MessageId: id}),
 		"UndoDelete":          run1(e.UndoDelete, &v1.UndoDeleteRequest{MessageId: id}),

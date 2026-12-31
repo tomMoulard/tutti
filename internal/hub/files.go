@@ -40,7 +40,7 @@ var inlineTypes = []string{
 func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File, roll bool) (db.CreateAttachmentParams, error) {
 	p := db.CreateAttachmentParams{
 		ID: newID(), OwnerID: h.ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
-		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, CameraRoll: roll, //nolint:gosec // The limit fits.
+		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, CameraRoll: roll, Gif: f.GIF, //nolint:gosec // The limit fits.
 	}
 	if p.Once = f.Once; f.Once {
 		f.Data, p.Size = nil, 0 // Tutti keeps no copy of it.
@@ -280,7 +280,7 @@ func (h *Hub) copyFiles(ctx context.Context, files []*tuttiv1.Attachment) ([]str
 		id := newID()
 		err = h.q.CreateAttachment(ctx, db.CreateAttachmentParams{
 			ID: id, OwnerID: h.ownerID, Name: a.Name, MediaType: a.MediaType, Size: a.Size, Voice: a.Voice,
-			DurationMs: a.DurationMs, BlobID: a.BlobID, Clear: a.Clear,
+			DurationMs: a.DurationMs, BlobID: a.BlobID, Clear: a.Clear, Gif: a.Gif,
 		})
 		if err != nil {
 			return nil, err

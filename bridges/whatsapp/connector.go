@@ -45,6 +45,11 @@ type phone interface {
 	BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message
 	BuildEdit(chat types.JID, id types.MessageID, message *waE2E.Message) *waE2E.Message
 	BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message
+	BuildPollCreation(name string, answers []string, selectable int) *waE2E.Message
+	BuildPollVote(ctx context.Context, poll *types.MessageInfo, answers []string) (*waE2E.Message, error)
+	DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error)
+	buildEventAnswer(ctx context.Context, event *types.MessageInfo, r waE2E.EventResponseMessage_EventResponseType) (*waE2E.Message, error)
+	readEventAnswer(ctx context.Context, e *events.Message) (waE2E.EventResponseMessage_EventResponseType, error)
 	Upload(ctx context.Context, data []byte, kind whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 	DownloadAny(ctx context.Context, msg *waE2E.Message) ([]byte, error)
 	MarkRead(ctx context.Context, ids []types.MessageID, at time.Time, chat, sender types.JID, extra ...types.ReceiptType) error
@@ -384,6 +389,9 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	if m.Place != nil {
 		msg = &waE2E.Message{LocationMessage: locationMessage(*m.Place, quote)}
 	}
+	if m.Card != nil {
+		msg = w.cardMessage(*m.Card, quote)
+	}
 	if len(m.Files) > 0 {
 		if msg, err = w.media(ctx, m.Files[0], m.Body, quote); err != nil {
 			return "", err
@@ -391,7 +399,7 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	}
 	id := w.phone.GenerateMessageID()
 	// The phone can show the message before the answer of the server.
-	if err := w.history.add(ctx, entry{id: id, chat: chat, text: m.Body, at: time.Now()}, true); err != nil {
+	if err := w.history.add(ctx, entry{id: id, chat: chat, text: cmp.Or(m.Body, m.Card.Title()), at: time.Now()}, true); err != nil {
 		return "", err
 	}
 	return id, w.send(ctx, chat, msg, m.Ref, whatsmeow.SendRequestExtra{ID: id})
@@ -406,8 +414,11 @@ func (w *whatsApp) send(ctx context.Context, chat types.JID, msg *waE2E.Message,
 		return err
 	}
 	me, _ := w.phone.own()
+	if sent.Sender.IsEmpty() {
+		sent.Sender = me
+	}
 	events := w.message(ctx, &events.Message{Message: msg, Info: types.MessageInfo{ID: sent.ID, Timestamp: sent.Timestamp, MessageSource: types.MessageSource{
-		Chat: chat, Sender: me, IsFromMe: true, IsGroup: chat.Server == types.GroupServer,
+		Chat: chat, Sender: sent.Sender.ToNonAD(), IsFromMe: true, IsGroup: chat.Server == types.GroupServer,
 	}}}, true, "")
 	for i, e := range events {
 		if m, ok := e.(connector.MessageReceived); ok {
@@ -415,6 +426,12 @@ func (w *whatsApp) send(ctx context.Context, chat types.JID, msg *waE2E.Message,
 			events[i] = m
 		}
 	}
+	w.echo(events...)
+	return nil
+}
+
+// echo keeps events of this device for the hub.
+func (w *whatsApp) echo(events ...connector.Event) {
 	w.mu.Lock()
 	w.echoes = append(w.echoes, events...)
 	w.mu.Unlock()
@@ -422,7 +439,6 @@ func (w *whatsApp) send(ctx context.Context, chat types.JID, msg *waE2E.Message,
 	case w.wake <- struct{}{}:
 	default: // Run looks already.
 	}
-	return nil
 }
 
 // giveEchoes gives the hub what this device sent, until ctx ends.
@@ -548,7 +564,7 @@ func (w *whatsApp) media(ctx context.Context, f connector.File, caption string, 
 		}}, nil
 	case whatsmeow.MediaVideo:
 		return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
-			Caption: text, Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
+			GifPlayback: &f.GIF, Caption: text, Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
 			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
 		}}, nil
 	case whatsmeow.MediaAudio:
@@ -1007,6 +1023,9 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 	if r := m.GetReactionMessage(); r != nil {
 		return w.reaction(chat, from, r, i.Timestamp)
 	}
+	if m.GetPollUpdateMessage() != nil || m.GetEncEventResponseMessage() != nil {
+		return w.answered(ctx, chat, from, e)
+	}
 	if p := m.GetProtocolMessage(); p != nil {
 		id := p.GetKey().GetID()
 		switch p.GetType() {
@@ -1023,7 +1042,11 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 	}
 	body, info, file := content(m)
 	place := placeOf(m)
-	if body == "" && file == nil && place == nil {
+	card, about := cardOf(m)
+	if card != nil {
+		info = about
+	}
+	if body == "" && file == nil && place == nil && card == nil {
 		return nil
 	}
 	body, mentions := w.readMentions(ctx, body, info)
@@ -1036,9 +1059,12 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 		conv.Peer.Name = cmp.Or(w.phone.nameOf(ctx, chat), conv.Peer.Phone, conv.Peer.Name) // The push name is mine.
 	}
 	// Without this entry, an answer to the message fails. The message itself is more important.
-	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: body, at: i.Timestamp}, seen)
+	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: cmp.Or(body, card.Title()), at: i.Timestamp}, seen)
+	if card != nil && card.Choices() > 0 {
+		_ = w.history.addCard(ctx, chat, i.ID, i.Sender.ToNonAD(), *card) // Without it, nobody can answer.
+	}
 	out := connector.MessageReceived{
-		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Quote: w.quoteOf(ctx, info), Seen: seen, Timer: timerOf(info.GetExpiration()), Place: place,
+		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Quote: w.quoteOf(ctx, info), Seen: seen, Timer: timerOf(info.GetExpiration()), Place: place, Card: card,
 		Mentioned: i.IsGroup && from != nil && info.GetNonJIDMentions() > 0,
 	}
 	if file != nil {
@@ -1061,6 +1087,9 @@ func (w *whatsApp) quoteOf(ctx context.Context, info *waE2E.ContextInfo) *connec
 	body, _, file := content(info.GetQuotedMessage())
 	if body == "" && file != nil {
 		body = file.Name
+	}
+	if card, _ := cardOf(info.GetQuotedMessage()); card != nil {
+		body = card.Title()
 	}
 	author, _ := types.ParseJID(info.GetParticipant()) // Without an author, the quote has no name.
 	author = author.ToNonAD()
@@ -1103,7 +1132,7 @@ func content(m *waE2E.Message) (body string, info *waE2E.ContextInfo, file *conn
 	case m.GetVideoMessage() != nil:
 		x := m.GetVideoMessage()
 		return x.GetCaption(), x.GetContextInfo(), keep(&waE2E.Message{VideoMessage: x}, connector.File{
-			Name: name("video", x.GetMimetype()), MediaType: x.GetMimetype(), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
+			GIF: x.GetGifPlayback(), Name: name("video", x.GetMimetype()), MediaType: x.GetMimetype(), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
 		})
 	case m.GetAudioMessage() != nil:
 		x := m.GetAudioMessage()
@@ -1125,11 +1154,6 @@ func content(m *waE2E.Message) (body string, info *waE2E.ContextInfo, file *conn
 		return lostPlace(m), m.GetLocationMessage().GetContextInfo(), nil
 	case m.GetLiveLocationMessage() != nil:
 		return cmp.Or(m.GetLiveLocationMessage().GetCaption(), lostPlace(m)), m.GetLiveLocationMessage().GetContextInfo(), nil
-	case m.GetContactMessage() != nil:
-		return "[Contact: " + m.GetContactMessage().GetDisplayName() + "]", m.GetContactMessage().GetContextInfo(), nil
-	case m.GetPollCreationMessage() != nil || m.GetPollCreationMessageV2() != nil || m.GetPollCreationMessageV3() != nil:
-		p := cmp.Or(m.GetPollCreationMessage(), m.GetPollCreationMessageV2(), m.GetPollCreationMessageV3())
-		return "[Poll in WhatsApp: " + p.GetName() + "]", p.GetContextInfo(), nil
 	}
 	return "", nil, nil
 }

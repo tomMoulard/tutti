@@ -334,7 +334,7 @@ func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*
 	top, err := h.topEmoji(ctx)
 	res := &tuttiv1.GetSettingsResponse{
 		Settings: options, HasPassphrase: s.PassphraseHash != nil, Unlocked: unlocked, LocalTranslation: h.translator != "",
-		CanTranscribe: h.transcriber != nil, TopEmoji: top,
+		CanTranscribe: h.transcriber != nil, HasGifs: h.gifs != nil, TopEmoji: top,
 	}
 	if s.PassphraseSetAt != nil {
 		res.PassphraseSetAt = timestamppb.New(*s.PassphraseSetAt)

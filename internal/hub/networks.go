@@ -64,7 +64,7 @@ func (h *Hub) ListNetworks(ctx context.Context, r *tuttiv1.ListNetworksRequest) 
 			TellsReceived: caps.TellsReceived, TellsRead: caps.TellsRead,
 			HasReceipts: caps.Receipts, OwnReceipts: caps.OwnReceipts, HasTyping: caps.Typing, Accounts: accounts, CanFindNumbers: caps.Numbers,
 			CanMentionEveryone: caps.Groups && caps.Everyone,
-			HasPlaces:          caps.Places, Live: h.liveWay(caps),
+			HasPlaces:          caps.Places, Live: h.liveWay(caps), PollAnswers: int32(caps.PollAnswers), EventWay: eventWay(caps), FileLinkDays: h.linkDays(caps), //nolint:gosec // 12 answers at most.
 			HideInComposer: rule.GetHideInComposer(), Signature: strings.TrimSpace(rule.GetSignature()),
 			HasTimers: caps.Timed, CanBlock: caps.Block, CanUnblock: caps.Unblock, HasPresence: caps.Presence, HasProfile: caps.Profile,
 		})

@@ -212,8 +212,8 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 }
 
 const createAttachment = `-- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll, clear)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll, clear, gif)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type CreateAttachmentParams struct {
@@ -230,6 +230,7 @@ type CreateAttachmentParams struct {
 	Once       bool
 	CameraRoll bool
 	Clear      *string
+	Gif        bool
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) error {
@@ -247,6 +248,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.Once,
 		arg.CameraRoll,
 		arg.Clear,
+		arg.Gif,
 	)
 	return err
 }
@@ -372,7 +374,8 @@ func (q *Queries) DeleteUnusedBlobs(ctx context.Context) error {
 }
 
 const detachFiles = `-- name: DetachFiles :many
-UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 AND message_id = $2::text RETURNING id
+WITH links AS (DELETE FROM file_link l USING attachment a WHERE a.id = l.attachment_id AND a.owner_id = $1 AND a.message_id = $2::text)
+UPDATE attachment f SET message_id = NULL, created_at = now() WHERE f.owner_id = $1 AND f.message_id = $2::text RETURNING f.id
 `
 
 type DetachFilesParams struct {
@@ -381,7 +384,7 @@ type DetachFilesParams struct {
 }
 
 // The files are uploads again. Their time starts again, because the clean-up
-// removes an upload that waits too long for a message.
+// removes an upload that waits too long for a message. An old link ends.
 func (q *Queries) DetachFiles(ctx context.Context, arg DetachFilesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, detachFiles, arg.OwnerID, arg.MessageID)
 	if err != nil {
@@ -437,7 +440,7 @@ func (q *Queries) FinishOnce(ctx context.Context, arg FinishOnceParams) error {
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, a.gif, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
        coalesce(c.account_id, '')::text AS account_id
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
@@ -468,6 +471,7 @@ type GetAttachmentRow struct {
 	OpenedAt   *time.Time
 	CameraRoll bool
 	Clear      *string
+	Gif        bool
 	ChatID     string
 	Network    string
 	AccountID  string
@@ -493,6 +497,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.OpenedAt,
 		&i.CameraRoll,
 		&i.Clear,
+		&i.Gif,
 		&i.ChatID,
 		&i.Network,
 		&i.AccountID,
@@ -657,7 +662,9 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, a.gif, coalesce(l.secret, '')::text AS secret, l.ends_at AS link_ends_at
+FROM attachment a LEFT JOIN file_link l ON l.attachment_id = a.id
+WHERE a.owner_id = $1 AND a.message_id = ANY ($2::text[]) ORDER BY a.id
 `
 
 type ListAttachmentsParams struct {
@@ -665,15 +672,37 @@ type ListAttachmentsParams struct {
 	MessageIds []string
 }
 
-func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]Attachment, error) {
+type ListAttachmentsRow struct {
+	ID         string
+	OwnerID    string
+	MessageID  *string
+	Name       string
+	MediaType  string
+	Size       int64
+	Voice      bool
+	DurationMs int32
+	BlobID     *string
+	Remote     string
+	CreatedAt  time.Time
+	Transcript *string
+	Once       bool
+	OpenedAt   *time.Time
+	CameraRoll bool
+	Clear      *string
+	Gif        bool
+	Secret     string
+	LinkEndsAt *time.Time
+}
+
+func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]ListAttachmentsRow, error) {
 	rows, err := q.db.Query(ctx, listAttachments, arg.OwnerID, arg.MessageIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Attachment{}
+	items := []ListAttachmentsRow{}
 	for rows.Next() {
-		var i Attachment
+		var i ListAttachmentsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.OwnerID,
@@ -691,6 +720,9 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.OpenedAt,
 			&i.CameraRoll,
 			&i.Clear,
+			&i.Gif,
+			&i.Secret,
+			&i.LinkEndsAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1029,7 +1061,7 @@ func (q *Queries) ListUnnamedReactions(ctx context.Context, arg ListUnnamedReact
 }
 
 const listUploads = `-- name: ListUploads :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear, gif FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
 
 type ListUploadsParams struct {
@@ -1064,6 +1096,7 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 			&i.OpenedAt,
 			&i.CameraRoll,
 			&i.Clear,
+			&i.Gif,
 		); err != nil {
 			return nil, err
 		}

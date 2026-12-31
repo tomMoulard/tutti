@@ -70,6 +70,7 @@ type Attachment struct {
 	OpenedAt   *time.Time
 	CameraRoll bool
 	Clear      *string
+	Gif        bool
 }
 
 type Blob struct {
@@ -101,6 +102,14 @@ type Call struct {
 	Video       bool
 	HadVideo    bool
 	EndedByMe   bool
+}
+
+type CardAnswer struct {
+	MessageID  string
+	OwnerID    string
+	IdentityID *string
+	Choices    []int32
+	AnsweredAt time.Time
 }
 
 type ChatFlag struct {
@@ -166,6 +175,13 @@ type Delivery struct {
 	DeletedAt      *time.Time
 	DeleteAsked    bool
 	DeleteError    string
+}
+
+type FileLink struct {
+	AttachmentID string
+	OwnerID      string
+	Secret       string
+	EndsAt       *time.Time
 }
 
 type Font struct {
@@ -279,6 +295,7 @@ type Message struct {
 	WrittenAt        *time.Time
 	OnlySome         bool
 	Followed         *bool
+	Card             []byte
 }
 
 type MessageReceipt struct {

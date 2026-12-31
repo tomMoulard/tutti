@@ -7,8 +7,8 @@ INSERT INTO blob (id, data) VALUES ($1, $2);
 SELECT data FROM blob WHERE id = $1;
 
 -- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll, clear)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll, clear, gif)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 
 -- name: GetAttachment :one
 SELECT a.*, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
@@ -20,7 +20,9 @@ LEFT JOIN identity i ON i.id = c.identity_id
 WHERE a.owner_id = $1 AND a.id = $2 AND m.deleted_at IS NULL;
 
 -- name: ListAttachments :many
-SELECT * FROM attachment WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[]) ORDER BY id;
+SELECT a.*, coalesce(l.secret, '')::text AS secret, l.ends_at AS link_ends_at
+FROM attachment a LEFT JOIN file_link l ON l.attachment_id = a.id
+WHERE a.owner_id = $1 AND a.message_id = ANY (@message_ids::text[]) ORDER BY a.id;
 
 -- name: ListNewPhotos :many
 -- The photos that people sent. A photo that arrived long after its message is a
@@ -46,8 +48,9 @@ WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND message_id IS NULL;
 
 -- name: DetachFiles :many
 -- The files are uploads again. Their time starts again, because the clean-up
--- removes an upload that waits too long for a message.
-UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 AND message_id = @message_id::text RETURNING id;
+-- removes an upload that waits too long for a message. An old link ends.
+WITH links AS (DELETE FROM file_link l USING attachment a WHERE a.id = l.attachment_id AND a.owner_id = $1 AND a.message_id = @message_id::text)
+UPDATE attachment f SET message_id = NULL, created_at = now() WHERE f.owner_id = $1 AND f.message_id = @message_id::text RETURNING f.id;
 
 -- name: SetAttachmentBlob :execrows
 -- Changes no row when a different request kept the file first.

@@ -25,6 +25,8 @@ service FakeService {
   rpc DeleteReceived(DeleteReceivedRequest) returns (DeleteReceivedResponse);
   // ReactReceived simulates a reaction of another person.
   rpc ReactReceived(ReactReceivedRequest) returns (ReactReceivedResponse);
+  // AnswerReceived simulates the answer of another person to a poll or an event.
+  rpc AnswerReceived(AnswerReceivedRequest) returns (AnswerReceivedResponse);
   rpc SetBehavior(SetBehaviorRequest) returns (SetBehaviorResponse);
   // ListSent returns what really left on a network, oldest first.
   rpc ListSent(ListSentRequest) returns (ListSentResponse);
@@ -84,6 +86,8 @@ message ReceiveRequest {
   // The question as the network shows it above the answer.
   string quote_body = 2170;
   string quote_author = 2171;
+  // A poll, an event, or contacts in place of a text.
+  Card card = 2290;
 }
 // FakeMention is a person that a text names. The text can have a number there.
 message FakeMention {
@@ -101,6 +105,7 @@ message FakeFile {
   // The person sent it to open one time. Without data, the network does not
   // give its content.
   bool once = 920;
+  bool gif = 2290;
 }
 message ReactReceivedRequest {
   string network = 1;
@@ -115,6 +120,18 @@ message ReactReceivedRequest {
   int32 count = 1810;
 }
 message ReactReceivedResponse {}
+message AnswerReceivedRequest {
+  string network = 1;
+  string conversation_id = 2;
+  string external_id = 3;
+  // Empty when the network gives only the number of the people.
+  string from_address = 4;
+  string from_name = 5;
+  repeated int32 choices = 6;
+  // Without from_address: the people for each choice.
+  repeated int32 counts = 7;
+}
+message AnswerReceivedResponse {}
 message ReceiveResponse {
   string conversation_id = 1;
   string external_id = 2;
@@ -190,6 +207,8 @@ message SentMessage {
   Place place = 520;
   // More than zero for a live location.
   int32 live_minutes = 521;
+  // A poll or an event that the network shows itself.
+  Card card = 2290;
 }
 message ListSentRequest {}
 message ListSentResponse {

@@ -321,6 +321,14 @@ func (r *remote) React(ctx context.Context, x connector.Reaction) error {
 	return r.call(ctx, "react", x, nil)
 }
 
+// AnswerCard implements connector.Answerer.
+func (r *remote) AnswerCard(ctx context.Context, a connector.Answer) error {
+	if !r.driver.Capabilities.Shows(&a.Card) {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "answerCard", a, nil)
+}
+
 // Edit implements connector.Editor.
 func (r *remote) Edit(ctx context.Context, e connector.Edit) error {
 	if r.driver.Capabilities.EditFor == 0 {

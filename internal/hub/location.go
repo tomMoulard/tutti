@@ -98,12 +98,17 @@ func (h *Hub) addPlace(o *outgoing, place *tuttiv1.Place, liveMinutes int32, lat
 func (h *Hub) newLive(end time.Time) *live {
 	l := &live{end: end}
 	if h.liveURL != "" {
-		secret := make([]byte, 32)
-		_, _ = rand.Read(secret) // It never fails.
-		l.secret = base64.RawURLEncoding.EncodeToString(secret)
+		l.secret = newSecret()
 		l.link = h.liveURL + l.secret
 	}
 	return l
+}
+
+// newSecret returns the last part of a public address, which nobody can guess.
+func newSecret() string {
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret) // It never fails.
+	return base64.RawURLEncoding.EncodeToString(secret)
 }
 
 // liveWay tells how a network shows a live location of the user.
@@ -117,11 +122,16 @@ func (h *Hub) liveWay(caps connector.Capabilities) tuttiv1.LiveWay {
 	return tuttiv1.LiveWay_LIVE_WAY_UNSPECIFIED
 }
 
+// alone tells if a place or a card has no text around it.
+func (e envelope) alone(caps connector.Capabilities, isGroup bool, body string) bool {
+	return body == "" && (e.tag == "" || isGroup && e.sender == "") && e.forwardedFrom == "" && (e.question == "" || caps.Replies)
+}
+
 // withPlace adds a place to a text. The text stays empty when the network shows
 // the place itself. A place with a text around it, such as the tag of a team,
 // leaves as text.
 func (e envelope) withPlace(caps connector.Capabilities, isGroup bool, body string) string {
-	alone := body == "" && (e.tag == "" || isGroup && e.sender == "") && e.forwardedFrom == "" && (e.question == "" || caps.Replies)
+	alone := e.alone(caps, isGroup, body)
 	switch {
 	case e.live != nil && (!caps.Live || !alone):
 		body += "\n" + core.LiveNote(time.Until(e.live.end), e.live.link)
@@ -268,6 +278,8 @@ func newsText(m db.CreateMessageParams, isLive bool, files []string) string {
 	switch {
 	case strings.TrimSpace(m.Body) != "":
 		return m.Body
+	case m.Card != nil:
+		return storedCard(m.Card).Title()
 	case isLive:
 		return "Live location"
 	case m.Place != nil:

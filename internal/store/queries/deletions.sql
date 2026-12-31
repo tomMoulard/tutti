@@ -40,7 +40,7 @@ SELECT m.id, m.team_id, x.delivery_id, coalesce(m.team_id, i.person_id, '')::tex
        (m.timer_seconds > 0)::boolean AS is_timed, (m.kept OR coalesce(m.expires_at <= now(), false))::boolean AS is_over,
        (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.once)
         OR EXISTS (SELECT 1 FROM live_location l WHERE l.message_id = m.id))::boolean AS is_short,
-       (m.body <> '' OR m.place IS NOT NULL OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.blob_id IS NOT NULL))::boolean AS has_copy,
+       (m.body <> '' OR m.place IS NOT NULL OR m.card IS NOT NULL OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.blob_id IS NOT NULL))::boolean AS has_copy,
        EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> x.delivery_id AND x.delivery_id <> '' AND o.deleted_at IS NULL) AS is_elsewhere
 FROM (
     SELECT n.id, ''::text AS delivery_id FROM message n

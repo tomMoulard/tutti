@@ -4,6 +4,7 @@ package contracttest
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func Run(t *testing.T, c connector.Connector, address string) {
 			switch e.(type) {
 			case connector.TimerChanged, connector.BlocksChanged, connector.PresenceChanged:
 				return nil // checkSafety asks for them.
-			case connector.ReactionsCounted:
+			case connector.ReactionsCounted, connector.CardCounted:
 				return nil // Only some networks have it.
 			}
 			if !failed { // Refuse the first event one time.
@@ -154,6 +155,7 @@ func Run(t *testing.T, c connector.Connector, address string) {
 	checkEditor(ctx, t, c, conv, echo.ExternalID, next)
 	checkSafety(ctx, t, c, conv, address)
 	checkPlaces(ctx, t, c, conv, next)
+	checkCards(ctx, t, c, conv, next)
 
 	if err := c.MarkRead(ctx, conv, echo.ExternalID); errors.Is(err, connector.ErrUnsupported) == c.Capabilities().Receipts {
 		t.Errorf("MarkRead = %v, but Receipts is %v", err, c.Capabilities().Receipts)
@@ -280,6 +282,43 @@ func checkPlaces(ctx context.Context, t *testing.T, c connector.Connector, conv 
 		e, ok := next(t).(connector.PositionChanged)
 		if !ok || e.ConversationID != conv || e.ExternalID != id || e.Ended != move.Ended || !move.Ended && e.Place.Latitude != 49.5 {
 			t.Errorf("position = %+v", e)
+		}
+	}
+}
+
+// checkCards sends a poll and an event, and answers them.
+func checkCards(ctx context.Context, t *testing.T, c connector.Connector, conv string, next func(*testing.T) connector.Event) {
+	t.Helper()
+	start := time.Date(2030, 1, 9, 20, 0, 0, 0, time.UTC)
+	for _, card := range []core.MessageCard{
+		{Poll: &core.Poll{Question: "Which train?", Answers: []string{"08:46", "10:12"}}},
+		{Event: &core.PlannedEvent{Name: "Dinner", Start: start, Place: "Lille"}},
+	} {
+		if !c.Capabilities().Shows(&card) {
+			continue
+		}
+		answerer, ok := c.(connector.Answerer)
+		if !ok {
+			t.Fatal("the connector has no AnswerCard")
+		}
+		id, err := c.Send(ctx, connector.Outgoing{Ref: "ref-" + card.Title(), ConversationID: conv, Card: &card})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := next(t).(connector.MessageReceived)
+		if !ok || got.Card == nil || got.Body != "" || got.Card.Note() != card.Note() {
+			t.Fatalf("the echo of %q = %+v", card.Title(), got)
+		}
+		for _, choices := range [][]int{{1}, {}} {
+			if err := answerer.AnswerCard(ctx, connector.Answer{ConversationID: conv, ExternalID: id, Card: card, Choices: choices}); err != nil {
+				if card.Event != nil && len(choices) == 0 && errors.Is(err, connector.ErrUnsupported) {
+					continue // Some networks do not take back the answer to an event.
+				}
+				t.Fatal(err)
+			}
+			if e, ok := next(t).(connector.CardAnswered); !ok || e.From != nil || e.ConversationID != conv || e.ExternalID != id || !slices.Equal(e.Choices, choices) {
+				t.Errorf("answer = %+v", e)
+			}
 		}
 	}
 }

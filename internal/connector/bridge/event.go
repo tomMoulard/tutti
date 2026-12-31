@@ -33,6 +33,8 @@ var eventTypes = func() map[string]reflect.Type {
 		connector.BlocksChanged{},
 		connector.PresenceChanged{},
 		connector.PositionChanged{},
+		connector.CardAnswered{},
+		connector.CardCounted{},
 	} {
 		types[reflect.TypeOf(e).Name()] = reflect.TypeOf(e)
 	}

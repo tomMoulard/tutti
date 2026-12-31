@@ -37,6 +37,7 @@ func openStore(ctx context.Context, folder string) (*store, error) {
 		);
 		CREATE INDEX IF NOT EXISTS message_unseen ON message (chat, at) WHERE seen = 0;
 		CREATE TABLE IF NOT EXISTS edit (id TEXT PRIMARY KEY, original TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS vote (poll TEXT PRIMARY KEY, count INTEGER NOT NULL);
 		CREATE TABLE IF NOT EXISTS inbox (n INTEGER PRIMARY KEY AUTOINCREMENT, line BLOB NOT NULL);`)
 	if err != nil {
 		_ = db.Close()
@@ -78,6 +79,19 @@ func (s *store) get(ctx context.Context, id string) (entry, bool) {
 func (s *store) edited(ctx context.Context, id, original string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO edit (id, original) VALUES (?, ?) ON CONFLICT DO NOTHING`, id, original)
 	return err
+}
+
+// voted keeps the number of the last vote of the owner in a poll.
+func (s *store) voted(ctx context.Context, poll string, count int) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO vote (poll, count) VALUES (?, ?) ON CONFLICT (poll) DO UPDATE SET count = max(count, excluded.count)`, poll, count)
+	return err
+}
+
+// nextVote returns the number of the next vote, because Signal ignores a vote
+// with a number that it knows.
+func (s *store) nextVote(ctx context.Context, poll string) (count int, err error) {
+	err = s.db.QueryRowContext(ctx, `INSERT INTO vote (poll, count) VALUES (?, 1) ON CONFLICT (poll) DO UPDATE SET count = count + 1 RETURNING count`, poll).Scan(&count)
+	return count, err
 }
 
 // original returns the first ID of a message.

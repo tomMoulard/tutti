@@ -50,11 +50,19 @@ type dataMessage struct {
 		TargetTimestamp                      int64
 		TargetAuthorUUID, TargetAuthorNumber string
 	}
-	Contacts []struct {
-		Name struct{ Nickname, Given, Family string }
+	Contacts   []sharedContact
+	PollCreate *struct {
+		Question      string
+		AllowMultiple bool
+		Options       []string
 	}
-	PollCreate *struct{ Question string }
-	GroupInfo  *struct{ GroupID, GroupName, Type string }
+	PollVote *struct {
+		AuthorUUID, AuthorNumber string
+		TargetSentTimestamp      int64
+		OptionIndexes            []int
+		VoteCount                int
+	}
+	GroupInfo *struct{ GroupID, GroupName, Type string }
 }
 
 type reaction struct {
@@ -251,6 +259,13 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 			ConversationID: chat, ExternalID: s.store.original(ctx, idOf(cmp.Or(r.TargetAuthorUUID, r.TargetAuthorNumber), r.TargetSentTimestamp)),
 			From: from, Emoji: r.Emoji, Removed: r.IsRemove, At: at,
 		}}
+	case m.PollVote != nil:
+		v := m.PollVote
+		poll := s.store.original(ctx, idOf(cmp.Or(v.AuthorUUID, v.AuthorNumber), v.TargetSentTimestamp))
+		if from == nil {
+			_ = s.store.voted(ctx, poll, v.VoteCount) // Without it, the next vote of Tutti has no effect.
+		}
+		return []connector.Event{connector.CardAnswered{ConversationID: chat, ExternalID: poll, From: from, Choices: append([]int{}, v.OptionIndexes...), At: at}}
 	case m.RemoteDelete != nil:
 		return deleted(author, m.RemoteDelete.TargetTimestamp)
 	case m.AdminDelete != nil:
@@ -258,8 +273,8 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 	}
 	timer := time.Duration(m.ExpiresInSeconds) * time.Second
 	body, mentions := s.text(ctx, m)
-	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: body, Mentions: mentions, Files: filesOf(m), At: at, Timer: timer}
-	if out.Body == "" && out.Files == nil {
+	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: body, Mentions: mentions, Files: filesOf(m), Card: cardOf(m), At: at, Timer: timer}
+	if out.Body == "" && out.Files == nil && out.Card == nil {
 		if m.IsExpirationUpdate {
 			return []connector.Event{connector.TimerChanged{ConversationID: chat, Timer: timer, At: at}}
 		}
@@ -280,7 +295,7 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 	out.Mentioned = out.Mentioned || inGroup && connector.ForOwner(mentions)
 	// Without this entry, the receipts of the message fail. The message itself is
 	// more important.
-	_ = s.store.add(ctx, entry{id: out.ExternalID, chat: chat, sender: sender, text: out.Body, at: at}, false)
+	_ = s.store.add(ctx, entry{id: out.ExternalID, chat: chat, sender: sender, text: cmp.Or(out.Body, out.Card.Title()), at: at}, false)
 	return []connector.Event{out}
 }
 
@@ -305,11 +320,6 @@ func special(m *dataMessage) string {
 	switch {
 	case m.ViewOnce:
 		return "[Open Signal on the phone to see this one time]"
-	case len(m.Contacts) > 0:
-		n := m.Contacts[0].Name
-		return "[Contact: " + cmp.Or(strings.TrimSpace(n.Given+" "+n.Family), n.Nickname) + "]"
-	case m.PollCreate != nil:
-		return "[Poll in Signal: " + m.PollCreate.Question + "]"
 	case m.Payment != nil:
 		return "[Payment in Signal]"
 	}

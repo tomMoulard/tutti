@@ -223,6 +223,33 @@ func (p *fakePhone) BuildReaction(chat, sender types.JID, id, text string) *waE2
 	}}
 }
 
+func (*fakePhone) BuildPollCreation(name string, answers []string, selectable int) *waE2E.Message {
+	return (*whatsmeow.Client)(nil).BuildPollCreation(name, answers, selectable)
+}
+
+// BuildPollVote makes a vote that everybody can read.
+func (*fakePhone) BuildPollVote(_ context.Context, poll *types.MessageInfo, answers []string) (*waE2E.Message, error) {
+	vote, err := proto.Marshal(&waE2E.PollVoteMessage{SelectedOptions: whatsmeow.HashPollOptions(answers)})
+	return &waE2E.Message{PollUpdateMessage: &waE2E.PollUpdateMessage{
+		PollCreationMessageKey: &waCommon.MessageKey{ID: &poll.ID}, Vote: &waE2E.PollEncValue{EncPayload: vote},
+	}}, err
+}
+
+func (p *fakePhone) DecryptPollVote(_ context.Context, e *events.Message) (*waE2E.PollVoteMessage, error) {
+	var vote waE2E.PollVoteMessage
+	return &vote, errors.Join(p.fail, proto.Unmarshal(e.Message.GetPollUpdateMessage().GetVote().GetEncPayload(), &vote))
+}
+
+func (*fakePhone) buildEventAnswer(_ context.Context, event *types.MessageInfo, r waE2E.EventResponseMessage_EventResponseType) (*waE2E.Message, error) {
+	return &waE2E.Message{EncEventResponseMessage: &waE2E.EncEventResponseMessage{
+		EventCreationMessageKey: &waCommon.MessageKey{ID: &event.ID}, EncPayload: []byte{byte(r)},
+	}}, nil
+}
+
+func (*fakePhone) readEventAnswer(_ context.Context, e *events.Message) (waE2E.EventResponseMessage_EventResponseType, error) {
+	return waE2E.EventResponseMessage_EventResponseType(e.Message.GetEncEventResponseMessage().GetEncPayload()[0]), nil
+}
+
 func change(id string, p *waE2E.ProtocolMessage) *waE2E.Message {
 	p.Key = &waCommon.MessageKey{ID: &id}
 	return &waE2E.Message{ProtocolMessage: p}
@@ -981,9 +1008,7 @@ func TestFiles(t *testing.T) {
 		}
 	}
 	for want, m := range map[string]*waE2E.Message{
-		"on my way":                 {LiveLocationMessage: &waE2E.LiveLocationMessage{Caption: proto.String("on my way")}},
-		"[Contact: Bob]":            {ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Bob")}},
-		"[Poll in WhatsApp: When?]": {PollCreationMessageV3: &waE2E.PollCreationMessage{Name: proto.String("When?")}},
+		"on my way": {LiveLocationMessage: &waE2E.LiveLocationMessage{Caption: proto.String("on my way")}},
 	} {
 		if body, _, _ := content(m); body != want {
 			t.Errorf("content = %q, want %q", body, want)

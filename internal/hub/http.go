@@ -70,11 +70,12 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	if site.public() {
 		client = http.NewServeMux()
 		s.servesLive(client)
+		client.HandleFunc("GET "+filePath+"{secret}", s.showShared)
 	}
 	path, users := tuttiv1connect.NewUserServiceHandler(accounts{s}, connect.WithReadMaxBytes(maxVisitor))
 	mux.Handle(path, within(visitorTime, users))
 	for _, path := range []string{
-		"/" + tuttiv1connect.TuttiServiceName + "/", "/" + tuttiv1connect.FakeServiceName + "/", "GET /files/{id}", "POST /files/{id}/open", "POST /files", "GET /device/{name}", "GET /fonts/{cut}/{name}", "GET /export", "GET " + tilePath,
+		"/" + tuttiv1connect.TuttiServiceName + "/", "/" + tuttiv1connect.FakeServiceName + "/", "GET /files/{id}", "POST /files/{id}/open", "POST /files", "GET /device/{name}", "GET /fonts/{cut}/{name}", "GET /export", "GET " + tilePath, "GET " + gifPath,
 	} {
 		mux.Handle(path, within(requestTime, http.HandlerFunc(s.forUser)))
 	}

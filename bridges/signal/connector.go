@@ -326,6 +326,9 @@ func (s *signal) Delete(ctx context.Context, conversationID, externalID string) 
 }
 
 func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	if m.Card != nil {
+		return s.sendPoll(ctx, m)
+	}
 	params := written(m.ConversationID, m.Body, m.Mentions)
 	if m.ReplyTo != "" {
 		author, timestamp, err := parseID(m.ReplyTo)
