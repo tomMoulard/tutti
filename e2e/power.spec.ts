@@ -31,17 +31,17 @@ const chat = (page: Page, name: string) =>
 /** A key outside a text goes to the shortcuts. */
 const outside = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-/** A model, and a workflow for Bob. The default one asks before it sends. */
-async function addWorkflow(hub: Hub, trigger: string) {
+/** A model, and a workflow for a person. The default one asks before it sends. */
+async function addWorkflow(hub: Hub, trigger: string, person = "Bob Chen", network = "sms") {
   await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
   await change(hub, { assistant: { level: "ASSISTANT_LEVEL_DRAFT" } });
   const { chats } = await hub.call("ListChats");
-  const { personId } = chats.find((c: Json) => c.title === "Bob Chen");
+  const { personId } = chats.find((c: Json) => c.title === person);
   await hub.call("SaveWorkflow", {
     workflow: {
       name: "Meetings",
       personId,
-      network: "sms",
+      network,
       instructions: "Say yes",
       minInterval: "3600s",
       maxInterval: "3600s",
@@ -155,8 +155,7 @@ test("a shortcut stops the assistant, with a way back", async ({ page, hub }) =>
 
 test("a message that waits leaves with the keyboard, only when it is alone", async ({ page, hub }) => {
   await addWorkflow(hub, "TRIGGER_KIND_MESSAGE");
-  const ask = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
-  await ask("Can we meet?");
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Can we meet?" });
   await button(page, "Workflows").click();
   const card = page.getByRole("region", { name: "Meetings waits" });
   await expect(card).toHaveCount(1);
@@ -165,6 +164,21 @@ test("a message that waits leaves with the keyboard, only when it is alone", asy
   await card.getByLabel("Proposed message").press("ControlOrMeta+Enter");
   await page.waitForTimeout(200);
   expect(await hub.sent()).toEqual([]);
+  // A second message waits, and the first one is empty: the keys send neither.
+  await addWorkflow(hub, "TRIGGER_KIND_MESSAGE", "Alice Martin", "whatsapp");
+  await hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000002", body: "Or tomorrow?" });
+  await expect(card).toHaveCount(2);
+  await card.getByLabel("Proposed message").fill("");
+  await outside(page);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.waitForTimeout(200);
+  await expect(card).toHaveCount(2);
+  expect(await hub.sent()).toEqual([]);
+  await card
+    .filter({ has: page.getByLabel("Proposed message") })
+    .getByRole("button", { name: "Do not send" })
+    .click();
+  await expect(card).toHaveCount(1);
   await outside(page);
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(card).toHaveCount(0);
@@ -196,6 +210,44 @@ test("the palette has the networks of a person, and what the user can do", async
   await sam.getByRole("button", { name: "Call" }).click();
   await expect(page.getByRole("dialog", { name: "Call Sam Rivera" })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
+});
+
+test("the palette never sends the text of the composer", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await expectTarget(page, "WhatsApp");
+  await page.getByLabel("Message", { exact: true }).fill("not ready");
+  await find(page, "send");
+  await expect(palette(page).getByRole("button", { name: "Send with SMS" })).toBeVisible();
+  await expect(palette(page).getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("not ready");
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("the selected row of the palette stays when the actions of the person arrive", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "sms",
+    fromAddress: "+33600000077",
+    fromName: "Samira Haddad",
+    body: "Hello",
+  });
+  await expect(chat(page, "Samira Haddad")).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route("**/GetPersonChat", async (r) => {
+    await held;
+    await r.continue();
+  });
+  await find(page, "sam");
+  await page.keyboard.press("ArrowDown");
+  const sam = palette(page).getByRole("button", { name: "Sam Rivera" }).first();
+  await expect(sam).toHaveAttribute("aria-current", "true");
+  answer();
+  await expect(palette(page).getByRole("group", { name: "Samira Haddad" })).toBeVisible();
+  await expect(sam).toHaveAttribute("aria-current", "true");
 });
 
 test("the palette drafts a reply, and starts a workflow of the person", async ({ page, hub }) => {
@@ -258,6 +310,21 @@ test("the filters show while the search is open, and a digit selects one", async
   await expect(filters).toHaveCount(0);
 });
 
+test("the first filter for files does not close the open chat", async ({ page, hub }) => {
+  await chat(page, "Bob Chen").click();
+  await button(page, "Settings").click();
+  // A slow answer of the hub shows what the page does until then.
+  await page.route("**/ListChats", async (r) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await r.continue();
+  });
+  const files = page.waitForResponse((r) => r.url().endsWith("/ListChats"));
+  await change(hub, { views });
+  await files;
+  await button(page, "Chats").click();
+  await expect(page.getByRole("heading", { name: "Bob Chen", exact: true })).toBeVisible();
+});
+
 test("each changed option has its way back", async ({ page, hub }, info) => {
   await change(hub, {
     density: "DENSITY_COMPACT",
@@ -285,6 +352,28 @@ test("each changed option has its way back", async ({ page, hub }, info) => {
   await expect(page.getByRole("button", { name: /^Changed by you/ })).toHaveCount(0);
 });
 
+test("each changed option has a name", async ({ page, hub }) => {
+  await hub.call("SaveSection", { section: { name: "Family" } });
+  const { sections } = await hub.call("ListSections");
+  const family = sections.find((x: Json) => x.name === "Family");
+  await change(hub, {
+    sectionOrders: { [family.id]: "CHAT_ORDER_NAME", pinned: "CHAT_ORDER_NAME" },
+    shortcuts: { "open-tutti": "alt+o" },
+    keepTimed: true,
+    noHoverActions: true,
+  });
+  await openSettings(page, "Appearance");
+  await button(page, /^Changed by you/).click();
+  for (const name of [
+    "Order of Family",
+    "Order of Pinned",
+    "Keys of Open Tutti",
+    "Keep messages that delete themselves",
+    "Point at a chat",
+  ])
+    await expect(button(page, `Reset ${name}`)).toBeVisible();
+});
+
 test("the Mac app takes the keys that work everywhere", async ({ page, hub }, info) => {
   const script = readFileSync(new URL("../apps/apple/page.js", import.meta.url), "utf8");
   await page.addInitScript(`
@@ -303,6 +392,18 @@ test("the Mac app takes the keys that work everywhere", async ({ page, hub }, in
   await page.keyboard.press("o"); // Each app needs its letters.
   await page.keyboard.press("Alt+Shift+o");
   await expect.poll(async () => (await keys())["open-tutti"]).toBe("alt+shift+o");
+
+  await page.evaluate(() => (window as Json).tuttiKeysRefused("open-tutti"));
+  await expect(keysOf(page, "Open Tutti")).toContainText("This Mac does not give these keys to Tutti.");
+  // While the page waits, the app holds no keys back. It cannot take each of them.
+  await keysOf(page, "Open Tutti").click();
+  await expect.poll(keys).toEqual({});
+  for (const wrong of ["Control+Space", "Alt+F5", "Alt+Enter", "Alt+Shift+Slash"])
+    await page.keyboard.press(wrong);
+  await expect(keysOf(page, "Open Tutti")).toContainText("Press the new keys");
+  await page.keyboard.press("Alt+Shift+Space");
+  await expect.poll(keys).toEqual({ "open-tutti": "alt+shift+space", "quick-message": "alt+shift+space" });
+
   await page.evaluate(() => (window as Json).tuttiGlobalKey("open-tutti"));
   await page.evaluate(() => (window as Json).tuttiGlobalKey("quick-message"));
   await expect(palette(page)).toBeVisible();
@@ -333,7 +434,11 @@ test.describe("on a phone", () => {
     await button(page, /^Shortcuts/).click();
     await expect(page.getByText("For a keyboard connected to this phone.")).toBeVisible();
     await expect(keysOf(page, "Fold the chat list")).toHaveCount(0);
+    await keysOf(page, "Next network").tap();
+    await expect(keysOf(page, "Next network")).toContainText("Cancel");
     await page.screenshot({ path: info.outputPath("shortcuts.png") });
+    await keysOf(page, "Next network").tap();
+    await expect(keysOf(page, "Next network")).not.toContainText("Press the new keys");
     await button(page, /^All \d+$/).click();
     await expect(keysOf(page, "Calls")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

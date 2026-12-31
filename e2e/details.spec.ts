@@ -652,7 +652,8 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   // The menu of the list has the same way.
   await keys("ControlOrMeta+k");
   await page.getByLabel("Find a person or an action").fill("sam rivera");
-  await button(page, "Sam Rivera").last().click();
+  // The networks of the person take the place of the chat.
+  await dialog(page).getByRole("button", { name: "Send by WhatsApp" }).click();
   await expect(page.getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
 });
@@ -1351,7 +1352,7 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await count("has:file since:1st emma", /^It shows 1 chat now/);
   await count("has:file bob", /^It shows 0 chats now/);
   await count("not:", /^Tutti does not know "not:"/);
-  await button(page, "Start with Files this month").click();
+  await button(page, "Start with Files from this month").click();
   await button(page, "Add the filter").click();
   await expect(button(page, "Add the filter")).toHaveCount(0);
   await button(page, "New filter").click();
@@ -1366,7 +1367,7 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await expect(button(page, "Move Job up")).toHaveCount(0);
   await button(page, "Remove Job").click();
   await expect(button(page, "Edit Job")).toHaveCount(0);
-  await expect(button(page, "Edit Files this month")).toBeVisible();
+  await expect(button(page, "Edit Files from this month")).toBeVisible();
 });
 
 test("the assistant answers an example, and forgets", async ({ page, hub }) => {

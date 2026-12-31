@@ -4,7 +4,7 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Account } from "./Account";
 import { AdvancedPage } from "./Advanced";
 import { AssistantOptions } from "./AssistantOptions";
-import type { ActionInfo } from "./actions";
+import { type ActionInfo, actionList } from "./actions";
 import { api, useAction } from "./api";
 import { ChangesSheet, type OneChange } from "./Changes";
 import { ChatOptionsSheet } from "./ChatOptions";
@@ -85,6 +85,7 @@ import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { changeSettings, chatKey } from "./prefs";
 import { clearAssistant, clearRules, hasAssistant, hasRules, NetworkTable, rulesWidth } from "./Rules";
+import { allGroups, useSections } from "./Sections";
 import { KeyControls, ShortcutsPage } from "./ShortcutsPage";
 import { useSpaces } from "./Spaces";
 import { SpacesPage } from "./SpacesPage";
@@ -283,6 +284,13 @@ export function SettingsMenu(props: {
   const { networks } = useAccounts();
   const { found: newest } = useLastLook();
   const { spaces } = useSpaces();
+  const sections = useSections();
+  // The user can change an entry on a different device, so these are also the commands of the other ones.
+  const entryNames = new Map([
+    ...networks.map((n) => [n.id, n.label] as const),
+    ...allGroups([], sections).map((g) => [g.id, g.title] as const),
+    ...actionList(networks, { wide: true, computer: true }).map((a) => [a.id, a.label] as const),
+  ]);
   // On a large screen, only these have a second line, so the complete list is visible.
   const states: Partial<Record<Tab, string>> = {
     networks: networksText(networks.filter((n) => n.accounts.length > 0)),
@@ -344,9 +352,7 @@ export function SettingsMenu(props: {
             set={setWith(run)}
             error={error}
             pageName={titleOf}
-            entryName={(id) =>
-              props.actions.find((a) => a.id === id)?.label ?? networks.find((n) => n.id === id)?.label ?? ""
-            }
+            entryName={(id) => entryNames.get(id) ?? id}
             onTab={props.onTab}
             onClose={() => setListed(false)}
           />

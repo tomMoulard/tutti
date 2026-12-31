@@ -57,7 +57,8 @@ export function Approval(props: {
   const body = edited ?? r.body;
   const canSend = !busy && body.trim() !== "";
   const send = () => void run(() => api.approveRun({ runId: r.id, body }));
-  useActions(canSend ? [{ id: "approve", alone: true, run: send }] : []);
+  // A card that cannot send still counts, or the keys send the message of a different card.
+  useActions([{ id: "approve", alone: true, run: () => canSend && send() }]);
   return (
     <View
       role="region"

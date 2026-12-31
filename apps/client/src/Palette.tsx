@@ -55,6 +55,7 @@ export function match(text: string, query: string): number | undefined {
 }
 
 type Item = {
+  /** No other item has it, because the palette keeps the selected one. */
   id: string;
   label: string;
   detail?: string;
@@ -106,7 +107,7 @@ function usePersonItems(chat: Chat | undefined, networks: Network[], does: Does)
     detail: placeName(addresses.find((i) => i.network === n.id)),
   })).sort((a, b) => Number(b.id === usual) - Number(a.id === usual));
   const act = (action: ChatAction, id: string, label: string, icon: Icon): Item => ({
-    id,
+    id: `person/${id}`,
     label,
     icon,
     action: id,
@@ -114,7 +115,7 @@ function usePersonItems(chat: Chat | undefined, networks: Network[], does: Does)
   });
   return [
     ...targets.map((x) => ({
-      id: `send:${x.id}`,
+      id: `person/${x.id}`,
       label: `Send by ${x.label}`,
       detail: [x.detail, x.from && `from ${x.from}`].filter(Boolean).join(", "),
       action: `send:${x.network}`,
@@ -133,6 +134,12 @@ function usePersonItems(chat: Chat | undefined, networks: Network[], does: Does)
   ];
 }
 
+/**
+ * The commands that only their keys start. The filters have a number, and "send"
+ * takes the text of the open chat, which a person who looks for a network does not expect.
+ */
+const onlyKeys = ["palette", "filter", "send"];
+
 /** Opens a chat, or does something with its person, from the keyboard. */
 export function Palette(
   props: Does & {
@@ -148,13 +155,13 @@ export function Palette(
   const t = useTheme();
   const { shortcuts } = usePrefs();
   const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);
+  /** The ID of the item that the user moved to. Without one, the first item is selected. */
+  const [at, setAt] = useState<string>();
   const { networks, actions } = props;
   // The dialog must not take its own actions into the list, so read them once.
   const [ready] = useState(() =>
     actions.flatMap(({ id, label, network }): Item[] => {
-      // The filters are above the chat list, and only their keys have a number.
-      const run = id === "palette" || id === "filter" ? undefined : findAction(id)?.run;
+      const run = onlyKeys.includes(id) ? undefined : findAction(id)?.run;
       return run ? [{ id, label, network, action: id, run: () => run() }] : [];
     }),
   );
@@ -197,7 +204,11 @@ export function Palette(
         { title: "Workflows", items: workflows },
       ];
   const items = groups.flatMap((g) => g.items);
-  const selected = Math.min(at, items.length - 1);
+  // The actions of the person arrive late and go first, so a number is not enough.
+  const selected = Math.max(
+    items.findIndex((item) => item.id === at),
+    0,
+  );
   const keysFor = (id?: string) => {
     const info = actions.find((a) => a.id === id);
     return info ? keysOf(info, shortcuts) : "";
@@ -219,7 +230,7 @@ export function Palette(
     const move = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
     if (move) {
       e.preventDefault();
-      setAt((selected + move + items.length) % Math.max(items.length, 1));
+      setAt(items[(selected + move + items.length) % Math.max(items.length, 1)]?.id);
     }
     if (key === "Enter") {
       e.preventDefault();
@@ -247,7 +258,7 @@ export function Palette(
           value={query}
           onChangeText={(v) => {
             setQuery(v);
-            setAt(0);
+            setAt(undefined);
           }}
           onKeyPress={onKeyPress}
           style={{

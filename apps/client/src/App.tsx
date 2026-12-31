@@ -198,11 +198,17 @@ function Main(props: {
   const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
   const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], (hub) => hub.listTopics({}));
   const files = settings.settings?.views.some((v) => needsFiles(v.query));
-  const { data: loaded, error } = useLive(
-    files ? "chats with files" : "chats",
-    [ChangeKind.CHAT, ChangeKind.DIRECTORY],
-    (hub) => hub.listChats({ files }),
-  );
+  const {
+    data: loaded,
+    error,
+    reload: loadChats,
+  } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({ files }));
+  const loadedFiles = useRef(files);
+  useEffect(() => {
+    if (loadedFiles.current === files) return;
+    loadedFiles.current = files;
+    void loadChats();
+  }, [files, loadChats]);
   const imports = useImports();
   const { data: workflows } = useWorkflows();
   const { data: activity } = useLive(

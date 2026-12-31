@@ -12,7 +12,7 @@ import { readView, viewHelp } from "./viewRule";
 const examples = [
   { name: "Needs an answer", query: "unread or asks:me" },
   { name: "Work", query: "network:slack,teams not:muted" },
-  { name: "Files this month", query: "has:file since:1st" },
+  { name: "Files from this month", query: "has:file since:1st" },
 ];
 
 /** Counts the chats of a filter. */
