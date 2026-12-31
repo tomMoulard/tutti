@@ -32,6 +32,7 @@ import {
   OptionRow,
   Page,
   Picker,
+  PickList,
   Popover,
   QuoteBox,
   Row,
@@ -123,6 +124,25 @@ const sizeOptions = [
 function SelectExample(props: { look?: "same" | "changed" | "add" | "quiet" }) {
   const [value, setValue] = useState("medium");
   return <Select label="Size" look={props.look} options={sizeOptions} value={value} onChange={setValue} />;
+}
+
+const modelRows = [
+  { id: "llama", label: "Llama 3.2 3B", detail: "Meta, 2.0 GB" },
+  { id: "phi", label: "Phi-4 mini", detail: "Microsoft, 2.5 GB" },
+];
+
+function PickListExample() {
+  const [picked, setPicked] = useState("llama");
+  return (
+    <PickList
+      label="Models"
+      search="Search models"
+      none="No model has this name."
+      rows={modelRows}
+      selected={[picked]}
+      onPick={setPicked}
+    />
+  );
 }
 
 function SliderExample() {
@@ -518,6 +538,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <MenuRow left={<CheckExample />} label="Newest first" checked onPress={nothing} />
           </Shown>
         </>
+      ),
+      PickList: () => (
+        <Shown name="With a search" wide>
+          <PickListExample />
+        </Shown>
       ),
       Popover: () => (
         <Shown name="Beside its button">

@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { Linking, ScrollView, View } from "react-native";
+import { Linking } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { sizeText } from "./files";
 import { ChangeKind, type ListLocalModelsResponse } from "./gen/tutti/v1/tutti_pb";
-import { Search } from "./icons";
-import { useTheme } from "./theme";
-import { Button, ErrorText, Field, ListRow, MenuRow, Row, Sheet, T } from "./ui";
+import { Button, ErrorText, ListRow, PickList, Row, Sheet, T } from "./ui";
 
 /** The models that the computer of the hub can download, and the download that runs. */
 export const useLocalModels = () =>
@@ -58,54 +56,27 @@ function LocalModelSheet(props: {
   reload: () => Promise<void>;
   onClose: () => void;
 }) {
-  const t = useTheme();
   const { models, ready, freeBytes, download } = props.list;
-  const [search, setSearch] = useState("");
   const [picked, setPicked] = useState(download?.localModelId ?? models[0]?.id);
   const { run, error, busy } = useAction();
-  const text = search.trim().toLowerCase();
-  const found = models.filter((m) => `${m.name} ${m.maker}`.toLowerCase().includes(text));
   const model = models.find((m) => m.id === picked);
   const possible = ready && (model?.installed || model?.fits);
   const start = () => api.downloadLocalModel({ localModelId: model?.id });
   return (
     <Sheet title="Choose a local model" onClose={props.onClose}>
-      <Field
-        label="Search models"
-        hideLabel
-        icon={Search}
-        placeholder="Search models"
-        value={search}
-        onChangeText={setSearch}
+      <PickList
+        label="Models"
+        search="Search models"
+        none="No model has this name."
+        rows={models.map((m) => ({
+          id: m.id,
+          label: m.name,
+          also: m.maker,
+          detail: `${m.maker}, ${sizeText(m.bytes)}${m.installed ? ", on your computer" : ""}`,
+        }))}
+        selected={picked ? [picked] : []}
+        onPick={setPicked}
       />
-      <ScrollView
-        role="group"
-        aria-label="Models"
-        style={{
-          maxHeight: 312,
-          marginHorizontal: -12,
-          borderTopWidth: 1,
-          borderBottomWidth: 1,
-          borderColor: t.line,
-        }}
-      >
-        {found.map((m) => (
-          <View key={m.id} style={{ marginVertical: 2 }}>
-            <MenuRow
-              tall
-              label={m.name}
-              detail={`${m.maker}, ${sizeText(m.bytes)}${m.installed ? ", on your computer" : ""}`}
-              selected={m.id === picked}
-              onPress={() => setPicked(m.id)}
-            />
-          </View>
-        ))}
-        {found.length === 0 && (
-          <View role="status" style={{ paddingVertical: 24, alignItems: "center" }}>
-            <T muted>No model has this name.</T>
-          </View>
-        )}
-      </ScrollView>
       {!ready ? (
         <>
           <T size={14}>

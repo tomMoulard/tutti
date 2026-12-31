@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useAction, useLive } from "./api";
 import { sizeText } from "./files";
 import type { SpeechFile } from "./gen/tutti/v1/tutti_pb";
-import { Search } from "./icons";
 import { usePrefs } from "./prefs";
 import { getSpeech, languageName, languageNames, useKeptSpeech } from "./speech";
-import { useTheme } from "./theme";
-import { Button, ErrorText, Field, MenuRow, Row, Sheet, T } from "./ui";
+import { Button, ErrorText, PickList, Row, Sheet, T } from "./ui";
 
 /** The first pack for each language. */
 const packsFor = (files: SpeechFile[], names: string[]) =>
@@ -22,11 +20,9 @@ export function SpeechSheet(props: {
   onClose: () => void;
   onDone?: () => void;
 }) {
-  const t = useTheme();
   const read = usePrefs().languages;
   const mine = useKeptSpeech() ?? [];
   const { data, error: noList } = useLive("speech files", [], (hub) => hub.listSpeechFiles({}));
-  const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string[]>();
   const [part, setPart] = useState<number>();
   const { run, error, busy } = useAction();
@@ -35,12 +31,11 @@ export function SpeechSheet(props: {
 
   const others = (data?.files ?? []).filter((f) => !mine.some((k) => k.id === f.name));
   const packs = others.filter((f) => f.languages.length > 0);
-  const start = props.language ? [props.language] : read;
+  const here = mine.flatMap((k) => k.languages).map(languageName);
+  const start = props.language ? [props.language] : read.filter((name) => !here.includes(name));
   const chosen = picked ?? packsFor(packs, start);
   const wanted = others.filter((f) => f.languages.length === 0 || chosen.includes(f.name));
   const size = sizeText(wanted.reduce((sum, f) => sum + f.bytes, 0n));
-  const text = search.trim().toLowerCase();
-  const found = packs.filter((f) => languageNames(f.languages).toLowerCase().includes(text));
   const toggle = (name: string) =>
     setPicked(chosen.includes(name) ? chosen.filter((n) => n !== name) : [...chosen, name]);
   const get = async () => {
@@ -55,42 +50,18 @@ export function SpeechSheet(props: {
         This device writes the text, and the text stays on it. It needs one download, and then it also works
         without a connection. Select the languages of your voice messages.
       </T>
-      <Field
-        label="Search a language"
-        hideLabel
-        icon={Search}
-        placeholder="Search a language"
-        value={search}
-        onChangeText={setSearch}
+      <PickList
+        label="Languages"
+        search="Search a language"
+        none={data ? "No language has this name." : "Loading"}
+        rows={packs.map((f) => ({
+          id: f.name,
+          label: languageNames(f.languages),
+          detail: sizeText(f.bytes),
+        }))}
+        selected={chosen}
+        onPick={toggle}
       />
-      <ScrollView
-        role="group"
-        aria-label="Languages"
-        style={{
-          height: 260,
-          marginHorizontal: -12,
-          borderTopWidth: 1,
-          borderBottomWidth: 1,
-          borderColor: t.line,
-        }}
-      >
-        {found.map((f) => (
-          <View key={f.name} style={{ marginVertical: 2 }}>
-            <MenuRow
-              tall
-              label={languageNames(f.languages)}
-              detail={sizeText(f.bytes)}
-              selected={chosen.includes(f.name)}
-              onPress={() => toggle(f.name)}
-            />
-          </View>
-        ))}
-        {found.length === 0 && (
-          <View role="status" style={{ paddingVertical: 24, alignItems: "center" }}>
-            <T muted>{data ? "No language has this name." : "Loading"}</T>
-          </View>
-        )}
-      </ScrollView>
       {busy && (
         <View role="status">
           <T size={14} muted>
@@ -103,7 +74,7 @@ export function SpeechSheet(props: {
         <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="solid"
-          label={`Download ${size}`}
+          label={chosen.length > 0 ? `Download ${size}` : "Download"}
           disabled={busy || chosen.length === 0}
           onPress={() => void run(get)}
         />

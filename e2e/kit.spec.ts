@@ -134,6 +134,11 @@ test.describe("the gallery of the parts", () => {
     await state(page, "Select", "changed").getByRole("button", { name: "Size: Medium" }).click();
     await page.getByRole("menu", { name: "Size" }).getByRole("button", { name: "Large" }).click();
     await expect(state(page, "Select", "changed")).toContainText("Large");
+    const models = part(page, "PickList");
+    await models.getByRole("button", { name: "Phi-4 mini" }).click();
+    await expect(models.getByRole("button", { name: "Phi-4 mini" })).toHaveAttribute("aria-pressed", "true");
+    await models.getByLabel("Search models").fill("nothing");
+    await expect(models.getByRole("status")).toHaveText("No model has this name.");
     await button(page, "Open the menu").click();
     await page.getByRole("menu", { name: "Example menu" }).getByRole("button").click();
     await button(page, "Open the sheet").click();
