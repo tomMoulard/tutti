@@ -71,7 +71,13 @@ func listen(t *testing.T, c *Connector) (next func() connector.MessageReceived, 
 		case e := <-events:
 			return e
 		case err := <-ended:
-			t.Fatalf("Run ended: %v", err)
+			ended <- err
+			select {
+			case e := <-events: // The last events and the end are ready together.
+				return e
+			default:
+				t.Fatalf("Run ended: %v", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("no event")
 		}
