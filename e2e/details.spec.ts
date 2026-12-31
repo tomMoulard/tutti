@@ -1542,10 +1542,8 @@ test("the app says that the hub is not there, and comes back", async ({ page, hu
   await page.route("**/tutti.v1.*/**", (r) => r.abort());
   await page.getByLabel(field, { exact: true }).fill("Hello");
   await button(page, "Send by SMS").click();
-  await expect(page.getByRole("alert").first()).toBeVisible();
-  await expect(page.getByLabel(field, { exact: true })).toHaveValue("Hello");
+  await expect(page.getByRole("article", { name: "You, waiting, by SMS" })).toContainText("Hello");
   await page.unroute("**/tutti.v1.*/**");
-  await button(page, "Send by SMS").click();
   await expect.poll(hub.sent).toEqual(["sms:Hello"]);
 });
 

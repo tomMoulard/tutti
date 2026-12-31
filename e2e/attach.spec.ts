@@ -238,23 +238,25 @@ test("a message leaves after its upload while the user is in a different chat", 
 
   // A problem keeps the message, and the chat tells it.
   answer = Promise.withResolvers();
-  await page.route("**/SendMessage", (r) => r.abort());
+  await page.route("**/SendMessage", (r) =>
+    r.fulfill({ status: 400, json: { code: "failed_precondition", message: "Telegram said no" } }),
+  );
   await start("three.txt");
   await open(page, "Bob Chen");
-  const tried = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/SendMessage"));
+  const tried = page.waitForEvent("response", (r) => r.url().endsWith("/SendMessage"));
   answer.resolve();
   await tried;
   await open(page, "Dan Okafor");
-  await expect(page.getByText("Tutti cannot reach the hub.")).toBeVisible();
+  await expect(page.getByText("Telegram said no")).toBeVisible();
   await expect(text(page)).toHaveValue("Here is three.txt");
   // The same is true while the chat is open.
   answer = Promise.withResolvers();
   await button(page, "Remove three.txt").click();
   await start("four.txt");
-  await expect(page.getByText("Tutti cannot reach the hub.")).toHaveCount(0);
+  await expect(page.getByText("Telegram said no")).toHaveCount(0);
   answer.resolve();
   await expect(way(page)).toHaveCount(0);
-  await expect(page.getByText("Tutti cannot reach the hub.")).toBeVisible();
+  await expect(page.getByText("Telegram said no")).toBeVisible();
   await page.unroute("**/SendMessage");
   await button(page, "Send by Telegram").click();
   await expect.poll(async () => (await sent(hub)).length).toBe(3);
