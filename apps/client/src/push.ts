@@ -67,18 +67,28 @@ const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: numb
 
 const fields = { Firebase: "firebaseId", Apple: "appleToken", connection: "directAddress" };
 const names = (phones: PhonePush[]) => phones.map((p) => p.by).join();
-/** What the server and the app had at the last start. */
+/** What the server and the app had when the hub took the address. */
 let tried = "";
+
+/** Firebase can stay silent for ever on a phone without the services of Google. */
+const inTime = <T>(work: Promise<T>) =>
+  Promise.race([
+    work,
+    new Promise<never>((_, fail) =>
+      setTimeout(() => fail(new Error("The phone does not answer.")), limit.timeoutMs),
+    ),
+  ]);
 
 /** Takes the first way that works: a phone can have no services of Google. */
 async function subscribePhone(phones: PhonePush[]): Promise<boolean> {
   const mine = turn;
-  tried = names(phones);
   let problem: unknown = new Error("This server cannot send to this app.");
   for (const phone of phones) {
     try {
-      const { id, ...keys } = await phone.start();
-      return await save({ ...keys, phone: true, [fields[phone.by]]: id }, mine, phone);
+      const { id, ...keys } = await inTime(phone.start());
+      const saved = await save({ ...keys, phone: true, [fields[phone.by]]: id }, mine, phone);
+      if (saved) tried = names(phones);
+      return saved;
     } catch (e) {
       problem = e;
     }

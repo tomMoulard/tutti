@@ -11,12 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
@@ -238,21 +240,57 @@ func TestOwnConnectionIsNotAnOpenPage(t *testing.T) {
 	}
 }
 
-func TestUnknownPhonesMustWait(t *testing.T) {
+// A phone that was away for a night shows only what the user did not read
+// elsewhere: with Tutti, or with the native app.
+func TestReadMessagesDoNotArriveLater(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	phone := newOwnPhone(t, "a")
+	phone.save(e)
+	first := phone.connect(e, "")
+	write := func(address, body string) (id string, at *v1.ReceiveResponse) {
+		t.Helper()
+		id, at = receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: address, FromName: body, Body: body})
+		first.next() // Now the letter waits too.
+		return id, at
+	}
+	ingest := func(event connector.Event) {
+		t.Helper()
+		if err := e.Hub.Ingest(ctx, "whatsapp", event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read, _ := write("+33600000001", "read here")
+	_, seen := write("+33600000002", "read there")
+	write("+33600000003", "answered there")
+	write("+33600000004", "not read")
+	Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: personOf(t, e, "read here")}, LastMessageId: read}))(t)
+	ingest(connector.MessagesRead{ConversationID: seen.ConversationId, ExternalID: seen.ExternalId, ByOwner: true})
+	ingest(connector.MessageReceived{
+		Conversation: connector.Conversation{ID: "direct:+33600000003", Peer: &connector.Contact{Address: "+33600000003"}}, ExternalID: "answer", Body: "yes", At: time.Now(),
+	})
+	write("+33600000001", "a later one")
+	second := phone.connect(e, "")
+	for _, want := range []string{"not read", "a later one"} {
+		if p := second.next(); p.Body != want {
+			t.Errorf("the phone shows %q, not %q", p.Body, want)
+		}
+	}
+}
+
+func TestQuickMessagesKeepTheirOrder(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
-	phone, stranger := newOwnPhone(t, "a"), newOwnPhone(t, "b")
+	phone := newOwnPhone(t, "a")
 	phone.save(e)
-	stranger.wantGone(e, "an unknown address")
-	stranger.address = e.Token // A session is not an address.
-	stranger.wantGone(e, "a session")
-	phone.connect(e, "")
-	for range 5 {
-		stranger.wantGone(e, "an unknown address")
+	line := phone.connect(e, "")
+	for i := range 30 {
+		e.Receive("sms", "+33600000001", "Sam", strconv.Itoa(i))
 	}
-	// The answer is not "gone", so a good phone behind the same router comes back.
-	if got := phone.connect(e, "").status; got != http.StatusTooManyRequests {
-		t.Errorf("after many unknown phones = %d", got)
+	for i := range 30 {
+		if p := line.next(); p.Body != strconv.Itoa(i) {
+			t.Errorf("message %d is %q", i, p.Body)
+		}
 	}
 }
 
@@ -273,17 +311,36 @@ func TestOwnConnectionWithADatabaseProblem(t *testing.T) {
 	}
 }
 
-// The code of the Android app connects to this hub. Line.java and Secret.java use
-// nothing of Android, so the Java of this computer runs them.
-func TestTheAndroidAppConnects(t *testing.T) {
-	t.Parallel()
+// compileAndroid returns the directory of the classes of the Android app that use
+// nothing of Android. The Java of this computer runs them.
+func compileAndroid(t *testing.T) string {
+	t.Helper()
 	const app = "../../apps/android"
 	classes := t.TempDir()
-	compile := exec.CommandContext(t.Context(), "javac", "-d", classes,
-		filepath.Join(app, "src/app/tutti/Secret.java"), filepath.Join(app, "src/app/tutti/Line.java"), filepath.Join(app, "test/LineTest.java"))
-	if out, err := compile.CombinedOutput(); err != nil {
+	args := []string{"-d", classes}
+	for _, file := range []string{"src/app/tutti/Secret.java", "src/app/tutti/Keeper.java", "src/app/tutti/Line.java", "test/LineTest.java", "test/KeeperTest.java"} {
+		args = append(args, filepath.Join(app, file))
+	}
+	if out, err := exec.CommandContext(t.Context(), "javac", args...).CombinedOutput(); err != nil {
 		t.Fatalf("the Android app needs a JDK: %v\n%s", err, out)
 	}
+	return classes
+}
+
+func TestTheAndroidAppConnectsAgain(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+	defer stop()
+	out, err := exec.CommandContext(ctx, "java", "-cp", compileAndroid(t), "app.tutti.KeeperTest").CombinedOutput()
+	if err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// The code of the Android app connects to this hub.
+func TestTheAndroidAppConnects(t *testing.T) {
+	t.Parallel()
+	classes := compileAndroid(t)
 	e := Start(t)
 	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
 	defer stop()
@@ -307,7 +364,6 @@ func TestTheAndroidAppConnects(t *testing.T) {
 		}
 	}
 	tell := func(text string) { _ = Must(io.WriteString(in, text+"\n"))(t) }
-	want("pauses 1000 2000 256000 300000 300000")
 	address := strings.Repeat("0a", 32)
 	key, auth := next(), next()
 	Must(e.SavePush(ctx, &v1.SavePushRequest{

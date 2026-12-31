@@ -62,6 +62,7 @@ func (h *Hub) sendReceipts(ctx context.Context, ids []string) {
 // the owner read them in the native app.
 func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead) error {
 	var personID, teamID string
+	var read []string
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ConversationID})
 		if err != nil {
@@ -91,7 +92,7 @@ func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead)
 		}
 		at := orNow(e.At)
 		if e.ByOwner {
-			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: m.SentAt})
+			read, err = q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: m.SentAt})
 			if err != nil {
 				return err
 			}
@@ -111,6 +112,7 @@ func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead)
 	h.bus.chat(personID, teamID)
 	if e.ByOwner {
 		h.bus.activity()
+		h.lines.read(read)
 	}
 	return nil
 }

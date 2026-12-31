@@ -12,7 +12,7 @@ import java.util.Base64;
  * One connection to the server, for the notifications of a phone without Firebase. internal/hub/direct.go
  * is the other end. This class uses nothing of Android, so internal/hub tests it.
  */
-final class Line {
+final class Line implements Keeper.Connection {
   /** What arrives. The thread of listen calls it. */
   interface Phone {
     /** The server is there: at the start, and then every 4 minutes. */
@@ -25,16 +25,27 @@ final class Line {
   private static final int SILENCE = 5 * 60_000;
 
   private static final int CONNECT = 30_000;
-  private static final long LONGEST_PAUSE = 5 * 60_000;
 
+  private final String server;
+  private final String address;
+  private final String last;
+  private final Phone phone;
+
+  // The lock of this object protects these two.
   private HttpURLConnection open;
   private boolean closed;
 
-  /**
-   * Gives the notifications after the last one to the phone, until the connection ends. Returns false when the
-   * server does not know this address, so a new try is of no use.
-   */
-  boolean listen(String server, String address, String last, Phone phone) throws IOException {
+  /** It gives the notifications after the last one to the phone. */
+  Line(String server, String address, String last, Phone phone) {
+    this.server = server;
+    this.address = address;
+    this.last = last;
+    this.phone = phone;
+  }
+
+  /** Returns false when the server does not know this address. */
+  @Override
+  public boolean listen() throws IOException {
     HttpURLConnection c = (HttpURLConnection) URI.create(server + "/phone").toURL().openConnection();
     synchronized (this) {
       if (closed) return true;
@@ -52,14 +63,14 @@ final class Line {
       int status = c.getResponseCode();
       if (status == HttpURLConnection.HTTP_GONE) return false;
       if (status != HttpURLConnection.HTTP_OK) throw new IOException("the server answered " + status);
-      read(new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.US_ASCII)), phone);
+      read(new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.US_ASCII)));
       return true;
     } finally {
       c.disconnect();
     }
   }
 
-  private static void read(BufferedReader in, Phone phone) throws IOException {
+  private void read(BufferedReader in) throws IOException {
     String id = "";
     for (String s = in.readLine(); s != null; s = in.readLine()) {
       if (s.startsWith(":")) phone.lives();
@@ -68,18 +79,13 @@ final class Line {
     }
   }
 
-  /** Ends listen, from a different thread. It can wait for the network. */
-  void close() {
+  @Override
+  public void close() {
     HttpURLConnection c;
     synchronized (this) {
       closed = true;
       c = open;
     }
     if (c != null) c.disconnect();
-  }
-
-  /** The time before the next try, in milliseconds: 1 second after the first problem, and 5 minutes at most. */
-  static long pause(int problems) {
-    return Math.min(1000L << Math.min(problems - 1, 20), LONGEST_PAUSE);
   }
 }

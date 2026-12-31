@@ -38,6 +38,8 @@ const (
 	// Firebase, but in memory only. The newest ones stay.
 	letterTime = 24 * time.Hour
 	maxLetters = 50
+	// maxLines is far more than the phones of one person.
+	maxLines = 20
 )
 
 var directForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -60,8 +62,8 @@ func hashAddress(address string) string {
 // serveDirect is the connection of one phone. The secret address of the phone is
 // the proof, because the app has no session while its page is closed.
 func (s *Server) serveDirect(w http.ResponseWriter, r *http.Request) {
-	v := visitorOf(r.Context())
-	d, err := s.findDirect(r.Context(), v.from, v.token)
+	address := visitorOf(r.Context()).token
+	d, err := s.q.FindDirectDevice(r.Context(), directDevice(address))
 	if err != nil {
 		refuseDirect(w, err)
 		return
@@ -73,12 +75,12 @@ func (s *Server) serveDirect(w http.ResponseWriter, r *http.Request) {
 		refuseDirect(w, err)
 		return
 	}
-	c := u.hub.lines.open(ctx, d.SessionHash, hashAddress(v.token))
+	c := u.hub.lines.open(ctx, d.SessionHash, hashAddress(address))
 	defer c.end()
 	// The session can end before devices knows this connection, and a different
 	// user can take the address. So the hub looks again, now and at each sign.
 	still := func() error {
-		now, err := s.q.FindDirectDevice(c.ctx, directDevice(v.token))
+		now, err := s.q.FindDirectDevice(c.ctx, directDevice(address))
 		if err == nil && !bytes.Equal(now.SessionHash, d.SessionHash) {
 			err = pgx.ErrNoRows
 		}
@@ -97,31 +99,15 @@ func directDevice(address string) db.FindDirectDeviceParams {
 	return db.FindDirectDeviceParams{Endpoint: hashAddress(address), After: time.Now().Add(-sessionTime)}
 }
 
-// findDirect returns the phone with this address. A device that tries addresses
-// must wait, as with passwords.
-func (s *Server) findDirect(ctx context.Context, from, address string) (d db.FindDirectDeviceRow, err error) {
-	refused := s.strangers.check(from, "", func() bool {
-		if !directForm.MatchString(address) {
-			return false
-		}
-		d, err = s.q.FindDirectDevice(ctx, directDevice(address))
-		return !errors.Is(err, pgx.ErrNoRows)
-	})
-	return d, cmp.Or(refused, err)
-}
-
 // refuseDirect answers with "gone" only when the phone must not come back. After
 // each other answer, it tries again later.
 func refuseDirect(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, errWrongLogin) || errors.Is(err, pgx.ErrNoRows):
+	if errors.Is(err, pgx.ErrNoRows) {
 		http.Error(w, "this server does not know the phone", http.StatusGone)
-	case errors.Is(err, errManyGuesses):
-		http.Error(w, "too many unknown phones, wait one minute", http.StatusTooManyRequests)
-	default:
-		slog.Warn("a phone has no connection", "error", err)
-		http.Error(w, "the server has a problem", http.StatusServiceUnavailable)
+		return
 	}
+	slog.Warn("a phone has no connection", "error", err)
+	http.Error(w, "the server has a problem", http.StatusServiceUnavailable)
 }
 
 // lines has the phones of one user that keep a connection, by session.
@@ -143,6 +129,8 @@ type letter struct {
 	id   string // The IDs grow with the time, also after a restart of the hub.
 	at   time.Time
 	text string
+	// messageID is empty for the news that are not a message.
+	messageID string
 }
 
 type connection struct {
@@ -160,29 +148,46 @@ func (x *line) stop() {
 	}
 }
 
-// find returns the line of a phone. A new address starts a new one.
-func (l *lines) find(session []byte, endpoint string) *line {
-	x := l.by[string(session)]
-	if x != nil && x.endpoint == endpoint {
-		return x
-	}
-	if x != nil {
-		x.stop()
-	}
+func (x *line) isOpen() bool { return x.now != nil && x.now.ctx.Err() == nil }
+
+// add starts the line of a phone. The phone that waits longest makes room.
+func (l *lines) add(session []byte, endpoint string) *line {
 	if l.by == nil {
 		l.by = map[string]*line{}
 	}
-	x = &line{endpoint: endpoint}
+	if len(l.by) >= maxLines {
+		l.drop(slices.MinFunc(slices.Collect(maps.Keys(l.by)), func(a, b string) int {
+			return l.by[a].waitsSince().Compare(l.by[b].waitsSince())
+		}))
+	}
+	x := &line{endpoint: endpoint}
 	l.by[string(session)] = x
 	return x
 }
 
+func (x *line) waitsSince() time.Time {
+	if x.isOpen() || len(x.letters) == 0 {
+		return time.Now()
+	}
+	return x.letters[0].at
+}
+
+func (l *lines) drop(session string) {
+	l.by[session].stop()
+	delete(l.by, session)
+}
+
 // open starts a connection. The one before it ends, because a phone with a new
-// network does not read the old one.
+// network does not read the old one. A new address starts a new line.
 func (l *lines) open(ctx context.Context, session []byte, endpoint string) *connection {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	x := l.find(session, endpoint)
+	l.dropOld(time.Now())
+	l.dropOther(session, endpoint)
+	x := l.by[string(session)]
+	if x == nil {
+		x = l.add(session, endpoint)
+	}
 	x.stop()
 	ctx, end := context.WithCancel(ctx)
 	x.now = &connection{ctx: ctx, end: end, news: make(chan struct{}, 1), after: func(last string) []letter {
@@ -197,23 +202,43 @@ func (l *lines) open(ctx context.Context, session []byte, endpoint string) *conn
 func (l *lines) keepOnly(session []byte, endpoint string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.dropOther(session, endpoint)
+}
+
+func (l *lines) dropOther(session []byte, endpoint string) {
 	if x := l.by[string(session)]; x != nil && x.endpoint != endpoint {
-		x.stop()
-		delete(l.by, string(session))
+		l.drop(string(session))
 	}
 }
 
-// send encrypts a text and gives it to the line of a phone.
-func (l *lines) send(session []byte, d webpush.Device, text []byte) error {
+// read drops the letters about these messages, because the user read them on
+// another device.
+func (l *lines) read(messageIDs []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, x := range l.by {
+		x.letters = slices.DeleteFunc(x.letters, func(y letter) bool { return slices.Contains(messageIDs, y.messageID) })
+	}
+}
+
+// send encrypts a text and gives it to the line of a phone. A late letter to an
+// old address of the phone goes away.
+func (l *lines) send(session []byte, d webpush.Device, messageID string, text []byte) error {
 	secret, err := webpush.Encrypt(d, text)
 	if err != nil {
 		return err
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
-	x := l.find(session, d.Endpoint)
-	x.letters = append(x.letters, letter{newID(), now, base64.StdEncoding.EncodeToString(secret)})
+	l.dropOld(time.Now())
+	x := l.by[string(session)]
+	if x == nil {
+		x = l.add(session, d.Endpoint)
+	}
+	if x.endpoint != d.Endpoint {
+		return nil
+	}
+	x.letters = append(x.letters, letter{newID(), time.Now(), base64.StdEncoding.EncodeToString(secret), messageID})
 	x.letters = x.letters[max(0, len(x.letters)-maxLetters):]
 	if x.now != nil {
 		select {
@@ -221,7 +246,6 @@ func (l *lines) send(session []byte, d webpush.Device, text []byte) error {
 		default: // The connection knows already that it must look.
 		}
 	}
-	l.dropOld(now)
 	return nil
 }
 
@@ -230,7 +254,7 @@ func (l *lines) send(session []byte, d webpush.Device, text []byte) error {
 func (l *lines) dropOld(now time.Time) {
 	maps.DeleteFunc(l.by, func(_ string, x *line) bool {
 		x.letters = slices.DeleteFunc(x.letters, func(y letter) bool { return now.Sub(y.at) > letterTime })
-		return len(x.letters) == 0 && (x.now == nil || x.now.ctx.Err() != nil)
+		return len(x.letters) == 0 && !x.isOpen()
 	})
 }
 

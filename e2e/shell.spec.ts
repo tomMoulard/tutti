@@ -940,20 +940,25 @@ test.describe("with Firebase", () => {
     await visit();
     await expect(page.getByText("The notifications go through Firebase")).toBeVisible();
 
+    // The first try fails, and the next visit tries again.
     hasFirebase = false;
+    const failed = page.waitForRequest("**/SavePush");
+    await page.route("**/SavePush", (route) => route.abort(), { times: 1 });
+    await visit();
+    await failed;
     await visit();
     await expect.poll(() => phone.open).toBe(1);
     await write("without Firebase");
     await expect.poll(() => phone.shown.at(-1)?.body).toBe("without Firebase");
 
-    // This phone has no services of Google, so Firebase does not work on it.
+    // This phone has no services of Google, so Firebase never answers.
     hasFirebase = true;
     await page.addInitScript(() => {
-      (globalThis as Json).answer = { error: "The phone has no Google Play services." };
+      (globalThis as Json).TuttiShell.pushStart = () => undefined;
     });
     await page.reload();
     await visit();
-    await expect(page.getByText(ownConnection)).toBeVisible();
+    await expect(page.getByText(ownConnection)).toBeVisible({ timeout: 15_000 });
     await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
     await write("without Google");
     await expect.poll(() => phone.shown.at(-1)?.body).toBe("without Google");
@@ -1012,6 +1017,17 @@ test.describe("with Firebase", () => {
     await expect(choice).toHaveAttribute("aria-checked", "false");
     expect(texts()).toHaveLength(2);
   });
+});
+
+test("the phone app tells that Android blocks the notifications", async ({ page }) => {
+  await useShell(page);
+  await page.evaluate(() => {
+    (globalThis as Json).TuttiShell.notifyState = () => "denied";
+  });
+  await openSettings(page, "Notifications");
+  await expect(
+    page.getByText("Android blocks the notifications of Tutti. Permit them in the settings of the phone."),
+  ).toBeVisible();
 });
 
 test("an old phone app tells that the server has no Firebase", async ({ page }) => {

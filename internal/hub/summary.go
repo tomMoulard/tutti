@@ -151,7 +151,7 @@ func (h *Hub) summarize(ctx context.Context, at time.Time) error {
 	if len(fresh) == 0 || next.IsZero() {
 		return nil
 	}
-	return h.tell(ctx, s, e)
+	return h.tell(ctx, s, e, "")
 }
 
 // writeSummary asks the LLM for a summary of the chats that the assistant can

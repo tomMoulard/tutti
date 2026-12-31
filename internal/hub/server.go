@@ -81,8 +81,6 @@ type Server struct {
 	devices devices
 	// googleVisits are the logins on the page of Google.
 	googleVisits googleVisits
-	// strangers slows down the connections with an address that nobody has.
-	strangers guesses
 	// simulated is true when the users have no real network.
 	simulated bool
 
