@@ -677,7 +677,12 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           const to = readTarget(target);
           const accounts = network(to.network)?.accounts ?? [];
           return sendOrWait({
-            ...{ key: personId, chat: personId, to: firstName, target, files, network: to.network },
+            key: personId,
+            chat: personId,
+            to: firstName,
+            target,
+            files,
+            network: to.network,
             way: `by ${label(to.network)}`,
             account: accounts.length === 1 ? accounts[0]?.id : undefined,
             person: { personId, ...to, topicId: topicId === noTopic ? "" : topicId, ...m },
@@ -1050,7 +1055,12 @@ function TeamView(props: Common & { teamId: string }) {
           onSend={({ target, files, ...m }) => {
             const place = places.find((x) => x.id === target);
             return sendOrWait({
-              ...{ key: teamId, chat: teamId, to: "", target, files, network: place?.network ?? "" },
+              key: teamId,
+              chat: teamId,
+              to: "",
+              target,
+              files,
+              network: place?.network ?? "",
               way: place?.people ? `to ${place.people} people` : `by ${label(place?.network ?? "")}`,
               team: { teamId: target, ...m },
             });

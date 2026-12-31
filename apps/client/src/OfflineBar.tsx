@@ -14,8 +14,6 @@ import { dayTime } from "./time";
 /** The hub of this page, without the "https://". */
 const host = () => new URL(baseUrl).host;
 
-const tryNow = <Button kind="light" label="Try now" onPress={callNow} />;
-
 /**
  * Tells one time what does not answer: this device, the server, or one network
  * of the chat. It takes the place of an error on each page.
@@ -42,9 +40,12 @@ export function OfflineBar(props: { networks?: Network[] }) {
 function Silent(props: { phone: boolean }) {
   if (!navigator.onLine)
     return (
-      <Notice bar icon={NoSignal} title={`This ${thisDevice()} is offline`} text="It tries again by itself.">
-        {tryNow}
-      </Notice>
+      <Notice
+        bar
+        icon={NoSignal}
+        title={`This ${thisDevice()} is offline`}
+        text="It tries again by itself."
+      />
     );
   const last = lastContact();
   const change = shell()?.changeServer;
@@ -56,7 +57,7 @@ function Silent(props: { phone: boolean }) {
       text={`${last ? `Last contact ${dayTime(timestampFromDate(last))}. ` : ""}You can read what this ${thisDevice()} has kept.`}
     >
       {change && <Button kind="quiet" label="Change the address" onPress={() => shell()?.changeServer?.()} />}
-      {tryNow}
+      <Button kind="light" label="Try now" onPress={callNow} />
     </Notice>
   );
 }

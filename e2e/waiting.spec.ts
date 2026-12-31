@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import {
   button,
+  dialog,
   expect,
   messages,
   openMerged,
@@ -41,6 +42,7 @@ test("messages wait on the device, and leave by themselves in their order", asyn
   await expect(button(page, "Draft a reply")).toBeEnabled();
   await context.setOffline(true);
   await expect(bar(page, "This computer is offline")).toContainText("It tries again by itself.");
+  await expect(bar(page, "This computer is offline").getByRole("button")).toHaveCount(0);
   await expect(button(page, "Draft a reply. Needs your Tutti server")).toBeDisabled();
   for (const text of ["First", "Second", "Third"]) {
     await field(page).fill(text);
@@ -70,20 +72,93 @@ test("messages wait on the device, and leave by themselves in their order", asyn
   await expect(bar(page, "Your server is back")).toHaveCount(0, { timeout: 10_000 });
 });
 
-test("a message whose answer did not arrive leaves one time only", async ({ page, hub }) => {
-  await row(page, "Bob Chen").click();
-  let lost = 0;
+/** The hub gets the next message, and its answer is lost. Then the hub is silent for some calls. */
+async function loseAnswer(page: Page, silentCalls = 0) {
+  let calls = 0;
+  await page.unroute("**/SendMessage");
   await page.route("**/SendMessage", async (r) => {
-    if (lost++ > 0) return r.continue();
-    await r.fetch(); // The hub gets it, and the answer is lost.
+    calls++;
+    if (calls > 1 + silentCalls) return r.continue();
+    if (calls === 1) await r.fetch();
     await r.abort();
   });
+  return () => calls;
+}
+
+/** Selects a file in the open chat, and leaves the sheet. */
+async function attachFile(page: Page, name: string) {
+  await button(page, "Attach").click();
+  const chooser = page.waitForEvent("filechooser");
+  await dialog(page).getByRole("button", { name: "File", exact: true }).click();
+  await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("a file") });
+  await expect(dialog(page).getByRole("list", { name: "Files" })).toContainText(name);
+}
+
+test("a message whose answer did not arrive leaves one time only", async ({ page, hub }) => {
+  await row(page, "Bob Chen").click();
+  const calls = await loseAnswer(page);
   await field(page).fill("One time");
   await button(page, "Send by SMS").click();
-  await expect.poll(() => lost).toBeGreaterThan(1);
+  await expect.poll(calls).toBeGreaterThan(1);
   await expect(waiting(page)).toHaveCount(0);
   await expect(messages(page).getByText("One time")).toHaveCount(1);
   expect(await hub.sent()).toEqual(["sms:One time"]);
+});
+
+test("a file whose answer did not arrive leaves one time only", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  await attachFile(page, "plan.txt");
+  const calls = await loseAnswer(page);
+  await button(page, "Send 1 file by WhatsApp").click();
+  await expect.poll(calls).toBeGreaterThan(1);
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(messages(page)).toContainText("plan.txt");
+  await expect(messages(page).getByRole("alert")).toHaveCount(0);
+  expect(await hub.sent()).toHaveLength(1);
+});
+
+test("a stopped message that possibly left is a new one after each change", async ({ page, hub }) => {
+  const possibly = waiting(page).filter({ hasText: "Your server possibly has it" });
+  const stop = async () => {
+    await possibly.getByRole("button", { name: "Do not send" }).click();
+    await expect(waiting(page)).toHaveCount(0);
+  };
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  await loseAnswer(page, 100);
+  await field(page).fill("Meet at 5");
+  await button(page, "Send by WhatsApp").click();
+  await stop();
+  // The draft knows it too, after the user looked at a different chat.
+  await row(page, "Carol Diaz").click();
+  await expect(field(page)).toHaveValue("");
+  await row(page, "Sam Rivera").click();
+  await expect(field(page)).toHaveValue("Meet at 5");
+  await field(page).fill("Meet at 6");
+  await page.unroute("**/SendMessage");
+  await button(page, "Send by WhatsApp").click();
+  await expect.poll(hub.sent).toEqual(["whatsapp:Meet at 5", "whatsapp:Meet at 6"]);
+
+  await loseAnswer(page, 100);
+  await field(page).fill("I am late");
+  await button(page, "Send by WhatsApp").click();
+  await stop();
+  await sendWith(page, "SMS");
+  await page.unroute("**/SendMessage");
+  await button(page, "Send by SMS").click();
+  await expect.poll(async () => (await hub.sent()).slice(2)).toEqual(["whatsapp:I am late", "sms:I am late"]);
+
+  await sendWith(page, "WhatsApp");
+  await attachFile(page, "plan.txt");
+  await dialog(page).getByLabel("Message", { exact: true }).fill("Look");
+  await loseAnswer(page, 100);
+  await button(page, "Send 1 file by WhatsApp").click();
+  await stop();
+  await button(page, "Remove plan.txt").click();
+  await page.unroute("**/SendMessage");
+  await button(page, "Send by WhatsApp").click();
+  await expect.poll(async () => (await hub.sent()).slice(4)).toEqual(["whatsapp:Look", "whatsapp:Look"]);
 });
 
 test("a message that waited more than one hour asks before it leaves", async ({
@@ -189,6 +264,28 @@ test("a message of a hidden chat waits in memory only", async ({ page, hub, cont
   await expect.poll(hub.sent).toEqual(["sms:A secret"]);
 });
 
+test("a waiting message leaves the disk when its chat was hidden on another device", async ({
+  page,
+  hub,
+  context,
+}) => {
+  await ready(page);
+  const { chats } = await hub.call("ListChats");
+  const personId = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;
+  await row(page, "Bob Chen").click();
+  await context.setOffline(true);
+  await expect(bar(page, "This computer is offline")).toBeVisible();
+  await field(page).fill("A secret");
+  await button(page, "Send by SMS").click();
+  await expect.poll(() => outbox(page)).toContain("A secret");
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await context.setOffline(false);
+  await expect(row(page, "Bob Chen")).toHaveCount(0);
+  await expect.poll(() => outbox(page)).toBeNull();
+  expect(await hub.sent()).toEqual([]);
+});
+
 test("the bar tells that the server does not answer, and tries on demand", async ({ page }, info) => {
   await ready(page);
   await page.route("**/tutti.v1.*/**", (r) => r.abort());
@@ -226,6 +323,22 @@ test("a network that does not answer has a bar, and its messages wait", async ({
   await expect.poll(hub.sent).toEqual(["sms:Go"]);
   await expect(bar(page, "SMS does not answer")).toHaveCount(0);
   expect(sms).toBeTruthy();
+});
+
+test("a reply that waits for its network goes back to the field of its thread", async ({ page, hub }) => {
+  await hub.call("SetBehavior", { network: "slack", linkError: "no answer" });
+  await button(page, "Threads").click();
+  const thread = page.getByRole("region", { name: "Thread in Carol Diaz" });
+  const reply = thread.getByLabel("Reply in this thread");
+  await reply.fill("A long reply");
+  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  const mine = thread.getByRole("article").filter({ hasText: "A long reply" });
+  await expect(mine).toContainText("Waits for a connection");
+  await expect(reply).toHaveValue("");
+  await mine.getByRole("button", { name: "Do not send" }).click();
+  await expect(mine).toHaveCount(0);
+  await expect(reply).toHaveValue("A long reply");
+  expect(await hub.sent()).toEqual([]);
 });
 
 test("Tutti tries again by itself when the user wants it", async ({ page, hub }) => {

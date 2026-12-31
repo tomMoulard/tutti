@@ -2,7 +2,7 @@ import { create, fromJson, type JsonValue, type MessageInitShape, toJson } from 
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useSyncExternalStore } from "react";
 import { api, errorText, isUnreachable } from "./api";
-import { isHiddenChat } from "./drafts";
+import { isSecretChat, listedSpace, spaceOf } from "./drafts";
 import {
   type Attachment,
   AttachmentSchema,
@@ -50,6 +50,8 @@ export type Kept = Pick<Letter, "key" | "chat" | "target" | "network" | "way" | 
   tried?: boolean;
   /** Why the hub refused it. The user must try again. */
   error?: string;
+  /** The last space that had the chat in its list. */
+  space?: string;
 };
 
 /** A message that waited longer asks before it leaves, as on the hub. */
@@ -77,12 +79,19 @@ function onDisk(): Kept[] {
   }
 }
 
-/** Changes the list. The disk has what a different window wrote, and never a message of a hidden chat. */
+/** The user can hide a chat on a different device, so a chat that left the list is secret too. */
+const isSecret = (x: Kept) => isSecretChat(x.chat, x.space);
+const idsOf = (all: Kept[]) => new Set(all.map((x) => x.clientId));
+/** What the disk had last. The other messages are in memory only. */
+let written = new Set<string>();
+
+/** Changes the list. The disk has what a different window wrote, and never a message of a secret chat. */
 function change(edit: (all: Kept[]) => Kept[]) {
   const disk = onDisk();
-  const secret = list.filter((x) => isHiddenChat(x.chat) && !disk.some((y) => y.clientId === x.clientId));
-  list = edit([...disk, ...secret]);
-  const open = list.filter((x) => !isHiddenChat(x.chat));
+  const shared = idsOf(disk);
+  list = edit([...disk, ...list.filter((x) => !shared.has(x.clientId) && !written.has(x.clientId))]);
+  const open = list.filter((x) => !isSecret(x));
+  written = idsOf(open);
   if (open.length > 0) localStorage.setItem(name(), JSON.stringify(open));
   else localStorage.removeItem(name());
   tellAll();
@@ -93,17 +102,18 @@ const changeOne = (id: string, to: Partial<Kept>) =>
 /** Reads the messages of the user from this device, after the login. */
 export function loadOutbox() {
   list = onDisk();
+  written = idsOf(list);
   tellAll();
   void flush();
 }
 
-/** The chat list changed, and it tells which chats are hidden. */
+/** The chat list changed, and it tells which chats are secret. */
 export function outboxChatsAre() {
-  if (onDisk().some((x) => isHiddenChat(x.chat))) change((all) => all);
+  if (list.length > 0) change((all) => all.map((x) => ({ ...x, space: spaceOf(x.chat, x.space) })));
 }
 
 /** True for a message that a reload removes. */
-export const hasUnkeptMessage = () => list.some((x) => isHiddenChat(x.chat));
+export const hasUnkeptMessage = () => list.some(isSecret);
 
 if (typeof window !== "undefined")
   window.addEventListener?.("storage", (e) => {
@@ -143,11 +153,20 @@ function toKept(m: Letter, tried: boolean): Kept {
   const team = m.team && create(SendTeamMessageRequestSchema, m.team);
   const { clientId = "", body = "", sendAt } = person ?? team ?? {};
   return {
-    ...{ key, chat, target, network, way, to, clientId, body, tried },
+    key,
+    chat,
+    target,
+    network,
+    way,
+    to,
+    clientId,
+    body,
+    tried,
     files: m.files.map((f) => toJson(AttachmentSchema, f)),
     person: person && toJson(SendMessageRequestSchema, person),
     team: team && toJson(SendTeamMessageRequestSchema, team),
     since: Math.max(Date.now(), sendAt ? timestampMs(sendAt) : 0),
+    space: listedSpace,
   };
 }
 

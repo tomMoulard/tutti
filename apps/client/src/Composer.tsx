@@ -14,7 +14,7 @@ import { useActions } from "./actions";
 import { api, errorText, useAction } from "./api";
 import { summary } from "./change";
 import { ignoreLift, onlyTouch } from "./device";
-import { draftOf, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
+import { type Content, draftOf, isSame, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
 import {
@@ -294,25 +294,26 @@ export function Composer(props: {
   const menu = useAnchor();
   const { run, error, busy } = useAction();
   const chat = props.thread?.chat;
-  // The text of the field when a different window sent or removed its draft.
-  // The same text keeps its ID, so the hub does not send it a second time. A
-  // changed text is a new message, and the hub must not take it for the one
-  // that left.
-  const gone = useRef<string>(undefined);
-  const shows = useRef(text);
-  shows.current = text;
+  // Set after the user stopped the message, or after a different window sent or
+  // removed its draft. The same message keeps its ID, so the hub does not send
+  // it a second time. A changed one is new, and the hub must not take it for the
+  // one that left.
+  const possiblySent = useRef(start.possiblySent);
+  const shows: Content = { text, target: picked, files: uploads.list.map((p) => p.file.id || p.key) };
+  const latest = useRef(shows);
+  latest.current = shows;
   useEffect(
     () =>
       onOtherWindow(() => {
-        if (draftOf(props.draftKey)?.clientId !== clientId.current) gone.current ??= shows.current;
+        if (draftOf(props.draftKey)?.clientId !== clientId.current) possiblySent.current ??= latest.current;
       }),
     [props.draftKey],
   );
   useEffect(() => {
-    if (gone.current === undefined || gone.current === text) return;
-    gone.current = undefined;
+    if (!possiblySent.current || isSame(possiblySent.current, latest.current)) return;
+    possiblySent.current = undefined;
     clientId.current = newClientId();
-  }, [text]);
+  }, [text, picked, uploads.list]);
   const isOffered = text !== "" && text === offered?.text;
   useEffect(() => {
     if ((text && !isOffered) || uploads.list.length > 0 || reply) {
@@ -325,6 +326,7 @@ export function Composer(props: {
         spoken,
         small: !uploads.full,
         clientId: clientId.current,
+        possiblySent: possiblySent.current,
         receivers,
         names,
         chat,
@@ -519,7 +521,7 @@ export function Composer(props: {
 
   /** Makes the field ready for the next message. */
   const left = (to: string, id: string, rest: string, typed?: string) => {
-    gone.current = undefined;
+    possiblySent.current = undefined;
     clientId.current = newClientId();
     keepDraft(props.draftKey);
     // The field stays open while the message leaves. What the user wrote after it stays.
@@ -610,9 +612,8 @@ export function Composer(props: {
     if (put.undo) {
       const { message: m, target: from, clientId: id } = put.undo;
       if (id) {
-        // The hub possibly has it. The same text keeps its ID, and a changed one is a new message.
         clientId.current = id;
-        gone.current = m.body;
+        possiblySent.current = { text: m.body, target: from, files: m.attachments.map((f) => f.id) };
       }
       setText((old) => [m.body, old].filter(Boolean).join("\n"));
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);

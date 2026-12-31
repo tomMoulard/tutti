@@ -11,7 +11,7 @@ const read = (text: string, now = sent) =>
   suggestionsOf(text, sent, now).map((x: Suggestion) =>
     x.kind === "place"
       ? x.address
-      : `${x.kind} ${x.at.getMonth() + 1}/${x.at.getDate()} ${x.kind === "event" && x.allDay ? "all day" : `${x.at.getHours()}:${x.at.getMinutes()}`}`,
+      : `${x.kind} ${x.at.getFullYear() > 2027 ? `${x.at.getFullYear()}/` : ""}${x.at.getMonth() + 1}/${x.at.getDate()} ${x.kind === "event" && x.allDay ? "all day" : `${x.at.getHours()}:${x.at.getMinutes()}`}`,
   );
 
 test("the device finds the dates and the addresses of a message", () => {
@@ -21,6 +21,14 @@ test("the device finds the dates and the addresses of a message", () => {
     ["Rendez-vous jeudi à 9h30", ["event 12/31 9:30"]],
     ["Dinner on Friday at 7:30 pm?", ["event 1/1 19:30"]],
     ["12 am tomorrow", ["event 12/30 0:0"]],
+    // The message is from a Tuesday.
+    ["Tuesday at 18:00, next to the station", ["event 12/29 18:0"]],
+    ["Next Tuesday at 18:00", ["event 1/5 18:0"]],
+    ["Mardi prochain à 18h", ["event 1/5 18:0"]],
+    ["Next Friday at 18:00", ["event 1/1 18:0"]],
+    ["My birthday is 5 March, 2028", ["event 2028/3/5 all day"]],
+    ["March 5, 2028 at 18:00", ["event 2028/3/5 18:0"]],
+    ["Le 3 août 2028", ["event 2028/8/3 all day"]],
     ["The party is on 12 January", ["event 1/12 all day"]],
     ["Le 3 août à 14:00", ["event 8/3 14:0"]],
     ["I will call you in 10 min", ["alarm 12/29 9:48"]],
@@ -35,6 +43,10 @@ test("the device finds the dates and the addresses of a message", () => {
     ["It takes 2h by car", []],
     ["Version 25:99 of the page", []],
     ["31 June does not exist", []],
+    ["31 June at 18:00", []],
+    ["It was 5 March 2020 at 18:00", []],
+    ["Tuesday next week at 18:00", []],
+    ["Mardi de la semaine prochaine à 18h", []],
     ["In 90 hours it is over", []],
     ["13 pm", []],
     [`${"long ".repeat(120)} at 18:00`, []],

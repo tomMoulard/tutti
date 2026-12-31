@@ -16,10 +16,10 @@ The hub holds the data. Each device also keeps a copy of what its screens show, 
 
 - The hub gets the message with the ID of its first try, so it sends it one time at most, also when only the answer was lost.
 - A message that waited more than one hour asks first. After some hours, it can reach a person at a bad time or answer an old message.
-- "Do not send" gives the text back to the field. When the hub possibly has the message, the bubble tells so. The text then keeps its ID until the user changes it.
+- "Do not send" gives the text back to the field. When the hub possibly has the message, the bubble tells so. The message then keeps its ID until the user changes its text, its files, or its network, also after a new start of the page.
 - When the hub refuses the message, it stays with its error until the user tries again.
 - A place does not wait, because it is old when it arrives. A reaction and a forward do not wait either: they fail, and the user sees it.
-- A message to a hidden chat waits in memory only.
+- A message to a hidden chat waits in memory only. A chat that left the list of its space counts as hidden, as for a draft.
 
 One bar tells what does not answer: the device, the server, or a network of the open chat (`hubState.ts`). ADR 4 has the messages that wait on the hub for a network.
 

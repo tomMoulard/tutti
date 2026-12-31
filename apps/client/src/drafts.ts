@@ -17,6 +17,13 @@ export const newClientId = () => `${Date.now().toString(36)}-${Math.random().toS
 /** A name in the text, and the member that the user selected for it. */
 export type NamePick = { at: number; id: string };
 
+/** What makes two messages the same one. */
+export type Content = { text: string; target?: string; files: string[] };
+
+/** A target that the user did not select yet is not a change. */
+export const isSame = (a: Content, b: Content) =>
+  a.text === b.text && a.files.join() === b.files.join() && (!a.target || !b.target || a.target === b.target);
+
 /** A message that the user did not send. */
 export type Saved = {
   text: string;
@@ -32,6 +39,8 @@ export type Saved = {
   /** Why the message did not leave while its chat was closed. */
   error?: string;
   clientId?: string;
+  /** What the hub possibly has with this client ID. A changed message needs a new one. */
+  possiblySent?: Content;
   /** The people that the user selected for an email, and the team of the email. */
   receivers?: { team: string; list: Receiver[] };
   /** Two members can have one name. */
@@ -46,7 +55,7 @@ export type Saved = {
 
 type Written = Pick<
   Saved,
-  "text" | "picked" | "clientId" | "as" | "spoken" | "small" | "names" | "chat" | "space"
+  "text" | "picked" | "clientId" | "possiblySent" | "as" | "spoken" | "small" | "names" | "chat" | "space"
 > & {
   reply?: JsonValue;
   files?: JsonValue[];
@@ -61,29 +70,37 @@ const name = () => keptName("drafts");
 let hiddenChats = new Set<string>();
 // The chats of the last list of each space, and the space of the newest list.
 const lists = new Map<string, Set<string>>();
-let listedSpace = "";
+export let listedSpace = "";
 
 const chatOf = (key: string, d: { chat?: string }) => (key.startsWith("thread/") ? d.chat : key);
 
 /** A chat that is not in the list of its space any more can be hidden. */
+export const isSecretChat = (chat: string, space = "") =>
+  hiddenChats.has(chat) || lists.get(space)?.has(chat) === false;
+
+/**
+ * The last space that had a chat in its list. "Everything" has all the chats,
+ * so there a missing chat is always one that left.
+ */
+export const spaceOf = (chat: string, before?: string) =>
+  listedSpace === "" || lists.get(listedSpace)?.has(chat) ? listedSpace : before;
+
 function isSecret(key: string, d: { secret?: boolean; chat?: string; space?: string }) {
   const chat = chatOf(key, d);
   if (d.secret || chat === undefined) return d.secret ?? false;
-  return hiddenChats.has(chat) || lists.get(d.space ?? "")?.has(chat) === false;
+  return isSecretChat(chat, d.space);
 }
 
 /** Notes the space of the newest list in each draft whose chat it has. */
 function noteSpace(all: Iterable<[string, Saved | Written]>) {
-  const list = lists.get(listedSpace);
-  // "Everything" has all the chats, so there a missing chat is always one that left.
-  for (const [key, d] of all)
-    if (listedSpace === "" || list?.has(chatOf(key, d) ?? "")) d.space = listedSpace;
+  for (const [key, d] of all) d.space = spaceOf(chatOf(key, d) ?? "", d.space);
 }
 
 const toDisk = (d: Saved): Written => ({
   text: d.text,
   picked: d.picked,
   clientId: d.clientId,
+  possiblySent: d.possiblySent,
   as: d.as,
   spoken: d.spoken,
   small: d.small,
@@ -109,6 +126,7 @@ const fromDisk = (d: Written): Saved => ({
   text: d.text,
   picked: d.picked,
   clientId: d.clientId,
+  possiblySent: d.possiblySent,
   as: d.as,
   spoken: d.spoken,
   small: d.small,

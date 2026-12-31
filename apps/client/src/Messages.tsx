@@ -797,16 +797,16 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     .filter((x) => x.personId !== m.onlyPersonId)
     .map((x) => firstName(x.name));
   const stranger = !mine && props.mail?.members.some((x) => x.new && x.address === m.senderAddress);
-  const waits = m.deleted ? [] : waitsFor(m);
+  const waiting = m.deleted ? [] : waitsFor(m);
   // It waited too long, so it asks. Each other failure tells its reason.
-  const late = waits.filter((d) => d.status === DeliveryStatus.FAILED);
+  const late = waiting.filter((d) => d.status === DeliveryStatus.FAILED);
   const failed = m.deleted
     ? []
     : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED && !late.includes(d));
   const stop = () =>
     void run(() => api.dropWaiting({ messageId: m.id })).then(
       // The people who have it already keep it, so its text does not come back.
-      (ok) => ok && waits.length === m.deliveries.length && props.onUndo?.(m),
+      (ok) => ok && waiting.length === m.deliveries.length && props.onUndo?.(m),
     );
   const onReply = props.canReply?.(m) === false ? undefined : props.onReply;
   const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
@@ -1226,7 +1226,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               }
             />
           )}
-          {waits.length > late.length && <Button kind="quiet" label="Do not send" onPress={stop} />}
+          {waiting.length > late.length && <Button kind="quiet" label="Do not send" onPress={stop} />}
           {late[0]?.waitsSince && (
             <LateCard
               text={summary(m)}

@@ -24,9 +24,7 @@ export const nobody = (m: Message) =>
 /** What waits: for its network, for the next try, or for the user after a long wait. */
 export const waitsFor = (m: Message) =>
   m.deliveries.filter(
-    (d) =>
-      (d.waitsSince || d.nextTryAt) &&
-      (d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.FAILED),
+    (d) => d.waitsSince && (d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.FAILED),
   );
 
 /** Why a message is still in Tutti. Empty when it leaves now. */

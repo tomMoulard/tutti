@@ -1098,9 +1098,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             </Notice>
           </Shown>
           <Shown name="A bar below the top of a page" wide>
-            <Notice bar icon={NoSignal} title="This computer is offline" text="It tries again by itself.">
-              <Button kind="light" label="Try now" onPress={nothing} />
-            </Notice>
+            <Notice bar icon={NoSignal} title="This computer is offline" text="It tries again by itself." />
           </Shown>
           <Shown name="Error" wide>
             <Notice

@@ -17,7 +17,7 @@ const longestAlarm = 12 * hour;
 // "\b" does not know the letters with an accent, for example in "août".
 const word = (text: string) => new RegExp(`(?<![\\p{L}\\d])(?:${text})(?![\\p{L}\\d])`, "iu");
 
-const weekdays = [
+const weekdayNames = [
   "sunday|dimanche",
   "monday|lundi",
   "tuesday|mardi",
@@ -25,8 +25,12 @@ const weekdays = [
   "thursday|jeudi",
   "friday|vendredi",
   "saturday|samedi",
-].map(word);
+];
+const weekdays = weekdayNames.map(word);
+const nextWeekdays = weekdayNames.map((d) => word(`next (?:${d})|(?:${d}) prochain`));
 const past = word("yesterday|last|ago|hier|dernier|dernière");
+/** These words move the day, and no rule here reads them. */
+const farAway = word("next (?:week|month|year)|(?:semaine|année) prochaine|(?:mois|an) prochain");
 const today = word("today|tonight|this evening|this afternoon|aujourd['’]hui|ce soir|cet après-midi");
 const tomorrow = word("tomorrow|demain");
 const months = [
@@ -44,8 +48,8 @@ const months = [
   "december|décembre",
 ];
 const monthDays = months.map((m) => [
-  word(`(\\d{1,2})(?:st|nd|rd|th|er)? (?:of )?(?:${m})`),
-  word(`(?:${m}) (\\d{1,2})(?:st|nd|rd|th)?`),
+  word(`(\\d{1,2})(?:st|nd|rd|th|er)? (?:of )?(?:${m})(?:,? (\\d{4}))?`),
+  word(`(?:${m}) (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`),
 ]);
 
 /** The minute of the day that a text names: "18:00", "18h30", "à 18h", or "6 pm". */
@@ -60,35 +64,40 @@ function clockTime(text: string): number | undefined {
   return ((Number(h) % 12) + (part.toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m);
 }
 
-/** A day of the year, this year or the next one. */
-function monthDay(text: string, sent: Date): Date | undefined {
+const midnight = (d: Date, plus = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus);
+
+/** The date that a text names, for example "12 January" or "March 5, 2028". */
+function dateIn(text: string): { month: number; date: number; year?: number } | undefined {
   for (const [month, forms] of monthDays.entries()) {
-    const date = Number(forms.map((f) => f.exec(text)?.[1]).find(Boolean));
-    if (!date) continue;
-    const start = new Date(sent.getFullYear(), sent.getMonth(), sent.getDate());
-    let at = new Date(sent.getFullYear(), month, date);
-    if (at < start) at = new Date(sent.getFullYear() + 1, month, date);
-    return at.getDate() === date ? at : undefined; // There is no 31 June.
+    const [, date, year] = forms.map((f) => f.exec(text)).find(Boolean) ?? [];
+    if (date) return { month, date: Number(date), year: year ? Number(year) : undefined };
   }
   return undefined;
 }
 
-/** The day that a text names, or the day of the message. */
-function dayIn(text: string, sent: Date): { at: Date; named: boolean } {
-  const plus = (days: number) => new Date(sent.getFullYear(), sent.getMonth(), sent.getDate() + days);
-  const date = monthDay(text, sent);
-  if (date) return { at: date, named: true };
-  if (tomorrow.test(text)) return { at: plus(1), named: false };
-  if (!today.test(text)) {
-    const next = weekdays.findIndex((x) => x.test(text));
-    if (next >= 0) return { at: plus((next - sent.getDay() + 7) % 7), named: false };
-  }
-  return { at: plus(0), named: false };
+/** The next day with this date. Undefined for a day that is over, and for 31 June. */
+function comingDay(x: { month: number; date: number; year?: number }, sent: Date): Date | undefined {
+  const inYear = (year: number) => new Date(year, x.month, x.date);
+  const isOver = (d: Date) => d < midnight(sent);
+  let at = inYear(x.year ?? sent.getFullYear());
+  if (isOver(at) && !x.year) at = inYear(sent.getFullYear() + 1);
+  return !isOver(at) && at.getDate() === x.date ? at : undefined;
+}
+
+/** How many days after the message the text names. */
+function daysLater(text: string, sent: Date): number {
+  if (tomorrow.test(text)) return 1;
+  const weekday = today.test(text) ? -1 : weekdays.findIndex((x) => x.test(text));
+  if (weekday < 0) return 0;
+  const days = (weekday - sent.getDay() + 7) % 7;
+  return days === 0 && nextWeekdays[weekday]?.test(text) ? 7 : days;
 }
 
 function eventIn(text: string, sent: Date): Suggestion | undefined {
-  if (past.test(text)) return undefined;
-  const { at, named } = dayIn(text, sent);
+  if (past.test(text) || farAway.test(text)) return undefined;
+  const named = dateIn(text);
+  const at = named ? comingDay(named, sent) : midnight(sent, daysLater(text, sent));
+  if (!at) return undefined;
   const minutes = clockTime(text);
   // "See you tomorrow" is not an event, and "the 12 January" is one.
   if (minutes === undefined) return named ? { kind: "event", at, allDay: true } : undefined;
