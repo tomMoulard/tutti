@@ -37,6 +37,10 @@ case "$*" in
   "network inspect "*) [ "$3" = traefik ] || exit 1 ;;
 esac
 END
+cat > "$root/bin/crontab" << 'END'
+#!/bin/sh
+cat "$ROOT/crontab"
+END
 printf '#!/bin/sh\n' > "$root/bin/flock"
 chmod +x "$root/bin"/*
 
@@ -53,7 +57,11 @@ start() {
   echo "old apk" > "$root/server/android/Tutti.apk"
   : > "$root/server/calls"
   printf '0.1.7\n%s\n' "$1" > "$root/images"
+  rm -f "$root/crontab"
 }
+# The line of deploy/README.md. A server can have it from an older version.
+use_cron() { echo "*/5 * * * * cd $root/server && ./update.sh >> update.log 2>&1" > "$root/crontab"; }
+looked() { [ -e "$root/server/state/looked" ]; }
 
 # A newer version: backup first, then the files, then the start.
 publish 0.1.12
@@ -63,6 +71,7 @@ grep -q '^TUTTI_VERSION=0.1.12$' "$root/server/.env" || fail "the version is not
 grep -q '^TUTTI_SECRET=stays$' "$root/server/.env" || fail ".env lost a line"
 [ "$(cat "$root/server/android/Tutti.apk")" = "apk 0.1.12" ] || fail "the Android app is old"
 grep -Eq '^[0-9-]+T[0-9:]+Z 0\.1\.12$' "$root/server/state/update" || fail "the page does not know the update"
+! looked || fail "an update by hand counts as automatic"
 [ ! -e "$root/server/mac/Tutti.zip" ] || fail "a Mac app came from nothing"
 grep -q 'docker pull --quiet ghcr.io/tommoulard/tutti:0.1.12$' "$root/server/calls" || fail "the image has a wrong name"
 grep -q 'docker tag ghcr.io/tommoulard/tutti:0.1.12 tutti:0.1.12$' "$root/server/calls" || fail "the image has no short name"
@@ -82,7 +91,23 @@ for version in 0.1.12 0.1.30-def5678; do
   start $version
   run
   ! grep -q docker "$root/server/calls" || fail "version $version changed"
-  [ -e "$root/server/state/update" ] || fail "the page does not know that the script runs"
+  ! looked || fail "a look by hand counts as automatic"
+done
+
+# With the line in the crontab, the page knows that the server looks by itself.
+for version in 0.1.9 0.1.12; do
+  start $version
+  use_cron
+  run > /dev/null
+  looked || fail "the page does not know that cron runs the script"
+done
+
+# A line that is off, and the script of a different folder, look for nothing here.
+for line in "#*/5 * * * * cd $root/server && ./update.sh" "*/5 * * * * /opt/other/update.sh"; do
+  start 0.1.12
+  echo "$line" > "$root/crontab"
+  run
+  ! looked || fail "this line counts as automatic: $line"
 done
 
 # The real setup.sh: without the network of Traefik, nothing starts, and the
@@ -114,7 +139,8 @@ grep -q '^TUTTI_VERSION=0.1.9$' "$root/server/.env" || fail "a broken file chang
 
 # No answer of GitHub.
 start 0.1.9
+use_cron
 rm "$root/files/latest"
 ! run > /dev/null 2>&1 || fail "no answer passed"
-[ ! -e "$root/server/state/update" ] || fail "a look without an answer counts"
+! looked || fail "a look without an answer counts"
 echo "test-update: ok"

@@ -14,7 +14,7 @@ const updateLate = 30 * time.Minute
 func UpdatesRun(looked, now time.Time) bool { return now.Sub(looked) < updateLate }
 
 // ParseUpdate reads the line that deploy/update.sh writes after an update: the
-// time and the version. The file is empty before the first update.
+// time and the version. The line is empty before the first update.
 func ParseUpdate(line string) (at time.Time, version string, ok bool) {
 	parts := strings.Fields(line)
 	if len(parts) != 2 {

@@ -10,6 +10,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# A run by hand does not prove that the server looks for new versions by itself,
+# so the crontab must have a line for the script in this folder.
+cron_runs_this() {
+  crontab -l 2> /dev/null | grep '^[^#]*update\.sh' | grep -F "${PWD##*/}" > /dev/null
+}
+
 # The script replaces its own file, so bash must read all of it first.
 main() {
   # Only one update at a time.
@@ -24,12 +30,11 @@ main() {
   new=$(curl -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases/latest" |
     tr ',' '\n' | sed -n 's/.*"tag_name": *"v\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n 1)
   if [ -z "$new" ]; then echo "GitHub gave no version" >&2; exit 1; fi
+  # The page "Version" shows the automatic updates as running while this file is new.
+  if cron_runs_this; then touch state/looked; fi
   # The last number counts the commits, so a larger one is newer. An older
   # version never replaces a newer one.
-  if [ "${new##*.}" -le "${now##*.}" ] 2> /dev/null; then
-    touch state/update # The page "Version" shows that this script runs.
-    exit 0
-  fi
+  if [ "${new##*.}" -le "${now##*.}" ] 2> /dev/null; then exit 0; fi
 
   echo "$(date -u +%FT%TZ) Tutti ${now:-none} becomes $new"
   tmp=$(mktemp -d ./update.XXXXXX)

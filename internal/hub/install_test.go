@@ -26,23 +26,32 @@ func TestServerTellsHowItGetsANewVersion(t *testing.T) {
 		t.Errorf("a server without Docker = %v", s)
 	}
 
-	file := filepath.Join(t.TempDir(), "update")
-	e.Install = hub.Install{Image: "tutti:0.1.12", Commands: "./update.sh", Updates: file}
+	folder := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Install = hub.Install{Image: "tutti:0.1.12", Commands: "./update.sh", Updates: folder}
 	e.Restart()
 	if s = get(e); s.Image != "tutti:0.1.12" || s.Commands != "./update.sh" || s.Updates == nil || s.Updates.Running {
 		t.Errorf("before the first look = %v", s)
 	}
 
-	if err := os.WriteFile(file, []byte("2026-12-02T04:00:00Z 0.1.12\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	write("update", "2026-12-02T04:00:00Z 0.1.12\n")
 	u := get(e).Updates
-	if !u.Running || u.Version != "0.1.12" || !u.UpdatedAt.AsTime().Equal(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)) {
-		t.Errorf("after an update = %v", u)
+	if u.Running || u.Version != "0.1.12" || !u.UpdatedAt.AsTime().Equal(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)) {
+		t.Errorf("after an update by hand = %v", u)
+	}
+
+	write("looked", "")
+	if u = get(e).Updates; !u.Running || u.Version != "0.1.12" {
+		t.Errorf("after a look by cron = %v", u)
 	}
 
 	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(file, old, old); err != nil {
+	if err := os.Chtimes(filepath.Join(folder, "looked"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	if u = get(e).Updates; u.Running || u.Version != "0.1.12" {

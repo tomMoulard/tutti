@@ -87,7 +87,7 @@ To get each new version without a command, run this one time in this folder:
 (crontab -l 2> /dev/null; echo "*/5 * * * * cd $PWD && ./update.sh >> update.log 2>&1") | crontab -
 ```
 
-The server then looks for a new version each five minutes. A commit whose tests fail gives no version, so the server keeps the one that runs. `update.log` shows each update and each problem. The page "Version" shows if the script runs, and the last update. It says "Not running" when the script got no answer for 30 minutes. `crontab -e` removes the line.
+The server then looks for a new version each five minutes. A commit whose tests fail gives no version, so the server keeps the one that runs. `update.log` shows each update and each problem. The page "Version" shows if the script runs, and the last update. It says "Not running" when the crontab has no line for the script in this folder, or when the script got no answer for 30 minutes. Without this line, a run by hand does not make it "Running". `crontab -e` removes the line.
 
 GitHub signs the Android app with its own key (`docs/human-steps.md`), and Android refuses an update with a different key. An app from `make android` thus needs a new install.
 

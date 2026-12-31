@@ -33,10 +33,10 @@ services:
       TUTTI_APPLE_TEAM: '${TUTTI_APPLE_TEAM:-}'
       TUTTI_APPLE_KEY_ID: '${TUTTI_APPLE_KEY_ID:-}'
       TUTTI_APPLE_KEY: '${TUTTI_APPLE_KEY:-}'
-      # The page "Version" shows these. update.sh writes the file.
+      # The page "Version" shows these. update.sh writes in the folder.
       TUTTI_IMAGE: 'tutti:${TUTTI_VERSION}'
       TUTTI_UPDATE_COMMANDS: './update.sh'
-      TUTTI_UPDATE_FILE: '/state/update'
+      TUTTI_UPDATE_FOLDER: '/state'
       TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
       TZ: '${TZ:-Europe/Paris}'
     healthcheck:

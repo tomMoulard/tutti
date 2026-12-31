@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -17,8 +18,9 @@ type Install struct {
 	Image string
 	// Commands get a new version by hand.
 	Commands string
-	// Updates is the file that deploy/update.sh changes each time it looks for
-	// a new version.
+	// Updates is the folder where deploy/update.sh writes. The time of the file
+	// "looked" is the last look for a new version by cron, and the file "update"
+	// has the last update.
 	Updates string
 	started time.Time
 }
@@ -35,16 +37,14 @@ func (h *Hub) GetServer(context.Context, *tuttiv1.GetServerRequest) (*tuttiv1.Ge
 	return res, nil
 }
 
-// readUpdates reads the file of the update script. Without the file, the script
-// never ran.
-func readUpdates(path string) *tuttiv1.AutomaticUpdates {
+// readUpdates reads the files of the update script. Without a file, its event
+// never occurred.
+func readUpdates(folder string) *tuttiv1.AutomaticUpdates {
 	res := &tuttiv1.AutomaticUpdates{}
-	info, err := os.Stat(path)
-	if err != nil {
-		return res
+	if looked, err := os.Stat(filepath.Join(folder, "looked")); err == nil {
+		res.Running = core.UpdatesRun(looked.ModTime(), time.Now())
 	}
-	res.Running = core.UpdatesRun(info.ModTime(), time.Now())
-	line, _ := os.ReadFile(path) //nolint:gosec // The person who runs the server selects the file.
+	line, _ := os.ReadFile(filepath.Join(folder, "update")) //nolint:gosec // The person who runs the server selects the file.
 	if at, version, ok := core.ParseUpdate(string(line)); ok {
 		res.UpdatedAt, res.Version = timestamppb.New(at), version
 	}
