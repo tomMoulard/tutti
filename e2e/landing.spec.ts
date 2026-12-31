@@ -56,6 +56,13 @@ test("the page names the networks that Tutti has", async ({ page }) => {
   await expect(region.getByRole("heading")).toHaveText(`${words[names.length - 10]} networks, one list`);
 });
 
+test("the page tells when Tutti merges two people by itself", async ({ page }) => {
+  await openPage(page);
+  await expect(card(page, "Merge two people on a guess")).toContainText(
+    "It suggests. Only one contact of your address book becomes one chat by itself, and you can split it again.",
+  );
+});
+
 test("the example changes its network and shows the message", async ({ page }) => {
   await openPage(page);
   const example = page.getByRole("region", { name: "An example of a chat" });
