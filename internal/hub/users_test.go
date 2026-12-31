@@ -581,7 +581,7 @@ func TestEachQueryHasAnOwner(t *testing.T) {
 	internal := map[string]bool{}
 	for _, name := range strings.Fields(`
 		CreateBlob GetBlob DeleteOldUploads DeleteUnusedBlobs SetAttachmentBlob DeleteAttachments GetLinkPreview SaveLinkPreview
-		CreateContactPoints SetNextRun SetRunSteps LockDueWorkflow HasNewerMessage MarkDeliveriesRead MarkNativeRead ListReadPlaces
+		CreateContactPoints SetNextRun SetRunSteps LockDueWorkflow HasNewerMessage ListReached ListReachedByAll MarkDeliveriesReached MarkNativeReached ListReadPlaces
 		IsFollowedThread GetDelivery ClaimDelivery FinishDelivery FailUnfinishedDelivery LockScheduled UpdateScheduled ReleaseScheduled
 		DeleteBlobs SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage ForgetPushAddress FindDirectDevice FindLiveBySecret`) {
 		internal[name] = true
