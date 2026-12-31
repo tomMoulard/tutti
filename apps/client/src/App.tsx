@@ -43,7 +43,7 @@ import { countBadge, readTarget, showCount, startNotifications } from "./notify"
 import { OfflineBar } from "./OfflineBar";
 import { Palette } from "./Palette";
 import { PhotosContext, usePhotoIds } from "./photos";
-import { chatKey, PrefsContext, TopEmojiContext, useKept } from "./prefs";
+import { ChatsContext, chatKey, PrefsContext, TopEmojiContext, useKept } from "./prefs";
 import { keepPress } from "./presses";
 import { startPush } from "./push";
 import { SearchPage } from "./SearchPage";
@@ -636,6 +636,7 @@ function Main(props: {
       )}
     </View>
   );
+  const content = <ChatsContext value={chats}>{page}</ChatsContext>;
   const side =
     place === "settings" ? (
       <SettingsMenu settings={options} wide={wide} tab={shownTab} commands={actions.length} onTab={setTab} />
@@ -665,11 +666,11 @@ function Main(props: {
           ) : (
             <ChatRail {...list} />
           )}
-          {page}
+          {content}
         </View>
       ) : (
         <>
-          {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? page : side}
+          {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? content : side}
           {!deep && <NavBar place={place} waiting={waiting} news={news} onPlace={go} />}
         </>
       )}

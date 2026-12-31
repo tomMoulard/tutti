@@ -10,7 +10,7 @@ import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
 import { Button, ErrorText, Net, Row, Sheet, T } from "./kit";
 import { useDrafts } from "./Models";
-import { chatKey, flagOf, isMuted, usePrefs } from "./prefs";
+import { chatKey, flagOf, isMuted, restoreFlags, toggleFlag, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
 import { markChatsRead } from "./read";
 import { useTheme } from "./theme";
@@ -94,12 +94,9 @@ export function useChatGestures(props: {
     const place = { messageId: at?.messageId };
     const flag = flagOf[action];
     if (flag) {
-      const { pinned = false, archived = false, hidden = false, muted = false } = chat.flags ?? {};
-      const before = { pinned, archived, hidden, muted };
-      const target = chat.target as { case: "personId"; value: string };
-      void run(() => api.setChatFlags({ target, flags: { ...before, [flag]: !before[flag] } })).then((ok) => {
-        const text = done[action]?.[before[flag] ? "on" : "off"] ?? "";
-        const back = () => api.setChatFlags({ target, flags: before });
+      void run(() => toggleFlag(chat, flag)).then((ok) => {
+        const text = done[action]?.[chat.flags?.[flag] ? "on" : "off"] ?? "";
+        const back = () => restoreFlags(chat);
         if (ok && gestureUndo > 0) offerUndo({ text, label: "Undo the gesture", run: back });
       });
     }
@@ -189,7 +186,7 @@ export function useChatGestures(props: {
 
   const view = (
     <>
-      <UndoBar error={error} inChat={props.selected !== undefined} />
+      <UndoBar error={error} />
       {peek && (
         <PeekSheet
           chat={peek}

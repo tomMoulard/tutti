@@ -33,14 +33,17 @@ import {
   useAnchor,
 } from "./kit";
 import { arrange, firstOnes, ownOrders, withSectionOrder } from "./order";
-import { changeSettings, chatKey, PrefsContext, toggleFlag, useKept } from "./prefs";
+import { changeSettings, chatKey, PrefsContext, restoreFlags, toggleFlag, useKept } from "./prefs";
 import { useTheme } from "./theme";
+import { offerUndo } from "./undo";
 
 /** The pinned chats and the other chats are groups too, but nobody made them. */
 export const pinned = "pinned";
 export const others = "others";
+/** This group is only there with a chat. */
+export const hidden = "hidden";
 /** The groups that always stay at the end, in this order. */
-export const last = [others, "hidden", "archived"];
+export const last = [others, hidden, "archived"];
 
 export type Group = {
   id: string;
@@ -162,7 +165,7 @@ export function allGroups(all: Chat[], now: Sections): Group[] {
   return [
     ...groups,
     { id: others, title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
-    ...(apart.length > 0 ? [{ id: "hidden", title: "Hidden", emoji: "🔒", chats: apart }] : []),
+    ...(apart.length > 0 ? [{ id: hidden, title: "Hidden", emoji: "🔒", chats: apart }] : []),
     { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && away(c)) },
   ].map((g) => ordered(g, now));
 }
@@ -196,6 +199,17 @@ export async function putChat(chat: Chat, group: string) {
   const sectionId = group === others ? "" : group;
   if (chat.sectionId !== sectionId) await api.setChatSection({ target: targetOf(chat), sectionId });
   if (chat.flags?.pinned) await toggleFlag(chat, "pinned");
+}
+
+/** Lets the networks of the sections decide. */
+const freeChat = (chat: Chat) => api.setChatSection({ target: targetOf(chat), automatic: true });
+
+/** Puts a chat where this copy of it is. */
+async function putBack(chat: Chat) {
+  await (chat.sectionByHand
+    ? api.setChatSection({ target: targetOf(chat), sectionId: chat.sectionId })
+    : freeChat(chat));
+  await restoreFlags(chat);
 }
 
 const words = (all: string[]) =>
@@ -734,11 +748,10 @@ export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>)
   const name = sectionName(chat, sections);
   const put = (group: string) => () => {
     menu.close();
-    void run(() =>
-      group === "automatic"
-        ? api.setChatSection({ target: targetOf(chat), automatic: true })
-        : putChat(chat, group),
-    );
+    void run(async () => {
+      await (group === "automatic" ? freeChat(chat) : putChat(chat, group));
+      offerUndo({ text: `Changed for ${chat.title}`, always: true, run: () => putBack(chat) });
+    });
   };
   return (
     <View ref={menu.ref}>

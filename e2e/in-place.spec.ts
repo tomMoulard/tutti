@@ -63,6 +63,28 @@ test("the menu of a translation changes the languages", async ({ page, hub }, in
   await expect.poll(async () => (await settings(hub)).languages ?? []).toEqual([]);
 });
 
+test("the menu of a translation changes only the chat that has its own language", async ({ page, hub }) => {
+  await hub.call("SaveModel", {
+    model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    apiKey: "sk-test",
+  });
+  await bobWrites(hub, "Bonjour Tom");
+  const { personId } = await chat(hub, "Bob Chen");
+  await hub.call("SetChatOptions", { personId, options: { translateInto: "German" } });
+  await page.reload();
+  await row(page, "Bob Chen").click();
+  await messages(page).getByRole("button", { name: "Translated from French. Options" }).last().click();
+  const into = page.getByRole("menu").getByRole("button", { name: /^Translate into/ });
+  await expect(into).toContainText("Deutsch");
+  await into.click();
+  await page.getByRole("dialog", { name: "Translate into" }).getByRole("button", { name: "Español" }).click();
+  const own = async () => (await chat(hub, "Bob Chen")).options?.translateInto;
+  await expect.poll(own).toBe("Spanish");
+  expect((await settings(hub)).translateInto ?? "").toBe("");
+  await undo(page, "Tutti translates this chat into Español");
+  await expect.poll(own).toBe("German");
+});
+
 test("the menu of a thread follows it, and changes where it opens", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   const { externalId } = await inesAsks(hub);
@@ -179,6 +201,31 @@ test("a change in the options of a chat has a way back", async ({ page, hub }, i
   await expect.poll(async () => (await chat(hub, "Bob Chen")).flags?.pinned).toBe(true);
   await undo(page, "This chat is changed");
   await expect.poll(async () => (await chat(hub, "Bob Chen")).flags?.pinned ?? false).toBe(false);
+
+  const { section } = await hub.call("SaveSection", { section: { name: "Work" } });
+  const place = async () => {
+    const { sectionId = "", sectionByHand = false } = await chat(hub, "Bob Chen");
+    return { sectionId, sectionByHand };
+  };
+  await button(page, "Section: Everything else").click();
+  await item(page, "Work").click();
+  await expect.poll(place).toEqual({ sectionId: section.id, sectionByHand: true });
+  await undo(page, "Changed for Bob Chen");
+  await expect.poll(place).toEqual({ sectionId: "", sectionByHand: false });
+});
+
+test("a deletion of old messages has no way back", async ({ page, hub }) => {
+  await row(page, "Bob Chen").click();
+  await button(page, "More").click();
+  await page.getByRole("switch", { name: "Always tell me" }).click();
+  await expect(bar(page, "Changed for Bob Chen")).toBeVisible();
+  await button(page, "Keep messages in this chat: Same").click();
+  await item(page, "90 days").click();
+  await button(page, "Delete, then keep 90 days").click();
+  await expect.poll(async () => (await chat(hub, "Bob Chen")).options?.keepDays).toBe(90);
+  await expect(button(page, "Keep messages in this chat: 90 days")).toBeVisible();
+  // At once, because each bar goes away after some seconds.
+  expect(await bar(page, "Changed for Bob Chen").count()).toBe(0);
 });
 
 test.describe("on a phone", () => {
@@ -191,7 +238,6 @@ test.describe("on a phone", () => {
     const { messages: all } = await hub.call("GetPersonChat", { personId });
     await hub.call("SetReaction", { messageId: all[0].id, emoji: "🎉" });
     await hub.call("Receive", { ...ines, body: "I passed the exam" });
-    await page.reload();
     await row(page, "Inès Carrel").tap();
     const last = messages(page).getByRole("article").last();
     const box = await last.getByText("I passed the exam").boundingBox();
@@ -200,6 +246,36 @@ test.describe("on a phone", () => {
     for (let i = 0; i < 2; i++) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect(last.getByRole("button", { name: "🎉, You. See who reacted" })).toBeVisible();
   });
+});
+
+test("on a phone, the bar is above the field of a thread that opens from the activity", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Activity" }).click();
+  await page
+    .getByRole("button", { name: /first page/ })
+    .first()
+    .click();
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  const field = thread.getByLabel("Reply in this thread");
+  await field.fill("Thanks");
+  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  const mine = thread.getByRole("article").filter({ hasText: "Thanks" });
+  await mine.hover();
+  await mine.getByRole("button", { name: "More actions" }).click();
+  const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+  await sheet.getByRole("button", { name: "Delete" }).click();
+  const question = page.getByRole("dialog", { name: "Delete this message?" });
+  await question.getByRole("button", { name: "Delete" }).click();
+  const deleted = bar(page, "Deleted for everyone");
+  await expect(deleted).toBeVisible();
+  await page.screenshot({ path: info.outputPath("thread-bar.png") });
+  // The card of the field also has the network of the reply.
+  const card = page.locator("[data-composer]");
+  const [above, below] = [await deleted.boundingBox(), await card.boundingBox()];
+  if (!above || !below) throw new Error("no bar or no field");
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
 });
 
 test("a notification mutes its chat for an hour, or a team until someone names the user", async ({
@@ -220,6 +296,18 @@ test("a notification mutes its chat for an hour, or a team until someone names t
   expect(Date.parse(await until()) - Date.now()).toBeGreaterThan(3_500_000);
   await bar(page, "Bob Chen is muted").getByRole("button", { name: "Undo the gesture" }).click();
   await expect.poll(until).toBeUndefined();
+
+  // The hour starts at the press, and not at the notification.
+  await press(`personId/${bobChat.personId}`, `mutehour@${Date.now() - 3 * 3600_000}`);
+  await expect(bar(page, "Bob Chen is muted for 1 hour")).toBeVisible();
+  expect(Date.parse(await until()) - Date.now()).toBeGreaterThan(3_500_000);
+  await bar(page, "Bob Chen is muted").getByRole("button", { name: "Undo the gesture" }).click();
+  await expect.poll(until).toBeUndefined();
+  // This press waited on the phone for more than its hour.
+  await press(`personId/${bobChat.personId}`, `mutehour@@${Date.now() - 2 * 3600_000}`);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage))).not.toContain("mutehour");
+  await expect(bar(page, "Bob Chen is muted")).toHaveCount(0);
+  expect(await until()).toBeUndefined();
 
   const team = (await hub.call("ListChats")).chats.find((c: Json) => c.teamId);
   const muted = async () => (await chat(hub, team.title)).flags?.muted ?? false;

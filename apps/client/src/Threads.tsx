@@ -42,7 +42,7 @@ import { choicesOf } from "./mentions";
 import { firstName, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
 import { placeWords } from "./place";
-import { usePrefs } from "./prefs";
+import { PlaceContext, usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { sharedFirstNames } from "./Sender";
 import { accountName, networksOf, othersFor, wayOf } from "./targets";
@@ -93,40 +93,42 @@ function ThreadMessages(props: {
       : Boolean(props.networks.find((n) => n.id === m.network)?.canReact);
   return (
     <Album messages={messages}>
-      <View role="log" aria-label="Thread">
-        {messages.map((m, i) => (
-          <View key={m.id}>
-            <Bubble
-              message={m}
-              first
-              last
-              flat={i === 0 && props.onMore !== undefined}
-              inThread
-              showSender
-              fullName={shared.has(firstName(m.senderName))}
-              networks={props.networks}
-              canReact={reacts}
-              others={(m) => othersFor(others, m)}
-              onForward={(m) => setForward([m])}
-              onUnread={props.onUnread}
-              onUndo={(message) => props.onStop({ message, target: message.teamId || message.network })}
-            />
-            {i === 0 && missing > 0 && (
-              <View style={{ alignItems: "flex-start", paddingTop: 14, paddingLeft: 18 }}>
-                <Button
-                  small
-                  opens
-                  kind="quiet"
-                  label={`${missing} more ${missing === 1 ? "reply" : "replies"}`}
-                  hint="Show all the replies"
-                  onPress={() => props.onMore?.()}
-                />
-              </View>
-            )}
-            {i === 0 && !props.onMore && missing <= 0 && total > 0 && <Separator text={replies(total)} />}
-          </View>
-        ))}
-      </View>
+      <PlaceContext value={props.thread.chat}>
+        <View role="log" aria-label="Thread">
+          {messages.map((m, i) => (
+            <View key={m.id}>
+              <Bubble
+                message={m}
+                first
+                last
+                flat={i === 0 && props.onMore !== undefined}
+                inThread
+                showSender
+                fullName={shared.has(firstName(m.senderName))}
+                networks={props.networks}
+                canReact={reacts}
+                others={(m) => othersFor(others, m)}
+                onForward={(m) => setForward([m])}
+                onUnread={props.onUnread}
+                onUndo={(message) => props.onStop({ message, target: message.teamId || message.network })}
+              />
+              {i === 0 && missing > 0 && (
+                <View style={{ alignItems: "flex-start", paddingTop: 14, paddingLeft: 18 }}>
+                  <Button
+                    small
+                    opens
+                    kind="quiet"
+                    label={`${missing} more ${missing === 1 ? "reply" : "replies"}`}
+                    hint="Show all the replies"
+                    onPress={() => props.onMore?.()}
+                  />
+                </View>
+              )}
+              {i === 0 && !props.onMore && missing <= 0 && total > 0 && <Separator text={replies(total)} />}
+            </View>
+          ))}
+        </View>
+      </PlaceContext>
       {forward && (
         <ForwardSheet messages={forward} networks={props.networks} onClose={() => setForward(undefined)} />
       )}

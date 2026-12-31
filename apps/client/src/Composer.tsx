@@ -932,6 +932,7 @@ export function Composer(props: {
 
   return (
     <View
+      {...(!props.hidden && !props.inCard && { dataSet: { composer: "" } })}
       style={{
         display: props.hidden ? "none" : "flex",
         paddingHorizontal: props.inCard ? 0 : phone ? 12 : props.thread ? 20 : target?.mail ? 16 : 28,

@@ -1246,6 +1246,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {translation && !many && (
                 <TranslationLine
                   translation={translation}
+                  teamId={m.teamId}
                   shown={!original}
                   onPress={() => setOriginal(!original)}
                   onInto={translate}

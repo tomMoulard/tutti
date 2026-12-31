@@ -12,6 +12,8 @@ import { translationPacks } from "./translateHere";
 /** Tells that a text is a translation, and brings the original back. It opens the options of the translations. */
 export function TranslationLine(props: {
   translation: Translated;
+  /** The team of the message. */
+  teamId?: string;
   shown: boolean;
   onPress: () => void;
   /** Translates this message again. */

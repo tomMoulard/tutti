@@ -117,6 +117,11 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
       await save({ ...now, ...change });
       offerUndo({ text: `Changed for ${chat.title}`, always: true, run: () => save(now) });
     });
+  const keepFor = (keepDays?: number) =>
+    void run(async () => {
+      offerUndo(undefined); // The way back of an older change also has the old time.
+      await save({ ...now, keepDays });
+    });
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));
   const { autoTranslate, translateInto, languages: read, assistantReadsHidden } = usePrefs();
   const usual = autoTranslate ? ownName(translateInto) : "off";
@@ -240,7 +245,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
               same="Same"
               scope={{ [person ? "personId" : "teamId"]: chat.target.value }}
               value={now.keepDays}
-              onChange={(keepDays) => set({ keepDays })}
+              onChange={keepFor}
             />
           </OptionRow>
           {mine.some((n) => n.canSendFiles) && (

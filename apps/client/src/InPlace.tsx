@@ -17,8 +17,8 @@ import {
   useAnchor,
 } from "./kit";
 import { LanguageSheet } from "./LanguageSheet";
-import { languages, ownName, readLanguages } from "./languages";
-import { PrefsContext, usePrefs } from "./prefs";
+import { languages, noTranslation, ownName, readLanguages } from "./languages";
+import { PrefsContext, useChatOf, usePrefs } from "./prefs";
 import { failOptions, withRule } from "./Rules";
 import { useTheme } from "./theme";
 import type { Translated } from "./translate";
@@ -35,17 +35,13 @@ export function NewMessages(props: { count: number; day?: string; below?: number
   const { run, error } = useAction();
   const { newLineStays } = usePrefs();
   const menu = useAnchor();
-  const choice = (label: string, stays: boolean) => (
+  const choice = (label: string, done: string, stays: boolean) => (
     <MenuRow
       label={label}
       selected={newLineStays === stays}
       onPress={() => {
         menu.close();
-        void run(() =>
-          changeHere(`The line goes away ${label.toLowerCase().replace(" i ", " you ")}`, () => ({
-            newLineStays: stays,
-          })),
-        );
+        void run(() => changeHere(done, () => ({ newLineStays: stays })));
       }}
     />
   );
@@ -55,8 +51,8 @@ export function NewMessages(props: { count: number; day?: string; below?: number
       {menu.anchor && (
         <Popover anchor={menu.anchor} label="The line “New”" width={240} onClose={menu.close}>
           <MenuTitle text="This line goes away" />
-          {choice("When I answer", false)}
-          {choice("When I leave the chat", true)}
+          {choice("When I answer", "The line goes away when you answer", false)}
+          {choice("When I leave the chat", "The line goes away when you leave the chat", true)}
         </Popover>
       )}
       <ErrorText text={error} />
@@ -130,6 +126,7 @@ export function ThreadMenu(props: Menu & { message: Message }) {
 export function TranslationMenu(
   props: Menu & {
     translation: Translated;
+    teamId?: string;
     /** The message shows the translation now, and not the original. */
     shown: boolean;
     onPress: () => void;
@@ -139,20 +136,28 @@ export function TranslationMenu(
   const { run, onClose, shown, onPress, onInto } = props;
   const { from } = props.translation;
   const { languages: read, translateInto } = usePrefs();
+  const chat = useChatOf(props.teamId);
+  const own = chat?.options?.translateInto;
+  const chatWithOwn = own && own !== noTranslation ? chat : undefined;
+  const into = (chatWithOwn && own) || translateInto;
   const t = useTheme();
   const [selects, setSelects] = useState(false);
+  const change = (language: string) =>
+    chatWithOwn
+      ? changeChatHere(`Tutti translates this chat into ${ownName(language)}`, chatWithOwn, {
+          translateInto: language,
+        })
+      : changeHere(`Tutti translates into ${ownName(language)}`, () => ({ translateInto: language }));
   const canStop = languages.some((l) => l.name === from) && !read.includes(from);
   if (selects)
     return (
       <LanguageSheet
         title="Translate into"
-        selected={[translateInto]}
+        selected={[into]}
         onPick={(language) => {
           onClose();
           onInto?.(language);
-          void run(() =>
-            changeHere(`Tutti translates into ${ownName(language)}`, () => ({ translateInto: language })),
-          );
+          void run(() => change(language));
         }}
         onClose={onClose}
       />
@@ -169,7 +174,7 @@ export function TranslationMenu(
       />
       <MenuRow
         label="Translate into"
-        detail={ownName(translateInto)}
+        detail={ownName(into)}
         right={<Next size={16} color={t.ink} />}
         onPress={() => setSelects(true)}
       />

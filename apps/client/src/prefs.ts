@@ -24,6 +24,21 @@ export const PrefsContext = createContext<Settings>(create(SettingsSchema));
 /** The emoji of most of the reactions of the user. */
 export const TopEmojiContext = createContext("👍");
 
+/** The chats of the list. */
+export const ChatsContext = createContext<Chat[]>([]);
+/** The chat, or the chat of the thread, that shows a message. */
+export const PlaceContext = createContext<Chat["target"] | undefined>(undefined);
+
+/** The chat of a message. A message of a team also shows in the chats of its people. */
+export function useChatOf(teamId = ""): Chat | undefined {
+  const chats = useContext(ChatsContext);
+  const place = useContext(PlaceContext);
+  return (
+    chats.find((c) => teamId && c.target.value === teamId) ??
+    chats.find((c) => c.target.case === place?.case && c.target.value === place?.value)
+  );
+}
+
 const firstReactions = ["👌", "❤️", "👀", "😂", "👍"];
 /** The emoji that a message offers first. The toolbar of a mouse shows three. */
 export const reactionsOf = (s: Settings) => (s.quickReactions.length > 0 ? s.quickReactions : firstReactions);

@@ -40,10 +40,14 @@ export async function changeHere(text: string, change: (now: Settings) => Change
 }
 
 /** The same for the options of one chat. */
-export async function changeChatHere(text: string, chat: Chat, change: Change<ChatOptions>) {
+export const changeChatHere = async (text: string, chat: Chat, change: Change<ChatOptions>) =>
+  offerUndo({ ...(await changedChat(text, chat, change)), always: true });
+
+/** Changes some options of one chat, and returns the way back. */
+export async function changedChat(text: string, chat: Chat, change: Change<ChatOptions>): Promise<Undo> {
   await changeChat(chat, change);
   const before = chat.options ?? create(ChatOptionsSchema);
-  offerUndo({ text, always: true, run: () => replaceChatOptions(chat, before) });
+  return { text, run: () => replaceChatOptions(chat, before) };
 }
 
 /** The bar on the screen now. */
@@ -56,8 +60,15 @@ export const useUndo = () =>
     () => last,
   );
 
-/** The bar at the bottom of the list, or above the message field of the open chat of a phone. No sheet covers it. */
-export function UndoBar(props: { error?: string; inChat?: boolean }) {
+/** Above the navigation, or above the message field on a phone. The field grows with its text. */
+function placeOfBar(phone: boolean) {
+  const field = phone && document.querySelector("[data-composer]");
+  if (!field) return { bottom: 76, maxWidth: 336 };
+  return { right: 12, bottom: window.innerHeight - field.getBoundingClientRect().top + 8 };
+}
+
+/** The bar at the bottom of the list, or above the message field on a phone. No sheet covers it. */
+export function UndoBar(props: { error?: string }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const undo = useUndo();
@@ -78,7 +89,7 @@ export function UndoBar(props: { error?: string; inChat?: boolean }) {
         position: "absolute",
         zIndex: 10_000,
         left: 12,
-        ...(phone && props.inChat ? { right: 12, bottom: 152 } : { bottom: 76, maxWidth: 336 }),
+        ...placeOfBar(phone),
         borderRadius: undo ? corners.bar : t.radius,
         boxShadow: `0 8px 24px ${t.shadow}`,
       }}

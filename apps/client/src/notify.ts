@@ -134,19 +134,21 @@ export const buttons = [
 /**
  * What a click on a notification wants: "personId/1", or "personId/1#archive".
  * A press can wait on the phone, so the phone also gives the time of the
- * notification: "personId/1#read@1767225600000". A chat that the open space does
- * not show has its space: "personId/1/2", or "personId/1/" for "Everything".
+ * notification: "personId/1#read@1767225600000". The time of the press is after
+ * it: "personId/1#mutehour@1767225600000@1767229200000". A chat that the open space
+ * does not show has its space: "personId/1/2", or "personId/1/" for "Everything".
  */
 export function readTarget(text: string) {
   const [target = "", press = ""] = text.split("#");
   const [kind = "", value = "", space] = target.split("/");
-  const [button, at] = press.split("@");
+  const [button, at, pressedAt] = press.split("@");
   return {
     kind,
     value,
     space,
     button: buttons.find((b) => b.id === button)?.value,
     at: at ? Number(at) : undefined,
+    pressedAt: pressedAt ? Number(pressedAt) : undefined,
   };
 }
 

@@ -1,12 +1,11 @@
-import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { api, isUnreachable } from "./api";
-import { BannerButton, type Chat, ChatOptionsSchema } from "./gen/tutti/v1/tutti_pb";
+import { BannerButton, type Chat } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
 import { buttons, readTarget } from "./notify";
-import { changeChat, inOneHour, replaceChatOptions } from "./prefs";
+import { inOneHour, isLater, restoreFlags, toggleFlag } from "./prefs";
 import { markChatsRead } from "./read";
-import type { Undo } from "./undo";
+import { changedChat, type Undo } from "./undo";
 
 // The buttons of a notification that do not open Tutti, such as "Archive". A
 // press can be hours old, and the hub can be away. So the device keeps it until
@@ -26,20 +25,19 @@ const keep = (list: string[]) => localStorage.setItem(name(), JSON.stringify(lis
 
 /** Keeps a press for doPresses. It returns false for a target that opens something. */
 export function keepPress(text: string): boolean {
-  const { button } = readTarget(text);
+  const { button, at, pressedAt } = readTarget(text);
   if (!buttons.some((b) => b.value === button && !b.opens)) return false;
+  const press = pressedAt ? text : `${text}${at ? "" : "@"}@${Date.now()}`;
   const list = kept();
-  if (!list.includes(text)) keep([...list, text]);
+  if (!list.includes(press)) keep([...list, press]);
   return true;
 }
 
 export const hasPresses = () => kept().length > 0;
 
-type Target = { case: "personId"; value: string } | { case: "teamId"; value: string };
-
 /** Does what the button wants. It returns what the user can undo. */
 async function doPress(text: string, chats: Chat[]): Promise<Undo | undefined> {
-  const { kind, value, button, at } = readTarget(text);
+  const { kind, value, button, at, pressedAt } = readTarget(text);
   // A hidden chat, or a chat of a different user of this phone, is not here.
   const chat = chats.find((c) => c.target.case === kind && c.target.value === value);
   if (!chat) return undefined;
@@ -49,21 +47,18 @@ async function doPress(text: string, chats: Chat[]): Promise<Undo | undefined> {
     return undefined;
   }
   if (button === BannerButton.MUTE_HOUR) {
-    const before = chat.options ?? create(ChatOptionsSchema);
-    await changeChat(chat, { mutedUntil: inOneHour(at) });
-    return { text: `${chat.title} is muted for 1 hour`, run: () => replaceChatOptions(chat, before) };
+    const mutedUntil = inOneHour(pressedAt);
+    if (!isLater(mutedUntil)) return undefined;
+    return changedChat(`${chat.title} is muted for 1 hour`, chat, { mutedUntil });
   }
-  const target = chat.target as Target;
-  const { pinned = false, archived = false, hidden = false, muted = false } = chat.flags ?? {};
-  const before = { pinned, archived, hidden, muted };
-  const run = () => api.setChatFlags({ target, flags: before });
+  const run = () => restoreFlags(chat);
   if (button === BannerButton.ONLY_NAMED) {
-    if (muted) return undefined;
-    await api.setChatFlags({ target, flags: { ...before, muted: true } });
+    if (chat.flags?.muted) return undefined;
+    await toggleFlag(chat, "muted");
     return { text: `${chat.title} tells you only when someone names you`, run };
   }
-  if (archived) return undefined;
-  await api.setChatFlags({ target, flags: { ...before, archived: true } });
+  if (chat.flags?.archived) return undefined;
+  await toggleFlag(chat, "archived");
   return { text: "Archived", run };
 }
 

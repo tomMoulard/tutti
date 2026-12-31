@@ -12,7 +12,8 @@ import org.json.JSONException;
  * The buttons of a notification that do not open the app. The manifest names this class, so
  * Android starts it also after it stopped the app. Then the press waits on the phone, and the
  * page does it at its next start. The target has the time of the notification, because the page
- * must not read the messages that came later.
+ * must not read the messages that came later. The time of the press is after it, because a chat
+ * is silent for one hour from there.
  */
 public final class Buttons extends BroadcastReceiver {
   static final String ACTION = "app.tutti.BUTTON";
@@ -26,7 +27,7 @@ public final class Buttons extends BroadcastReceiver {
     String target = i.getStringExtra("target");
     if (target == null) return;
     c.getSystemService(NotificationManager.class).cancel(i.getIntExtra("id", 0));
-    keep(c, target);
+    keep(c, target + (target.contains("@") ? "@" : "@@") + System.currentTimeMillis());
     Main main = Main.live;
     if (main != null) main.touched();
   }

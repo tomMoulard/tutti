@@ -257,7 +257,7 @@ function usePlaces(focus: Focus | undefined, shown: Message[] | undefined) {
 /** Changes the font and the background for one chat. */
 export function PersonChat(props: ComponentProps<typeof PersonView>) {
   return (
-    <ChatLook options={props.chat?.options}>
+    <ChatLook chat={props.chat}>
       <PersonView {...props} />
     </ChatLook>
   );
@@ -265,7 +265,7 @@ export function PersonChat(props: ComponentProps<typeof PersonView>) {
 
 export function TeamChat(props: ComponentProps<typeof TeamView>) {
   return (
-    <ChatLook options={props.chat?.options}>
+    <ChatLook chat={props.chat}>
       <TeamView {...props} />
     </ChatLook>
   );

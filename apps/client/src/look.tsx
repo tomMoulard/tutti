@@ -16,7 +16,7 @@ import { canPickFiles, pickFiles } from "./files";
 import { fontOptions, useFont } from "./fonts";
 import {
   type Background,
-  type ChatOptions,
+  type Chat,
   type ColorSet,
   type Colors,
   ColorsSchema,
@@ -24,7 +24,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, Field, OptionRow, Row, Section, Segments, Select, T, Tap } from "./kit";
 import { savePicture, usePicture } from "./pictures";
-import { PrefsContext } from "./prefs";
+import { PlaceContext, PrefsContext } from "./prefs";
 import { shell } from "./shell";
 import { contrastOf, ThemeContext, themeOfSet, useTheme } from "./theme";
 
@@ -33,12 +33,13 @@ type Picture = Pick<Background, "pictureId" | "fade">;
 const BackgroundContext = createContext<Picture | undefined>(undefined);
 
 /** Gives a chat its own font, size of the text, and background. */
-export function ChatLook(props: { options?: ChatOptions; children: ReactNode }) {
+export function ChatLook(props: { chat?: Chat; children: ReactNode }) {
   const t = useTheme();
   const app = useContext(PrefsContext);
-  const font = props.options?.font || app.font;
+  const options = props.chat?.options;
+  const font = options?.font || app.font;
   const ready = useFont(font);
-  const px = props.options?.textPx;
+  const px = options?.textPx;
   // The same theme object, so the messages do not draw again for each event.
   const theme = useMemo(
     () => ({ ...t, font: ready ? font : t.font, scale: px ? px / 15 : t.scale }),
@@ -46,8 +47,8 @@ export function ChatLook(props: { options?: ChatOptions; children: ReactNode }) 
   );
   return (
     <ThemeContext value={theme}>
-      <BackgroundContext value={props.options?.background ?? app.background}>
-        {props.children}
+      <BackgroundContext value={options?.background ?? app.background}>
+        <PlaceContext value={props.chat?.target}>{props.children}</PlaceContext>
       </BackgroundContext>
     </ThemeContext>
   );

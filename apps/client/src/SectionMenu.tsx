@@ -6,7 +6,7 @@ import { type Anchor, MenuLine, MenuRow, MenuSwitch, MenuTitle, Popover, Sheet }
 import { ownOrders, withSectionOrder } from "./order";
 import { PrefsContext } from "./prefs";
 import { markChatsRead } from "./read";
-import type { Group } from "./Sections";
+import { type Group, hidden } from "./Sections";
 import { useTheme } from "./theme";
 import { changeHere, offerUndo } from "./undo";
 
@@ -86,12 +86,16 @@ export function SectionMenu(props: {
         left={<Rows size={18} color={t.ink} />}
         onPress={act(props.onOrganise)}
       />
-      <MenuLine />
-      <MenuSwitch
-        label="Hide when empty"
-        on={!emptySections.includes(g.id)}
-        onChange={(hides) => act(() => run(() => hideWhenEmpty(hides)))()}
-      />
+      {g.id !== hidden && (
+        <>
+          <MenuLine />
+          <MenuSwitch
+            label="Hide when empty"
+            on={!emptySections.includes(g.id)}
+            onChange={(hides) => act(() => run(() => hideWhenEmpty(hides)))()}
+          />
+        </>
+      )}
     </>
   );
   return phone ? (
