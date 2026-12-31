@@ -44,6 +44,8 @@ type task struct {
 	// onlyLast tells that a newer message in the chat of the source stops the
 	// task, because this message has its own run.
 	onlyLast bool
+	// until is the old message of a test. The task reads nothing newer.
+	until *tuttiv1.Message
 	// mustAsk returns a reason to wait for the user in spite of autoSend. read
 	// has what the person wrote since the start of the run.
 	mustAsk func(ctx context.Context, body string, read []string) (string, error)
@@ -59,6 +61,8 @@ type runState struct {
 	// Read is an ID that is newer than each message that the LLM read, and than
 	// the last approval. A newer message is an answer.
 	Read string `json:"read"`
+	// Calendar tells that the facts have the busy times that the plan permits.
+	Calendar bool `json:"calendar,omitempty"`
 	// Source is the message that started the run. It stays after a deletion.
 	Source  string `json:"source,omitempty"`
 	Started bool   `json:"started"`
@@ -116,6 +120,9 @@ func (h *Hub) workflowTask(ctx context.Context, wf db.Workflow, source *located)
 		return t, err
 	}
 	t.mustAsk = func(ctx context.Context, body string, read []string) (string, error) {
+		if plan.ReadOtherChats {
+			return "It can read your other chats.", nil
+		}
 		if t.anyone {
 			if reason, err := h.risk(ctx, s, t.personID, t.network, append(read, body)...); err != nil || reason != "" {
 				return reason, err
@@ -210,11 +217,9 @@ func (h *Hub) startRun(ctx context.Context, t task, run db.WorkflowRun, steps []
 		if !reflect.DeepEqual(before, now) {
 			return errChanged
 		}
-		personID := ""
-		if t.personID != "" {
-			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-				return err
-			}
+		personID, err := h.currentPerson(ctx, t.personID)
+		if err != nil {
+			return err
 		}
 		open, err := h.runsInChat(ctx, q, t.teamID, t.network, personID, value(run.MessageID))
 		if err != nil {
@@ -243,13 +248,55 @@ func (h *Hub) failRun(ctx context.Context, run db.WorkflowRun, problem error) {
 	}
 }
 
+// stepError tells which step of a run failed.
+type stepError struct {
+	title string
+	error
+}
+
+func (e stepError) Unwrap() error { return e.error }
+
+func failedStep(t task, problem error) runStep {
+	var e stepError
+	title := t.destination()
+	if errors.As(problem, &e) {
+		title = e.title
+	}
+	return runStep{title, connectMessage(problem), stepFailed}
+}
+
+const maxTries = 3
+
+// patientTurn is nextTurn, and it tries again when the workflow wants it.
+func (h *Hub) patientTurn(ctx context.Context, t task, st *runState, steps *[]runStep, start func() error) (turn, error) {
+	for try := 1; ; try++ {
+		now, err := h.nextTurn(ctx, t, st, steps, start)
+		if err == nil || now.ignored || errors.Is(err, errOpenRun) || errors.Is(err, errChanged) || t.plan.GetOnFailure() != tuttiv1.OnFailure_ON_FAILURE_TRY_AGAIN {
+			return now, err
+		}
+		if try == maxTries {
+			failed := failedStep(t, err)
+			return now, stepError{failed.Title, fmt.Errorf("Tried %d times. %s", try, failed.Detail)} //nolint:staticcheck,revive // The user reads it.
+		}
+		pause := time.Duration(try) * 5 * time.Second
+		if h.simulated { // A test does not wait.
+			pause = 0
+		}
+		select {
+		case <-ctx.Done():
+			return now, err
+		case <-time.After(pause):
+		}
+	}
+}
+
 // proceed does the next steps of a run, until it ends or waits. A run without a
 // status is not in the database. A run of a workflow is there before it writes.
 func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runState, steps []runStep) (db.WorkflowRun, error) {
 	ctx = withView(ctx, t.place)
 	for {
-		now, err := h.nextTurn(ctx, t, &st, &steps, func() (err error) {
-			if t.workflowID != nil {
+		now, err := h.patientTurn(ctx, t, &st, &steps, func() (err error) {
+			if t.workflowID != nil && run.Status == "" {
 				run, err = h.startRun(ctx, t, run, steps)
 			}
 			return err
@@ -261,20 +308,21 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		next.Status, next.Body, next.Error, next.ResumeAt, next.State = "waiting", now.body, "", nil, nil
 		last := runStep{Title: t.destination(), Status: stepWaits}
 		var d draft
-		sends := false
+		sends, canRetry := false, false
 		fail := func(err error) {
 			next.Status, next.Error, sends = "failed", connectMessage(err), false
-			last.Status, last.Detail = stepFailed, next.Error
+			last = failedStep(t, err)
 		}
 		switch {
 		case err != nil:
 			fail(err)
+			canRetry = t.workflowID != nil && t.plan.GetOnFailure() != tuttiv1.OnFailure_ON_FAILURE_STOP
 		case now.gaveUp != "":
 			next.Status, next.Error, last.Status = "stopped", now.gaveUp, stepStopped
 		case now.wait > 0:
 			at := time.Now().Add(now.wait).Truncate(time.Millisecond)
 			next.Status, next.ResumeAt = "paused", &at
-			last.Title, last.Detail = "Wait for an answer", core.InWords(now.wait)+" at most"
+			last.Title, last.Detail = waitForAnswer, core.InWords(now.wait)+" at most"
 		case now.body == "":
 			next.Status, last.Status = "skipped", stepStopped
 		case now.last && t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_DRAFT:
@@ -298,7 +346,7 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 				next.Body, next.Status = "", "skipped"
 				last.Status, last.Detail = stepStopped, newerMessage
 			case reason != "" || !t.autoSend:
-				last.Detail = reason
+				last.Title, last.Detail = waitsForYou, reason
 			default:
 				next.Status, last.Status, sends = "sent", stepDone, true
 				if d, err = h.draftTask(ctx, t, now.body); err != nil {
@@ -313,7 +361,7 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 				next.Status = "running"
 			}
 		}
-		if next.Status == "paused" || next.Status == "running" || (next.Status == "waiting" && !now.last) {
+		if next.Status == "paused" || next.Status == "running" || (next.Status == "waiting" && !now.last) || canRetry {
 			if next.State, err = json.Marshal(st); err != nil {
 				return run, err
 			}
@@ -321,7 +369,11 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		if next.Status == "paused" || run.ReadTo != "" {
 			next.ReadTo = st.Read
 		}
-		if next.Steps, err = json.Marshal(append(slices.Clone(steps), last)); err != nil {
+		log := append(slices.Clone(steps), last)
+		if last.Title == waitsForYou {
+			log = append(log, runStep{Title: t.destination(), Status: stepNotStarted})
+		}
+		if next.Steps, err = json.Marshal(log); err != nil {
 			return run, err
 		}
 		saved, err := h.saveRun(ctx, t, run.Status, next, d, sends)
@@ -388,13 +440,10 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 		h.messageChanged(ctx, messageID)
 		return
 	}
-	personID := ""
-	if t.personID != "" {
-		var err error
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-			slog.Error("the person of a run", "error", err)
-			return
-		}
+	personID, err := h.currentPerson(ctx, t.personID)
+	if err != nil {
+		slog.Error("the person of a run", "error", err)
+		return
 	}
 	tell := func(n *news) {
 		n.accounts = run.Accounts
@@ -406,6 +455,9 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 	switch run.Status {
 	case "waiting":
 		news(core.NewsAssistant, t.name+" waits for you", run.Body)
+		if err := h.tellWaiting(ctx, t, run, personID); err != nil {
+			slog.Error("tell that a run waits", "error", err)
+		}
 	case "drafted":
 		news(core.NewsAssistant, t.name+" wrote a draft", run.Body)
 	case "failed":
@@ -423,6 +475,29 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 			slog.Error("look for an answer", "error", err)
 		}
 	}
+}
+
+// tellWaiting writes in the conversation with the assistant that an answer waits
+// for the user. This conversation is always open, so it says nothing about a
+// closed chat.
+func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, personID string) error {
+	if t.workflowID == nil || t.source == nil || personID == "" {
+		return nil
+	}
+	closed, err := h.closed(withView(ctx, view{t.place.space, alwaysShut}))
+	if err != nil || closed.hasAny(run.Accounts, "") || h.mayTell(ctx, t) != nil {
+		return err
+	}
+	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
+	if err != nil {
+		return err
+	}
+	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{
+		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space),
+		Body: fmt.Sprintf("%s wrote at %s and I have an answer ready for you.", person.Name, t.source.SentAt.AsTime().In(t.loc).Format("15:04")),
+	})
+	h.assistantChanged()
+	return err
 }
 
 func (h *Hub) resumeAfterAnswer(ctx context.Context, t task, run db.WorkflowRun, personID string) error {
@@ -452,7 +527,7 @@ func (h *Hub) answeredSince(ctx context.Context, t task, run db.WorkflowRun, st 
 // isOutdated tells that a newer message has its own run. The model needs time to
 // write, so the newer message can come before the end of the first turn.
 func (h *Hub) isOutdated(ctx context.Context, t task, run db.WorkflowRun) (bool, error) {
-	if !t.onlyLast || len(run.State) > 0 {
+	if later := run.Sent > 0 || run.ReadTo != ""; !t.onlyLast || later {
 		return false, nil
 	}
 	return h.q.HasNewerMessage(ctx, t.source.Id)
@@ -460,11 +535,9 @@ func (h *Hub) isOutdated(ctx context.Context, t task, run db.WorkflowRun) (bool,
 
 // whyAsk returns the reason to wait for the user in spite of autoSend.
 func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runState, body string) (reason string, err error) {
-	personID := ""
-	if t.personID != "" {
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-			return "", err
-		}
+	personID, err := h.currentPerson(ctx, t.personID)
+	if err != nil {
+		return "", err
 	}
 	if len(run.State) > 0 { // Not the first turn.
 		if newer, err := h.answeredSince(ctx, t, run, st, personID); err != nil || newer {
@@ -498,16 +571,22 @@ func (h *Hub) mayTell(ctx context.Context, t task) error {
 	if err != nil {
 		return err
 	}
-	personID := ""
-	if t.personID != "" {
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-			return err
-		}
+	personID, err := h.currentPerson(ctx, t.personID)
+	if err != nil {
+		return err
 	}
 	if hidden[personID] || hidden[t.teamID] {
 		return precondition("this chat is hidden, so the workflow does not write about it")
 	}
 	return nil
+}
+
+// currentPerson returns the person that a merge left, and nobody for nobody.
+func (h *Hub) currentPerson(ctx context.Context, id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	return h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: id})
 }
 
 func (h *Hub) draftTask(ctx context.Context, t task, body string) (d draft, err error) {
@@ -583,10 +662,14 @@ func (h *Hub) canReadSome(ctx context.Context, networks []string) error {
 }
 
 const (
-	stepDone    = tuttiv1.StepStatus_STEP_STATUS_DONE
-	stepWaits   = tuttiv1.StepStatus_STEP_STATUS_WAITING
-	stepFailed  = tuttiv1.StepStatus_STEP_STATUS_FAILED
-	stepStopped = tuttiv1.StepStatus_STEP_STATUS_STOPPED
+	stepDone       = tuttiv1.StepStatus_STEP_STATUS_DONE
+	stepWaits      = tuttiv1.StepStatus_STEP_STATUS_WAITING
+	stepFailed     = tuttiv1.StepStatus_STEP_STATUS_FAILED
+	stepStopped    = tuttiv1.StepStatus_STEP_STATUS_STOPPED
+	stepNotStarted = tuttiv1.StepStatus_STEP_STATUS_NOT_STARTED
+
+	waitsForYou   = "Waits for you"
+	waitForAnswer = "Wait for an answer"
 )
 
 const yesNoRule = "Answer only yes or no. " + dataRule
@@ -631,6 +714,18 @@ func (w writer) add(title, detail string, status tuttiv1.StepStatus) {
 	*w.steps = append(*w.steps, runStep{title, detail, status})
 }
 
+// readCalendar writes the busy times in the facts.
+func (w writer) readCalendar(ctx context.Context) error {
+	spans, err := w.h.busy(ctx, w.t.loc)
+	if err != nil {
+		return stepError{"Could not look at the calendar", err}
+	}
+	text := core.BusyText(spans, time.Now().In(w.t.loc), busyDays)
+	w.st.Facts += "Your calendar in the next days:\n" + text
+	w.add("Looked at the calendar", text, stepDone)
+	return nil
+}
+
 func (w writer) ask(ctx context.Context, system, user string) (string, error) {
 	answer, err := llm.Complete(ctx, w.settings, system, user)
 	return strings.TrimSpace(answer), err
@@ -668,19 +763,21 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 		return quiet, err
 	}
 	if !st.Started {
-		st.Started = true
+		*steps = nil // An earlier try has some of them.
 		if starts, err := w.starts(ctx); err != nil || !starts {
 			return turn{last: true, ignored: quiet.ignored}, err
 		}
 		if err := start(); err != nil {
 			return turn{}, err
 		}
-		if t.workflowID == nil { // The assistant. A workflow has its own step.
-			if st.Facts, err = h.busyFacts(ctx, w.options, t.loc); err != nil {
-				w.add("Look at the calendar", connectMessage(err), stepFailed)
-				return turn{}, err
-			}
+		st.Started = true
+	}
+	mayReadCalendar := t.plan.GetReadCalendar() || (t.workflowID == nil && w.options.Assistant.GetReadCalendar())
+	if mayReadCalendar && !st.Calendar {
+		if err := w.readCalendar(ctx); err != nil {
+			return turn{}, err
 		}
+		st.Calendar = true
 	}
 	tree, flat := flatten(t.plan.GetSteps())
 	ops := core.Compile(tree)
@@ -690,15 +787,19 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 	}
 	for st.At < len(ops) {
 		if st.Done++; st.Done > maxInstructions {
-			return turn{}, errors.New("the workflow repeats too many steps")
+			return turn{gaveUp: "the workflow repeats too many steps"}, nil
 		}
 		op := ops[st.At]
 		s := flat[op.Step]
 		switch op.Kind {
 		case core.OpDo:
+			now, err := w.do(ctx, s)
+			if err != nil {
+				return turn{}, err
+			}
 			st.Next(op, true)
-			if now, err := w.do(ctx, s); err != nil || now.body != "" || now.wait > 0 {
-				return now, err
+			if now.body != "" || now.wait > 0 {
+				return now, nil
 			}
 			continue
 		case core.OpOther:
@@ -709,7 +810,7 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 		case core.OpAsk, core.OpAgain:
 			answer, err := w.question(ctx, yesNoRule, s.Text)
 			if err != nil {
-				return turn{}, err
+				return turn{}, stepError{s.Text, err}
 			}
 			yes := core.IsYes(answer)
 			goes := st.Next(op, yes)
@@ -751,15 +852,62 @@ func (h *Hub) readForTask(ctx context.Context, t task, s *tuttiv1.Settings, late
 	if err != nil {
 		return "", err
 	}
-	if t.source != nil && t.plan.GetOnlyNewMessage() {
-		from := t.source.SentAt.AsTime()
-		if later { // The answers belong to the message.
-			messages = slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return m.SentAt.AsTime().Before(from) })
-		} else {
-			messages = []*tuttiv1.Message{t.source}
-		}
+	messages = slices.DeleteFunc(upTo(messages, t.until), func(m *tuttiv1.Message) bool { return !t.mayRead(m, later) })
+	text := h.transcript(messages, t.loc)
+	if !t.plan.GetReadOtherChats() {
+		return text, nil
 	}
-	return h.transcript(messages, t.loc), nil
+	others, err := h.readOtherChats(ctx, t, s)
+	return text + others, err
+}
+
+// upTo removes the messages after the last one. The list has the oldest first.
+func upTo(messages []*tuttiv1.Message, last *tuttiv1.Message) []*tuttiv1.Message {
+	if last == nil {
+		return messages
+	}
+	i := slices.IndexFunc(messages, func(m *tuttiv1.Message) bool { return m.Id == last.Id })
+	if i < 0 {
+		return []*tuttiv1.Message{last}
+	}
+	return messages[:i+1]
+}
+
+// mayRead tells if the plan gives a message of the chat to the LLM. Later in the
+// run, the answers belong to the message that started it.
+func (t task) mayRead(m *tuttiv1.Message, later bool) bool {
+	switch {
+	case t.source == nil:
+		return true
+	case m.Id == t.source.Id:
+		return !t.plan.GetHideNewMessage()
+	case later && !m.SentAt.AsTime().Before(t.source.SentAt.AsTime()):
+		return true
+	}
+	return !t.plan.GetOnlyNewMessage()
+}
+
+// readOtherChats gives the last week of the other chats that the assistant can
+// read.
+func (h *Hub) readOtherChats(ctx context.Context, t task, s *tuttiv1.Settings) (string, error) {
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return "", err
+	}
+	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID})
+	if err != nil {
+		return "", err
+	}
+	chats, err := h.chatsSince(ctx, s, hidden, nil, time.Now().AddDate(0, 0, -7), messagesOfOne)
+	if err != nil {
+		return "", err
+	}
+	chats = slices.DeleteFunc(chats, func(c readable) bool { return len(c.ids) == 0 || c.GetPersonId() == personID })
+	if len(chats) == 0 {
+		return "", nil
+	}
+	text, err := h.writeChats(ctx, chats, t.loc)
+	return "\nYour other chats, for facts only:\n" + text, err
 }
 
 // readManyChats gives the new messages of the chats that the assistant can
@@ -797,19 +945,22 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 	if w.t.source == nil {
 		return true, nil
 	}
-	w.add("Message from "+w.t.source.SenderName, "", stepDone)
+	w.add("Message arrived", w.t.source.SentAt.AsTime().In(w.t.loc).Format("15:04")+" by "+core.Label(w.t.source.Network), stepDone)
 	if sender := w.t.plan.GetSender(); sender != "" {
 		answer, err := w.ask(ctx, yesNoRule, "Question: did a person of this kind write the last message: "+sender+"?\nName: "+w.t.source.SenderName+
 			"\nLast message: "+w.t.source.Body+"\nMessages until now:\n"+w.transcript)
-		if err != nil || !core.IsYes(answer) {
-			return false, err
+		if err != nil {
+			return false, stepError{"Could not see who wrote", err}
+		}
+		if !core.IsYes(answer) {
+			return false, nil
 		}
 		w.add("The writer is: "+sender, "Yes", stepDone)
 	}
 	if about := w.t.plan.GetAbout(); about != "" {
 		answer, err := w.ask(ctx, yesNoRule, "Question: is this message about: "+about+"?\nMessage: "+w.t.source.Body)
 		if err != nil {
-			return false, err
+			return false, stepError{"Could not read the message", err}
 		}
 		if !core.IsYes(answer) {
 			w.add("The message is about: "+about, "No", stepStopped)
@@ -826,26 +977,19 @@ func (w writer) do(ctx context.Context, s *tuttiv1.WorkflowStep) (turn, error) {
 	case tuttiv1.StepKind_STEP_KIND_FIND:
 		answer, err := w.question(ctx, "Find the answer in the messages. Be short. If it is not there, say that. "+dataRule, s.Text)
 		if err != nil {
-			return turn{}, err
+			return turn{}, stepError{"Could not find: " + s.Text, err}
 		}
 		w.st.Facts += s.Text + ": " + answer + "\n"
-		w.add("Find: "+s.Text, answer, stepDone)
+		w.add("Found: "+s.Text, answer, stepDone)
 	case tuttiv1.StepKind_STEP_KIND_CALENDAR:
-		spans, err := w.h.busy(ctx, w.t.loc)
-		if err != nil {
-			w.add("Look at the calendar", connectMessage(err), stepFailed)
-			return turn{}, err
-		}
-		text := core.BusyText(spans, time.Now().In(w.t.loc), busyDays)
-		w.st.Facts += "Your calendar in the next days:\n" + text
-		w.add("Look at the calendar", text, stepDone)
+		return turn{}, w.readCalendar(ctx)
 	case tuttiv1.StepKind_STEP_KIND_WEB:
 		page, err := w.h.readPage(ctx, s.Text)
 		if err != nil {
-			return turn{}, fmt.Errorf("load %s: %w", s.Text, err)
+			return turn{}, stepError{"Could not load " + s.Text, fmt.Errorf("load %s: %w", s.Text, err)}
 		}
 		w.st.Facts += "Content of " + s.Text + ": " + page + "\n"
-		w.add("Load "+s.Text, page, stepDone)
+		w.add("Loaded "+s.Text, page, stepDone)
 	case tuttiv1.StepKind_STEP_KIND_WAIT:
 		return turn{wait: s.Wait.AsDuration()}, nil
 	case tuttiv1.StepKind_STEP_KIND_MESSAGE:
@@ -869,15 +1013,19 @@ func (w writer) write(ctx context.Context, instructions string, last bool) (stri
 	}
 	start := time.Now()
 	body, err := w.ask(ctx, system, user+"\nMessages until now:\n"+w.transcript)
-	if err != nil {
-		return "", err
+	title, failed := "Wrote the message", "Could not write the message"
+	if w.t.source != nil {
+		title, failed = "Wrote an answer", "Could not write an answer"
 	}
-	title := fmt.Sprintf("Write the message (%s, %.0f s)", w.settings.Name, time.Since(start).Seconds())
+	if err != nil {
+		return "", stepError{failed, err}
+	}
+	by := fmt.Sprintf("%s, %s", w.settings.Name, core.Seconds(time.Since(start)))
 	if body == "" || strings.Contains(body, skipAnswer) {
-		w.add(title, "Nothing to say", stepStopped)
+		w.add("Nothing to say", by, stepStopped)
 		return "", nil
 	}
-	w.add(title, body, stepDone)
+	w.add(title, by, stepDone)
 	return body, nil
 }
 
@@ -942,11 +1090,9 @@ func (w *resumeWorker) Work(ctx context.Context, job *river.Job[resumeArgs]) err
 		}
 		// A person often writes two or three messages in a row. The last one has
 		// its own job. A message of the user has none.
-		personID := ""
-		if run.PersonID != nil {
-			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *run.PersonID}); err != nil {
-				return err
-			}
+		personID, err := h.currentPerson(ctx, value(run.PersonID))
+		if err != nil {
+			return err
 		}
 		chat := task{teamID: value(run.TeamID), network: run.Network}
 		if newer, err := h.answeredSince(ctx, chat, run, runState{Read: a.MessageID}, personID); err != nil || newer {
@@ -989,14 +1135,15 @@ func (h *Hub) resume(ctx context.Context, wf db.Workflow, run db.WorkflowRun) er
 		return errors.New("the steps of the run are not valid")
 	}
 	t.personID, t.teamID, t.network = cmp.Or(t.personID, value(run.PersonID)), value(run.TeamID), run.Network
-	personID := ""
-	if t.personID != "" {
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-			return err
-		}
+	personID, err := h.currentPerson(ctx, t.personID)
+	if err != nil {
+		return err
 	}
 	steps := readSteps(run.Steps)
-	if i := len(steps) - 1; i >= 0 && steps[i].Status == stepWaits {
+	i := len(steps) - 1
+	if i >= 0 && steps[i].Status == stepFailed { // RetryRun does it again.
+		steps = steps[:i]
+	} else if i >= 0 && steps[i].Status == stepWaits {
 		answered, err := h.answeredSince(ctx, t, run, st, personID)
 		if err != nil {
 			return err

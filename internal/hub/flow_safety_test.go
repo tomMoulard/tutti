@@ -217,7 +217,7 @@ func TestAnAnswerAboutMoneyWaitsForTheUser(t *testing.T) {
 		}
 		e.Receive("sms", "+33600000003", "Bob", "Friday. Please confirm the deposit of 900 euros")
 		r := onlyRun(t, e, v1.RunStatus_RUN_STATUS_WAITING)
-		if got := r.Steps[len(r.Steps)-1].Detail; got != "It is about a code, a password, or money." {
+		if got := r.Steps[len(r.Steps)-2].Detail; got != "It is about a code, a password, or money." {
 			t.Errorf("deleted %v: %q", deleted, got)
 		}
 	}

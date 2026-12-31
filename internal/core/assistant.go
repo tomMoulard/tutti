@@ -2,6 +2,7 @@ package core
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -62,4 +63,20 @@ func Sensitive(texts ...string) bool {
 func IsYes(answer string) bool {
 	word := strings.TrimLeft(strings.ToLower(strings.TrimSpace(answer)), `*"'_`)
 	return strings.HasPrefix(word, "yes") || strings.HasPrefix(word, "oui")
+}
+
+var turnOnWords = []string{
+	"turn it on", "switch it on", "start it", "active-le", "allume-le", "schalte es ein", "actívalo",
+}
+
+// TurnsOn tells that a text of the user turns on what the assistant proposed.
+// The complete sentence must say it, so "do not turn it on" does nothing.
+func TurnsOn(text string) bool {
+	isEnd := func(r rune) bool { return strings.ContainsRune(".!,\n", r) }
+	for _, sentence := range strings.FieldsFunc(strings.ToLower(text), isEnd) {
+		if slices.Contains(turnOnWords, strings.TrimSuffix(strings.TrimSpace(sentence), " please")) {
+			return true
+		}
+	}
+	return false
 }

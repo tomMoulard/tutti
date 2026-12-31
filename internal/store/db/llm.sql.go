@@ -968,10 +968,13 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
-       w.space_id, r.accounts
+       w.space_id, r.accounts, r.message_id, m.sent_at AS source_at,
+       coalesce(i.address, '')::text AS source_address, coalesce(i.display_name, '')::text AS source_name, coalesce(i.phone, '')::text AS source_phone,
+       (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE r.owner_id = $1 AND (NOT $2::boolean OR r.status = 'waiting' OR (r.status = 'drafted' AND NOT r.draft_taken))
 ORDER BY r.id DESC LIMIT 100
 `
@@ -982,22 +985,28 @@ type ListRunsParams struct {
 }
 
 type ListRunsRow struct {
-	ID           string
-	WorkflowID   *string
-	Status       string
-	Body         string
-	Error        string
-	CreatedAt    time.Time
-	Steps        []byte
-	Sent         int32
-	DraftTaken   bool
-	WorkflowName string
-	PersonID     *string
-	TeamID       *string
-	Network      string
-	Source       string
-	SpaceID      *string
-	Accounts     []string
+	ID            string
+	WorkflowID    *string
+	Status        string
+	Body          string
+	Error         string
+	CreatedAt     time.Time
+	Steps         []byte
+	Sent          int32
+	DraftTaken    bool
+	WorkflowName  string
+	PersonID      *string
+	TeamID        *string
+	Network       string
+	Source        string
+	SpaceID       *string
+	Accounts      []string
+	MessageID     *string
+	SourceAt      *time.Time
+	SourceAddress string
+	SourceName    string
+	SourcePhone   string
+	CanRetry      bool
 }
 
 // An old run has no target of its own, so the workflow gives it.
@@ -1027,6 +1036,12 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.Source,
 			&i.SpaceID,
 			&i.Accounts,
+			&i.MessageID,
+			&i.SourceAt,
+			&i.SourceAddress,
+			&i.SourceName,
+			&i.SourcePhone,
+			&i.CanRetry,
 		); err != nil {
 			return nil, err
 		}
@@ -1224,6 +1239,44 @@ func (q *Queries) PauseRun(ctx context.Context, arg PauseRunParams) error {
 	return err
 }
 
+const retryRun = `-- name: RetryRun :one
+UPDATE workflow_run SET status = 'running', error = ''
+WHERE owner_id = $1 AND id = $2 AND status = 'failed' AND state IS NOT NULL
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts
+`
+
+type RetryRunParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) RetryRun(ctx context.Context, arg RetryRunParams) (WorkflowRun, error) {
+	row := q.db.QueryRow(ctx, retryRun, arg.OwnerID, arg.ID)
+	var i WorkflowRun
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.WorkflowID,
+		&i.Status,
+		&i.Body,
+		&i.Error,
+		&i.CreatedAt,
+		&i.PersonID,
+		&i.TeamID,
+		&i.Network,
+		&i.MessageID,
+		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.ReadTo,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
+		&i.Accounts,
+	)
+	return i, err
+}
+
 const saveModel = `-- name: SaveModel :exec
 INSERT INTO llm_model (id, owner_id, name, base_url, model, sealed_key, key_end, in_use)
 VALUES ($1, $2, $3, $4, $5, $6, $7, NOT EXISTS (SELECT 1 FROM llm_model m WHERE m.owner_id = $2 AND m.in_use))
@@ -1354,9 +1407,9 @@ func (q *Queries) StopModel(ctx context.Context, ownerID string) error {
 }
 
 const stopOpenRuns = `-- name: StopOpenRuns :exec
-UPDATE workflow_run SET state = NULL, status = CASE WHEN status = 'waiting' THEN status ELSE 'stopped' END,
-    error = CASE WHEN status = 'waiting' THEN error ELSE $1 END
-WHERE workflow_run.owner_id = $2 AND (status IN ('paused', 'running') OR (status = 'waiting' AND state IS NOT NULL))
+UPDATE workflow_run SET state = NULL, status = CASE WHEN status IN ('waiting', 'failed') THEN status ELSE 'stopped' END,
+    error = CASE WHEN status IN ('waiting', 'failed') THEN error ELSE $1 END
+WHERE workflow_run.owner_id = $2 AND (status IN ('paused', 'running') OR (status IN ('waiting', 'failed') AND state IS NOT NULL))
   AND ($3::text = '' OR workflow_id = $3::text)
   AND ($4::text = '' OR workflow_id IN (SELECT w.id FROM workflow w WHERE w.space_id = $4::text))
 `
@@ -1369,8 +1422,8 @@ type StopOpenRunsParams struct {
 }
 
 // A run that works at this moment sends nothing more. A message that waits for
-// the user stays, but no step comes after it. Without a workflow and without a
-// space, it stops the runs of all the workflows.
+// the user stays, but no step comes after it, and a failed run cannot try again.
+// Without a workflow and without a space, it stops the runs of all the workflows.
 func (q *Queries) StopOpenRuns(ctx context.Context, arg StopOpenRunsParams) error {
 	_, err := q.db.Exec(ctx, stopOpenRuns,
 		arg.Error,
@@ -1379,6 +1432,45 @@ func (q *Queries) StopOpenRuns(ctx context.Context, arg StopOpenRunsParams) erro
 		arg.SpaceID,
 	)
 	return err
+}
+
+const stopRun = `-- name: StopRun :one
+UPDATE workflow_run SET status = 'stopped', error = $1, state = NULL
+WHERE owner_id = $2 AND id = $3 AND status IN ('running', 'paused', 'waiting')
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts
+`
+
+type StopRunParams struct {
+	Error   string
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) StopRun(ctx context.Context, arg StopRunParams) (WorkflowRun, error) {
+	row := q.db.QueryRow(ctx, stopRun, arg.Error, arg.OwnerID, arg.ID)
+	var i WorkflowRun
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.WorkflowID,
+		&i.Status,
+		&i.Body,
+		&i.Error,
+		&i.CreatedAt,
+		&i.PersonID,
+		&i.TeamID,
+		&i.Network,
+		&i.MessageID,
+		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.ReadTo,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
+		&i.Accounts,
+	)
+	return i, err
 }
 
 const stopWorkflows = `-- name: StopWorkflows :exec

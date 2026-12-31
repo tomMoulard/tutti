@@ -319,17 +319,17 @@ func TestBranchesOfAWorkflow(t *testing.T) {
 		return slices.ContainsFunc(r.Steps, func(s *v1.RunStep) bool { return s.Title == title })
 	}
 	branches := &v1.WorkflowStep{Kind: condition, Text: "Is there a date?", YesSteps: []*v1.WorkflowStep{{Kind: find, Text: "a"}}, NoSteps: []*v1.WorkflowStep{{Kind: find, Text: "b"}}}
-	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); !has(r, "Find: a") || has(r, "Find: b") || !has(r, "Find: c") || r.Body != "the end" {
+	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); !has(r, "Found: a") || has(r, "Found: b") || !has(r, "Found: c") || r.Body != "the end" {
 		t.Errorf("yes: %v", r)
 	}
 	script(t, e, says("Never"))
-	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); has(r, "Find: a") || !has(r, "Find: b") || !has(r, "Find: c") || r.Body != "the end" {
+	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); has(r, "Found: a") || !has(r, "Found: b") || !has(r, "Found: c") || r.Body != "the end" {
 		t.Errorf("no: %v", r)
 	}
 	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x", GoOn: true}); r.Body != "the end" {
 		t.Errorf("no goes on: %v", r)
 	}
-	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x", Otherwise: "sorry"}, &v1.WorkflowStep{Kind: find, Text: "c"}); r.Body != "sorry" || has(r, "Find: c") {
+	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x", Otherwise: "sorry"}, &v1.WorkflowStep{Kind: find, Text: "c"}); r.Body != "sorry" || has(r, "Found: c") {
 		t.Errorf("no writes other text: %v", r)
 	}
 	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x"}); r.Status != v1.RunStatus_RUN_STATUS_SKIPPED {
@@ -376,7 +376,7 @@ func TestEachPersonOfAKindStartsAWorkflow(t *testing.T) {
 	// The user never wrote to this person, so the text waits.
 	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000009", FromName: "Camille", Body: "the flat is free"})
 	run := onlyRun(t, e, v1.RunStatus_RUN_STATUS_WAITING)
-	if run.TargetName != "Camille" || run.Network != "whatsapp" || !strings.HasPrefix(run.Steps[len(run.Steps)-1].Detail, "You never wrote to this person") {
+	if run.TargetName != "Camille" || run.Network != "whatsapp" || !strings.HasPrefix(run.Steps[len(run.Steps)-2].Detail, "You never wrote to this person") {
 		t.Errorf("run = %v", run)
 	}
 	list := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0].RecentRuns
@@ -394,7 +394,7 @@ func TestEachPersonOfAKindStartsAWorkflow(t *testing.T) {
 		e.Receive("whatsapp", "+33600000009", "Camille", body)
 		e.Eventually(body, func() bool { return len(runs(t, e)) == n+1 && runs(t, e)[0].Status != v1.RunStatus_RUN_STATUS_RUNNING })
 		r := runs(t, e)[0]
-		if got := r.Steps[len(r.Steps)-1].Detail; r.Status != status || got != detail {
+		if got := titles(r); r.Status != status || !strings.Contains(got, detail) {
 			t.Errorf("%s: %v, %q", body, r.Status, got)
 		}
 	}

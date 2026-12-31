@@ -54,9 +54,11 @@ func readSteps(text []byte) []runStep {
 	return steps
 }
 
-func protoSteps(text []byte) []*tuttiv1.RunStep {
+func protoSteps(text []byte) []*tuttiv1.RunStep { return listSteps(readSteps(text)) }
+
+func listSteps(steps []runStep) []*tuttiv1.RunStep {
 	var out []*tuttiv1.RunStep
-	for _, s := range readSteps(text) {
+	for _, s := range steps {
 		out = append(out, &tuttiv1.RunStep{Title: s.Title, Detail: s.Detail, Status: s.Status})
 	}
 	return out
@@ -105,10 +107,7 @@ func (h *Hub) workflowChanged() {
 // workflowPerson returns the current person of a workflow. The table keeps the
 // original person, so that an undone merge never sends to the wrong person.
 func (h *Hub) workflowPerson(ctx context.Context, w db.Workflow) (string, error) {
-	if w.PersonID == nil {
-		return "", nil
-	}
-	return h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *w.PersonID})
+	return h.currentPerson(ctx, value(w.PersonID))
 }
 
 func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.ListRecentRunsRow) (*tuttiv1.Workflow, error) {
@@ -175,11 +174,9 @@ func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse
 	if len(hidden) > 0 {
 		visible := runs[:0]
 		for _, r := range runs {
-			personID := ""
-			if id := r.WorkflowRun.PersonID; id != nil {
-				if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *id}); err != nil {
-					return nil, err
-				}
+			personID, err := h.currentPerson(ctx, value(r.WorkflowRun.PersonID))
+			if err != nil {
+				return nil, err
 			}
 			if !hidden[personID] {
 				visible = append(visible, r)
@@ -246,6 +243,10 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 		run := &tuttiv1.WorkflowRun{
 			Id: r.ID, Status: runStatus[r.Status], Body: r.Body, Error: r.Error, CreatedAt: timestamppb.New(r.CreatedAt),
 			WorkflowName: r.WorkflowName, WorkflowId: value(r.WorkflowID), Network: r.Network, Steps: protoSteps(r.Steps), Source: r.Source, Sent: r.Sent,
+			CanRetry: r.CanRetry, SourceAt: timestamp(r.SourceAt),
+		}
+		if r.SourceAddress != "" {
+			run.SourceFrom = &tuttiv1.Identity{Network: r.Network, Address: r.SourceAddress, DisplayName: r.SourceName, Phone: r.SourcePhone}
 		}
 		if r.WorkflowID == nil {
 			run.WorkflowName = "Assistant"
@@ -266,12 +267,27 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 				return nil, err
 			}
 			run.Target, run.TargetName = &tuttiv1.WorkflowRun_PersonId{PersonId: id}, p.Name
+			if r.Status == "waiting" {
+				if run.To, err = h.runAddress(ctx, id, r); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if !hidden[run.GetPersonId()] && !hidden[run.GetTeamId()] {
 			out = append(out, run)
 		}
 	}
 	return out, nil
+}
+
+// runAddress returns where the message of a run goes. It is nil when the person
+// has no address there now, and then the message cannot leave.
+func (h *Hub) runAddress(ctx context.Context, personID string, r db.ListRunsRow) (*tuttiv1.Identity, error) {
+	to, err := h.answerIdentity(ctx, personID, r.Network, value(r.MessageID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return protoIdentity(to), err
 }
 
 // ListRuns implements the API.
@@ -324,6 +340,12 @@ func checkPlan(w *tuttiv1.Workflow) ([]byte, error) {
 	}
 	if p.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_SET_TIME && (p.At == nil || !setTime(p.At).Valid()) {
 		return nil, invalid("the time of the workflow does not exist")
+	}
+	if tuttiv1.OnFailure_name[int32(p.OnFailure)] == "" {
+		return nil, invalid("unknown choice after a failure")
+	}
+	if p.ReadOtherChats && w.GetTeamId() != "" {
+		return nil, invalid("a workflow of a team cannot read the other chats, because all the members see its messages")
 	}
 	for i, n := range p.Networks {
 		if _, ok := core.FindNetwork(n); !ok || slices.Contains(p.Networks[:i], n) {
@@ -465,37 +487,45 @@ func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWo
 	return p, nil
 }
 
+// openWorkflow makes sure that this request can see a workflow and its chat, and
+// that the workflow is valid. A new one gets its ID and its space.
+func (h *Hub) openWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWorkflowParams, error) {
+	if err := h.guard(ctx, w.GetPersonId(), w.GetTeamId()); err != nil {
+		return db.SaveWorkflowParams{}, err
+	}
+	if w.GetId() == "" {
+		p, err := h.checkWorkflow(ctx, w)
+		if err != nil {
+			return p, err
+		}
+		space, err := h.openSpace(ctx)
+		p.ID, p.SpaceID = newID(), optional(space)
+		return p, err
+	}
+	old, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: w.Id})
+	if err != nil {
+		return db.SaveWorkflowParams{}, found(err, "workflow")
+	}
+	if err := h.guardWork(ctx, old.SpaceID); err != nil {
+		return db.SaveWorkflowParams{}, err
+	}
+	p, err := h.checkWorkflow(ctx, w)
+	if err != nil {
+		return p, err
+	}
+	p.SpaceID = old.SpaceID
+	current, err := h.workflowPerson(ctx, old)
+	if err == nil && p.PersonID != nil && *p.PersonID == current {
+		p.PersonID = old.PersonID // The same person: keep the original link.
+	}
+	return p, err
+}
+
 // SaveWorkflow implements the API.
 func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) (*tuttiv1.SaveWorkflowResponse, error) {
-	if err := h.guard(ctx, r.Workflow.GetPersonId(), r.Workflow.GetTeamId()); err != nil {
-		return nil, err
-	}
-	p, err := h.checkWorkflow(ctx, r.Workflow)
+	p, err := h.openWorkflow(ctx, r.Workflow)
 	if err != nil {
 		return nil, err
-	}
-	if p.ID == "" {
-		p.ID = newID()
-		space, err := h.openSpace(ctx)
-		if err != nil {
-			return nil, err
-		}
-		p.SpaceID = optional(space)
-	} else {
-		old, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: p.ID})
-		if err != nil {
-			return nil, found(err, "workflow")
-		}
-		if err := h.guardWork(ctx, old.SpaceID); err != nil {
-			return nil, err
-		}
-		current, err := h.workflowPerson(ctx, old)
-		if err != nil {
-			return nil, err
-		}
-		if p.PersonID != nil && *p.PersonID == current {
-			p.PersonID = old.PersonID // The same person: keep the original link.
-		}
 	}
 	if p.Enabled {
 		if _, err := h.llmSettings(ctx, r.Workflow.GetPlan().GetModelId()); err != nil {
@@ -505,10 +535,7 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 	var saved db.Workflow
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		if p.Enabled && !byMessage(r.Workflow.GetPlan()) {
-			next, err := nextRun(db.Workflow{
-				MinIntervalSec: p.MinIntervalSec, MaxIntervalSec: p.MaxIntervalSec, TimeZone: p.TimeZone,
-				WindowStartMinute: p.WindowStartMinute, WindowEndMinute: p.WindowEndMinute, Plan: p.Plan,
-			}, time.Now())
+			next, err := nextRun(db.Workflow(p), time.Now())
 			if err != nil {
 				return err
 			}
@@ -743,7 +770,7 @@ func (h *Hub) RunWorkflow(ctx context.Context, r *tuttiv1.RunWorkflowRequest) (*
 	if wf.PersonID == nil && wf.TeamID == nil && byMessage(plan) {
 		return nil, precondition("this workflow starts when somebody writes, so it cannot run now")
 	}
-	accounts, err := h.taskAccounts(withView(ctx, workView(wf, plan)), task{personID: personID, teamID: value(wf.TeamID), network: wf.Network})
+	accounts, err := h.taskAccounts(withView(ctx, workView(wf, plan)), task{personID: personID, teamID: value(wf.TeamID), network: wf.Network, plan: plan})
 	if err != nil {
 		return nil, err
 	}
@@ -796,7 +823,7 @@ func (h *Hub) taskAccounts(ctx context.Context, t task) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t.personID == "" { // It reads many chats.
+	if t.personID == "" || t.plan.GetReadOtherChats() {
 		return h.q.ListOpenAccounts(ctx, db.ListOpenAccountsParams{OwnerID: h.ownerID, Closed: closed.accounts})
 	}
 	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID})
@@ -835,11 +862,11 @@ func (h *Hub) readPage(ctx context.Context, address string) (string, error) {
 	return strings.ToValidUTF8(strings.TrimSpace(string(text)), ""), err
 }
 
-// runTarget returns the task of a run that waits.
+// runTarget returns the task of a run that this request can see.
 func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
 	run, err := h.q.GetRun(ctx, db.GetRunParams{OwnerID: h.ownerID, ID: id})
 	if err != nil {
-		return task{}, found(err, "waiting message")
+		return task{}, found(err, "run")
 	}
 	t := task{personID: value(run.PersonID), teamID: value(run.TeamID), network: run.Network}
 	anyone := true
@@ -875,22 +902,32 @@ func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
 			t.personID = m.personID // The writer, also after an undone merge.
 		}
 	}
-	personID := ""
-	if t.personID != "" {
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-			return t, err
-		}
+	personID, err := h.currentPerson(ctx, t.personID)
+	if err != nil {
+		return t, err
 	}
 	return t, h.guard(ctx, personID, t.teamID)
 }
 
-// closeRun writes the end of a run in its log.
+// closeRun writes the answer of the user, or what came in its place, in the log
+// of a run.
 func closeRun(ctx context.Context, q *db.Queries, run db.WorkflowRun, status tuttiv1.StepStatus, detail string) error {
 	steps := readSteps(run.Steps)
-	if len(steps) == 0 {
+	i := slices.IndexFunc(steps, func(s runStep) bool { return s.Status == stepWaits })
+	if i < 0 {
 		return nil
 	}
-	steps[len(steps)-1].Status, steps[len(steps)-1].Detail = status, detail
+	steps[i].Status, steps[i].Detail = status, detail
+	if steps[i].Title == waitsForYou {
+		steps[i].Title = "Asked you"
+	}
+	next := steps[i+1:]
+	if status != stepDone {
+		steps = steps[:i+1] // They never happen.
+	}
+	for j := range next {
+		next[j].Status = status
+	}
 	text, err := json.Marshal(steps)
 	if err != nil {
 		return err
@@ -955,6 +992,67 @@ func (h *Hub) DismissRun(ctx context.Context, r *tuttiv1.DismissRunRequest) (*tu
 	return &tuttiv1.DismissRunResponse{}, nil
 }
 
+// StopRun implements the API.
+func (h *Hub) StopRun(ctx context.Context, r *tuttiv1.StopRunRequest) (*tuttiv1.StopRunResponse, error) {
+	if _, err := h.runTarget(ctx, r.RunId); err != nil {
+		return nil, err
+	}
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		run, err := q.StopRun(ctx, db.StopRunParams{OwnerID: h.ownerID, ID: r.RunId, Error: "You stopped it."})
+		if err != nil {
+			return found(err, "open run")
+		}
+		return closeRun(ctx, q, run, stepStopped, "You stopped it")
+	})
+	h.workflowChanged()
+	return &tuttiv1.StopRunResponse{}, err
+}
+
+// RetryRun implements the API.
+func (h *Hub) RetryRun(ctx context.Context, r *tuttiv1.RetryRunRequest) (*tuttiv1.RetryRunResponse, error) {
+	t, err := h.runTarget(ctx, r.RunId)
+	if err != nil {
+		return nil, err
+	}
+	if t.workflowID == nil {
+		return nil, precondition("this run cannot continue")
+	}
+	wf, run, err := h.claimFailedRun(ctx, *t.workflowID, r.RunId)
+	if err != nil {
+		return nil, err
+	}
+	wf.Enabled = true // The user asks for it now, as with "Run now".
+	if err := h.resume(withView(ctx, t.place), wf, run); err != nil {
+		h.failRun(ctx, run, err)
+	}
+	h.workflowChanged()
+	return &tuttiv1.RetryRunResponse{}, nil
+}
+
+// claimFailedRun starts a failed run again, when its chat has no other run of
+// the workflow.
+func (h *Hub) claimFailedRun(ctx context.Context, workflowID, runID string) (wf db.Workflow, run db.WorkflowRun, err error) {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
+		if wf, err = q.LockWorkflow(ctx, db.LockWorkflowParams{OwnerID: h.ownerID, ID: workflowID}); err != nil {
+			return found(err, "workflow")
+		}
+		if run, err = q.RetryRun(ctx, db.RetryRunParams{OwnerID: h.ownerID, ID: runID}); err != nil {
+			return found(err, "failed run that can continue")
+		}
+		personID, err := h.currentPerson(ctx, value(run.PersonID))
+		if err != nil {
+			return err
+		}
+		open, err := h.runsInChat(ctx, q, value(run.TeamID), run.Network, personID, "")
+		if slices.ContainsFunc(open, func(o db.ListOpenRunsRow) bool { return *o.WorkflowID == workflowID && o.ID != runID }) {
+			return errOpenRun
+		}
+		return err
+	})
+	return wf, run, err
+}
+
 // TakeDraft implements the API.
 func (h *Hub) TakeDraft(ctx context.Context, r *tuttiv1.TakeDraftRequest) (*tuttiv1.TakeDraftResponse, error) {
 	if err := h.guard(ctx, r.GetPersonId(), r.GetTeamId()); err != nil {
@@ -974,11 +1072,9 @@ func (h *Hub) TakeDraft(ctx context.Context, r *tuttiv1.TakeDraftRequest) (*tutt
 		if closed.hasAny(d.Accounts, value(d.TeamID)) {
 			continue
 		}
-		personID := ""
-		if d.PersonID != nil {
-			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *d.PersonID}); err != nil {
-				return nil, err
-			}
+		personID, err := h.currentPerson(ctx, value(d.PersonID))
+		if err != nil {
+			return nil, err
 		}
 		if personID != r.GetPersonId() || value(d.TeamID) != r.GetTeamId() {
 			continue

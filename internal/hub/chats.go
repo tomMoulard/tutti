@@ -37,11 +37,16 @@ func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Pe
 	}
 	for _, i := range identities {
 		p := out[i.PersonID]
-		p.Identities = append(p.Identities, &tuttiv1.Identity{
-			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email, NoReply: !core.CanReply(i.Network, i.Address), Blocked: i.Blocked,
-		})
+		p.Identities = append(p.Identities, protoIdentity(i))
 	}
 	return out, nil
+}
+
+func protoIdentity(i db.Identity) *tuttiv1.Identity {
+	return &tuttiv1.Identity{
+		Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email,
+		NoReply: !core.CanReply(i.Network, i.Address), Blocked: i.Blocked,
+	}
 }
 
 func (h *Hub) personNetworks(p *tuttiv1.Person) []string {

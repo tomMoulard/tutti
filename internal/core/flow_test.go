@@ -105,3 +105,22 @@ func TestInWords(t *testing.T) {
 		}
 	}
 }
+
+func TestSeconds(t *testing.T) {
+	for d, want := range map[time.Duration]string{0: "1 second", time.Second: "1 second", 2400 * time.Millisecond: "2 seconds"} {
+		if got := Seconds(d); got != want {
+			t.Errorf("%v = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestTurnsOn(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Turn it on.": true, "Good. Turn it on, please": true, "turn it on please": true, "Active-le !": true,
+		"Do not turn it on": false, "Turn it on?": false, "Turn it on tomorrow": false, "": false,
+	} {
+		if got := TurnsOn(text); got != want {
+			t.Errorf("%q = %v", text, got)
+		}
+	}
+}

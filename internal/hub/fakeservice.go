@@ -453,13 +453,12 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.Contains(system, "Find the answer"):
 		answer = "The fake LLM found it."
+	case strings.HasPrefix(system, "You help "):
+		answer = fakeWorkflow(prompt[strings.LastIndex(prompt, "User: "):])
 	case strings.Contains(system, "You are the assistant"):
 		answer = fmt.Sprintf("Fake answer from %d messages.", n)
 		if question := prompt[strings.LastIndex(prompt, "User: "):]; strings.Contains(question, "workflow for ") {
-			_, name, _ := strings.Cut(question, "workflow for ")
-			answer = "I made a workflow.\n```workflow\n" + fmt.Sprintf(
-				`{"name": "Fake workflow", "person": %q, "instructions": "Say hello", "trigger": "message", "steps": [{"kind": "find", "text": "The plan"}]}`,
-				name) + "\n```"
+			answer = fakeWorkflow(question)
 		}
 	case strings.Contains(prompt, "Change the draft: "):
 		_, change, _ := strings.Cut(prompt, "Change the draft: ")
@@ -482,6 +481,22 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": answer}}},
 	})
+}
+
+// fakeWorkflow writes a workflow for a courier, or for the person that the
+// question names.
+func fakeWorkflow(question string) string {
+	if strings.Contains(question, "courier") {
+		return "Here is a workflow for the couriers.\n```workflow\n" +
+			`{"name": "Answer couriers", "sender": "a courier", "networks": ["sms"], "instructions": "Say that the parcel can stay at the door", "trigger": "message"}` + "\n```"
+	}
+	_, name, ok := strings.Cut(question, "workflow for ")
+	if !ok {
+		return "Who is this workflow for?"
+	}
+	return "I made a workflow.\n```workflow\n" +
+		fmt.Sprintf(`{"name": "Fake workflow", "person": %q, "instructions": "Say hello", "trigger": "message", "steps": [{"kind": "find", "text": "The plan"}]}`,
+			strings.TrimSpace(name)) + "\n```"
 }
 
 // fakeTopics sorts the messages with a number by their words.

@@ -103,7 +103,8 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "plum section"}}))(t)
 	x := workflow(person, false, "say plum")
 	x.Name, x.Network, x.WindowStartMinute, x.WindowEndMinute = "plum flow", "whatsapp", 0, 24*60
-	flow := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: x}))(t).Workflow.Id
+	saved := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: x}))(t).Workflow
+	flow := saved.Id
 	run := Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: flow}))(t).Run.Id
 
 	// The answer of a search repeats its words.
@@ -176,6 +177,10 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 		"RunWorkflow":         run1(e.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: flow}),
 		"ApproveRun":          run1(e.ApproveRun, &v1.ApproveRunRequest{RunId: run}),
 		"DismissRun":          run1(e.DismissRun, &v1.DismissRunRequest{RunId: run}),
+		"StopRun":             run1(e.StopRun, &v1.StopRunRequest{RunId: run}),
+		"RetryRun":            run1(e.RetryRun, &v1.RetryRunRequest{RunId: run}),
+		"ListTestMessages":    run1(e.ListTestMessages, &v1.ListTestMessagesRequest{Workflow: saved}),
+		"TestWorkflow":        run1(e.TestWorkflow, &v1.TestWorkflowRequest{Workflow: saved, MessageId: id}),
 	}
 	for name, call := range refused {
 		if err := call(ctx); err == nil || !strings.Contains(err.Error(), "another space") {

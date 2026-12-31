@@ -223,7 +223,7 @@ func TestModels(t *testing.T) {
 	w = Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w}))(t).Workflow
 	Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: w.Id}))(t)
 	run := firstRun(t, e)
-	if !strings.HasPrefix(run.Body, "named-a") || !strings.Contains(run.String(), "Write the message (A, ") {
+	if !strings.HasPrefix(run.Body, "named-a") || !strings.Contains(run.String(), "A, 1 second") {
 		t.Errorf("run = %v", run)
 	}
 	// No other model takes the place of a deleted one.

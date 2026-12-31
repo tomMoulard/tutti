@@ -85,6 +85,16 @@ WHERE owner_id = @owner_id AND id = @id AND status = 'paused'
   AND resume_at = @at::timestamptz
 RETURNING *;
 
+-- name: RetryRun :one
+UPDATE workflow_run SET status = 'running', error = ''
+WHERE owner_id = $1 AND id = $2 AND status = 'failed' AND state IS NOT NULL
+RETURNING *;
+
+-- name: StopRun :one
+UPDATE workflow_run SET status = 'stopped', error = @error, state = NULL
+WHERE owner_id = @owner_id AND id = @id AND status IN ('running', 'paused', 'waiting')
+RETURNING *;
+
 -- name: ListOpenRuns :many
 -- The runs in this chat that did not do all their steps. A run in its first turn
 -- has no state. With a message, the list also has the runs that read it as an
@@ -98,11 +108,11 @@ WHERE r.owner_id = @owner_id AND r.workflow_id IS NOT NULL
 
 -- name: StopOpenRuns :exec
 -- A run that works at this moment sends nothing more. A message that waits for
--- the user stays, but no step comes after it. Without a workflow and without a
--- space, it stops the runs of all the workflows.
-UPDATE workflow_run SET state = NULL, status = CASE WHEN status = 'waiting' THEN status ELSE 'stopped' END,
-    error = CASE WHEN status = 'waiting' THEN error ELSE @error END
-WHERE workflow_run.owner_id = @owner_id AND (status IN ('paused', 'running') OR (status = 'waiting' AND state IS NOT NULL))
+-- the user stays, but no step comes after it, and a failed run cannot try again.
+-- Without a workflow and without a space, it stops the runs of all the workflows.
+UPDATE workflow_run SET state = NULL, status = CASE WHEN status IN ('waiting', 'failed') THEN status ELSE 'stopped' END,
+    error = CASE WHEN status IN ('waiting', 'failed') THEN error ELSE @error END
+WHERE workflow_run.owner_id = @owner_id AND (status IN ('paused', 'running') OR (status IN ('waiting', 'failed') AND state IS NOT NULL))
   AND (@workflow_id::text = '' OR workflow_id = @workflow_id::text)
   AND (@space_id::text = '' OR workflow_id IN (SELECT w.id FROM workflow w WHERE w.space_id = @space_id::text));
 
@@ -199,10 +209,13 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
-       w.space_id, r.accounts
+       w.space_id, r.accounts, r.message_id, m.sent_at AS source_at,
+       coalesce(i.address, '')::text AS source_address, coalesce(i.display_name, '')::text AS source_name, coalesce(i.phone, '')::text AS source_phone,
+       (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE r.owner_id = $1 AND (NOT @only_waiting::boolean OR r.status = 'waiting' OR (r.status = 'drafted' AND NOT r.draft_taken))
 ORDER BY r.id DESC LIMIT 100;
 

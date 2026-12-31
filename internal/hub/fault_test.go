@@ -181,6 +181,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListAssistantMessages": run1(h.ListAssistantMessages, &v1.ListAssistantMessagesRequest{}),
 		"ListRuns":              run1(h.ListRuns, &v1.ListRunsRequest{}),
 		"ListWorkflows":         run1(h.ListWorkflows, &v1.ListWorkflowsRequest{}),
+		"ListTestMessages":      run1(h.ListTestMessages, &v1.ListTestMessagesRequest{Workflow: workflow(w.sam, false, "say hi")}),
+		"DraftWorkflow":         run1(h.DraftWorkflow, &v1.DraftWorkflowRequest{Talk: []*v1.AssistantMessage{{FromMe: true, Body: "a workflow for Sam"}}}),
 		"GetSettings":           run1(h.GetSettings, &v1.GetSettingsRequest{}),
 		"ListSections":          run1(h.ListSections, &v1.ListSectionsRequest{}),
 		"ListPasskeys":          run1(h.ListPasskeys, &v1.ListPasskeysRequest{}),
@@ -467,6 +469,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"DismissRun": func() func(context.Context) error {
 			return run1(h.DismissRun, &v1.DismissRunRequest{RunId: w.newRun()})
 		},
+		"StopRun": func() func(context.Context) error { return run1(h.StopRun, &v1.StopRunRequest{RunId: w.newRun()}) },
 		"SetPassphrase": func() func(context.Context) error {
 			w.exec("UPDATE settings SET passphrase_hash = NULL")
 			return run1(h.SetPassphrase, &v1.SetPassphraseRequest{New: "correct horse"})

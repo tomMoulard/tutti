@@ -338,12 +338,25 @@ const (
 	// TuttiServiceRunWorkflowProcedure is the fully-qualified name of the TuttiService's RunWorkflow
 	// RPC.
 	TuttiServiceRunWorkflowProcedure = "/tutti.v1.TuttiService/RunWorkflow"
+	// TuttiServiceTestWorkflowProcedure is the fully-qualified name of the TuttiService's TestWorkflow
+	// RPC.
+	TuttiServiceTestWorkflowProcedure = "/tutti.v1.TuttiService/TestWorkflow"
+	// TuttiServiceListTestMessagesProcedure is the fully-qualified name of the TuttiService's
+	// ListTestMessages RPC.
+	TuttiServiceListTestMessagesProcedure = "/tutti.v1.TuttiService/ListTestMessages"
+	// TuttiServiceDraftWorkflowProcedure is the fully-qualified name of the TuttiService's
+	// DraftWorkflow RPC.
+	TuttiServiceDraftWorkflowProcedure = "/tutti.v1.TuttiService/DraftWorkflow"
 	// TuttiServiceTakeDraftProcedure is the fully-qualified name of the TuttiService's TakeDraft RPC.
 	TuttiServiceTakeDraftProcedure = "/tutti.v1.TuttiService/TakeDraft"
 	// TuttiServiceApproveRunProcedure is the fully-qualified name of the TuttiService's ApproveRun RPC.
 	TuttiServiceApproveRunProcedure = "/tutti.v1.TuttiService/ApproveRun"
 	// TuttiServiceDismissRunProcedure is the fully-qualified name of the TuttiService's DismissRun RPC.
 	TuttiServiceDismissRunProcedure = "/tutti.v1.TuttiService/DismissRun"
+	// TuttiServiceStopRunProcedure is the fully-qualified name of the TuttiService's StopRun RPC.
+	TuttiServiceStopRunProcedure = "/tutti.v1.TuttiService/StopRun"
+	// TuttiServiceRetryRunProcedure is the fully-qualified name of the TuttiService's RetryRun RPC.
+	TuttiServiceRetryRunProcedure = "/tutti.v1.TuttiService/RetryRun"
 	// TuttiServiceGetStorageProcedure is the fully-qualified name of the TuttiService's GetStorage RPC.
 	TuttiServiceGetStorageProcedure = "/tutti.v1.TuttiService/GetStorage"
 	// TuttiServiceCleanUpFilesProcedure is the fully-qualified name of the TuttiService's CleanUpFiles
@@ -660,10 +673,23 @@ type TuttiServiceClient interface {
 	DeleteWorkflow(context.Context, *v1.DeleteWorkflowRequest) (*v1.DeleteWorkflowResponse, error)
 	// RunWorkflow runs it now, and does not change the next planned time.
 	RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error)
+	// TestWorkflow does the steps for an old message. It sends nothing and stores
+	// nothing, and the workflow needs no save before.
+	TestWorkflow(context.Context, *v1.TestWorkflowRequest) (*v1.TestWorkflowResponse, error)
+	// ListTestMessages returns the old messages for this test.
+	ListTestMessages(context.Context, *v1.ListTestMessagesRequest) (*v1.ListTestMessagesResponse, error)
+	// DraftWorkflow lets the assistant write or change a workflow that is not
+	// saved. The LLM gets the names of the chats that it can read, and no message.
+	DraftWorkflow(context.Context, *v1.DraftWorkflowRequest) (*v1.DraftWorkflowResponse, error)
 	// TakeDraft gives the draft of a workflow to one message field, one time only.
 	TakeDraft(context.Context, *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error)
 	ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error)
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
+	// StopRun ends a run that works, or that waits for an answer or for you.
+	StopRun(context.Context, *v1.StopRunRequest) (*v1.StopRunResponse, error)
+	// RetryRun does the step that failed again, then the next ones. It never
+	// sends a message a second time.
+	RetryRun(context.Context, *v1.RetryRunRequest) (*v1.RetryRunResponse, error)
 	// GetStorage tells how much space the messages and the files of the user need.
 	GetStorage(context.Context, *v1.GetStorageRequest) (*v1.GetStorageResponse, error)
 	// CleanUpFiles removes the files that a network can send again. Tutti gets a
@@ -1423,6 +1449,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("RunWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		testWorkflow: connect.NewClient[v1.TestWorkflowRequest, v1.TestWorkflowResponse](
+			httpClient,
+			baseURL+TuttiServiceTestWorkflowProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("TestWorkflow")),
+			connect.WithClientOptions(opts...),
+		),
+		listTestMessages: connect.NewClient[v1.ListTestMessagesRequest, v1.ListTestMessagesResponse](
+			httpClient,
+			baseURL+TuttiServiceListTestMessagesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListTestMessages")),
+			connect.WithClientOptions(opts...),
+		),
+		draftWorkflow: connect.NewClient[v1.DraftWorkflowRequest, v1.DraftWorkflowResponse](
+			httpClient,
+			baseURL+TuttiServiceDraftWorkflowProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DraftWorkflow")),
+			connect.WithClientOptions(opts...),
+		),
 		takeDraft: connect.NewClient[v1.TakeDraftRequest, v1.TakeDraftResponse](
 			httpClient,
 			baseURL+TuttiServiceTakeDraftProcedure,
@@ -1439,6 +1483,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceDismissRunProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("DismissRun")),
+			connect.WithClientOptions(opts...),
+		),
+		stopRun: connect.NewClient[v1.StopRunRequest, v1.StopRunResponse](
+			httpClient,
+			baseURL+TuttiServiceStopRunProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StopRun")),
+			connect.WithClientOptions(opts...),
+		),
+		retryRun: connect.NewClient[v1.RetryRunRequest, v1.RetryRunResponse](
+			httpClient,
+			baseURL+TuttiServiceRetryRunProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("RetryRun")),
 			connect.WithClientOptions(opts...),
 		),
 		getStorage: connect.NewClient[v1.GetStorageRequest, v1.GetStorageResponse](
@@ -1753,9 +1809,14 @@ type tuttiServiceClient struct {
 	saveWorkflow           *connect.Client[v1.SaveWorkflowRequest, v1.SaveWorkflowResponse]
 	deleteWorkflow         *connect.Client[v1.DeleteWorkflowRequest, v1.DeleteWorkflowResponse]
 	runWorkflow            *connect.Client[v1.RunWorkflowRequest, v1.RunWorkflowResponse]
+	testWorkflow           *connect.Client[v1.TestWorkflowRequest, v1.TestWorkflowResponse]
+	listTestMessages       *connect.Client[v1.ListTestMessagesRequest, v1.ListTestMessagesResponse]
+	draftWorkflow          *connect.Client[v1.DraftWorkflowRequest, v1.DraftWorkflowResponse]
 	takeDraft              *connect.Client[v1.TakeDraftRequest, v1.TakeDraftResponse]
 	approveRun             *connect.Client[v1.ApproveRunRequest, v1.ApproveRunResponse]
 	dismissRun             *connect.Client[v1.DismissRunRequest, v1.DismissRunResponse]
+	stopRun                *connect.Client[v1.StopRunRequest, v1.StopRunResponse]
+	retryRun               *connect.Client[v1.RetryRunRequest, v1.RetryRunResponse]
 	getStorage             *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
 	cleanUpFiles           *connect.Client[v1.CleanUpFilesRequest, v1.CleanUpFilesResponse]
 	getServer              *connect.Client[v1.GetServerRequest, v1.GetServerResponse]
@@ -2825,6 +2886,33 @@ func (c *tuttiServiceClient) RunWorkflow(ctx context.Context, req *v1.RunWorkflo
 	return nil, err
 }
 
+// TestWorkflow calls tutti.v1.TuttiService.TestWorkflow.
+func (c *tuttiServiceClient) TestWorkflow(ctx context.Context, req *v1.TestWorkflowRequest) (*v1.TestWorkflowResponse, error) {
+	response, err := c.testWorkflow.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListTestMessages calls tutti.v1.TuttiService.ListTestMessages.
+func (c *tuttiServiceClient) ListTestMessages(ctx context.Context, req *v1.ListTestMessagesRequest) (*v1.ListTestMessagesResponse, error) {
+	response, err := c.listTestMessages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DraftWorkflow calls tutti.v1.TuttiService.DraftWorkflow.
+func (c *tuttiServiceClient) DraftWorkflow(ctx context.Context, req *v1.DraftWorkflowRequest) (*v1.DraftWorkflowResponse, error) {
+	response, err := c.draftWorkflow.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // TakeDraft calls tutti.v1.TuttiService.TakeDraft.
 func (c *tuttiServiceClient) TakeDraft(ctx context.Context, req *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error) {
 	response, err := c.takeDraft.CallUnary(ctx, connect.NewRequest(req))
@@ -2846,6 +2934,24 @@ func (c *tuttiServiceClient) ApproveRun(ctx context.Context, req *v1.ApproveRunR
 // DismissRun calls tutti.v1.TuttiService.DismissRun.
 func (c *tuttiServiceClient) DismissRun(ctx context.Context, req *v1.DismissRunRequest) (*v1.DismissRunResponse, error) {
 	response, err := c.dismissRun.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StopRun calls tutti.v1.TuttiService.StopRun.
+func (c *tuttiServiceClient) StopRun(ctx context.Context, req *v1.StopRunRequest) (*v1.StopRunResponse, error) {
+	response, err := c.stopRun.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RetryRun calls tutti.v1.TuttiService.RetryRun.
+func (c *tuttiServiceClient) RetryRun(ctx context.Context, req *v1.RetryRunRequest) (*v1.RetryRunResponse, error) {
+	response, err := c.retryRun.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3366,10 +3472,23 @@ type TuttiServiceHandler interface {
 	DeleteWorkflow(context.Context, *v1.DeleteWorkflowRequest) (*v1.DeleteWorkflowResponse, error)
 	// RunWorkflow runs it now, and does not change the next planned time.
 	RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error)
+	// TestWorkflow does the steps for an old message. It sends nothing and stores
+	// nothing, and the workflow needs no save before.
+	TestWorkflow(context.Context, *v1.TestWorkflowRequest) (*v1.TestWorkflowResponse, error)
+	// ListTestMessages returns the old messages for this test.
+	ListTestMessages(context.Context, *v1.ListTestMessagesRequest) (*v1.ListTestMessagesResponse, error)
+	// DraftWorkflow lets the assistant write or change a workflow that is not
+	// saved. The LLM gets the names of the chats that it can read, and no message.
+	DraftWorkflow(context.Context, *v1.DraftWorkflowRequest) (*v1.DraftWorkflowResponse, error)
 	// TakeDraft gives the draft of a workflow to one message field, one time only.
 	TakeDraft(context.Context, *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error)
 	ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error)
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
+	// StopRun ends a run that works, or that waits for an answer or for you.
+	StopRun(context.Context, *v1.StopRunRequest) (*v1.StopRunResponse, error)
+	// RetryRun does the step that failed again, then the next ones. It never
+	// sends a message a second time.
+	RetryRun(context.Context, *v1.RetryRunRequest) (*v1.RetryRunResponse, error)
 	// GetStorage tells how much space the messages and the files of the user need.
 	GetStorage(context.Context, *v1.GetStorageRequest) (*v1.GetStorageResponse, error)
 	// CleanUpFiles removes the files that a network can send again. Tutti gets a
@@ -4125,6 +4244,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("RunWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceTestWorkflowHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceTestWorkflowProcedure,
+		svc.TestWorkflow,
+		connect.WithSchema(tuttiServiceMethods.ByName("TestWorkflow")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListTestMessagesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListTestMessagesProcedure,
+		svc.ListTestMessages,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListTestMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDraftWorkflowHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDraftWorkflowProcedure,
+		svc.DraftWorkflow,
+		connect.WithSchema(tuttiServiceMethods.ByName("DraftWorkflow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceTakeDraftHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceTakeDraftProcedure,
 		svc.TakeDraft,
@@ -4141,6 +4278,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceDismissRunProcedure,
 		svc.DismissRun,
 		connect.WithSchema(tuttiServiceMethods.ByName("DismissRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStopRunHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStopRunProcedure,
+		svc.StopRun,
+		connect.WithSchema(tuttiServiceMethods.ByName("StopRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceRetryRunHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceRetryRunProcedure,
+		svc.RetryRun,
+		connect.WithSchema(tuttiServiceMethods.ByName("RetryRun")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetStorageHandler := connect.NewUnaryHandlerSimple(
@@ -4567,12 +4716,22 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceDeleteWorkflowHandler.ServeHTTP(w, r)
 		case TuttiServiceRunWorkflowProcedure:
 			tuttiServiceRunWorkflowHandler.ServeHTTP(w, r)
+		case TuttiServiceTestWorkflowProcedure:
+			tuttiServiceTestWorkflowHandler.ServeHTTP(w, r)
+		case TuttiServiceListTestMessagesProcedure:
+			tuttiServiceListTestMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceDraftWorkflowProcedure:
+			tuttiServiceDraftWorkflowHandler.ServeHTTP(w, r)
 		case TuttiServiceTakeDraftProcedure:
 			tuttiServiceTakeDraftHandler.ServeHTTP(w, r)
 		case TuttiServiceApproveRunProcedure:
 			tuttiServiceApproveRunHandler.ServeHTTP(w, r)
 		case TuttiServiceDismissRunProcedure:
 			tuttiServiceDismissRunHandler.ServeHTTP(w, r)
+		case TuttiServiceStopRunProcedure:
+			tuttiServiceStopRunHandler.ServeHTTP(w, r)
+		case TuttiServiceRetryRunProcedure:
+			tuttiServiceRetryRunHandler.ServeHTTP(w, r)
 		case TuttiServiceGetStorageProcedure:
 			tuttiServiceGetStorageHandler.ServeHTTP(w, r)
 		case TuttiServiceCleanUpFilesProcedure:
@@ -5106,6 +5265,18 @@ func (UnimplementedTuttiServiceHandler) RunWorkflow(context.Context, *v1.RunWork
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RunWorkflow is not implemented"))
 }
 
+func (UnimplementedTuttiServiceHandler) TestWorkflow(context.Context, *v1.TestWorkflowRequest) (*v1.TestWorkflowResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TestWorkflow is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListTestMessages(context.Context, *v1.ListTestMessagesRequest) (*v1.ListTestMessagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListTestMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DraftWorkflow(context.Context, *v1.DraftWorkflowRequest) (*v1.DraftWorkflowResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DraftWorkflow is not implemented"))
+}
+
 func (UnimplementedTuttiServiceHandler) TakeDraft(context.Context, *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TakeDraft is not implemented"))
 }
@@ -5116,6 +5287,14 @@ func (UnimplementedTuttiServiceHandler) ApproveRun(context.Context, *v1.ApproveR
 
 func (UnimplementedTuttiServiceHandler) DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DismissRun is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StopRun(context.Context, *v1.StopRunRequest) (*v1.StopRunResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StopRun is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) RetryRun(context.Context, *v1.RetryRunRequest) (*v1.RetryRunResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RetryRun is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetStorage(context.Context, *v1.GetStorageRequest) (*v1.GetStorageResponse, error) {

@@ -142,3 +142,11 @@ func InWords(d time.Duration) string {
 	}
 	return fmt.Sprintf("%d %ss", n, unit)
 }
+
+// Seconds writes how long a step worked.
+func Seconds(d time.Duration) string {
+	if n := int(d.Round(time.Second) / time.Second); n > 1 {
+		return fmt.Sprintf("%d seconds", n)
+	}
+	return "1 second"
+}

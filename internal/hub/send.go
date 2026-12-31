@@ -202,6 +202,21 @@ func threadOf(questionID string, questionThread *string) *string {
 	return &questionID
 }
 
+// answerIdentity returns the address that a message to a person goes to. An
+// answer goes to the address of the question, because the person can have a
+// second address with a newer message.
+func (h *Hub) answerIdentity(ctx context.Context, personID, network, questionID string) (db.Identity, error) {
+	usual, err := h.pickIdentity(ctx, personID, network, "")
+	if err != nil || questionID == "" {
+		return usual, err
+	}
+	asked, err := h.q.GetQuestionIdentity(ctx, db.GetQuestionIdentityParams{OwnerID: h.ownerID, ID: questionID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (asked.PersonID != personID || asked.Network != network)) {
+		return usual, nil
+	}
+	return asked, err
+}
+
 func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o outgoing) (draft, error) {
 	var none draft
 	if err := o.check(); err != nil {
@@ -235,23 +250,12 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, found(err, "person")
 	}
-	identity, err := h.pickIdentity(ctx, personID, network, "")
+	identity, err := h.answerIdentity(ctx, personID, network, cmp.Or(o.replyTo, o.answers))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, precondition("%s has no %s address", person.Name, core.Label(network))
 	}
 	if err != nil {
 		return none, err
-	}
-	if question := cmp.Or(o.replyTo, o.answers); question != "" {
-		// An answer goes to the address of the question. The person can have
-		// a second address with a newer message.
-		asked, err := h.q.GetQuestionIdentity(ctx, db.GetQuestionIdentityParams{OwnerID: h.ownerID, ID: question})
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return none, err
-		}
-		if err == nil && asked.PersonID == personID && asked.Network == network {
-			identity = asked
-		}
 	}
 	if !core.CanReply(network, identity.Address) {
 		return none, precondition("you cannot reply to this sender")

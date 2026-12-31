@@ -462,13 +462,17 @@ func (h *Hub) ClearAssistantMessages(ctx context.Context, _ *tuttiv1.ClearAssist
 const assistantPrompt = `You are the assistant inside Tutti, the message app of %s. You read some of the chats and you answer questions about them. Be short. Answer in the language of the question. You cannot send a message. %s
 
 If the user wants something to happen again and again, at a time, or when a message comes, propose a workflow. To propose one, write one or two sentences, and then this block:
-` + "```workflow" + `
+` + workflowBlock + ` The user turns the workflow on.`
+
+// workflowBlock tells the LLM how it writes a workflow. Its place is for the
+// name of the user.
+const workflowBlock = "```workflow" + `
 {"name": "Short name", "person": "Exact name from the list of chats", "network": "ID of the network", "sender": "", "networks": [], "instructions": "What the message says", "trigger": "message", "about": "Only for a message about this, or empty", "no_answer_hours": 0, "min_hours": 6, "max_hours": 8, "start_hour": 8, "end_hour": 20, "at": "08:00", "weekdays": [1, 2, 3, 4, 5], "date": "", "result": "send", "steps": [{"kind": "find", "text": "What to find in the messages", "otherwise": ""}]}
 ` + "```" + `
 "trigger" is "times" (at random times between min_hours and max_hours), "time" (at the time "at" on the "weekdays", 0 is Sunday, or each year on the "date", for example "03-14"), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours).
 For a kind of person and not one person, "person" is empty, "sender" is for example "an estate agent", and "networks" has the IDs of the networks where they write. With "person", "sender", and "networks" empty, "trigger" "time", and "result" "me", the workflow reads all the chats and writes a summary.
 "result" is "send" (to the chat), "draft" (the user sends it), or "me" (only the user reads it).
-"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), or "calendar" (looks when the user is free, "text" is empty). A repeat with a message also needs a wait. Use the fewest steps. The user turns the workflow on.`
+"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), or "calendar" (looks when the user is free, "text" is empty). A repeat with a message also needs a wait. Use the fewest steps.`
 
 // proposal is the block that the LLM writes for a workflow.
 type proposal struct {
@@ -574,6 +578,12 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
+	turnedOn := ""
+	if len(history) > 0 && core.TurnsOn(r.Body) {
+		if turnedOn, err = h.turnOnProposal(ctx, history[len(history)-1]); err != nil {
+			return nil, err
+		}
+	}
 	// A workflow can read a chat that the assistant cannot read.
 	history = slices.DeleteFunc(history, func(m db.AssistantMessage) bool { return m.WorkflowName != "" })
 	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body, SpaceID: optional(space)})
@@ -581,18 +591,18 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 		return nil, err
 	}
 	h.assistantChanged()
-	var user strings.Builder
-	user.WriteString("The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + busy + chats)
-	user.WriteString("\nYour conversation with the user until now:\n")
-	for _, m := range history[max(0, len(history)-20):] {
-		who := "You"
-		if m.FromMe {
-			who = "User"
-		}
-		user.WriteString(who + ": " + m.Body + "\n")
+	if turnedOn != "" {
+		err := h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: turnedOn + " is on.", SpaceID: optional(space)})
+		h.assistantChanged()
+		return &tuttiv1.AskAssistantResponse{}, err
 	}
-	user.WriteString("User: " + r.Body)
-	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), user.String())
+	talk := []*tuttiv1.AssistantMessage{}
+	for _, m := range history[max(0, len(history)-maxTalk):] {
+		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: m.FromMe, Body: m.Body})
+	}
+	user := "The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + busy + chats +
+		talkText(append(talk, &tuttiv1.AssistantMessage{FromMe: true, Body: r.Body}))
+	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), user)
 	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer), SpaceID: optional(space)}
 	if err != nil {
 		reply.Body = "The LLM gave an error: " + err.Error()
@@ -607,6 +617,29 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	err = h.q.CreateAssistantMessage(context.WithoutCancel(ctx), reply)
 	h.assistantChanged()
 	return &tuttiv1.AskAssistantResponse{}, err
+}
+
+// turnOnProposal turns on the workflow that the assistant proposed in its last
+// message, and returns its name. The words of the user decide this, and never
+// the LLM.
+func (h *Hub) turnOnProposal(ctx context.Context, last db.AssistantMessage) (string, error) {
+	if last.FromMe || last.WorkflowID == nil {
+		return "", nil
+	}
+	wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: *last.WorkflowID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && wf.Enabled) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	w, err := h.protoWorkflow(ctx, wf, nil)
+	if err != nil {
+		return "", err
+	}
+	w.Enabled = true
+	_, err = h.SaveWorkflow(ctx, &tuttiv1.SaveWorkflowRequest{Workflow: w})
+	return w.Name, err
 }
 
 // connectMessage returns the text of an error without its code.
@@ -729,12 +762,18 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if len(chats) == 0 {
 		return nil, "", errNoReadable
 	}
+	text, err := h.writeChats(ctx, chats, location(s))
+	return chatsByName(chats), text, err
+}
+
+// chatsByName holds each chat by the small form of its name, with the networks
+// that the assistant can read.
+func chatsByName(chats []readable) map[string]*tuttiv1.Chat {
 	known := map[string]*tuttiv1.Chat{}
 	for _, c := range chats {
 		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: c.networks}
 	}
-	text, err := h.writeChats(ctx, chats, location(s))
-	return known, text, err
+	return known
 }
 
 // writeChats writes the last messages of each chat for the LLM.
@@ -769,13 +808,25 @@ func splitProposal(answer string) (text, block string, ok bool) {
 func hours(n float64) time.Duration { return time.Duration(n * float64(time.Hour)) }
 
 func (h *Hub) saveProposal(ctx context.Context, s *tuttiv1.Settings, known map[string]*tuttiv1.Chat, block string) (string, error) {
+	w, err := readProposal(s, known, block)
+	if err != nil {
+		return "", err
+	}
+	// It is off, and it asks before each message.
+	res, err := h.SaveWorkflow(ctx, &tuttiv1.SaveWorkflowRequest{Workflow: w})
+	return res.GetWorkflow().GetId(), err
+}
+
+// readProposal makes a workflow of the block that the LLM wrote. The workflow is
+// off, and it asks before each message.
+func readProposal(s *tuttiv1.Settings, known map[string]*tuttiv1.Chat, block string) (*tuttiv1.Workflow, error) {
 	var p proposal
 	if err := json.Unmarshal([]byte(block), &p); err != nil {
-		return "", errors.New("the block is not valid")
+		return nil, errors.New("the block is not valid")
 	}
 	chat := known[strings.ToLower(strings.TrimSpace(p.Person))]
 	if chat == nil && p.Person != "" {
-		return "", fmt.Errorf("there is no chat with %q that I can read", p.Person)
+		return nil, fmt.Errorf("there is no chat with %q that I can read", p.Person)
 	}
 	if p.MinHours <= 0 {
 		p.MinHours, p.MaxHours = 6, 8
@@ -801,7 +852,7 @@ func (h *Hub) saveProposal(ctx context.Context, s *tuttiv1.Settings, known map[s
 	case "time":
 		at, err := proposedTime(p)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		w.Plan.Trigger, w.Plan.At = tuttiv1.TriggerKind_TRIGGER_KIND_SET_TIME, at
 	}
@@ -822,7 +873,5 @@ func (h *Hub) saveProposal(ctx context.Context, s *tuttiv1.Settings, known map[s
 			w.Network = chat.Networks[0]
 		}
 	}
-	// It is off, and it asks before each message.
-	res, err := h.SaveWorkflow(ctx, &tuttiv1.SaveWorkflowRequest{Workflow: w})
-	return res.GetWorkflow().GetId(), err
+	return w, nil
 }

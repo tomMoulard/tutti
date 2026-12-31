@@ -956,6 +956,18 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			return err
 		},
 		"ListFiles": func() error { _, err := e.ListFiles(ctx, &v1.ListFilesRequest{PersonId: person}); return err },
+		"ListTestMessages": func() error {
+			_, err := e.ListTestMessages(ctx, &v1.ListTestMessagesRequest{Workflow: workflow(person, false, "hi")})
+			return err
+		},
+		"TestWorkflow": func() error {
+			_, err := e.TestWorkflow(ctx, &v1.TestWorkflowRequest{Workflow: workflow(person, false, "hi"), MessageId: id})
+			return err
+		},
+		"DraftWorkflow": func() error {
+			_, err := e.DraftWorkflow(ctx, &v1.DraftWorkflowRequest{Workflow: workflow(person, false, "hi"), Talk: []*v1.AssistantMessage{{FromMe: true, Body: "hi"}}})
+			return err
+		},
 		"GetStorage of the chat": func() error {
 			_, err := e.GetStorage(ctx, &v1.GetStorageRequest{Check: &v1.KeepRule{PersonId: person}})
 			return err

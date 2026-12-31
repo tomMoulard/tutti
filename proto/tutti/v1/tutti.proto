@@ -252,10 +252,23 @@ service TuttiService {
   rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
   // RunWorkflow runs it now, and does not change the next planned time.
   rpc RunWorkflow(RunWorkflowRequest) returns (RunWorkflowResponse);
+  // TestWorkflow does the steps for an old message. It sends nothing and stores
+  // nothing, and the workflow needs no save before.
+  rpc TestWorkflow(TestWorkflowRequest) returns (TestWorkflowResponse);
+  // ListTestMessages returns the old messages for this test.
+  rpc ListTestMessages(ListTestMessagesRequest) returns (ListTestMessagesResponse);
+  // DraftWorkflow lets the assistant write or change a workflow that is not
+  // saved. The LLM gets the names of the chats that it can read, and no message.
+  rpc DraftWorkflow(DraftWorkflowRequest) returns (DraftWorkflowResponse);
   // TakeDraft gives the draft of a workflow to one message field, one time only.
   rpc TakeDraft(TakeDraftRequest) returns (TakeDraftResponse);
   rpc ApproveRun(ApproveRunRequest) returns (ApproveRunResponse);
   rpc DismissRun(DismissRunRequest) returns (DismissRunResponse);
+  // StopRun ends a run that works, or that waits for an answer or for you.
+  rpc StopRun(StopRunRequest) returns (StopRunResponse);
+  // RetryRun does the step that failed again, then the next ones. It never
+  // sends a message a second time.
+  rpc RetryRun(RetryRunRequest) returns (RetryRunResponse);
 
   // GetStorage tells how much space the messages and the files of the user need.
   rpc GetStorage(GetStorageRequest) returns (GetStorageResponse);
@@ -3203,6 +3216,16 @@ message WorkflowStep {
   // the last time of a repeat. Without it, a repeat stops the run and tells you.
   bool go_on = 305;
 }
+// What a run does when a step of the LLM, the calendar, or the web fails. A
+// message that did not leave always waits for you.
+enum OnFailure {
+  // It tells you, and you can try again.
+  ON_FAILURE_UNSPECIFIED = 0;
+  // It tries two more times by itself, then it tells you.
+  ON_FAILURE_TRY_AGAIN = 1;
+  // It ends.
+  ON_FAILURE_STOP = 2;
+}
 message WorkflowPlan {
   TriggerKind trigger = 1;
   // Only a message about this starts the workflow. Empty means each message.
@@ -3223,6 +3246,14 @@ message WorkflowPlan {
   repeated string networks = 301;
   WorkflowResult result = 302;
   SetTime at = 303;
+  // The LLM does not read the message that started the workflow.
+  bool hide_new_message = 2270;
+  // The LLM knows when you are free, without the names of the events.
+  bool read_calendar = 2271;
+  // The LLM also reads the other chats that the assistant can read. Then each
+  // message waits for your approval.
+  bool read_other_chats = 2272;
+  OnFailure on_failure = 2273;
 }
 enum StepStatus {
   STEP_STATUS_UNSPECIFIED = 0;
@@ -3230,6 +3261,8 @@ enum StepStatus {
   STEP_STATUS_WAITING = 2;
   STEP_STATUS_FAILED = 3;
   STEP_STATUS_STOPPED = 4;
+  // It comes after your answer.
+  STEP_STATUS_NOT_STARTED = 2270;
 }
 message RunStep {
   string title = 1;
@@ -3312,6 +3345,13 @@ message WorkflowRun {
   string source = 13;
   // The number of messages that it sent.
   int32 sent = 300;
+  // RetryRun can continue this failed run.
+  bool can_retry = 2270;
+  // Where the message goes. Only for a run that waits, in a chat with one person.
+  Identity to = 2271;
+  // Who wrote the message that started the run, and when.
+  Identity source_from = 2272;
+  google.protobuf.Timestamp source_at = 2273;
 }
 message ListWorkflowsRequest {}
 message ListWorkflowsResponse {
@@ -3355,6 +3395,39 @@ message ApproveRunRequest {
   string body = 2;
 }
 message ApproveRunResponse {}
+message TestWorkflowRequest {
+  Workflow workflow = 1;
+  string message_id = 2;
+}
+message TestWorkflowResponse {
+  WorkflowRun run = 1;
+}
+message ListTestMessagesRequest {
+  Workflow workflow = 1;
+}
+message ListTestMessagesResponse {
+  // The newest first.
+  repeated Message messages = 1;
+}
+message DraftWorkflowRequest {
+  // What you and the assistant wrote until now. The last text is yours.
+  repeated AssistantMessage talk = 1;
+  // The draft that changes. Unset for a new workflow.
+  Workflow workflow = 2;
+}
+message DraftWorkflowResponse {
+  string answer = 1;
+  // Unset when the assistant asks a question.
+  Workflow workflow = 2;
+}
+message StopRunRequest {
+  string run_id = 1;
+}
+message StopRunResponse {}
+message RetryRunRequest {
+  string run_id = 1;
+}
+message RetryRunResponse {}
 message DismissRunRequest {
   string run_id = 1;
 }
