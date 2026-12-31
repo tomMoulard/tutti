@@ -49,6 +49,7 @@ import {
   Send as SendIcon,
 } from "./icons";
 import {
+  BubbleText,
   Button,
   Card,
   CheckLine,
@@ -72,7 +73,6 @@ import {
   T,
   Tap,
   useAnchor,
-  useBubble,
 } from "./kit";
 import { giveMyPosition } from "./live";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
@@ -1274,7 +1274,6 @@ function Behind(props: { children: ReactNode; round?: boolean }) {
 
 /** A message that waits for the end of its uploads. */
 function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void }) {
-  const bubble = useBubble("waits");
   return (
     <View role="group" aria-label="On its way" style={{ alignItems: "flex-end", gap: 6 }}>
       {props.list.map((p) => (
@@ -1283,8 +1282,10 @@ function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void })
         </MediaCard>
       ))}
       {props.body !== "" && (
-        <View style={[bubble, { maxWidth: "90%" }]}>
-          <T lines={6}>{props.body}</T>
+        <View style={{ maxWidth: "90%" }}>
+          <BubbleText kind="waits" lines={6}>
+            {props.body}
+          </BubbleText>
         </View>
       )}
       <T size={13} muted>
@@ -1304,7 +1305,6 @@ function LaterSheet(props: {
   onSend: (date: Date) => void;
 }) {
   const t = useTheme();
-  const bubble = useBubble("later");
   const [choices] = useState(laterChoices);
   const [at, setAt] = useState(choices.length > 2 ? 1 : 0);
   const [custom, setCustom] = useState("");
@@ -1316,9 +1316,9 @@ function LaterSheet(props: {
   return (
     <Sheet title="Send later" onClose={props.onClose}>
       {props.text ? (
-        <View style={bubble}>
-          <T lines={6}>{props.text}</T>
-        </View>
+        <BubbleText kind="later" lines={6}>
+          {props.text}
+        </BubbleText>
       ) : (
         <T muted>Write the message first.</T>
       )}

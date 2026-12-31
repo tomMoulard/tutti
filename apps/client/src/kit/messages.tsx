@@ -41,11 +41,20 @@ export function useBubble(kind: BubbleKind): ViewStyle {
 }
 
 /** A text in the shape of a message. */
-export function BubbleText(props: { kind: BubbleKind; children: string }) {
+export function BubbleText(props: {
+  kind: BubbleKind;
+  /** The most lines that it shows. */
+  lines?: number;
+  /** The user can select a part of the text. */
+  selectable?: boolean;
+  children: string;
+}) {
   const { color } = bubbles(useTheme())[props.kind];
   return (
     <View style={useBubble(props.kind)}>
-      <T color={color}>{props.children}</T>
+      <T color={color} lines={props.lines} style={{ userSelect: props.selectable ? "text" : undefined }}>
+        {props.children}
+      </T>
     </View>
   );
 }

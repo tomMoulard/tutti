@@ -105,6 +105,15 @@ test.describe("the gallery of the parts", () => {
     await expect(phone.getByRole("alert")).toHaveText("This number is too short.");
   });
 
+  test("a bubble shortens a long text, and lets the user select it", async ({ page }) => {
+    const words = (name: string) => state(page, "BubbleText", name).getByText(/^I will be there/);
+    const long = words("Two lines of a long text");
+    const height = async (of: Locator) => (await of.boundingBox())?.height ?? 0;
+    expect(await height(long)).toBe(2 * (await height(words("later"))));
+    await expect(long).toHaveCSS("user-select", "text");
+    await expect(long).toHaveCSS("color", await style(words("later"), "color"));
+  });
+
   test("a screen reader knows what each part is, and which one is selected", async ({ page }) => {
     await expect(page.locator('[tabindex="0"]:not([role])')).toHaveCount(0);
     await expect(

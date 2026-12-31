@@ -15,7 +15,6 @@ import {
   SendBox,
   SendField,
   T,
-  useBubble,
 } from "./kit";
 import { useModels } from "./Models";
 import { closePdf, drawPage, drawPhoto, openPdf } from "./pdf";
@@ -245,16 +244,12 @@ function Mine(props: { text: string }) {
 }
 
 function Answer(props: { text: string; children?: ReactNode }) {
-  const t = useTheme();
-  const bubble = useBubble("theirs");
   return (
     <View role="article" aria-label={`Assistant: ${props.text}`}>
       <Beside icon={<AssistantMark />}>
-        <View style={bubble}>
-          <T color={t.onTheirs} style={{ userSelect: "text" }}>
-            {props.text}
-          </T>
-        </View>
+        <BubbleText kind="theirs" selectable>
+          {props.text}
+        </BubbleText>
         {props.children}
       </Beside>
     </View>

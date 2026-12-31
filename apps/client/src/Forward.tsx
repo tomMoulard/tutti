@@ -71,7 +71,6 @@ export function ForwardSheet(props: {
   );
   const [comment, setComment] = useState("");
   const [clientId] = useState(() => `forward-${all[0]?.id}-${Date.now().toString(36)}`);
-  // The row below the mouse. The gray covers its network button too.
   const { run, error, busy } = useAction();
   const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;

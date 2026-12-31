@@ -1157,6 +1157,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <BubbleText kind={kind}>{text}</BubbleText>
             </Shown>
           ))}
+          <Shown name="Two lines of a long text">
+            <BubbleText kind="later" lines={2} selectable>
+              {`${text} `.repeat(12)}
+            </BubbleText>
+          </Shown>
         </>
       ),
       MessageBox: () => (
