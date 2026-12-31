@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,8 @@ type pollPlace struct {
 	conversation string
 	message      int
 	options      [][]byte
+	several      bool
+	answers      map[int64][]int // The last known answer of each person.
 }
 
 // pollMedia returns what a poll is on Telegram. The voters are public, because
@@ -54,7 +57,7 @@ func (c *Connector) cardOfMessage(m *tg.Message) *core.MessageCard {
 }
 
 func (c *Connector) keepPoll(m *tg.Message, p tg.Poll) pollPlace {
-	place := pollPlace{conversation: conversationID(m.PeerID), message: m.ID}
+	place := pollPlace{conversation: conversationID(m.PeerID), message: m.ID, several: p.MultipleChoice}
 	for _, a := range p.Answers {
 		var option []byte
 		if a, ok := a.(*tg.PollAnswer); ok {
@@ -64,8 +67,27 @@ func (c *Connector) keepPoll(m *tg.Message, p tg.Poll) pollPlace {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	place.answers = c.polls[p.ID].answers
 	c.polls[p.ID] = place
 	return place
+}
+
+// readPoll reads the message of a poll again.
+func (c *Connector) readPoll(ctx context.Context, conversation string, id int) (pollPlace, *tg.MessageMediaPoll, error) {
+	api, err := c.client(ctx)
+	if err != nil {
+		return pollPlace{}, nil, err
+	}
+	found, err := c.again(ctx, api, conversation, id)
+	if err != nil {
+		return pollPlace{}, nil, err
+	}
+	for _, m := range found {
+		if media, ok := m.Media.(*tg.MessageMediaPoll); ok {
+			return c.keepPoll(m, media.Poll), media, nil
+		}
+	}
+	return pollPlace{}, nil, errors.New("the poll is not on Telegram anymore")
 }
 
 // AnswerCard implements connector.Answerer.
@@ -78,30 +100,22 @@ func (c *Connector) AnswerCard(ctx context.Context, a connector.Answer) error {
 	if err != nil {
 		return err
 	}
-	found, err := c.again(ctx, api, a.ConversationID, id)
+	place, _, err := c.readPoll(ctx, a.ConversationID, id)
 	if err != nil {
 		return err
 	}
-	for _, m := range found {
-		media, ok := m.Media.(*tg.MessageMediaPoll)
-		if !ok {
-			continue
+	vote := &tg.MessagesSendVoteRequest{Peer: peer, MsgID: id, Options: [][]byte{}}
+	for _, choice := range a.Choices {
+		if choice >= len(place.options) {
+			return errors.New("this poll has other answers now")
 		}
-		options := c.keepPoll(m, media.Poll).options
-		vote := &tg.MessagesSendVoteRequest{Peer: peer, MsgID: id, Options: [][]byte{}}
-		for _, choice := range a.Choices {
-			if choice >= len(options) {
-				return errors.New("this poll has other answers now")
-			}
-			vote.Options = append(vote.Options, options[choice])
-		}
-		answer, err := api.MessagesSendVote(ctx, vote)
-		if err != nil {
-			return err
-		}
-		return c.counted(ctx, answer)
+		vote.Options = append(vote.Options, place.options[choice])
 	}
-	return errors.New("the poll is not on Telegram anymore")
+	answer, err := api.MessagesSendVote(ctx, vote)
+	if err != nil {
+		return err
+	}
+	return c.counted(ctx, answer)
 }
 
 // counted reads the counts in the answer to a vote. Telegram shows them only to
@@ -125,7 +139,24 @@ func (c *Connector) counted(ctx context.Context, answer tg.UpdatesClass) error {
 	return nil
 }
 
-// count tells the answers to a poll. Telegram names only the last voters.
+// pollChanged tells the new answers to a poll. After a start, the connector
+// does not know an older poll, so it reads the message again.
+func (c *Connector) pollChanged(ctx context.Context, sink connector.Sink, u *tg.UpdateMessagePoll) error {
+	c.mu.Lock()
+	_, known := c.polls[u.PollID]
+	c.mu.Unlock()
+	peer, named := u.GetPeer()
+	if known || !named {
+		return c.count(ctx, sink, u.PollID, u.Results)
+	}
+	_, media, err := c.readPoll(ctx, conversationID(peer), u.MsgID)
+	if err != nil {
+		return err
+	}
+	return c.count(ctx, sink, u.PollID, media.Results)
+}
+
+// count tells the answers to a poll.
 func (c *Connector) count(ctx context.Context, sink connector.Sink, poll int64, r tg.PollResults) error {
 	c.mu.Lock()
 	place, ok := c.polls[poll]
@@ -134,43 +165,72 @@ func (c *Connector) count(ctx context.Context, sink connector.Sink, poll int64, 
 	if !ok || len(r.Results) == 0 {
 		return nil
 	}
+	votes := place.read(r, self)
 	id, now := strconv.Itoa(place.message), time.Now()
-	mine, counts := []int{}, make([]int, len(place.options))
-	named, voters := map[int64][]int{}, []int64{}
-	for _, x := range r.Results {
-		i := slices.IndexFunc(place.options, func(o []byte) bool { return bytes.Equal(o, x.Option) })
-		if i < 0 {
-			continue
-		}
-		counts[i] = x.Voters
-		if x.Chosen {
-			mine = append(mine, i)
-		}
-		for _, p := range x.RecentVoters {
-			user, ok := p.(*tg.PeerUser)
-			if !ok || user.UserID == self {
-				continue
-			}
-			if named[user.UserID] == nil {
-				voters = append(voters, user.UserID)
-			}
-			named[user.UserID] = append(named[user.UserID], i)
-		}
-	}
 	var news []connector.Event
-	for _, v := range voters {
+	for _, person := range slices.Sorted(maps.Keys(votes.others)) {
 		news = append(news, connector.CardAnswered{
-			ConversationID: place.conversation, ExternalID: id, From: c.user(&tg.PeerUser{UserID: v}), Choices: named[v], At: now,
+			ConversationID: place.conversation, ExternalID: id, From: c.user(&tg.PeerUser{UserID: person}), Choices: votes.others[person], At: now,
 		})
 	}
 	if !r.Min { // The same results for everybody do not have the choice of the owner.
-		news = append(news, connector.CardAnswered{ConversationID: place.conversation, ExternalID: id, Choices: mine, At: now})
+		news = append(news, connector.CardAnswered{ConversationID: place.conversation, ExternalID: id, Choices: votes.mine, At: now})
 	}
-	news = append(news, connector.CardCounted{ConversationID: place.conversation, ExternalID: id, Counts: counts, People: r.TotalVoters})
+	news = append(news, connector.CardCounted{ConversationID: place.conversation, ExternalID: id, Counts: votes.counts, People: r.TotalVoters})
 	for _, e := range news {
 		if err := connector.Deliver(ctx, sink, e); err != nil {
 			return err
 		}
 	}
+	maps.DeleteFunc(votes.others, func(_ int64, choices []int) bool { return len(choices) == 0 })
+	place.answers = votes.others
+	c.mu.Lock()
+	c.polls[poll] = place
+	c.mu.Unlock()
 	return nil
+}
+
+// votes are the answers to a poll. A person of others without a choice took the
+// answer back.
+type votes struct {
+	mine, counts []int
+	others       map[int64][]int
+}
+
+// read finds who selected what. Telegram names only the last voters of an
+// answer, so a person who is not in a short list keeps the last known answer.
+func (p pollPlace) read(r tg.PollResults, self int64) votes {
+	out := votes{mine: []int{}, counts: make([]int, len(p.options)), others: map[int64][]int{}}
+	for person := range p.answers {
+		out.others[person] = []int{}
+	}
+	short := make([]bool, len(p.options))
+	for _, x := range r.Results {
+		i := slices.IndexFunc(p.options, func(o []byte) bool { return bytes.Equal(o, x.Option) })
+		if i < 0 {
+			continue
+		}
+		voters, counted := x.GetVoters()
+		out.counts[i], short[i] = voters, !counted || len(x.RecentVoters) < voters
+		if x.Chosen {
+			out.mine = append(out.mine, i)
+		}
+		for _, v := range x.RecentVoters {
+			if user, ok := v.(*tg.PeerUser); ok && user.UserID != self {
+				out.others[user.UserID] = append(out.others[user.UserID], i)
+			}
+		}
+	}
+	for person, before := range p.answers {
+		named := out.others[person]
+		if len(named) > 0 && !p.several {
+			continue // The new answer took the place of the old one.
+		}
+		for _, i := range before {
+			if i < len(short) && short[i] && !slices.Contains(named, i) {
+				out.others[person] = append(out.others[person], i)
+			}
+		}
+	}
+	return out
 }

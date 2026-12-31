@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -108,5 +109,103 @@ func TestAnswerCardProblems(t *testing.T) {
 	}
 	if newConnector(newServer().dial).AnswerCard(t.Context(), connector.Answer{}) == nil {
 		t.Error("a connector without a connection answers")
+	}
+}
+
+func trainPoll(several bool) *tg.MessageMediaPoll {
+	return &tg.MessageMediaPoll{Poll: tg.Poll{ID: 9, MultipleChoice: several, Question: tg.TextWithEntities{Text: "Which train?"}, Answers: []tg.PollAnswerClass{
+		&tg.PollAnswer{Text: tg.TextWithEntities{Text: "08:46"}, Option: []byte("a")},
+		&tg.PollAnswer{Text: tg.TextWithEntities{Text: "10:12"}, Option: []byte("b")},
+	}}}
+}
+
+// voted returns the results of the answer "a", then "b". It names these people only.
+func voted(a, b int, named ...[]int64) tg.PollResults {
+	r := tg.PollResults{}
+	var all []tg.PollAnswerVoters
+	for i, voters := range []int{a, b} {
+		v := tg.PollAnswerVoters{Option: []byte{'a' + byte(i)}}
+		v.SetVoters(voters)
+		if i < len(named) {
+			var people []tg.PeerClass
+			for _, id := range named[i] {
+				people = append(people, &tg.PeerUser{UserID: id})
+			}
+			v.SetRecentVoters(people)
+		}
+		all = append(all, v)
+	}
+	r.SetResults(all)
+	r.SetTotalVoters(a + b)
+	return r
+}
+
+// After a new start, the connector knows only the ID of an older poll.
+func TestVoteInAnOldPoll(t *testing.T) {
+	t.Parallel()
+	media := trainPoll(false)
+	media.Results = voted(1, 0, []int64{bob})
+	c := known(func(in bin.Encoder) (bin.Encoder, error) {
+		if _, ok := in.(*tg.MessagesGetMessagesRequest); !ok {
+			return nil, errors.New("refused")
+		}
+		return &tg.MessagesMessages{Messages: []tg.MessageClass{&tg.Message{ID: 5, PeerID: &tg.PeerUser{UserID: alice}, Media: media}}}, nil
+	})
+	var got []connector.Event
+	sink := func(_ context.Context, e connector.Event) error { got = append(got, e); return nil }
+	d := tg.NewUpdateDispatcher()
+	c.listen(d, sink)
+	update := &tg.UpdateMessagePoll{PollID: 9, Results: voted(1, 0)}
+	push := func() {
+		t.Helper()
+		if err := d.Handle(t.Context(), &tg.Updates{Updates: []tg.UpdateClass{update}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	push()
+	if len(got) != 0 {
+		t.Errorf("an update without a message gives %+v", got)
+	}
+	update.SetPeer(&tg.PeerUser{UserID: alice})
+	update.SetMsgID(5)
+	push()
+	if len(got) != 3 {
+		t.Fatalf("events = %+v", got)
+	}
+	if e := got[2].(connector.CardCounted); e.ConversationID != "user:2" || e.ExternalID != "5" || !slices.Equal(e.Counts, []int{1, 0}) {
+		t.Errorf("counts = %+v", e)
+	}
+}
+
+// Telegram names only the last voters of each answer.
+func TestShortListOfVoters(t *testing.T) {
+	t.Parallel()
+	for name, x := range map[string]struct {
+		several     bool
+		first, then tg.PollResults
+		want        []int
+	}{
+		"a person took the answer back":        {false, voted(1, 0, []int64{alice}), voted(0, 0), []int{}},
+		"the list became too short":            {false, voted(1, 0, []int64{alice}), voted(4, 0, []int64{bob}), []int{0}},
+		"a different answer":                   {false, voted(2, 0, []int64{alice}), voted(2, 1, []int64{bob}, []int64{alice}), []int{1}},
+		"one of two answers is in a long list": {true, voted(1, 1, []int64{alice}, []int64{alice}), voted(4, 1, []int64{bob}, []int64{alice}), []int{0, 1}},
+	} {
+		c := known(nil)
+		c.keepPoll(&tg.Message{ID: 5, PeerID: &tg.PeerUser{UserID: alice}}, trainPoll(x.several).Poll)
+		var last []int
+		sink := func(_ context.Context, e connector.Event) error {
+			if e, ok := e.(connector.CardAnswered); ok && e.From != nil && e.From.Address == "2" {
+				last = slices.Sorted(slices.Values(e.Choices))
+			}
+			return nil
+		}
+		for _, r := range []tg.PollResults{x.first, x.then} {
+			if err := c.count(t.Context(), sink, 9, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(last, x.want) {
+			t.Errorf("%s: the answer is %v, want %v", name, last, x.want)
+		}
 	}
 }
