@@ -169,7 +169,8 @@ WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'reaction' AND
 -- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.body, '') ELSE '' END)::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
-       coalesce(c.network, k.network, '')::text AS network,
+       -- Your message in a team is on many networks. A reaction to it has the one of its person.
+       coalesce(c.network, k.network, i.network, '')::text AS network,
        coalesce(peer.person_id, ki.person_id, '')::text AS person_id,
        coalesce(ceil(extract(epoch FROM k.ended_at - k.started_at)), 0)::integer AS rang_seconds,
        coalesce(t.name, pp.name, ip.name, '')::text AS title
@@ -186,7 +187,7 @@ LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = @owner_id
   AND (cardinality(@kinds::text[]) = 0 OR a.kind = ANY (@kinds::text[]))
   AND (a.unread OR NOT @only_unread::boolean)
-  AND (cardinality(@networks::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY (@networks::text[]))
+  AND (cardinality(@networks::text[]) = 0 OR coalesce(c.network, k.network, i.network, '') = ANY (@networks::text[]))
   AND (@words::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower(@words)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, k.account_id, '') = ANY (@closed::text[])

@@ -156,7 +156,8 @@ func TestChangeInOneLegOfARelay(t *testing.T) {
 	}
 }
 
-// The notification of a reaction in a team opens the team.
+// The notification of a reaction in a team opens the team, and its line in the
+// activity has the network of the person.
 func TestReactionInATeamOpensTheTeam(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
@@ -176,6 +177,12 @@ func TestReactionInATeamOpensTheTeam(t *testing.T) {
 	}))(t)
 	if p := browser.next(); p.Target != "teamId/"+team || p.Title != "Bob" {
 		t.Errorf("notification = %+v", p)
+	}
+	for network, want := range map[string]int{"slack": 1, "sms": 0} {
+		r := &v1.ListActivityRequest{Kinds: []v1.ActivityKind{v1.ActivityKind_ACTIVITY_KIND_REACTION}, Networks: []string{network}}
+		if a := Must(e.ListActivity(ctx, r))(t).Items; len(a) != want || want == 1 && a[0].Network != network {
+			t.Errorf("reactions on %s = %v", network, a)
+		}
 	}
 }
 
