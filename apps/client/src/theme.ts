@@ -9,6 +9,20 @@ import {
   Theme as Wanted,
 } from "./gen/tutti/v1/tutti_pb";
 
+/** The spaces between and around the parts, from a small gap to the side of a page. */
+export const spaces = { tight: 4, gap: 8, near: 12, side: 16, sheet: 20, page: 28 };
+
+/** The corners that the user does not change. `radius` of the theme is the one of a card and a message. */
+export const corners = { inner: 10, control: 12, bar: 14, menu: 18, sheet: 20 };
+
+/** The height of what a finger presses, and the size of a text and of an avatar. */
+export const sizes = {
+  touch: 44,
+  row: 60,
+  text: { title: 26, header: 17, normal: 15, second: 14, small: 13 },
+  avatar: { page: 84, chat: 46, list: 40 },
+};
+
 // The interface is black, white, and gray. Two colors have one meaning each:
 // `signal` marks where the next message goes, and `danger` marks an error or
 // a deletion. The user can select other colors, but each color keeps its

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import { Approval, Beside, useBubble } from "./Approval";
+import { Approval } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Network, RunStatus, StepStatus, type WorkflowRun } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock, Close, Stop } from "./icons";
+import { Beside, useBubble } from "./kit";
 import { useTheme } from "./theme";
 import { when, whenShort } from "./time";
 import { Button, Card, ErrorText, Header, IconButton, Net, type Press, T } from "./ui";

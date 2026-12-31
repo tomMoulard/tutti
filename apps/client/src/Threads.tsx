@@ -13,7 +13,8 @@ import {
   TeamMode,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Close, Next } from "./icons";
-import { Bubble, Separator } from "./Messages";
+import { Separator } from "./kit";
+import { Bubble } from "./Messages";
 import { names } from "./mail";
 import { choicesOf } from "./mentions";
 import { usePrefs } from "./prefs";

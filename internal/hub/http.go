@@ -93,11 +93,15 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 		if site.public() {
 			client.HandleFunc("GET /{$}", site.page(webDir))
 		}
-		client.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		fresh := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// The browser asks each time, so it never keeps an old version.
 			w.Header().Set("Cache-Control", "no-cache")
 			pages.ServeHTTP(w, r)
 		})
+		client.Handle("/", fresh)
+		if s.simulated { // The start page shows the parts of the client there, see App.tsx.
+			client.Handle("GET /kit", http.StripPrefix("/kit", fresh))
+		}
 	}
 	// The Android app knows only the address of the page.
 	client.HandleFunc("GET "+directPath, s.serveDirect)

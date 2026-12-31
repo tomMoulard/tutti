@@ -258,3 +258,27 @@ func TestPagesAreSmallForABrowserThatAcceptsIt(t *testing.T) {
 		}
 	}
 }
+
+// The gallery of the parts is for the developers. A hub with real accounts does
+// not have its address.
+func TestOnlyASimulatedHubHasTheGallery(t *testing.T) {
+	t.Parallel()
+	web := t.TempDir()
+	if err := os.WriteFile(filepath.Join(web, "index.html"), []byte("the page"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		server *hub.Server
+		status int
+	}{
+		"simulated": {Start(t).Server, http.StatusOK},
+		"real":      {StartReal(t).Server, http.StatusNotFound},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:7800/kit", nil)
+		hub.Handler(c.server, web, "", hub.Site{}).ServeHTTP(w, r)
+		if w.Code != c.status || strings.Contains(w.Body.String(), "the page") != (c.status == http.StatusOK) {
+			t.Errorf("%s hub: %d %q", name, w.Code, w.Body)
+		}
+	}
+}

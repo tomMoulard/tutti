@@ -1,0 +1,150 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import { button, dialog, expect, test } from "./hub.ts";
+
+const root = resolve(import.meta.dirname, "..");
+const kit = resolve(root, "apps/client/src/kit");
+const read = (path: string) => readFileSync(path, "utf8");
+
+/** The components that the index of the kit exports, from its source. */
+function exportedParts() {
+  const index = read(resolve(kit, "index.ts"));
+  return readdirSync(kit).flatMap((file) => {
+    const name = file.replace(/\.tsx?$/, "");
+    const parts = [...read(resolve(kit, file)).matchAll(/^export function ([A-Z]\w*)/gm)].map(
+      (m) => m[1] ?? "",
+    );
+    if (index.includes(`export * from "./${name}"`)) return parts;
+    const some = new RegExp(`export \\{(.*)\\} from "./${name}"`).exec(index)?.[1]?.split(/[\s,]+/) ?? [];
+    return parts.filter((part) => some.includes(part));
+  });
+}
+
+const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const state = (page: Page, of: string, name: string) =>
+  part(page, of).getByRole("group", { name, exact: true });
+const style = (of: Locator, name: string) =>
+  of.evaluate((e, key) => getComputedStyle(e).getPropertyValue(key), name);
+
+test.describe("the gallery of the parts", () => {
+  test.beforeEach(async ({ page, hub }) => {
+    await page.goto(`${hub.url}/kit`);
+    await expect(page.getByRole("heading", { name: "Parts of Tutti" })).toBeVisible();
+  });
+
+  test("shows each part that the kit exports, and no other one", async ({ page }) => {
+    const shown = await page
+      .getByRole("region")
+      .evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")));
+    expect(exportedParts().length).toBeGreaterThan(30);
+    expect(shown.sort()).toEqual(exportedParts().sort());
+    // Without an example, the region of a part is empty.
+    for (const name of shown)
+      await expect(
+        part(page, name ?? "")
+          .getByRole("group")
+          .first(),
+      ).toBeVisible();
+  });
+
+  test("the examples of a state look as the pointer and the keyboard make the part", async ({ page }) => {
+    const retry = (name: string) => state(page, "Button", name).getByRole("button", { name: "Retry" });
+    const color = (name: string) => style(retry(name), "background-color");
+    const rest = retry("soft, rest");
+    const [hover, pressed] = [await color("soft, hover"), await color("soft, pressed")];
+    expect(new Set([await color("soft, rest"), hover, pressed]).size).toBe(3);
+    await rest.hover();
+    await expect(rest).toHaveCSS("background-color", hover);
+    await page.mouse.down();
+    await expect(rest).toHaveCSS("background-color", pressed);
+    await page.mouse.up();
+
+    // The part before it has the focus now, so the next key goes to the button.
+    await retry("solid, disabled").evaluate((e) => (e as HTMLElement).blur());
+    await rest.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(rest).toBeFocused();
+    for (const key of ["outline-width", "outline-style", "outline-offset", "outline-color"])
+      expect(await style(rest, key), key).toBe(await style(retry("soft, focus"), key));
+    await expect(retry("soft, disabled")).toBeDisabled();
+
+    // The usual ring has the color of this bar.
+    const undo = state(page, "ActionBar", "Rest").getByRole("button");
+    await undo.focus();
+    await expect(undo).toHaveCSS("outline-color", "rgb(255, 255, 255)");
+  });
+
+  test("the parts have the sizes and the names of the mockups", async ({ page }) => {
+    const height = async (of: Locator) => (await of.boundingBox())?.height;
+    expect(await height(state(page, "Button", "solid, rest").getByRole("button"))).toBe(44);
+    expect(await height(state(page, "IconButton", "Rest").getByRole("button", { name: "Call" }))).toBe(44);
+    expect(await height(state(page, "Chip", "Rest").getByRole("button", { name: "Unread" }))).toBe(44);
+    expect(await height(state(page, "MenuRow", "Rest").getByRole("button", { name: "SMS" }))).toBe(48);
+    expect(await height(state(page, "Switch", "On").getByRole("switch"))).toBe(28);
+    await expect(state(page, "Chip", "Selected").getByRole("button")).toHaveAttribute("aria-pressed", "true");
+    await expect(state(page, "Switch", "Disabled").getByRole("switch")).toBeDisabled();
+    await expect(state(page, "SwitchRow", "Disabled").getByRole("switch")).toBeDisabled();
+    await expect(state(page, "Field", "Disabled").getByLabel("Workspace")).not.toBeEditable();
+    const phone = state(page, "Field", "Error");
+    await expect(phone.getByLabel("Phone number")).toHaveAttribute("aria-invalid", "true");
+    await expect(phone.getByRole("alert")).toHaveText("This number is too short.");
+  });
+
+  test("the parts work, also from the keyboard", async ({ page }) => {
+    const undo = state(page, "Switch", "Off").getByRole("switch");
+    await undo.focus();
+    await page.keyboard.press("Enter");
+    await expect(undo).toBeChecked();
+    await state(page, "Segments", "Texts").getByRole("button", { name: "Large" }).click();
+    await state(page, "Slider", "Rest").getByLabel("Text").fill("20");
+    await expect(state(page, "Slider", "Rest")).toContainText("20 px");
+    await state(page, "Select", "changed").getByRole("button", { name: "Size: Medium" }).click();
+    await page.getByRole("menu", { name: "Size" }).getByRole("button", { name: "Large" }).click();
+    await expect(state(page, "Select", "changed")).toContainText("Large");
+    await button(page, "Open the menu").click();
+    await page.getByRole("menu", { name: "Example menu" }).getByRole("button").click();
+    await button(page, "Open the sheet").click();
+    await dialog(page).getByRole("button", { name: "Merge" }).click();
+    await button(page, "Open the complete screen").click();
+    await dialog(page).getByRole("button", { name: "Back" }).click();
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test("each theme changes the colors of the parts", async ({ page }) => {
+    const solid = state(page, "Button", "solid, rest").getByRole("button");
+    await expect(solid).toHaveCSS("background-color", "rgb(24, 25, 27)");
+    for (const theme of ["Dark", "Black"]) {
+      await button(page, theme).click();
+      await expect(solid).toHaveCSS("background-color", "rgb(242, 242, 240)");
+    }
+  });
+});
+
+test("the normal page does not load the gallery", async ({ page, hub }) => {
+  const scripts: string[] = [];
+  page.on("request", (r) => r.resourceType() === "script" && scripts.push(r.url()));
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  expect(scripts.filter((url) => url.includes("Gallery"))).toEqual([]);
+  const kept: string[] = await (await fetch(`${hub.url}/page-files.json`)).json();
+  expect(kept.filter((name) => name.includes("Gallery"))).toEqual([]);
+  await page.goto(`${hub.url}/kit`);
+  await expect(page.getByRole("heading", { name: "Parts of Tutti" })).toBeVisible();
+  expect(scripts.filter((url) => url.includes("Gallery"))).toHaveLength(1);
+});
+
+test("a file leaves the list of the lint rule when it follows the rule", () => {
+  const { linter, overrides } = JSON.parse(read(resolve(root, "biome.json")));
+  const forbidden: string[] =
+    linter.rules.style.noRestrictedImports.options.paths["react-native"].importNames;
+  const waiting: string[] = overrides[1].includes;
+  // The list only gets shorter. Make this number smaller with it.
+  expect(waiting.length).toBeLessThanOrEqual(34);
+  const follows = (file: string) => {
+    const names = /import \{([^}]*)\} from "react-native"/.exec(read(resolve(root, file)))?.[1] ?? "";
+    return !names.split(/[\s,]+/).some((name) => forbidden.includes(name));
+  };
+  expect(waiting.filter(follows)).toEqual([]);
+});
