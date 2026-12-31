@@ -169,7 +169,7 @@ var all = []Driver{
 			},
 			Action: "Connect X",
 		},
-		Capabilities: connector.Capabilities{Photos: true, History: true, Files: true, OneFile: true, MediaOnly: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
+		Capabilities: connector.Capabilities{Photos: true, History: true, Files: true, OneFile: true, MediaOnly: true, Reactions: true, Replies: true, TellsRead: true, Receipts: true, Typing: true},
 	},
 	{
 		Name: "googlechat",

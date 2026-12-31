@@ -158,7 +158,7 @@ func (x *xcom) convert(inbox *response.TwitterInboxData) []connector.Event {
 			out = append(out, x.reaction(types.MessageReaction(*e), true))
 		case *types.ConversationRead:
 			out = append(out, connector.MessagesRead{
-				ConversationID: chatID(e.ConversationID), ExternalID: e.LastReadEventID, ByOwner: e.SenderID == "" || e.SenderID == x.me, At: timeOf(e.Time),
+				ConversationID: chatID(e.ConversationID), ExternalID: e.LastReadEventID, From: x.sender(e.SenderID), ByOwner: e.SenderID == "" || e.SenderID == x.me, At: timeOf(e.Time),
 			})
 		}
 	}

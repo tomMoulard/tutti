@@ -3,7 +3,7 @@ import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from
 import { ScrollView, View } from "react-native";
 import { useFont } from "../fonts";
 import { Font, SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
-import { Check, Clock, Download, Forward, Pencil, Phone, Search, Settings } from "../icons";
+import { Check, Clock, Download, Forward, More, Pencil, Phone, Search, Settings } from "../icons";
 import { corners, installWebStyles, makeTheme, sizes, spaces, ThemeContext, useTheme } from "../theme";
 import {
   ActionBar,
@@ -283,6 +283,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Quiet">
             <IconButton icon={Pencil} label="Edit" quiet onPress={nothing} />
+          </Shown>
+          <Shown name="Open">
+            <IconButton icon={More} label="More" quiet expanded onPress={nothing} />
           </Shown>
         </>
       ),

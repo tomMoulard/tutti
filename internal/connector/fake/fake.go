@@ -163,7 +163,7 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"zulip":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 10 * time.Minute, DeleteFor: 10 * time.Minute},
 		"irc":      {History: true},
 		"gvoice":   {Photos: true, History: true, Groups: true, Files: true, OneFile: true, Numbers: true},
-		"x":        {Photos: true, History: true, Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
+		"x":        {Photos: true, History: true, Files: true, OneFile: true, Reactions: true, Replies: true, TellsRead: true, Receipts: true, Typing: true},
 		"instagram": {
 			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always, Timed: true, Block: true, Unblock: true,
 		},

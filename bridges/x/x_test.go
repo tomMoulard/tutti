@@ -295,10 +295,11 @@ func TestReads(t *testing.T) {
 	if e := next[connector.MessageEdited](t, events); e.ExternalID != one || e.Body != "changed" {
 		t.Errorf("edit = %+v", e)
 	}
-	for _, owner := range []bool{true, false} {
-		if e := next[connector.MessagesRead](t, events); e.ExternalID != one || e.ByOwner != owner {
-			t.Errorf("read = %+v", e)
-		}
+	if e := next[connector.MessagesRead](t, events); e.ExternalID != one || !e.ByOwner {
+		t.Errorf("own read = %+v", e)
+	}
+	if e := next[connector.MessagesRead](t, events); e.ExternalID != one || e.ByOwner || e.From.Address != alice {
+		t.Errorf("read = %+v", e)
 	}
 	if e := next[connector.MessageDeleted](t, events); e.ExternalID != one {
 		t.Errorf("deletion = %+v", e)
