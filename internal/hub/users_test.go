@@ -290,6 +290,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"topics":   Must(ana.ListTopics(ctx, &v1.ListTopicsRequest{}))(t).String(),
 		"contacts": Must(ana.ListContacts(ctx, &v1.ListContactsRequest{}))(t).String(),
 		"roll":     Must(ana.ListCameraRoll(ctx, &v1.ListCameraRollRequest{}))(t).String(),
+		"imports":  Must(ana.ListImports(ctx, &v1.ListImportsRequest{}))(t).String(),
 		"models":   Must(ana.ListModels(ctx, &v1.ListModelsRequest{}))(t).String(),
 	} {
 		if strings.Contains(got, "secret") || strings.Contains(got, "Work") || strings.Contains(got, model.Id) {

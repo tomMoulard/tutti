@@ -125,7 +125,7 @@ const isSignal = (r: NetworkRules) => r.readReceipts !== undefined || r.typingSi
 
 /** True when an option on the page of a network is not at its start. */
 export const hasNetworkPage = (s: Settings) =>
-  Object.values(s.networkRules).some((r) => hasPageRule(r) || isSignal(r) || isSaved(r));
+  s.pauseImport || Object.values(s.networkRules).some((r) => hasPageRule(r) || isSignal(r) || isSaved(r));
 
 /** Gives each network these values. */
 function change(s: Settings, value: Partial<NetworkRules>) {
@@ -137,6 +137,7 @@ function change(s: Settings, value: Partial<NetworkRules>) {
 /** Resets the page Networks. The other rules stay. */
 export const clearNetworkPage = (s: Settings) => ({
   networkOrder: [],
+  pauseImport: false,
   networkRules: change(s, {
     hideInComposer: false,
     signature: "",

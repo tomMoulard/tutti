@@ -2,7 +2,6 @@ import { base64Encode } from "@bufbuild/protobuf/wire";
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, View } from "react-native";
 import { api, useAction } from "./api";
-import { Contacts } from "./Contacts";
 import {
   type Account,
   AccountState,
@@ -12,7 +11,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { GoogleCode, GoogleWait, untilBack } from "./google";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } from "./kit";
-import { NameField, stateOf, useAccounts } from "./NetworksPage";
+import { NameField, type useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
 
@@ -36,7 +35,7 @@ const ways: Record<string, { first: string; more?: string }> = {
   googlechat: { first: "Copy a request from your browser", more: "Sign in to another account" },
   imessage: { first: "Needs a Mac that is on" },
 };
-const wayOf = (network: string, more: boolean) => {
+export const wayOf = (network: string, more: boolean) => {
   const way = ways[network];
   return (more && way?.more) || way?.first;
 };
@@ -70,10 +69,12 @@ export function AddAccount(props: {
   network?: string;
   /** An account that needs a new login. */
   account?: Account;
+  /** The first screen tells the progress in the row of the network, and asks for the space there. */
+  first?: boolean;
   onClose: () => void;
 }) {
   const t = useTheme();
-  const { account, onClose } = props;
+  const { account, first, onClose } = props;
   const { all, networks, google } = props.accounts;
   const [picked, setPicked] = useState(props.network);
   const [name, setName] = useState("");
@@ -81,10 +82,10 @@ export function AddAccount(props: {
   const n = networks.find((x) => x.id === picked);
   const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
   const { spaces } = useSpaces();
-  const hasSpaces = spaces.length > 0;
+  const asksLater = spaces.length > 0 && !first;
   useEffect(() => {
-    if (hasSpaces) rememberAccounts(networks, spaces);
-  }, [hasSpaces]);
+    if (asksLater) rememberAccounts(networks, spaces);
+  }, [asksLater]);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -112,7 +113,7 @@ export function AddAccount(props: {
   }
   const form = all.find((a) => a.network === n.id)?.loginForm;
   const title = account || !titles[n.id] ? `Connect ${n.label}` : (titles[n.id] ?? "");
-  const login = { accountName: name, onClose, onDone: () => setDone(true) };
+  const login = { accountName: name, onClose, onDone: first ? onClose : () => setDone(true) };
   return (
     <Sheet title={title} onClose={onClose}>
       {done ? (
@@ -145,50 +146,6 @@ export function AddAccount(props: {
         </>
       )}
     </Sheet>
-  );
-}
-
-/** The networks on the first screen, with what each one needs. */
-export function FirstAccounts() {
-  const accounts = useAccounts();
-  const { networks, all, error } = accounts;
-  const [network, setNetwork] = useState<string>();
-  const none = networks.every((n) => n.accounts.length === 0);
-  return (
-    <>
-      <ErrorText text={error} />
-      <Card>
-        {networks.map((n, i) => {
-          const connected = n.accounts.length > 0;
-          const state = stateOf(n);
-          return (
-            <View key={n.id} role="region" aria-label={n.label}>
-              <ListRow
-                left={<Net network={n.id} />}
-                title={n.label}
-                subtitle={connected ? state.text : wayOf(n.id, false)}
-                danger={state.danger}
-                right={
-                  connected ? (
-                    state.busy && <Spinner />
-                  ) : (
-                    <Button
-                      // One clear way to start.
-                      kind={none && i === 0 ? "solid" : "soft"}
-                      label="Connect"
-                      hint={`Connect ${n.label}`}
-                      onPress={() => setNetwork(n.id)}
-                    />
-                  )
-                }
-              />
-            </View>
-          );
-        })}
-      </Card>
-      {all.some((a) => !a.simulated && a.state === AccountState.CONNECTED) && <Contacts onlyQuestion />}
-      {network && <AddAccount accounts={accounts} network={network} onClose={() => setNetwork(undefined)} />}
-    </>
   );
 }
 

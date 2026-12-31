@@ -23,8 +23,16 @@ const (
 )
 
 // importPeriods are the values of the option "Import older messages", in days.
-// 0 is the usual period of 30 days, and the last one is everything.
-var importPeriods = []int32{0, 90, 365, 5 * 365, 100 * 365}
+// 0 is the usual period of 30 days.
+var importPeriods = []int32{0, 90, 365, maxFirstDays, everyDay}
+
+const (
+	// maxFirstDays is the most that a connector reads at its start.
+	maxFirstDays = 5 * 365
+	// everyDay is for all the messages. It is a time before the first message of
+	// each network.
+	everyDay = 100 * 365
+)
 
 // ListNetworks implements the API.
 func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) (*tuttiv1.ListNetworksResponse, error) {
@@ -100,7 +108,7 @@ func networksChanged(a, b *tuttiv1.Settings) bool {
 			return true
 		}
 	}
-	return !slices.Equal(a.NetworkOrder, b.NetworkOrder)
+	return !slices.Equal(a.NetworkOrder, b.NetworkOrder) || a.PauseImport != b.PauseImport
 }
 
 // changePeriod connects each account with a longer period of old messages again.
@@ -112,8 +120,8 @@ func (h *Hub) changePeriod(ctx context.Context, before, now *tuttiv1.Settings) {
 		if !canImport(x) {
 			continue
 		}
-		switch was, days := before.NetworkRules[x.network].GetImportDays(), now.NetworkRules[x.network].GetImportDays(); {
-		case days > was:
+		switch was, days := activeDays(before, x.network), activeDays(now, x.network); {
+		case days > max(was, h.links.status(x).importedDays):
 			h.restart(x)
 		case days < was:
 			if _, _, err := h.readBack(ctx, x); err != nil {

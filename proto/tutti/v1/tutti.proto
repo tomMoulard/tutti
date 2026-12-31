@@ -175,6 +175,9 @@ service TuttiService {
   // LoadOlderMessages asks the networks of a chat for the messages from before
   // the oldest one that Tutti has. Nobody gets a notification for them.
   rpc LoadOlderMessages(LoadOlderMessagesRequest) returns (LoadOlderMessagesResponse);
+  // ListImports tells how far the old messages of each network are. A network
+  // without old messages is not in the list.
+  rpc ListImports(ListImportsRequest) returns (ListImportsResponse);
   rpc SendTeamMessage(SendTeamMessageRequest) returns (SendTeamMessageResponse);
 
   // FindPlaces searches a place or an address by its name. The hub asks the map
@@ -856,6 +859,8 @@ message Chat {
 message ListChatsRequest {
   // Lists the chats of all the accounts, for a search.
   bool all_spaces = 2020;
+  // Lists the chats of this space in place of the open one.
+  string space_id = 2250;
 }
 message ListChatsResponse {
   repeated Chat chats = 1;
@@ -1425,6 +1430,8 @@ message Settings {
   bool ask_on_drop = 2138;
   // A notification of a hidden chat shows the name of the chat, and no text.
   bool hidden_name_only = 2139;
+  // Tutti asks the networks for no old messages. Default: it asks.
+  bool pause_import = 2250;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -2134,6 +2141,36 @@ message ListFilesResponse {
   bool has_more = 2;
 }
 
+message ListImportsRequest {}
+message ListImportsResponse {
+  // The networks of the open space, in the order of the user.
+  repeated NetworkImport imports = 1;
+}
+enum ImportState {
+  IMPORT_STATE_UNSPECIFIED = 0;
+  // Tutti has all the messages of the period.
+  IMPORT_STATE_DONE = 1;
+  IMPORT_STATE_RUNNING = 2;
+  // The user paused it.
+  IMPORT_STATE_PAUSED = 3;
+  // The network has no connection now.
+  IMPORT_STATE_WAITING = 4;
+}
+message NetworkImport {
+  string network = 1;
+  string label = 2;
+  ImportState state = 3;
+  // The messages that Tutti has, and the time of the first one. A closed hidden
+  // chat does not count, here and below.
+  int32 messages = 4;
+  google.protobuf.Timestamp oldest = 5;
+  // The chats of the network, and the ones that are complete. Both are 0 while
+  // the network gives its first messages, because it does not tell how many
+  // there are.
+  int32 chats = 6;
+  int32 chats_done = 7;
+}
+
 message SearchMessagesRequest {
   // Words, and the filters "network:slack", "from:me", "has:file", and
   // "since:monday". A day is also "today", "yesterday", "2026", "2026-03", or
@@ -2143,6 +2180,8 @@ message SearchMessagesRequest {
   int32 limit = 480;
   // Searches all the spaces, and not only the open one.
   bool all_spaces = 2020;
+  // Searches this space in place of the open one.
+  string space_id = 2250;
 }
 message FoundMessage {
   Message message = 1;

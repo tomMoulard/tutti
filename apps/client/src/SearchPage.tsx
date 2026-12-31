@@ -19,7 +19,7 @@ import {
   SearchMessagesResponseSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { Back, Close, File, More, Plus, Search } from "./icons";
-import { Button, Chip, ErrorText, Field, IconButton, Net, T, Tap } from "./kit";
+import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
 import { mono } from "./markdown";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
@@ -68,21 +68,20 @@ export function SearchPage(props: {
   const [limit, setLimit] = useState(step);
   useBack(wide ? undefined : props.onClose);
   useActions([{ id: "search", run: () => field.current?.focus() }]);
-  const { open, spaces, go } = useSpaces();
-  // A search is in the open space, until the user asks for all of them.
-  const [everywhere, setEverywhere] = useState(false);
-  const widen = spaces.length === 2 ? "Search both spaces" : "Search all the spaces";
-  const { found, asked, error } = useFound(query, limit, everywhere);
-  const elsewhere = useOtherChats(everywhere, props.chats);
+  const { open, spaces, go, unlock } = useSpaces();
+  // A search is in the open space, until the user selects a different one.
+  const [selected, setSelected] = useState<string>();
+  const where = selected ?? open?.id ?? everything;
+  const isOpen = where === (open?.id ?? everything);
+  const chats = useChatsOf(where, isOpen, props.chats);
+  const allChats = useChatsOf(everything, !open, props.chats);
+  const { found, inAll, asked, error } = useFound(query, limit, where);
   const words = wordsOf(query);
   // A filter is about messages, so it finds no people.
   const plain = !found || found.words.length === wordsOf(asked).length;
-  const people =
-    query && plain
-      ? [...props.chats, ...elsewhere].filter(
-          (c) => hasWords(named(c), words) && (findHidden || !c.flags?.hidden),
-        )
-      : [];
+  const peopleIn = (list: Chat[]) =>
+    query && plain ? list.filter((c) => hasWords(named(c), words) && (findHidden || !c.flags?.hidden)) : [];
+  const people = peopleIn(chats);
   const messages = found?.messages ?? [];
   const files = found?.files ?? [];
   const totals = {
@@ -91,16 +90,18 @@ export function SearchPage(props: {
     files: found?.filesTotal ?? 0,
   };
   const all = totals.people + totals.messages + totals.files;
+  const more = inAll ? peopleIn(allChats).length + inAll.messagesTotal + inAll.filesTotal - all : 0;
   const openChat = (c: Chat) => {
-    if (elsewhere.includes(c)) go(c.spaceId, () => props.onChat(c));
-    else props.onChat(c);
+    const isOnScreen = where === everything && props.chats.some((x) => chatKey(x) === chatKey(c));
+    if (isOpen || isOnScreen) props.onChat(c);
+    else go(where || c.spaceId, () => props.onChat(c));
   };
   const accountOf = (m: FoundMessage) => m.message?.accountId ?? "";
-  const isHere = (m: FoundMessage) => !everywhere || !open || open.accountIds.includes(accountOf(m));
+  const isHere = (m: FoundMessage) => !open || open.accountIds.includes(accountOf(m));
   const openMessage = (m: FoundMessage) => {
     if (isHere(m)) return props.onMessage(m);
     const space = spaces.find((s) => s.accountIds.includes(accountOf(m)));
-    go(space?.id ?? everything, () => props.onMessage(m));
+    go(where || (space?.id ?? everything), () => props.onMessage(m));
   };
   // The hub gives no file of a closed space, so the viewer cannot show it.
   const filesHere = files.filter((f) => f.found && isHere(f.found));
@@ -192,22 +193,45 @@ export function SearchPage(props: {
             />
             {wide && <IconButton label="Close the search" icon={Close} size={48} onPress={props.onClose} />}
           </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, marginLeft: wide ? 0 : 12 }}
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              rowGap: 8,
+              columnGap: 12,
+              marginLeft: wide ? 0 : 12,
+            }}
           >
-            <View role="group" aria-label="What to show" style={{ flexDirection: "row", gap: 6 }}>
-              {tabs.map((x) => (
-                <Chip
-                  key={x.id}
-                  label={`${x.label} ${x.count}`}
-                  selected={tab === x.id}
-                  onPress={() => setTab(x.id)}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
+              <View role="group" aria-label="What to show" style={{ flexDirection: "row", gap: 6 }}>
+                {tabs.map((x) => (
+                  <Button
+                    key={x.id}
+                    small
+                    kind={tab === x.id ? "solid" : "soft"}
+                    label={`${x.label} ${x.count}`}
+                    open={tab === x.id}
+                    onPress={() => setTab(x.id)}
+                  />
+                ))}
+              </View>
+            </ScrollView>
+            {spaces.length > 0 && (
+              <View role="group" aria-label="Where to search">
+                <Segments
+                  low
+                  side={14}
+                  options={[
+                    ...spaces.map((s) => ({ label: s.name, value: s.id })),
+                    { label: spaces.length === 2 ? "Both" : "All", value: everything },
+                  ]}
+                  value={where}
+                  onChange={(id) => unlock(id, () => setSelected(id))}
                 />
-              ))}
-            </View>
-          </ScrollView>
+              </View>
+            )}
+          </View>
         </View>
       </View>
       <ScrollView
@@ -297,6 +321,19 @@ export function SearchPage(props: {
               )),
             )}
           </Album>
+          {more > 0 && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14 }}>
+              <T size={14} muted>
+                {`${more} more ${spaces.length === 2 ? `in ${spaces.find((s) => s.id !== where)?.name}` : "elsewhere"}`}
+              </T>
+              <Button
+                kind="quiet"
+                small
+                label={spaces.length === 2 ? "Show both" : "Show all"}
+                onPress={() => setSelected(everything)}
+              />
+            </View>
+          )}
           {none && (
             <View style={{ alignItems: "flex-start", gap: 12, paddingVertical: 24, paddingHorizontal: 14 }}>
               <T size={17} bold>{`Nothing has “${query}”`}</T>
@@ -311,54 +348,57 @@ export function SearchPage(props: {
               </View>
             </View>
           )}
-          {query !== "" && open && !everywhere && (
-            <Result
-              label={widen}
-              left={<Search color={t.ink} />}
-              title={widen}
-              onPress={() => setEverywhere(true)}
-            />
-          )}
         </View>
       </ScrollView>
     </View>
   );
 }
 
-/** Asks the hub a moment after the last key. The last answer stays until the next one. */
-function useFound(query: string, limit: number, allSpaces: boolean) {
+/**
+ * Asks the hub a moment after the last key. The last answer stays until the next one.
+ * For one space, `inAll` has the totals of all of them.
+ */
+function useFound(query: string, limit: number, spaceId: string) {
   const [asked, setAsked] = useState(query);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
   const { data, error } = useLive(
-    `search/${limit}/${allSpaces}/${asked}`,
+    `search/${limit}/${spaceId}/${asked}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
     async (hub) => {
       const open = isUnlocked();
-      const found = asked
-        ? await hub.searchMessages({ query: asked, limit, allSpaces })
-        : create(SearchMessagesResponseSchema);
-      return { found, open };
+      const ask = (request: { limit: number; spaceId?: string; allSpaces?: boolean }) =>
+        asked ? hub.searchMessages({ query: asked, ...request }) : create(SearchMessagesResponseSchema);
+      const isPart = spaceId !== everything;
+      const [found, inAll] = await Promise.all([
+        ask({ limit, spaceId, allSpaces: !isPart }),
+        isPart ? ask({ limit: 1, allSpaces: true }) : undefined,
+      ]);
+      return { found, inAll, open };
     },
   );
-  const last = useRef<{ found: SearchMessagesResponse; asked: string; open: boolean }>(undefined);
+  const last = useRef<{
+    found: SearchMessagesResponse;
+    inAll?: SearchMessagesResponse;
+    asked: string;
+    open: boolean;
+  }>(undefined);
   if (data) last.current = { ...data, asked };
   // An answer from before the lock can have a hidden chat. `data` can still be
   // this answer, when the hub is slow or away.
   if (last.current?.open && !isUnlocked()) last.current = undefined;
   const kept = query ? last.current : undefined;
-  return { found: kept?.found, asked: kept?.asked ?? "", error };
+  return { found: kept?.found, inAll: kept?.inAll, asked: kept?.asked ?? "", error };
 }
 
-/** The chats that the open space does not show, when the user asks for them. */
-function useOtherChats(wanted: boolean, chats: Chat[]): Chat[] {
-  const { data } = useLive(`chats-of-all/${wanted}`, [], async (hub) =>
-    wanted ? hub.listChats({ allSpaces: true }) : undefined,
+/** The chats of a space. The ones of the open space are on the screen already. */
+function useChatsOf(spaceId: string, isOpen: boolean, onScreen: Chat[]): Chat[] {
+  const { data } = useLive(`chats-of/${isOpen || spaceId}`, [], async (hub) =>
+    isOpen ? undefined : hub.listChats({ spaceId, allSpaces: spaceId === everything }),
   );
-  const here = new Set(chats.map(chatKey));
-  return (data?.chats ?? []).filter((c) => !here.has(chatKey(c)));
+  return isOpen ? onScreen : (data?.chats ?? []);
 }
 
 /** For example "WhatsApp, SMS, email", or "4 people". */

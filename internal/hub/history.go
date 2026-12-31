@@ -25,6 +25,8 @@ var (
 )
 
 const (
+	// usualDays is the period that each account reads by itself at its start.
+	usualDays      = 30
 	maxImportTries = 3
 	maxOlderPages  = 5
 )
@@ -48,11 +50,27 @@ func (h *Hub) readBack(ctx context.Context, x *link) (days int32, first time.Tim
 	if err != nil {
 		return 0, first, err
 	}
-	if days = s.NetworkRules[x.network].GetImportDays(); days <= h.links.status(x).importedDays {
+	if days = wantedDays(s, x.network); days <= h.links.status(x).importedDays {
 		days = 0
 	}
-	x.connector.(connector.Historian).ReadBack(time.Duration(days) * 24 * time.Hour)
+	// The rest of a longer period comes slowly, page after page.
+	now := min(days, activeDays(s, x.network), maxFirstDays)
+	x.connector.(connector.Historian).ReadBack(time.Duration(now) * 24 * time.Hour)
 	return days, time.Now().AddDate(0, 0, -int(days)), nil
+}
+
+// wantedDays is the period that the user selected for a network.
+func wantedDays(s *tuttiv1.Settings, network string) int32 {
+	return max(s.NetworkRules[network].GetImportDays(), usualDays)
+}
+
+// activeDays is the longer period that the connector reads now. It is 0 while the
+// user pauses it.
+func activeDays(s *tuttiv1.Settings, network string) int32 {
+	if s.PauseImport {
+		return 0
+	}
+	return s.NetworkRules[network].GetImportDays()
 }
 
 // importOlder reads the old messages of all the chats of an account, page after
@@ -71,7 +89,7 @@ func (h *Hub) importOlder(ctx context.Context, x *link) {
 		if days == 0 {
 			return // The user does not want them now.
 		}
-		if left || time.Since(start) < importEnd {
+		if left || !h.importEnded(x, days, start) {
 			continue
 		}
 		if err := h.q.SetImportedDays(ctx, db.SetImportedDaysParams{OwnerID: h.ownerID, ID: x.accountID, Days: days}); err != nil {
@@ -81,17 +99,38 @@ func (h *Hub) importOlder(ctx context.Context, x *link) {
 		h.links.mu.Lock()
 		x.importedDays = days
 		h.links.mu.Unlock()
+		h.bus.account()
 		return
 	}
 }
 
+// importEnded tells that no more chats of the period come. A network does not
+// tell the end of the first messages, so it is the first quiet moment.
+func (h *Hub) importEnded(x *link, days int32, start time.Time) bool {
+	last := h.links.status(x).lastSync
+	quiet := days == usualDays && last != nil && time.Since(*last) >= importWait
+	return quiet || time.Since(start) >= importEnd
+}
+
+func (h *Hub) importPaused(ctx context.Context) (bool, error) {
+	s, err := h.options(ctx)
+	return s.GetPauseImport(), err
+}
+
 // importRound reads each chat until the first day of the period. It returns the
-// period, and true when a chat must get a new try. The user can make the period
-// shorter at any time, so it reads the option again after each page.
+// period, and true when a chat must get a new try. The user can pause the import
+// or make the period shorter at any time, so it reads the options again after
+// each page.
 func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (days int32, left bool, err error) {
 	days, first, err := h.readBack(ctx, x)
 	if err != nil || days == 0 {
 		return 0, false, err
+	}
+	if days == usualDays {
+		return days, false, nil // The connector gives them by itself.
+	}
+	if paused, err := h.importPaused(ctx); err != nil || paused {
+		return days, paused, err
 	}
 	old, err := h.oldTimes(ctx, nil)
 	if err != nil {
@@ -103,6 +142,9 @@ func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (d
 	}
 	for _, p := range places {
 		for days > 0 && p.OlderAt.After(first) && wanted(old, p) && tries[p.ID] < maxImportTries {
+			if paused, err := h.importPaused(ctx); err != nil || paused {
+				return days, paused, err
+			}
 			next, _, err := h.readOlder(ctx, x, p)
 			if err != nil {
 				slogWarn("import the old messages of a chat", x, err)

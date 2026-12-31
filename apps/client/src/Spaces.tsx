@@ -45,6 +45,8 @@ type SpacesNow = {
   error: string;
   /** True for a space that needs an unlock. */
   isLocked: (space?: Space) => boolean;
+  /** Asks for the unlock that a space needs, then acts. */
+  unlock: (spaceId: string, act: () => void) => void;
   /** Opens a space on all the devices, after the unlock that it needs. */
   go: (spaceId: string, then?: () => void) => void;
   /** Changes the spaces, after the unlock that they need. */
@@ -56,6 +58,7 @@ const SpacesContext = createContext<SpacesNow>({
   notSent: [],
   error: "",
   isLocked: () => false,
+  unlock: () => undefined,
   go: () => undefined,
   change: () => undefined,
 });
@@ -73,20 +76,19 @@ export function Spaces(props: { unlocked: boolean; minutes: number; children: Re
   const isLocked = (space?: Space) => (space?.askPasskey ?? false) && !props.unlocked;
   const behind = (title: string, locked: boolean, act: () => void) =>
     locked ? setDoor({ title, act }) : act();
+  const unlock = (spaceId: string, act: () => void) => {
+    const space = spaces.find((s) => s.id === spaceId);
+    behind(`Open ${space?.name}`, isLocked(space), act);
+  };
   const now: SpacesNow = {
     spaces,
     open: spaces.find((s) => s.id === data?.openSpaceId),
     notSent: data?.notSent ?? [],
     error,
     isLocked,
-    go: (spaceId, then) => {
-      const space = spaces.find((s) => s.id === spaceId);
-      behind(
-        `Open ${space?.name}`,
-        isLocked(space),
-        () => void run(() => api.openSpace({ spaceId })).then((ok) => ok && then?.()),
-      );
-    },
+    unlock,
+    go: (spaceId, then) =>
+      unlock(spaceId, () => void run(() => api.openSpace({ spaceId })).then((ok) => ok && then?.())),
     change: (save, then) =>
       behind(
         "Change your spaces",
@@ -126,6 +128,16 @@ const putAccount = (id: string, isIn: (space: Space) => boolean) =>
     if (isIn(s) === s.accountIds.includes(id)) return s;
     return { ...s, accountIds: isIn(s) ? [...s.accountIds, id] : s.accountIds.filter((x) => x !== id) };
   });
+
+/** The spaces of a new user. The first answer to "Which space?" makes them. */
+export const startNames = ["Work", "Private"];
+
+/** Puts accounts in the space with this name, and in no other one. */
+export async function putInSpace(accounts: Account[], name: string) {
+  const { spaces } = await api.listSpaces({});
+  if (spaces.length === 0) for (const name of startNames) await api.saveSpace({ space: { name } });
+  for (const { id } of accounts) await putAccount(id, (s) => s.name === name);
+}
 
 export const countOf = (space: Space) => {
   const n = space.accountIds.length;

@@ -16,7 +16,7 @@ test.describe("with real accounts", () => {
       await page.getByLabel("API key", { exact: true }).fill(server.password);
       await button(page, "Connect Zulip").last().click();
       await expect(page.getByRole("region", { name: "Zulip", exact: true })).toContainText("Connected");
-      await button(page, "Open your chats").click();
+      await button(page, "Open Tutti").click();
 
       await page.getByRole("button", { name: /^Alice Martin/ }).click();
       await expect(messages(page)).toContainText("Did you see the new release?");
@@ -57,7 +57,7 @@ test.describe("with real accounts", () => {
       await page.screenshot({ path: info.outputPath("irc-form.png") });
       await button(page, "Connect IRC").last().click();
       await expect(page.getByRole("region", { name: "IRC", exact: true })).toContainText("Connected");
-      await button(page, "Open your chats").click();
+      await button(page, "Open Tutti").click();
 
       await page.getByRole("button", { name: /^#tutti/ }).click();
       await expect(messages(page)).toContainText("You joined this channel");

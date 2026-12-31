@@ -26,7 +26,7 @@ test.describe("with the program of Google Chat", () => {
     await connect.click();
     await expect(form).toHaveCount(0);
 
-    await button(page, "Open your chats").click();
+    await button(page, "Open Tutti").click();
     await page.getByRole("button", { name: /^Alice Martin/ }).click();
     await expect(messages(page)).toContainText("Hello from Google Chat");
     await expectTarget(page, "Google Chat");

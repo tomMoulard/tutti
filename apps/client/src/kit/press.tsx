@@ -56,7 +56,7 @@ const looks = (t: Theme) => ({
   plain: { rest: "transparent", over: t.soft, down: t.pressed, on: t.soft },
   /** In a list on the color of the panel. */
   list: { rest: "transparent", over: t.hover, down: t.pressed, on: t.selected },
-  /** A large button with an icon above its name. */
+  /** A gray box, for example a large button with an icon above its name. */
   tile: { rest: t.soft, over: t.selected, down: t.pressed, on: t.selected },
   /** With a border. The border is dark while it is selected. */
   card: { rest: t.surface, over: t.soft, down: t.pressed, on: t.surface },

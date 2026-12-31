@@ -136,7 +136,10 @@ const plain = new Set([
 /** The name of an answer. Undefined for an answer that the device does not keep. */
 function keyOf(schema: DescMessage, method: string, input: Proto, writes: boolean): string | undefined {
   // The answer to a search has the chats of the closed spaces.
-  if (method === "ListChats" && (input as ListChatsRequest).allSpaces) return undefined;
+  if (method === "ListChats") {
+    const { allSpaces, spaceId } = input as ListChatsRequest;
+    if (allSpaces || spaceId) return undefined;
+  }
   if (plain.has(method)) return `${method}/${toJsonString(schema, input)}`;
   if (method === "GetPersonChat") {
     const r = input as GetPersonChatRequest;

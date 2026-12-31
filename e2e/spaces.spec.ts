@@ -159,7 +159,7 @@ test("a team of a different space leaves the screen", async ({ page, hub }) => {
   await expect(title(page, "Work")).toBeVisible();
 });
 
-test("one press searches all the spaces", async ({ page, hub }) => {
+test("the search page looks in the open space, in the other one, or in both", async ({ page, hub }, info) => {
   await twoSpaces(hub);
   await expect(title(page, "Private")).toBeVisible();
   await hub.call("Receive", {
@@ -173,7 +173,19 @@ test("one press searches all the spaces", async ({ page, hub }) => {
   await list.fill("mockups");
   await list.press("Enter");
   await expect(page.getByText("Nothing has “mockups”")).toBeVisible();
-  await button(page, "Search both spaces").click();
+  const where = page.getByRole("group", { name: "Where to search" });
+  await expect(where.getByRole("button")).toHaveText(["Work", "Private", "Both"]);
+  await expect(where.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("1 more in Work")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText("1 more in Work")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("search-phone.png") });
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await expect(page.getByText("1 more in Work")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("search.png") });
+  await button(page, "Show both").click();
+  await expect(where.getByRole("button", { name: "Both" })).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Show both")).toBeHidden();
   await button(page, "Carol Diaz: I pushed the new mockups.").click();
   await expect(title(page, "Work")).toBeVisible();
   await expect(messages(page)).toContainText("I pushed the new mockups.");
@@ -181,7 +193,7 @@ test("one press searches all the spaces", async ({ page, hub }) => {
   // A chat opens too, in its own space.
   await list.fill("bob");
   await list.press("Enter");
-  await button(page, "Search both spaces").click();
+  await where.getByRole("button", { name: "Private" }).click();
   await page.getByRole("list", { name: "People" }).getByRole("button", { name: "Bob Chen" }).click();
   await expect(title(page, "Private")).toBeVisible();
   await expect(messages(page)).toContainText("I am in the train");
@@ -190,7 +202,7 @@ test("one press searches all the spaces", async ({ page, hub }) => {
   await list.fill("office");
   await list.press("Enter");
   await expect(search).toHaveValue("office");
-  await button(page, "Search both spaces").click();
+  await button(page, "Show both").click();
   await page
     .getByRole("list", { name: "Files" })
     .getByRole("button", { name: /^Office plan.txt/ })

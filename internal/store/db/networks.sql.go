@@ -24,6 +24,56 @@ func (q *Queries) ClearNewChats(ctx context.Context, arg ClearNewChatsParams) er
 	return err
 }
 
+const countImported = `-- name: CountImported :many
+SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest
+FROM conversation c
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN message m ON m.conversation_id = c.id AND m.deleted_at IS NULL AND NOT m.notice
+WHERE c.owner_id = $1 AND c.account_id = ANY ($2::text[])
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($3::text[])
+GROUP BY c.network
+`
+
+type CountImportedParams struct {
+	OwnerID  string
+	Accounts []string
+	Hidden   []string
+}
+
+type CountImportedRow struct {
+	Network  string
+	Chats    int32
+	Messages int32
+	Oldest   time.Time
+}
+
+// What Tutti has of some accounts, without the hidden chats. A chat can have no
+// message yet.
+func (q *Queries) CountImported(ctx context.Context, arg CountImportedParams) ([]CountImportedRow, error) {
+	rows, err := q.db.Query(ctx, countImported, arg.OwnerID, arg.Accounts, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountImportedRow{}
+	for rows.Next() {
+		var i CountImportedRow
+		if err := rows.Scan(
+			&i.Network,
+			&i.Chats,
+			&i.Messages,
+			&i.Oldest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOlderPlaces = `-- name: ListOlderPlaces :many
 SELECT c.id, c.account_id, c.external_id, coalesce(c.older_id, first.external_id, '')::text AS older_id,
        coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at, c.network,

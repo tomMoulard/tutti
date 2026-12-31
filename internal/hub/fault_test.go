@@ -141,6 +141,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	reads := map[string]func(context.Context) error{
 		"ListLive":              run1(h.ListLive, &v1.ListLiveRequest{}),
 		"ListAccounts":          run1(h.ListAccounts, &v1.ListAccountsRequest{}),
+		"ListImports":           run1(h.ListImports, &v1.ListImportsRequest{}),
 		"ListChats":             run1(h.ListChats, &v1.ListChatsRequest{}),
 		"GetPersonChat":         run1(h.GetPersonChat, &v1.GetPersonChatRequest{PersonId: w.sam, TopicId: w.topic}),
 		"GetTeamChat":           run1(h.GetTeamChat, &v1.GetTeamChatRequest{TeamId: w.team}),

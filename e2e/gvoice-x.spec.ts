@@ -20,7 +20,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await connect.click();
     await expect(form).toHaveCount(0);
 
-    await button(page, "Open your chats").click();
+    await button(page, "Open Tutti").click();
     await page.getByRole("button", { name: /^Alice Martin/ }).click();
     await expect(messages(page)).toContainText("[Missed call]");
     await expect(messages(page)).toContainText("Hello from Google Voice");
@@ -53,7 +53,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await connect.click();
     await expect(form).toHaveCount(0);
 
-    await button(page, "Open your chats").click();
+    await button(page, "Open Tutti").click();
     await page.getByRole("button", { name: /^Alice Martin/ }).click();
     await expect(messages(page)).toContainText("Hello from X");
     await page.getByLabel("Message", { exact: true }).fill("Hello Alice");

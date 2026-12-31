@@ -1,8 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
-import { FirstAccounts } from "./Accounts";
+import { useColorScheme, useWindowDimensions, View } from "react-native";
 import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
 import { AppLock, lockApp, useCover } from "./AppLock";
@@ -19,6 +18,7 @@ import { ContactPage } from "./ContactPage";
 import { StarredSheet } from "./change";
 import { hasLeft, useHighContrast } from "./device";
 import { isHiddenChat, waitingDraftsAre, workflowDraftsAre } from "./drafts";
+import { FirstSteps } from "./FirstSteps";
 import { useFont } from "./fonts";
 import {
   BannerButton,
@@ -32,7 +32,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { targetOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
-import { Button, T } from "./kit";
+import { ImportPage, useImports } from "./Import";
 import { Gate, Welcome } from "./Login";
 import { LiveBar } from "./live";
 import { Page } from "./look";
@@ -138,39 +138,6 @@ const Photos = (props: { children: ReactNode }) => (
   <PhotosContext value={usePhotoIds()}>{props.children}</PhotosContext>
 );
 
-/** The first screen, before a network is connected. */
-function FirstNetwork(props: { connected: boolean; onDone: () => void }) {
-  const t = useTheme();
-  const phone = useWindowDimensions().width < 600;
-  const size = phone ? 26 : 30;
-  return (
-    <ScrollView
-      style={{ flex: 1 }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        justifyContent: "center",
-        paddingVertical: phone ? 20 : 28,
-        paddingHorizontal: phone ? 16 : 28,
-      }}
-    >
-      <View style={{ width: "100%", maxWidth: 460, alignSelf: "center", gap: 20 }}>
-        <View style={{ gap: 12 }}>
-          <T bold size={size} heading style={{ lineHeight: Math.round(size * t.scale * 1.15) }}>
-            {props.connected ? "Your network is connected" : "Connect your first network"}
-          </T>
-          <T muted>
-            {props.connected
-              ? "Tutti reads your messages now. You can connect more networks at any time in the settings."
-              : "Tutti then shows one chat for each person, with the messages from every network you connect. An icon beside each message shows where it came from."}
-          </T>
-        </View>
-        {props.connected && <Button kind="solid" label="Open your chats" onPress={props.onDone} />}
-        <FirstAccounts />
-      </View>
-    </ScrollView>
-  );
-}
-
 /**
  * Locks the hidden chats after a time without a touch or a key. 0 minutes lock
  * them when the user leaves, and -1 never.
@@ -213,6 +180,7 @@ function Main(props: {
   const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
     hub.listChats({}),
   );
+  const imports = useImports();
   const { data: workflows } = useWorkflows();
   const { data: activity } = useLive(
     "activity-count",
@@ -427,6 +395,7 @@ function Main(props: {
     newThreads: activity?.unreadThreads ?? 0,
     onSearch: openSearch,
     networks: nets,
+    imports,
     place,
     waiting,
     waitsAt: held
@@ -474,6 +443,7 @@ function Main(props: {
     place === "team" ||
     place === "new" ||
     place === "contact" ||
+    place === "import" ||
     place === "search" ||
     place === "assistant" ||
     place === "threads" ||
@@ -517,7 +487,17 @@ function Main(props: {
         <PersonChat key={key} personId={open.value} topics={topics?.topics ?? []} {...common} />
       )}
       {place === "chats" && open?.case === "teamId" && <TeamChat key={key} teamId={open.value} {...common} />}
-      {firstNetwork && <FirstNetwork connected={nets.length > 0} onDone={() => setFirst(false)} />}
+      {firstNetwork && (
+        <FirstSteps
+          networks={nets}
+          onDone={() => {
+            setFirst(false);
+            // A phone shows the same in its chat list.
+            if (wide && imports.length > 0) go("import");
+          }}
+        />
+      )}
+      {place === "import" && <ImportPage imports={imports} settings={options} onBack={backToChats} />}
       {place === "chats" && !open && !firstNetwork && (
         <Welcome title="Select a chat" text="Each chat holds one person, on all the networks." />
       )}

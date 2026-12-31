@@ -1,5 +1,5 @@
 -- name: UpsertAccount :one
-INSERT INTO account (id, owner_id, network, address) VALUES ($1, $2, $3, $4)
+INSERT INTO account (id, owner_id, network, address, imported_days) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (owner_id, network, address) DO UPDATE SET network = excluded.network
 RETURNING *;
 

@@ -115,9 +115,11 @@ func (l *links) first(network string) *link {
 }
 
 // ids returns the IDs of the connected accounts.
-func (l *links) ids() []string {
+func (l *links) ids() []string { return idsOf(l.list()) }
+
+func idsOf(links []*link) []string {
 	out := []string{}
-	for _, x := range l.list() {
+	for _, x := range links {
 		out = append(out, x.accountID)
 	}
 	return out
@@ -284,7 +286,11 @@ func (h *Hub) attach(ctx context.Context, c connector.Connector, address, name s
 			return err
 		}
 	}
-	account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: h.ownerID, Network: network, Address: address})
+	p := db.UpsertAccountParams{ID: newID(), OwnerID: h.ownerID, Network: network, Address: address}
+	if h.simulated {
+		p.ImportedDays = usualDays // A simulated network gives nothing at its start.
+	}
+	account, err := h.q.UpsertAccount(ctx, p)
 	if err != nil {
 		return err
 	}

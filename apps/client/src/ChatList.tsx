@@ -7,9 +7,18 @@ import { refresh, useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
-import { type Chat, ChatAction, ChatSchema, Font, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Chat,
+  ChatAction,
+  ChatSchema,
+  Font,
+  type Network,
+  type NetworkImport,
+  PullAction,
+} from "./gen/tutti/v1/tutti_pb";
 import { chatActions, rowPrefix } from "./gestures";
 import { lockNow, openTime } from "./Hidden";
+import { ComingChats, hasImportCard, ImportCard, isComing } from "./Import";
 import {
   Analysis,
   Bell,
@@ -83,7 +92,8 @@ export type Place =
   | "search"
   | "team"
   | "new"
-  | "contact";
+  | "contact"
+  | "import";
 
 const places: { id: Place; label: string; icon: Icon }[] = [
   { id: "chats", label: "Chats", icon: Chats },
@@ -102,7 +112,8 @@ type Nav = {
   onPlace: (p: Place) => void;
 };
 
-const inChats = (p: Place) => ["chats", "search", "team", "new", "assistant", "threads", "calls"].includes(p);
+const inChats = (p: Place) =>
+  ["chats", "search", "team", "new", "assistant", "threads", "calls", "import"].includes(p);
 
 /** The navigation below the chat list. A folded list shows it as a column. */
 export function NavBar(props: Nav & { column?: boolean }) {
@@ -162,6 +173,8 @@ type ListProps = Nav & {
   /** The user wants to write to a phone number. */
   onNumber: (phone: string) => void;
   networks: Network[];
+  /** The old messages of each network. */
+  imports: NetworkImport[];
   selected?: string;
   /** Undefined when the user has no passphrase. */
   lock?: "open" | "closed";
@@ -485,6 +498,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     },
   });
   const order = orderOf(props.sections);
+  const moreCome = isComing(props.imports) && !text && !view;
   const { open, isLocked } = useSpaces();
   // A row draws again only when its chat changes. So its functions stay the
   // same for ever, and call what the list has now.
@@ -613,6 +627,9 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         )}
         <ErrorText text={props.error ?? error} />
       </View>
+      {hasImportCard(props.imports) && props.place !== "import" && !text && (
+        <ImportCard imports={props.imports} onPress={() => props.onPlace("import")} />
+      )}
       <ScrollView
         ref={scroll}
         scrollEventThrottle={100}
@@ -700,6 +717,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         )}
         {isLocked(open) ? (
           <LockedSpace />
+        ) : moreCome ? (
+          <ComingChats />
         ) : (
           !byNumber &&
           (text ? found : groups).length === 0 && (

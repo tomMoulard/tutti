@@ -44,3 +44,14 @@ ORDER BY 5 DESC, c.id;
 
 -- name: SetOlderPlace :exec
 UPDATE conversation SET older_at = @older_at, older_id = @older_id, older_done = @older_done WHERE owner_id = @owner_id AND id = @id;
+
+-- name: CountImported :many
+-- What Tutti has of some accounts, without the hidden chats. A chat can have no
+-- message yet.
+SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest
+FROM conversation c
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN message m ON m.conversation_id = c.id AND m.deleted_at IS NULL AND NOT m.notice
+WHERE c.owner_id = @owner_id AND c.account_id = ANY (@accounts::text[])
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+GROUP BY c.network;

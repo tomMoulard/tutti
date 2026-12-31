@@ -1304,16 +1304,17 @@ func (q *Queries) SetTopicRule(ctx context.Context, arg SetTopicRuleParams) erro
 }
 
 const upsertAccount = `-- name: UpsertAccount :one
-INSERT INTO account (id, owner_id, network, address) VALUES ($1, $2, $3, $4)
+INSERT INTO account (id, owner_id, network, address, imported_days) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (owner_id, network, address) DO UPDATE SET network = excluded.network
 RETURNING id, owner_id, network, login, address, name, new_chats, last_sync, imported_days
 `
 
 type UpsertAccountParams struct {
-	ID      string
-	OwnerID string
-	Network string
-	Address string
+	ID           string
+	OwnerID      string
+	Network      string
+	Address      string
+	ImportedDays int32
 }
 
 func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (Account, error) {
@@ -1322,6 +1323,7 @@ func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (A
 		arg.OwnerID,
 		arg.Network,
 		arg.Address,
+		arg.ImportedDays,
 	)
 	var i Account
 	err := row.Scan(

@@ -82,6 +82,9 @@ func (h *Hub) ListChats(ctx context.Context, r *tuttiv1.ListChatsRequest) (*tutt
 	if r.AllSpaces {
 		return snapshot(ctx, h, h.listAllChats)
 	}
+	if r.SpaceId != "" {
+		ctx = lookIn(ctx, r.SpaceId)
+	}
 	return snapshot(ctx, h, h.listChats)
 }
 

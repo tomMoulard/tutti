@@ -191,6 +191,8 @@ func (h *Hub) SearchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.SearchMessagesResponse, error) {
 		if r.AllSpaces {
 			ctx = everywhere(ctx)
+		} else if r.SpaceId != "" {
+			ctx = lookIn(ctx, r.SpaceId)
 		}
 		return h.searchMessages(ctx, r)
 	})
@@ -291,9 +293,8 @@ func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, without u
 	}
 	links, err := h.openLinks(ctx)
 	for _, x := range links {
-		now := h.links.status(x)
-		imports := canImport(x) && now.state == tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED && s.NetworkRules[x.network].GetImportDays() > now.importedDays
-		if imports && !slices.Contains(res.Importing, x.network) {
+		running := h.importState(s, x) == tuttiv1.ImportState_IMPORT_STATE_RUNNING
+		if running && !slices.Contains(res.Importing, x.network) {
 			res.Importing = append(res.Importing, x.network)
 		}
 	}

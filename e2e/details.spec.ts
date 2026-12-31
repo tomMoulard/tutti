@@ -1577,7 +1577,9 @@ test.describe("with real accounts", () => {
   test("Telegram asks for a code and for the second password", async ({ page }) => {
     const opened = await stopLinks(page);
     const account = page.getByRole("dialog", { name: "Add a Telegram account" });
-    await button(page, "Connect Telegram").click();
+    await openSettings(page, "Networks");
+    await button(page, "Add an account").first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Telegram" }).click();
     await button(page, "Open my.telegram.org").click();
     await answer(page, [
       { error: "offline" },
@@ -1599,7 +1601,6 @@ test.describe("with real accounts", () => {
     await expect(account).toContainText("Connecting to Telegram");
     await expect(account).toContainText("Old messages come next. You can close this window.");
     await account.getByRole("button", { name: "Close" }).click();
-    await expect(button(page, "Connect Telegram")).toBeVisible();
     expect(await opened()).toEqual(["https://my.telegram.org/apps"]);
   });
 

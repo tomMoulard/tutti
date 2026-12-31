@@ -423,7 +423,7 @@ func TestImportFollowsAShorterPeriod(t *testing.T) {
 	set(90, 0)
 	link("")
 	id := accountOf(t, e, "sms", "")
-	e.Eventually("the end of the import", func() bool { return count(t, e, "SELECT imported_days FROM account WHERE id = $1", id) > 0 })
+	e.Eventually("the end of the import", func() bool { return count(t, e, "SELECT imported_days FROM account WHERE id = $1", id) > 30 })
 	if n := count(t, e, "SELECT imported_days FROM account WHERE id = $1", id); n != 90 {
 		t.Errorf("the import read %d days", n)
 	}

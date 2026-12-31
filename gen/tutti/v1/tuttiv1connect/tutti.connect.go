@@ -237,6 +237,9 @@ const (
 	// TuttiServiceLoadOlderMessagesProcedure is the fully-qualified name of the TuttiService's
 	// LoadOlderMessages RPC.
 	TuttiServiceLoadOlderMessagesProcedure = "/tutti.v1.TuttiService/LoadOlderMessages"
+	// TuttiServiceListImportsProcedure is the fully-qualified name of the TuttiService's ListImports
+	// RPC.
+	TuttiServiceListImportsProcedure = "/tutti.v1.TuttiService/ListImports"
 	// TuttiServiceSendTeamMessageProcedure is the fully-qualified name of the TuttiService's
 	// SendTeamMessage RPC.
 	TuttiServiceSendTeamMessageProcedure = "/tutti.v1.TuttiService/SendTeamMessage"
@@ -586,6 +589,9 @@ type TuttiServiceClient interface {
 	// LoadOlderMessages asks the networks of a chat for the messages from before
 	// the oldest one that Tutti has. Nobody gets a notification for them.
 	LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error)
+	// ListImports tells how far the old messages of each network are. A network
+	// without old messages is not in the list.
+	ListImports(context.Context, *v1.ListImportsRequest) (*v1.ListImportsResponse, error)
 	SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error)
 	// FindPlaces searches a place or an address by its name. The hub asks the map
 	// service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
@@ -1177,6 +1183,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("LoadOlderMessages")),
 			connect.WithClientOptions(opts...),
 		),
+		listImports: connect.NewClient[v1.ListImportsRequest, v1.ListImportsResponse](
+			httpClient,
+			baseURL+TuttiServiceListImportsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListImports")),
+			connect.WithClientOptions(opts...),
+		),
 		sendTeamMessage: connect.NewClient[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse](
 			httpClient,
 			baseURL+TuttiServiceSendTeamMessageProcedure,
@@ -1701,6 +1713,7 @@ type tuttiServiceClient struct {
 	changeTeam             *connect.Client[v1.ChangeTeamRequest, v1.ChangeTeamResponse]
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
 	loadOlderMessages      *connect.Client[v1.LoadOlderMessagesRequest, v1.LoadOlderMessagesResponse]
+	listImports            *connect.Client[v1.ListImportsRequest, v1.ListImportsResponse]
 	sendTeamMessage        *connect.Client[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse]
 	findPlaces             *connect.Client[v1.FindPlacesRequest, v1.FindPlacesResponse]
 	lookAround             *connect.Client[v1.LookAroundRequest, v1.LookAroundResponse]
@@ -2446,6 +2459,15 @@ func (c *tuttiServiceClient) GetTeamChat(ctx context.Context, req *v1.GetTeamCha
 // LoadOlderMessages calls tutti.v1.TuttiService.LoadOlderMessages.
 func (c *tuttiServiceClient) LoadOlderMessages(ctx context.Context, req *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error) {
 	response, err := c.loadOlderMessages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListImports calls tutti.v1.TuttiService.ListImports.
+func (c *tuttiServiceClient) ListImports(ctx context.Context, req *v1.ListImportsRequest) (*v1.ListImportsResponse, error) {
+	response, err := c.listImports.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3273,6 +3295,9 @@ type TuttiServiceHandler interface {
 	// LoadOlderMessages asks the networks of a chat for the messages from before
 	// the oldest one that Tutti has. Nobody gets a notification for them.
 	LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error)
+	// ListImports tells how far the old messages of each network are. A network
+	// without old messages is not in the list.
+	ListImports(context.Context, *v1.ListImportsRequest) (*v1.ListImportsResponse, error)
 	SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error)
 	// FindPlaces searches a place or an address by its name. The hub asks the map
 	// service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
@@ -3858,6 +3883,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceLoadOlderMessagesProcedure,
 		svc.LoadOlderMessages,
 		connect.WithSchema(tuttiServiceMethods.ByName("LoadOlderMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListImportsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListImportsProcedure,
+		svc.ListImports,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListImports")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSendTeamMessageHandler := connect.NewUnaryHandlerSimple(
@@ -4456,6 +4487,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetTeamChatHandler.ServeHTTP(w, r)
 		case TuttiServiceLoadOlderMessagesProcedure:
 			tuttiServiceLoadOlderMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceListImportsProcedure:
+			tuttiServiceListImportsHandler.ServeHTTP(w, r)
 		case TuttiServiceSendTeamMessageProcedure:
 			tuttiServiceSendTeamMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceFindPlacesProcedure:
@@ -4911,6 +4944,10 @@ func (UnimplementedTuttiServiceHandler) GetTeamChat(context.Context, *v1.GetTeam
 
 func (UnimplementedTuttiServiceHandler) LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.LoadOlderMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListImports(context.Context, *v1.ListImportsRequest) (*v1.ListImportsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListImports is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error) {

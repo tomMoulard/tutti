@@ -192,6 +192,32 @@ export function NavItem(props: {
   );
 }
 
+/** How much of a task is done, from 0 to 1. */
+export function Progress(props: {
+  label: string;
+  value: number;
+  /** Stands on a gray box, so its back is darker. */
+  onSoft?: boolean;
+}) {
+  const t = useTheme();
+  const percent = Math.round(props.value * 100);
+  return (
+    <View
+      role="progressbar"
+      aria-label={props.label}
+      aria-valuenow={percent}
+      style={{
+        height: 4,
+        borderRadius: 2,
+        overflow: "hidden",
+        backgroundColor: props.onSoft ? t.edge : t.line,
+      }}
+    >
+      <View style={{ width: `${percent}%`, height: "100%", backgroundColor: t.ink }} />
+    </View>
+  );
+}
+
 /** Something takes time. */
 export function Spinner() {
   return <ActivityIndicator size="small" color={useTheme().ink} />;

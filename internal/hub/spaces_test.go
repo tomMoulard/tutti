@@ -195,6 +195,14 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	if here.SpaceId == "" || every.SpaceId != "" || len(every.Chats) <= len(here.Chats) {
 		t.Errorf("the space %q has %d chats, and all have %d", here.SpaceId, len(here.Chats), len(every.Chats))
 	}
+	// The same for one space that is not open.
+	other := Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "plum", SpaceId: private.Id}))(t)
+	if len(other.Messages) != 3 {
+		t.Errorf("Private has %d messages", len(other.Messages))
+	}
+	if chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{SpaceId: private.Id}))(t); chats.SpaceId != private.Id || len(chats.Chats) == 0 {
+		t.Errorf("the space %q has %d chats", chats.SpaceId, len(chats.Chats))
+	}
 	for _, c := range every.Chats {
 		if want := map[string]string{"Carol": work.Id, "Alice": private.Id, "plum trip": private.Id}[c.Title]; want != "" && c.SpaceId != want {
 			t.Errorf("%s is in the space %q", c.Title, c.SpaceId)
@@ -398,6 +406,10 @@ func TestSpaceThatAsksForThePasskey(t *testing.T) {
 	openSpace(ctx, t, e, private.Id)
 	if s := spaces(ctx, t, e); s.Spaces[0].Unread != 0 {
 		t.Errorf("a locked space tells its number: %v", s)
+	}
+	inWork := &v1.SearchMessagesRequest{Query: "secret", SpaceId: work.Id}
+	if locked, open := Must(e.SearchMessages(ctx, inWork))(t), Must(e.SearchMessages(unlocked, inWork))(t); len(locked.Messages) != 0 || len(open.Messages) != 2 {
+		t.Errorf("a search in the space found %d messages without the passkey, and %d with it", len(locked.Messages), len(open.Messages))
 	}
 	if s := spaces(unlocked, t, e); s.Spaces[0].Unread != 2 {
 		t.Errorf("an unlocked space = %v", s)
@@ -843,6 +855,7 @@ func TestSpacesTellADatabaseProblem(t *testing.T) {
 		"ListChats of all":      run1(h.ListChats, &v1.ListChatsRequest{AllSpaces: true}),
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"ListNetworks":          run1(h.ListNetworks, &v1.ListNetworksRequest{}),
+		"ListImports":           run1(h.ListImports, &v1.ListImportsRequest{}),
 		"GetPersonChat":         run1(h.GetPersonChat, &v1.GetPersonChatRequest{PersonId: w.sam}),
 		"SearchMessages":        run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "Hello", AllSpaces: true}),
 		"ListActivity":          run1(h.ListActivity, &v1.ListActivityRequest{}),

@@ -33,7 +33,7 @@ test.describe("with a real account", () => {
       await connect.click();
       await expect(form).toHaveCount(0);
       await expect(page.getByRole("region", { name: "Bluesky", exact: true })).toContainText("Connected");
-      await button(page, "Open your chats").click();
+      await button(page, "Open Tutti").click();
 
       await page.getByRole("button", { name: /^Alice Martin/ }).click();
       await expect(messages(page)).toContainText("Did you read my last post?");

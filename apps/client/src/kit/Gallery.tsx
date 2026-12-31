@@ -38,6 +38,7 @@ import {
   Picker,
   PickList,
   Popover,
+  Progress,
   QuoteBox,
   Row,
   Section,
@@ -766,6 +767,19 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Presses>
           <Shown name="Without an action" wide>
             <ActionBar text="Work: 3 messages marked as read" />
+          </Shown>
+        </>
+      ),
+      Progress: () => (
+        <>
+          <Shown name="Part" wide>
+            <Progress label="Telegram" value={0.35} />
+          </Shown>
+          <Shown name="Done" wide>
+            <Progress label="Email" value={1} />
+          </Shown>
+          <Shown name="On a gray box" wide>
+            <Progress onSoft label="All" value={0.43} />
           </Shown>
         </>
       ),

@@ -672,7 +672,7 @@ test.describe("with real accounts", () => {
       await page.getByLabel("App password").fill(mail.password);
       await button(page, "Connect account").click();
       await expect(account).toContainText("Connected");
-      await button(page, "Open your chats").click();
+      await button(page, "Open Tutti").click();
 
       await page.getByRole("button", { name: /^Sam Rivera/ }).click();
       await expect(messages(page)).toContainText("Are you free on Friday?");
@@ -684,7 +684,7 @@ test.describe("with real accounts", () => {
       await expect(mine.filter({ hasNotText: "I got your mail." })).toHaveCount(1);
 
       await openNetwork(page, "Email");
-      await expect(page.getByRole("group", { name: "Home" })).toContainText(mail.address);
+      await expect(page.getByRole("group", { name: "Home", exact: true })).toContainText(mail.address);
       await disconnect(page, "Home");
       await expect(page.getByRole("button", { name: "Email. Not connected" })).toBeVisible();
       await button(page, "Chats").click();
@@ -753,7 +753,7 @@ test.describe("with a network in a separate program", () => {
     await button(page, "Show the QR code").click();
     await expect.poll(() => codes.evaluate((seen) => seen.size)).toBe(2);
     await expect(account).toHaveCount(0);
-    await button(page, "Open your chats").click();
+    await button(page, "Open Tutti").click();
     await page.getByRole("button", { name: /^Sam Rivera/ }).click();
     await expect(messages(page)).toContainText("Hello from the phone");
     await page.getByLabel("Message", { exact: true }).fill("Hello Tutti");

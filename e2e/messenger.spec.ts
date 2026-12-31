@@ -31,7 +31,7 @@ test.describe("with the program of Messenger", () => {
     await connect.click();
     await expect(form).toHaveCount(0);
 
-    await button(page, "Open your chats").click();
+    await button(page, "Open Tutti").click();
     await page.getByRole("button", { name: /^Alice Martin/ }).click();
     // The chat tells why it has no older messages.
     await expect(messages(page)).toContainText("The older messages of this chat have end-to-end encryption");
