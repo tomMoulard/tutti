@@ -209,6 +209,7 @@ const starts: Record<string, string | number> = {
   week_start: "device",
   contrast: "device",
   color_set: "tutti",
+  key_set: "tutti",
   density: "standard",
   font: "Geist",
   message_font: "Geist",

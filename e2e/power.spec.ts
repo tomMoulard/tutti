@@ -361,6 +361,8 @@ test("each changed option has a name", async ({ page, hub }) => {
     shortcuts: { "open-tutti": "alt+o" },
     keepTimed: true,
     noHoverActions: true,
+    codeFont: "Fira Code",
+    weekStart: "WEEK_START_SUNDAY",
   });
   await openSettings(page, "Appearance");
   await button(page, /^Changed by you/).click();
@@ -370,6 +372,8 @@ test("each changed option has a name", async ({ page, hub }) => {
     "Keys of Open Tutti",
     "Keep messages that delete themselves",
     "Point at a chat",
+    "Font of code and numbers",
+    "First day of the week",
   ])
     await expect(button(page, `Reset ${name}`)).toBeVisible();
 });
