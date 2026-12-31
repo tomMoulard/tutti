@@ -171,6 +171,14 @@ test("a file gives names, merges, and new chats", async ({ page, hub }) => {
   await expect(page.getByText("Tutti uses 5 contacts")).toBeVisible();
   expect(await names(hub)).toContain("René +33600000906");
 
+  // A very large photo does not stop the page.
+  const photo = "QUJD".repeat(18).concat("\n ").repeat(200_000);
+  await giveFile(
+    page,
+    Buffer.from(`BEGIN:VCARD\nFN:Big\nPHOTO;ENCODING=b:${photo}\nTEL:+33600000907\nEND:VCARD`),
+  );
+  await expect(page.getByText("Tutti uses 6 contacts")).toBeVisible();
+
   await button(page, "Chats").click();
   await expect(page.getByRole("button", { name: /^Doe, Jane/ })).toBeVisible();
   await add(page, "New chat");
@@ -182,40 +190,58 @@ test("a file gives names, merges, and new chats", async ({ page, hub }) => {
   expect(await hub.sent()).toEqual([]);
 });
 
-type Answer = { region?: string; contacts?: object[]; error?: string };
+type Person = { name: string; phones: string[]; emails: string[]; photo?: string };
+type Answer = { region?: string; contacts?: Person[]; error?: string };
 
-test("the phone app gives the contacts of the phone", async ({ page, hub }) => {
+/** Opens the page as the Android app does. `answer` runs in the page and gives the address book. */
+async function openPhone(page: Page, answer: () => Answer | Promise<Answer>) {
+  await page.addInitScript(`globalThis.answer = ${answer};`);
   await page.addInitScript(() => {
-    const g = globalThis as unknown as { answer: Answer; tuttiContacts: (a: Answer) => void };
-    g.answer = { error: "Tutti has no permission to read your contacts." };
+    const g = globalThis as unknown as { answer: typeof answer; tuttiContacts: (a: Answer) => void };
     Object.assign(g, {
       TuttiShell: {
         looks: () => true,
         notifyState: () => "granted",
         takeTarget: () => "",
         colors: () => undefined,
-        readContacts: () => setTimeout(() => g.tuttiContacts(g.answer)),
+        readContacts: () => setTimeout(async () => g.tuttiContacts(await g.answer())),
       },
     });
   });
   await page.reload();
   await openSettings(page, "People");
+}
+
+/** Changes what the phone answers. */
+const answers = (page: Page, answer: () => Answer) => page.evaluate(`globalThis.answer = ${answer}`);
+
+test("the phone app gives the contacts of the phone", async ({ page, hub }) => {
+  await openPhone(page, () => ({ error: "Tutti has no permission to read your contacts." }));
   await button(page, "Use my contacts").click();
   await expect(page.getByRole("alert")).toContainText("no permission");
-  await page.evaluate(() => {
-    (globalThis as unknown as { answer: Answer }).answer = {
-      region: "FR",
-      contacts: [
-        { name: "Mum", phones: ["06 00 00 09 07"], emails: [] },
-        { name: "No address", phones: [], emails: [] },
-      ],
-    };
-  });
+  await expect(page.getByText(/^No contact is lost. Try again./)).toBeVisible();
+  await answers(page, () => ({
+    region: "FR",
+    contacts: [
+      { name: "Mum", phones: ["06 00 00 09 07"], emails: [] },
+      { name: "No address", phones: [], emails: [] },
+    ],
+  }));
   await button(page, "Use my contacts").click();
   await expect(page.getByText("Tutti uses 1 contact to")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText(
+    "1 contact came. Tutti left out 1 contact without an email address and without a complete phone number.",
+  );
+  await expect(page.getByText(/^Last update today at \d/)).toBeVisible();
   expect(await names(hub)).toEqual(["Mum +33600000907"]);
   await button(page, "Update contacts").click();
   await expect(button(page, "Update contacts")).toBeEnabled();
+  expect(await names(hub)).toEqual(["Mum +33600000907"]);
+
+  // A phone that hides its contacts does not remove the ones from before.
+  await answers(page, () => ({ region: "FR", contacts: [] }));
+  await button(page, "Update contacts").click();
+  await expect(page.getByRole("alert")).toContainText("it changed nothing");
   expect(await names(hub)).toEqual(["Mum +33600000907"]);
 
   // An installed app from before the contacts continues to work.
@@ -226,6 +252,86 @@ test("the phone app gives the contacts of the phone", async ({ page, hub }) => {
   await openSettings(page, "People");
   await expect(page.getByText("This version of the app cannot read the contacts.")).toBeVisible();
   await expect(button(page, "Import a contacts file")).toBeVisible();
+});
+
+/** A phone book of 2,500 contacts. 600 of them have a photo of the largest size. */
+async function largeBook(): Promise<Answer> {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const pen = canvas.getContext("2d");
+  const noise = new ImageData(256, 256);
+  let noisy = 1;
+  for (let at = 0; at < noise.data.length; at++) {
+    noisy = (noisy * 48_271) % 2_147_483_647;
+    noise.data[at] = at % 4 === 3 ? 255 : noisy % 256;
+  }
+  pen?.putImageData(noise, 0, 0);
+  const photo = atob(canvas.toDataURL("image/jpeg", 0.95).split(",")[1] ?? "");
+  const contacts = Array.from({ length: 2500 }, (_, i) => ({
+    name: `Person ${i}`,
+    phones: [`06 ${10_000_000 + i}`],
+    emails: [],
+    // Bytes after the end of a picture change nothing in it.
+    ...(i < 600 && { photo: btoa(`${photo}${i}`) }),
+  }));
+  return { region: "FR", contacts };
+}
+
+test("a large phone book arrives in small parts, and an update sends only the rest", async ({
+  page,
+  hub,
+}) => {
+  test.setTimeout(120_000);
+  await openPhone(page, largeBook);
+  const parts: number[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("ImportContact")) parts.push(r.postDataBuffer()?.length ?? 0);
+  });
+  const photos = async () =>
+    (await hub.call("ListContacts")).contacts.filter((c: { photoId?: string }) => c.photoId).length;
+
+  // The connection ends in the middle. The names are there, and the user knows what to do.
+  let served = 0;
+  await page.route("**/ImportContactPhotos", (r) => (served++ < 2 ? r.continue() : r.abort()));
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Your contacts are in Tutti, but some photos are missing",
+    {
+      timeout: 60_000,
+    },
+  );
+  await expect(page.getByText("Tutti uses 2,500 contacts to")).toBeVisible();
+  expect(await photos()).toBe(80);
+
+  await page.unroute("**/ImportContactPhotos");
+  await button(page, "Update contacts").click();
+  await expect(page.getByText(/^Sending photos, \d+ of 520$/)).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("2,500 contacts came.", { timeout: 60_000 });
+  expect(await photos()).toBe(600);
+  // A server on the internet refuses a request that takes more than one minute.
+  expect(Math.max(...parts)).toBeLessThan(5_000_000);
+});
+
+test("one strange contact does not stop the others", async ({ page, hub }) => {
+  await openPhone(page, () => ({
+    region: "FR",
+    contacts: [
+      { name: "Cut \ud83d", phones: ["06 00 00 09 10"], emails: [] },
+      {
+        name: "Long",
+        phones: ["06 00 00 09 11"],
+        emails: [`${crypto.randomUUID().repeat(500)}@example.com`],
+      },
+      { name: "Bad photo", phones: ["06 00 00 09 12"], emails: [], photo: "AAAA" },
+    ],
+  }));
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("status")).toHaveText("3 contacts came.");
+  expect(await names(hub)).toEqual([
+    "Bad photo +33600000912",
+    "Cut \ufffd +33600000910",
+    "Long +33600000911",
+  ]);
 });
 
 test("the Mac app gives the contacts of the Mac", async ({ page, hub }) => {

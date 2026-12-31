@@ -11,7 +11,7 @@ FROM photo p
 JOIN contact_point cp ON cp.contact_id = p.contact_id
 JOIN (SELECT a.person_id, a.phone AS value FROM identity a WHERE a.owner_id = @owner_id
       UNION SELECT b.person_id, b.email FROM identity b WHERE b.owner_id = @owner_id) i ON i.value = cp.value
-WHERE p.owner_id = @owner_id AND (@person_id::text = '' OR i.person_id = @person_id::text)
+WHERE p.owner_id = @owner_id AND p.blob_id IS NOT NULL AND (@person_id::text = '' OR i.person_id = @person_id::text)
 GROUP BY i.person_id;
 
 -- name: ListPhotoChoices :many
@@ -99,13 +99,18 @@ ON CONFLICT (person_id) DO UPDATE SET blob_id = excluded.blob_id, follows = excl
 
 -- name: ListContactPhotos :many
 -- Without a source, the photos of all the address books.
-SELECT p.contact_id::text AS contact_id, p.blob_id::text AS photo_id, p.version
+SELECT p.contact_id::text AS contact_id, coalesce(p.blob_id, '')::text AS photo_id, p.version
 FROM photo p JOIN contact c ON c.id = p.contact_id
 WHERE p.owner_id = @owner_id AND (@source::text = '' OR c.source = @source::text);
 
 -- name: CreateContactPhotos :exec
+-- An empty photo is one that the device gives later.
 INSERT INTO photo (owner_id, contact_id, blob_id, version)
-SELECT @owner_id, unnest(@contacts::text[]), unnest(@photos::text[]), unnest(@versions::text[]);
+SELECT @owner_id, unnest(@contacts::text[]), nullif(unnest(@photos::text[]), ''), unnest(@versions::text[]);
+
+-- name: FillContactPhotos :execrows
+UPDATE photo SET blob_id = @photo_id::text
+WHERE owner_id = @owner_id AND contact_id IS NOT NULL AND blob_id IS NULL AND version = @version;
 
 -- name: ForgetPhotoCheck :exec
 -- A network told that a person or a group changed the photo: the hub looks at

@@ -54,7 +54,7 @@ func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsReque
 	}
 	book := contacts.Book{Region: r.Region}
 	for _, c := range r.Contacts {
-		book.Contacts = append(book.Contacts, contacts.Contact{Name: c.Name, Phones: c.Phones, Emails: c.Emails, Photo: c.Photo})
+		book.Contacts = append(book.Contacts, contacts.Contact{Name: c.Name, Phones: c.Phones, Emails: c.Emails, Photo: c.Photo, PhotoVersion: c.PhotoVersion})
 	}
 	if r.Source == tuttiv1.ContactSource_CONTACT_SOURCE_UNSPECIFIED {
 		var err error
@@ -62,13 +62,13 @@ func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsReque
 			return nil, err
 		}
 	}
-	count, err := h.keepContacts(ctx, source, book)
+	res, err := h.keepContacts(ctx, source, book)
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("Tutti has new contacts", "source", source, "count", count)
+	slog.Info("Tutti has new contacts", "source", source, "count", res.Count, "left out", res.LeftOut)
 	h.bus.directory()
-	return &tuttiv1.ImportContactsResponse{Count: int32(count)}, nil //nolint:gosec // At most maxContacts.
+	return res, nil
 }
 
 // readComputer asks the system of this computer for its address book.
@@ -92,15 +92,17 @@ func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
 }
 
 // keepContacts stores the contacts of one source in place of the old ones. The
-// contacts of a file replace only the old ones with the same addresses.
-func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Book) (int, error) {
+// contacts of a file replace only the old ones with the same addresses. A book
+// without an address changes nothing: the device maybe hides the contacts.
+func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Book) (*tuttiv1.ImportContactsResponse, error) {
+	regions := h.regions(book.Region)
 	points := []string{} // Not nil, because nil means all the contacts of the source.
 	var ids, names, owners []string
 	var photos bookPhotos
 	for _, c := range book.Contacts {
 		var values []string
 		for _, p := range c.Phones {
-			values = append(values, core.NormalizePhoneIn(p, book.Region))
+			values = append(values, core.FullPhone(p, regions...))
 		}
 		for _, e := range c.Emails {
 			values = append(values, core.NormalizeEmail(e))
@@ -117,13 +119,17 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 			owners, points = append(owners, id), append(points, v)
 		}
 	}
+	if len(ids) == 0 {
+		return nil, precondition("Tutti found no phone number and no email address, so it changed nothing")
+	}
+	res := &tuttiv1.ImportContactsResponse{Count: int32(len(ids)), LeftOut: int32(len(book.Contacts) - len(ids))} //nolint:gosec // An address book is small.
 	old := db.DeleteContactsOfParams{OwnerID: h.ownerID, Source: source}
 	if source == "added" {
 		old.Points = points
 	}
 	h.bookMu.Lock()
 	defer h.bookMu.Unlock()
-	return len(ids), h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		before, err := q.ListContactPhotos(ctx, db.ListContactPhotosParams{OwnerID: h.ownerID, Source: source})
 		if err != nil {
 			return err
@@ -137,11 +143,12 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 		if err := q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: owners, PointValues: points}); err != nil {
 			return err
 		}
-		if err := photos.keep(ctx, q, h.ownerID, before); err != nil {
+		if res.MissingPhotos, err = photos.keep(ctx, q, h.ownerID, before); err != nil {
 			return err
 		}
 		return h.useContacts(onTx(ctx, tx), q)
 	})
+	return res, err
 }
 
 // useContacts gives the names of the contacts to the persons without a name, and

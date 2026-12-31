@@ -211,6 +211,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SetReaction":            run1(h.SetReaction, &v1.SetReactionRequest{MessageId: w.question, Emoji: "👍"}),
 		"MarkActivityRead":       run1(h.MarkActivityRead, &v1.MarkActivityReadRequest{}),
 		"ImportContacts":         run1(h.ImportContacts, &v1.ImportContactsRequest{}),
+		"ImportContactPhotos":    run1(h.ImportContactPhotos, &v1.ImportContactPhotosRequest{}),
 		"SaveContact":            run1(h.SaveContact, &v1.SaveContactRequest{Contact: contact("Sam", "", "+33600000001"), PersonId: w.sam}),
 		"SetPhoto":               run1(h.SetPhoto, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_ChoiceId{ChoiceId: "own"}}),
 		"DeleteContacts":         run1(h.DeleteContacts, &v1.DeleteContactsRequest{}),

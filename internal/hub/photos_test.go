@@ -225,6 +225,48 @@ func TestPhotoOfTheContacts(t *testing.T) {
 	}
 }
 
+// A device names its photos, and gives only the ones that Tutti does not have.
+func TestPhotosComeAfterTheContacts(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("hello"))
+	person := personOf(t, e, "Alice")
+	book := func(versions ...string) []string {
+		t.Helper()
+		var in []*v1.ImportedContact
+		for i, v := range versions {
+			in = append(in, &v1.ImportedContact{Name: "Alice", Phones: []string{fmt.Sprintf("+3360000000%d", i+2)}, PhotoVersion: v})
+		}
+		return Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: in}))(t).MissingPhotos
+	}
+	give := func(version string, data []byte) {
+		t.Helper()
+		Must(e.ImportContactPhotos(ctx, &v1.ImportContactPhotosRequest{Photos: []*v1.ContactPhoto{{Version: version, Data: data}}}))(t)
+	}
+	if got := book("a", "b", "a", ""); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("missing photos = %v", got)
+	}
+	if got := gray(ctx, t, e, person); got != -1 {
+		t.Errorf("photo before it came = %d", got)
+	}
+	give("a", picture(t, 30))
+	give("b", []byte("text"))
+	give("unknown", picture(t, 60))
+	if got := gray(ctx, t, e, person); got < 28 || got > 32 || blobs(t, e) != 1 {
+		t.Errorf("photo = %d, with %d pictures", got, blobs(t, e))
+	}
+	if got := book("a", "b"); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("missing photos of the second time = %v", got)
+	}
+	if got := gray(ctx, t, e, person); got < 28 || got > 32 {
+		t.Errorf("photo after the second time = %d", got)
+	}
+	if book(""); blobs(t, e) != 0 {
+		t.Errorf("%d pictures without a photo", blobs(t, e))
+	}
+}
+
 func TestChoosePhoto(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -442,6 +484,11 @@ func TestEachPhotoProblem(t *testing.T) {
 	EachFault(t, func() func(context.Context) error {
 		data := next()
 		return run1(e.Hub.ImportContacts, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Alice", Phones: []string{"+33600000002"}, Photo: data}}})
+	})
+	EachFault(t, func() func(context.Context) error {
+		version := fmt.Sprint(n)
+		Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Alice", Phones: []string{"+33600000002"}, PhotoVersion: version}}}))(t)
+		return run1(e.Hub.ImportContactPhotos, &v1.ImportContactPhotosRequest{Photos: []*v1.ContactPhoto{{Version: version, Data: next()}, {Version: "unknown", Data: next()}}})
 	})
 }
 

@@ -134,6 +134,9 @@ service TuttiService {
   // computer of the hub reads its own. The first time, its system asks the user
   // for the permission, so it can take two minutes.
   rpc ImportContacts(ImportContactsRequest) returns (ImportContactsResponse);
+  // ImportContactPhotos gives the photos that ImportContacts misses, some at a
+  // time: a large address book has more photos than one request can hold.
+  rpc ImportContactPhotos(ImportContactPhotosRequest) returns (ImportContactPhotosResponse);
   // DeleteContacts removes the imported contacts. The contacts that the user
   // made in Tutti stay.
   rpc DeleteContacts(DeleteContactsRequest) returns (DeleteContactsResponse);
@@ -2290,6 +2293,8 @@ message ImportedContact {
   repeated string emails = 3;
   // A PNG, a JPEG, or a WebP picture. Tutti makes a small copy of it.
   bytes photo = 220;
+  // Names the photo, in place of the photo. An equal photo has the same version.
+  string photo_version = 1730;
 }
 message ImportContactsRequest {
   ContactSource source = 11;
@@ -2299,7 +2304,20 @@ message ImportContactsRequest {
 }
 message ImportContactsResponse {
   int32 count = 1;
+  // The contacts without an email address and without a complete phone number.
+  int32 left_out = 1730;
+  // The versions of the photos that Tutti does not have. See ImportContactPhotos.
+  repeated string missing_photos = 1731;
 }
+message ContactPhoto {
+  string version = 1;
+  // A PNG, a JPEG, or a WebP picture. Tutti makes a small copy of it.
+  bytes data = 2;
+}
+message ImportContactPhotosRequest {
+  repeated ContactPhoto photos = 1;
+}
+message ImportContactPhotosResponse {}
 message DeleteContactsRequest {}
 message DeleteContactsResponse {}
 

@@ -16,16 +16,21 @@ function readLine(text: string): Line | undefined {
 
 const isQuoted = (text: string) => /^[^:]*QUOTED-PRINTABLE/i.test(text);
 
-/** Joins the parts of a long line. Version 2.1 also has a form with "=" at the end. */
+/**
+ * Joins the parts of a long line. Version 2.1 also has a form with "=" at the end. A photo has
+ * thousands of parts, so they stay apart until the line is complete.
+ */
 function joinLines(text: string): string[] {
-  const out: string[] = [];
+  const out: string[][] = [];
   for (const line of text.split(/\r\n|\n|\r/)) {
-    const last = out.at(-1);
-    if (last?.endsWith("=") && isQuoted(last)) out[out.length - 1] = last.slice(0, -1) + line.trimStart();
-    else if (last !== undefined && /^[ \t]/.test(line)) out[out.length - 1] = last + line.slice(1);
-    else out.push(line);
+    const parts = out.at(-1);
+    const end = parts?.at(-1);
+    if (end?.endsWith("=") && isQuoted(parts?.[0] ?? ""))
+      parts?.splice(-1, 1, end.slice(0, -1), line.trimStart());
+    else if (parts && /^[ \t]/.test(line)) parts.push(line.slice(1));
+    else out.push([line]);
   }
-  return out;
+  return out.map((parts) => parts.join(""));
 }
 
 function decode(line: Line): string {

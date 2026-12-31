@@ -200,7 +200,7 @@ func TestUsersAreSeparate(t *testing.T) {
 	Must(ana.LoadOlderMessages(ctx, &v1.LoadOlderMessagesRequest{PersonId: sam}))(t) // It finds no chat.
 	card := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "Work", Note: "secret", Phones: []string{"+33600000001"}}}))(t).Contact
 	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Work", Phones: []string{"+33600000002"}}}}))(t)
-	Must(ana.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE}))(t) // It replaces nothing of Tom.
+	Must(ana.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Ana", Phones: []string{"+33600000002"}}}}))(t) // It replaces nothing of Tom.
 	Must(ana.DeleteContacts(ctx, &v1.DeleteContactsRequest{}))(t)
 	if n := len(Must(e.ListContacts(ctx, &v1.ListContactsRequest{}))(t).Contacts); n != 2 {
 		t.Errorf("Tom has %d contacts", n)

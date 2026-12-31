@@ -70,10 +70,14 @@ func IsNumber(name string) bool {
 	return ok && rest != "" && rest[0] >= '0' && rest[0] <= '9' && !strings.ContainsFunc(rest, unicode.IsLetter)
 }
 
-// NormalizeEmail returns a comparable email address.
+// maxEmail is the longest address of the standard. A longer text does not fit in
+// the index of the database.
+const maxEmail = 320
+
+// NormalizeEmail returns a comparable email address, or an empty string.
 func NormalizeEmail(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
-	if !strings.Contains(s, "@") {
+	if !strings.Contains(s, "@") || len(s) > maxEmail {
 		return ""
 	}
 	return s

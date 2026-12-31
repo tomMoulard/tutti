@@ -390,11 +390,14 @@ type bookPhotos struct {
 
 // add remembers the photo of a contact. It ignores the ones over the limit.
 func (b *bookPhotos) add(contactID string, c contacts.Contact) {
-	if len(c.Photo) == 0 || len(c.Photo) > photo.MaxInput || len(b.contacts) >= maxContactPhotos {
+	version := c.PhotoVersion
+	if len(c.Photo) > 0 {
+		sum := sha256.Sum256(c.Photo)
+		version = hex.EncodeToString(sum[:])
+	}
+	if version == "" || len(b.contacts) >= maxContactPhotos {
 		return
 	}
-	sum := sha256.Sum256(c.Photo)
-	version := hex.EncodeToString(sum[:])
 	b.contacts, b.versions = append(b.contacts, contactID), append(b.versions, version)
 	if b.data == nil {
 		b.data = map[string][]byte{}
@@ -402,32 +405,73 @@ func (b *bookPhotos) add(contactID string, c contacts.Contact) {
 	b.data[version] = c.Photo
 }
 
-// keep stores the photos after the contacts. old has the photos from before.
-func (b *bookPhotos) keep(ctx context.Context, q *db.Queries, ownerID string, old []db.ListContactPhotosRow) error {
+// keep stores the photos after the contacts. old has the photos from before. It
+// returns the versions of the photos that the device must give.
+func (b *bookPhotos) keep(ctx context.Context, q *db.Queries, ownerID string, old []db.ListContactPhotosRow) (missing []string, err error) {
 	ids := map[string]string{}
 	var gone []string
 	for _, o := range old {
-		ids[o.Version], gone = o.PhotoID, append(gone, o.PhotoID)
+		if o.PhotoID != "" {
+			ids[o.Version], gone = o.PhotoID, append(gone, o.PhotoID)
+		}
 	}
 	p := db.CreateContactPhotosParams{OwnerID: ownerID}
 	for i, version := range b.versions {
 		if _, ok := ids[version]; !ok {
-			small, err := photo.Small(b.data[version])
-			if err != nil {
-				ids[version] = "" // The contact has no photo then.
-				continue
+			if ids[version], err = createPhoto(ctx, q, b.data[version]); err != nil {
+				return nil, err
 			}
-			ids[version] = newID()
-			if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: ids[version], Data: small}); err != nil {
+			if len(b.data[version]) == 0 {
+				missing = append(missing, version)
+			}
+		}
+		p.Contacts, p.Photos, p.Versions = append(p.Contacts, b.contacts[i]), append(p.Photos, ids[version]), append(p.Versions, version)
+	}
+	if err := q.CreateContactPhotos(ctx, p); err != nil {
+		return nil, err
+	}
+	return missing, q.DeleteBlobs(ctx, gone)
+}
+
+// createPhoto stores a small copy of a photo. It returns an empty ID for a photo
+// that Tutti cannot read: the contact is then without a photo.
+func createPhoto(ctx context.Context, q *db.Queries, data []byte) (string, error) {
+	small, err := photo.Small(data)
+	if err != nil {
+		return "", nil //nolint:nilerr // The comment above tells why.
+	}
+	id := newID()
+	return id, q.CreateBlob(ctx, db.CreateBlobParams{ID: id, Data: small})
+}
+
+// ImportContactPhotos implements the API.
+func (h *Hub) ImportContactPhotos(ctx context.Context, r *tuttiv1.ImportContactPhotosRequest) (*tuttiv1.ImportContactPhotosResponse, error) {
+	h.bookMu.Lock()
+	defer h.bookMu.Unlock()
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		for _, p := range r.Photos {
+			if err := h.fillPhoto(ctx, q, p); err != nil {
 				return err
 			}
 		}
-		if id := ids[version]; id != "" {
-			p.Contacts, p.Photos, p.Versions = append(p.Contacts, b.contacts[i]), append(p.Photos, id), append(p.Versions, version)
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	if err := q.CreateContactPhotos(ctx, p); err != nil {
+	h.bus.directory()
+	return &tuttiv1.ImportContactPhotosResponse{}, nil
+}
+
+// fillPhoto gives a photo to the contacts that wait for it.
+func (h *Hub) fillPhoto(ctx context.Context, q *db.Queries, p *tuttiv1.ContactPhoto) error {
+	id, err := createPhoto(ctx, q, p.Data)
+	if err != nil || id == "" {
 		return err
 	}
-	return q.DeleteBlobs(ctx, gone)
+	filled, err := q.FillContactPhotos(ctx, db.FillContactPhotosParams{PhotoID: id, OwnerID: h.ownerID, Version: p.Version})
+	if err == nil && filled == 0 {
+		return q.DeleteBlobs(ctx, []string{id})
+	}
+	return err
 }

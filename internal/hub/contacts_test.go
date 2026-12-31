@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -167,10 +168,17 @@ func TestDevicesGiveTheirContacts(t *testing.T) {
 	// A file adds, and the same file again changes only its own contacts.
 	give(added, card("Bob", "06 00 00 00 13"), card("Cleo", "06 00 00 00 14"))
 	give(added, card("Bobby", "06 00 00 00 13"))
-	give(added)
 	wantNames(t, e, "", "Ana Lopez: +33600000010", "Bobby: +33600000013", "Cleo: +33600000014", "Zoé: +33600000012")
 	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); c.Available || c.Count != 5 {
 		t.Errorf("contacts = %v", c)
+	}
+	// A phone that hides its contacts does not remove the ones from before.
+	for _, list := range [][]*v1.ImportedContact{nil, {card("Nobody")}} {
+		_, err := e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: phone, Contacts: list})
+		wantCode(t, err, connect.CodeFailedPrecondition)
+	}
+	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); c.Count != 5 {
+		t.Errorf("%d contacts after an empty address book", c.Count)
 	}
 	Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Mine", "", "+33600000015")}))(t)
 	Must(e.DeleteContacts(ctx, &v1.DeleteContactsRequest{}))(t)
@@ -178,6 +186,36 @@ func TestDevicesGiveTheirContacts(t *testing.T) {
 	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); c.Count != 0 || c.ImportedAt != nil {
 		t.Errorf("contacts = %v", c)
 	}
+}
+
+// A browser in English says "US", but the user has a French number.
+func TestLocalNumbersOfTheContacts(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	Must(e.Fake.AddAccount(ctx, &v1.AddAccountRequest{Network: "sms", Address: "+33600000001"}))(t)
+	r := Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_ADDED, Region: "US", Contacts: []*v1.ImportedContact{
+		{Name: "Ana", Phones: []string{"06 00 00 00 10"}},
+		{Name: "Zoé", Phones: []string{"(212) 736-5000"}},
+		{Name: "Short", Phones: []string{"12"}},
+	}}))(t)
+	if r.Count != 2 || r.LeftOut != 1 {
+		t.Errorf("answer = %v", r)
+	}
+	wantNames(t, e, "", "Ana: +33600000010", "Zoé: +12127365000")
+}
+
+func TestAnAddressIsTooLongForTheIndex(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	var long strings.Builder // A text that repeats itself is short in the database.
+	for i := range 3000 {
+		fmt.Fprintf(&long, "%d-", i*7919)
+	}
+	Must(e.ImportContacts(t.Context(), &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{
+		{Name: "Ana", Phones: []string{"+33600000010"}, Emails: []string{long.String() + "@example.com"}},
+		{Name: "Bob", Phones: []string{"+33600000011"}},
+	}}))(t)
+	wantNames(t, e, "", "Ana: +33600000010", "Bob: +33600000011")
 }
 
 // A contact names a person who has only a number. The networks never get this name.

@@ -12,7 +12,7 @@ import (
 
 const createContactPhotos = `-- name: CreateContactPhotos :exec
 INSERT INTO photo (owner_id, contact_id, blob_id, version)
-SELECT $1, unnest($2::text[]), unnest($3::text[]), unnest($4::text[])
+SELECT $1, unnest($2::text[]), nullif(unnest($3::text[]), ''), unnest($4::text[])
 `
 
 type CreateContactPhotosParams struct {
@@ -22,6 +22,7 @@ type CreateContactPhotosParams struct {
 	Versions []string
 }
 
+// An empty photo is one that the device gives later.
 func (q *Queries) CreateContactPhotos(ctx context.Context, arg CreateContactPhotosParams) error {
 	_, err := q.db.Exec(ctx, createContactPhotos,
 		arg.OwnerID,
@@ -30,6 +31,25 @@ func (q *Queries) CreateContactPhotos(ctx context.Context, arg CreateContactPhot
 		arg.Versions,
 	)
 	return err
+}
+
+const fillContactPhotos = `-- name: FillContactPhotos :execrows
+UPDATE photo SET blob_id = $1::text
+WHERE owner_id = $2 AND contact_id IS NOT NULL AND blob_id IS NULL AND version = $3
+`
+
+type FillContactPhotosParams struct {
+	PhotoID string
+	OwnerID string
+	Version string
+}
+
+func (q *Queries) FillContactPhotos(ctx context.Context, arg FillContactPhotosParams) (int64, error) {
+	result, err := q.db.Exec(ctx, fillContactPhotos, arg.PhotoID, arg.OwnerID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const forgetPhotoCheck = `-- name: ForgetPhotoCheck :exec
@@ -99,7 +119,7 @@ func (q *Queries) GetPhotos(ctx context.Context, arg GetPhotosParams) ([]GetPhot
 }
 
 const listContactPhotos = `-- name: ListContactPhotos :many
-SELECT p.contact_id::text AS contact_id, p.blob_id::text AS photo_id, p.version
+SELECT p.contact_id::text AS contact_id, coalesce(p.blob_id, '')::text AS photo_id, p.version
 FROM photo p JOIN contact c ON c.id = p.contact_id
 WHERE p.owner_id = $1 AND ($2::text = '' OR c.source = $2::text)
 `
@@ -299,7 +319,7 @@ FROM photo p
 JOIN contact_point cp ON cp.contact_id = p.contact_id
 JOIN (SELECT a.person_id, a.phone AS value FROM identity a WHERE a.owner_id = $1
       UNION SELECT b.person_id, b.email FROM identity b WHERE b.owner_id = $1) i ON i.value = cp.value
-WHERE p.owner_id = $1 AND ($2::text = '' OR i.person_id = $2::text)
+WHERE p.owner_id = $1 AND p.blob_id IS NOT NULL AND ($2::text = '' OR i.person_id = $2::text)
 GROUP BY i.person_id
 `
 

@@ -66,16 +66,21 @@ func (h *Hub) lookUp(ctx context.Context, x *link, r *tuttiv1.StartChatRequest) 
 	return c, nil
 }
 
-// fullPhone completes a number of the user. The countries of the own numbers
-// come before the country of the device.
+// fullPhone completes a number of the user.
 func (h *Hub) fullPhone(phone, region string) string {
+	return core.FullPhone(phone, h.regions(region)...)
+}
+
+// regions returns the countries for a local number of the user. The countries of
+// the own numbers come before the country of the device.
+func (h *Hub) regions(device string) []string {
 	var regions []string
 	for _, own := range h.links.list() {
 		if r := core.RegionOf(own.address); r != "" {
 			regions = append(regions, r)
 		}
 	}
-	return core.FullPhone(phone, append(regions, region)...)
+	return append(regions, device)
 }
 
 // contactName returns the name of an address in the contacts, or an empty string.

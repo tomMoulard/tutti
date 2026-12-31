@@ -194,6 +194,9 @@ const (
 	// TuttiServiceImportContactsProcedure is the fully-qualified name of the TuttiService's
 	// ImportContacts RPC.
 	TuttiServiceImportContactsProcedure = "/tutti.v1.TuttiService/ImportContacts"
+	// TuttiServiceImportContactPhotosProcedure is the fully-qualified name of the TuttiService's
+	// ImportContactPhotos RPC.
+	TuttiServiceImportContactPhotosProcedure = "/tutti.v1.TuttiService/ImportContactPhotos"
 	// TuttiServiceDeleteContactsProcedure is the fully-qualified name of the TuttiService's
 	// DeleteContacts RPC.
 	TuttiServiceDeleteContactsProcedure = "/tutti.v1.TuttiService/DeleteContacts"
@@ -541,6 +544,9 @@ type TuttiServiceClient interface {
 	// computer of the hub reads its own. The first time, its system asks the user
 	// for the permission, so it can take two minutes.
 	ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error)
+	// ImportContactPhotos gives the photos that ImportContacts misses, some at a
+	// time: a large address book has more photos than one request can hold.
+	ImportContactPhotos(context.Context, *v1.ImportContactPhotosRequest) (*v1.ImportContactPhotosResponse, error)
 	// DeleteContacts removes the imported contacts. The contacts that the user
 	// made in Tutti stay.
 	DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error)
@@ -1066,6 +1072,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceImportContactsProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("ImportContacts")),
+			connect.WithClientOptions(opts...),
+		),
+		importContactPhotos: connect.NewClient[v1.ImportContactPhotosRequest, v1.ImportContactPhotosResponse](
+			httpClient,
+			baseURL+TuttiServiceImportContactPhotosProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ImportContactPhotos")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteContacts: connect.NewClient[v1.DeleteContactsRequest, v1.DeleteContactsResponse](
@@ -1660,6 +1672,7 @@ type tuttiServiceClient struct {
 	splitPerson            *connect.Client[v1.SplitPersonRequest, v1.SplitPersonResponse]
 	getContacts            *connect.Client[v1.GetContactsRequest, v1.GetContactsResponse]
 	importContacts         *connect.Client[v1.ImportContactsRequest, v1.ImportContactsResponse]
+	importContactPhotos    *connect.Client[v1.ImportContactPhotosRequest, v1.ImportContactPhotosResponse]
 	deleteContacts         *connect.Client[v1.DeleteContactsRequest, v1.DeleteContactsResponse]
 	listContacts           *connect.Client[v1.ListContactsRequest, v1.ListContactsResponse]
 	saveContact            *connect.Client[v1.SaveContactRequest, v1.SaveContactResponse]
@@ -2275,6 +2288,15 @@ func (c *tuttiServiceClient) GetContacts(ctx context.Context, req *v1.GetContact
 // ImportContacts calls tutti.v1.TuttiService.ImportContacts.
 func (c *tuttiServiceClient) ImportContacts(ctx context.Context, req *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error) {
 	response, err := c.importContacts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ImportContactPhotos calls tutti.v1.TuttiService.ImportContactPhotos.
+func (c *tuttiServiceClient) ImportContactPhotos(ctx context.Context, req *v1.ImportContactPhotosRequest) (*v1.ImportContactPhotosResponse, error) {
+	response, err := c.importContactPhotos.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3189,6 +3211,9 @@ type TuttiServiceHandler interface {
 	// computer of the hub reads its own. The first time, its system asks the user
 	// for the permission, so it can take two minutes.
 	ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error)
+	// ImportContactPhotos gives the photos that ImportContacts misses, some at a
+	// time: a large address book has more photos than one request can hold.
+	ImportContactPhotos(context.Context, *v1.ImportContactPhotosRequest) (*v1.ImportContactPhotosResponse, error)
 	// DeleteContacts removes the imported contacts. The contacts that the user
 	// made in Tutti stay.
 	DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error)
@@ -3710,6 +3735,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceImportContactsProcedure,
 		svc.ImportContacts,
 		connect.WithSchema(tuttiServiceMethods.ByName("ImportContacts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceImportContactPhotosHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceImportContactPhotosProcedure,
+		svc.ImportContactPhotos,
+		connect.WithSchema(tuttiServiceMethods.ByName("ImportContactPhotos")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceDeleteContactsHandler := connect.NewUnaryHandlerSimple(
@@ -4360,6 +4391,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetContactsHandler.ServeHTTP(w, r)
 		case TuttiServiceImportContactsProcedure:
 			tuttiServiceImportContactsHandler.ServeHTTP(w, r)
+		case TuttiServiceImportContactPhotosProcedure:
+			tuttiServiceImportContactPhotosHandler.ServeHTTP(w, r)
 		case TuttiServiceDeleteContactsProcedure:
 			tuttiServiceDeleteContactsHandler.ServeHTTP(w, r)
 		case TuttiServiceListContactsProcedure:
@@ -4779,6 +4812,10 @@ func (UnimplementedTuttiServiceHandler) GetContacts(context.Context, *v1.GetCont
 
 func (UnimplementedTuttiServiceHandler) ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ImportContacts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ImportContactPhotos(context.Context, *v1.ImportContactPhotosRequest) (*v1.ImportContactPhotosResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ImportContactPhotos is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error) {
