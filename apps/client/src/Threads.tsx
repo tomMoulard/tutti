@@ -1,5 +1,5 @@
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, useAction, useLive } from "./api";
 import { useBack } from "./back";
@@ -12,8 +12,21 @@ import {
   type Network,
   TeamMode,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Close, Next } from "./icons";
-import { Separator } from "./kit";
+import { Check, Close } from "./icons";
+import {
+  Avatar,
+  Badge,
+  Button,
+  ErrorText,
+  Header,
+  IconButton,
+  Net,
+  Page,
+  Select,
+  Separator,
+  T,
+  Tap,
+} from "./kit";
 import { Bubble } from "./Messages";
 import { names } from "./mail";
 import { choicesOf } from "./mentions";
@@ -22,7 +35,6 @@ import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { accountName, wayOfPlaces } from "./targets";
 import { useTheme } from "./theme";
-import { Avatar, Badge, ErrorText, Header, IconButton, Net, Page, type Press, Select, T } from "./ui";
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
@@ -48,7 +60,6 @@ function ThreadMessages(props: {
   onMore?: () => void;
   onUnread?: (m: Message) => void;
 }) {
-  const t = useTheme();
   const { messages } = props.thread;
   const [forward, setForward] = useState<Message[]>();
   const total = messages[0]?.thread?.replies ?? 0;
@@ -76,26 +87,15 @@ function ThreadMessages(props: {
               onUnread={props.onUnread}
             />
             {i === 0 && missing > 0 && (
-              <View style={{ alignItems: "flex-start", paddingTop: 14, paddingLeft: 21 }}>
-                <Pressable
-                  role="button"
-                  aria-label="Show all the replies"
-                  onPress={props.onMore}
-                  style={({ pressed, hovered }: Press) => ({
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    minHeight: 44,
-                    paddingHorizontal: 12,
-                    borderRadius: 12,
-                    backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-                  })}
-                >
-                  <T size={14} weight="medium">
-                    {missing} more {missing === 1 ? "reply" : "replies"}
-                  </T>
-                  <Next size={16} color={t.ink} />
-                </Pressable>
+              <View style={{ alignItems: "flex-start", paddingTop: 14, paddingLeft: 18 }}>
+                <Button
+                  small
+                  opens
+                  kind="quiet"
+                  label={`${missing} more ${missing === 1 ? "reply" : "replies"}`}
+                  hint="Show all the replies"
+                  onPress={() => props.onMore?.()}
+                />
               </View>
             )}
             {i === 0 && !props.onMore && missing <= 0 && total > 0 && <Separator text={replies(total)} />}
@@ -379,27 +379,24 @@ function ThreadCard(props: {
         {writes ? (
           <ThreadComposer inCard thread={thread} networks={props.networks} />
         ) : (
-          <Pressable
-            role="button"
-            aria-label={`Reply in the thread of ${thread.title}`}
+          <Tap
+            kind="card"
+            corner="bar"
+            label={`Reply in the thread of ${thread.title}`}
             onPress={() => setWrites(true)}
-            style={({ hovered }: Press) => ({
+            style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
               minHeight: 46,
               paddingHorizontal: 12,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: t.edge,
-              backgroundColor: hovered ? t.soft : t.surface,
-            })}
+            }}
           >
             {network && <Net network={network.id} />}
             <T muted>
               Reply{network ? ` by ${network.id === "email" ? "email" : network.label}` : " in this thread"}
             </T>
-          </Pressable>
+          </Tap>
         )}
       </View>
     </View>

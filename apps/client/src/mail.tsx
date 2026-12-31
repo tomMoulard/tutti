@@ -1,11 +1,11 @@
 import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
 import { ChangeKind, MailReply, type Message, type Receiver, type Team } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
+import { type Anchor, Avatar, Button, Field, Net, Popover, Row, Segments, Sheet, T, Tap } from "./kit";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
-import { type Anchor, Avatar, Button, Field, Net, Popover, type Press, Row, Segments, Sheet, T } from "./ui";
 
 /** For example "Noor, Theo and you". */
 export function names(all: string[]): string {
@@ -240,13 +240,13 @@ export function ReplyLine(props: {
         }),
       }}
     >
-      <Pressable
+      <Tap
         ref={props.anchor}
-        role="button"
+        corner="bar"
         aria-haspopup="dialog"
-        aria-label={`${r.list ? `This reply goes to ${r.who}. ${r.why}.` : r.who} Change people`}
+        label={`${r.list ? `This reply goes to ${r.who}. ${r.why}.` : r.who} Change people`}
         onPress={props.open}
-        style={({ pressed, hovered }: Press) => ({
+        style={{
           flex: 1,
           minWidth: 0,
           minHeight: 46,
@@ -256,9 +256,7 @@ export function ReplyLine(props: {
           paddingLeft: 8,
           // The question must be complete beside its two buttons on a phone.
           paddingRight: r.list ? 8 : 0,
-          borderRadius: 14,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-        })}
+        }}
       >
         <Net network="email" next={r.ready && !props.behind} />
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -271,7 +269,7 @@ export function ReplyLine(props: {
             </T>
           )}
         </View>
-      </Pressable>
+      </Tap>
       {!r.list ? (
         <>
           {toAll}
@@ -327,7 +325,6 @@ function PersonName(props: { name: string; address: string; personId: string }) 
 
 /** Who gets this reply. Each person gets it, gets a copy, or is out. */
 export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; onClose: () => void }) {
-  const t = useTheme();
   const { reply: r } = props;
   const phone = useWindowDimensions().width < 600;
   const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
@@ -408,27 +405,25 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
           }}
         />
         {[...known, ...typed].map((x) => (
-          <Pressable
+          <Tap
             key={x.address}
-            role="button"
-            aria-label={`Add ${x.name}`}
+            corner="control"
+            label={`Add ${x.name}`}
             onPress={() => add(x)}
-            style={({ pressed, hovered }: Press) => ({
+            style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
               minHeight: 52,
               paddingHorizontal: 6,
               paddingVertical: 4,
-              borderRadius: 12,
-              backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
-            })}
+            }}
           >
             <PersonName {...x} />
             <T size={14} weight="medium">
               Add
             </T>
-          </Pressable>
+          </Tap>
         ))}
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

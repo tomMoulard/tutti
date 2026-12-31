@@ -3,8 +3,8 @@ import { Platform, View } from "react-native";
 import { useBack } from "./back";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Forward } from "./icons";
+import { Button, IconButton, T } from "./kit";
 import { useTheme } from "./theme";
-import { Button, IconButton, T } from "./ui";
 
 export type Selection = { has: (m: Message) => boolean; toggle: (m: Message) => void };
 

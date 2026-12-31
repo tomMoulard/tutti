@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { View, type ViewStyle } from "react-native";
+import { type PressableProps, View, type ViewStyle } from "react-native";
 import { usePrefs } from "../prefs";
-import { contrastOf, mix, sizes, type Theme, useTheme } from "../theme";
+import { contrastOf, corners, mix, sizes, type Theme, useTheme } from "../theme";
+import { CheckBox } from "./fields";
 import { Touch } from "./press";
 import { T } from "./text";
 
@@ -11,14 +12,19 @@ const bubbles = (t: Theme) => ({
   theirs: { color: t.onTheirs, back: t.theirs, edge: "transparent" },
   /** It is on its way, or it waits for an answer of the user. */
   waits: { color: t.ink, back: t.surface, edge: t.strong },
+  /** Only one person of the chat gets it. */
+  private: { color: t.ink, back: t.surface, edge: t.ink },
   /** It leaves at its time. */
   later: { color: t.ink, back: t.surface, edge: t.strong },
   failed: { color: t.ink, back: t.surface, edge: t.danger },
-  deleted: { color: t.muted, back: t.surface, edge: t.line },
+  deleted: { color: t.muted, back: t.picture ? t.surface : "transparent", edge: t.line },
 });
-type BubbleKind = keyof ReturnType<typeof bubbles>;
+export type BubbleKind = keyof ReturnType<typeof bubbles>;
 
-/** The shape of a bubble of a chat, for a text that is not a message of a chat. */
+/** The color of the text in a bubble, and the one behind it. */
+export const useBubbleColors = (kind: BubbleKind) => bubbles(useTheme())[kind];
+
+/** The shape of a bubble of a chat. */
 export function useBubble(kind: BubbleKind): ViewStyle {
   const t = useTheme();
   const { compact } = usePrefs();
@@ -28,7 +34,7 @@ export function useBubble(kind: BubbleKind): ViewStyle {
     paddingVertical: compact ? 5 : 10,
     borderRadius: t.radius,
     borderWidth: 1.5,
-    borderStyle: kind === "later" ? "dashed" : "solid",
+    borderStyle: kind === "later" || kind === "private" ? "dashed" : "solid",
     borderColor: edge,
     backgroundColor: back,
   };
@@ -45,16 +51,141 @@ export function BubbleText(props: { kind: BubbleKind; children: string }) {
 }
 
 /** Something to press on the small line below a message. */
-export function LineLink(props: { label: string; onPress: () => void }) {
+export function LineLink(props: {
+  label: string;
+  /** Read by a screen reader in place of the label. */
+  hint?: string;
+  /** Without a line below it, for a word that stands alone. */
+  plain?: boolean;
+  onPress: () => void;
+}) {
   return (
     <Touch
       role="button"
+      aria-label={props.hint}
       onPress={props.onPress}
       // The finger gets a large target, and the line keeps its height.
       style={() => ({ height: sizes.touch, marginVertical: -13, justifyContent: "center" })}
     >
-      <T size={13} weight="medium" style={{ textDecorationLine: "underline" }}>
+      <T size={13} weight="medium" style={{ textDecorationLine: props.plain ? "none" : "underline" }}>
         {props.label}
+      </T>
+    </Touch>
+  );
+}
+
+/** The bubble of a message in a chat. The user can act on it with a tap or a long press. */
+export function MessageBox(
+  props: Pick<PressableProps, "onPress" | "onLongPress" | "delayLongPress"> & {
+    kind: BubbleKind;
+    /** "bare" is only the text, and "frame" is around a content with its own surface. */
+    look?: "bare" | "frame";
+    children: ReactNode;
+  },
+) {
+  const { kind, look, ...rest } = props;
+  const bubble = useBubble(kind);
+  const shape = {
+    bare: { ...bubble, paddingHorizontal: 3, paddingVertical: 0, backgroundColor: "transparent" },
+    frame: { borderRadius: bubble.borderRadius },
+    bubble,
+  }[look ?? "bubble"];
+  // The keyboard has the buttons of the message.
+  return <Touch tabIndex={-1} {...rest} style={() => ({ ...shape, cursor: "auto" })} />;
+}
+
+/** A message during a selection. Its own buttons do not work then. */
+export function SelectableRow(props: {
+  label: string;
+  on: boolean;
+  /** Has more space above it, as the first message of a sender. */
+  first: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  const { on } = props;
+  return (
+    <Touch
+      role="checkbox"
+      aria-label={props.label}
+      aria-checked={on}
+      onPress={props.onPress}
+      style={({ hovered }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        padding: 8,
+        marginTop: props.first ? 6 : 2,
+        borderRadius: Math.max(t.radius - 2, 0),
+        // Lighter than a message of the other person, so its edge stays visible.
+        backgroundColor: on || hovered ? mix(t.surface, t.soft, on ? 0.5 : 0.25) : "transparent",
+      })}
+    >
+      <CheckBox on={on} />
+      <View style={{ flex: 1, minWidth: 0, pointerEvents: "none" }}>{props.children}</View>
+    </Touch>
+  );
+}
+
+/** The buttons that show above a message while the pointer is on it. */
+export function Toolbar(props: { label: string; right?: boolean; children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View
+      role="toolbar"
+      aria-label={props.label}
+      style={{
+        position: "absolute",
+        top: -44,
+        [props.right ? "right" : "left"]: 0,
+        flexDirection: "row",
+        padding: 2,
+        borderRadius: corners.bar,
+        borderWidth: 1,
+        borderColor: t.edge,
+        backgroundColor: t.surface,
+        boxShadow: `0 6px 18px ${t.shadow}`,
+      }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/** An emoji below a message, with the number of people. A press adds or removes the one of the user. */
+export function Reaction(props: {
+  emoji: string;
+  names: string[];
+  /** The user is one of them. */
+  mine: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const { emoji, names, mine, disabled } = props;
+  return (
+    <Touch
+      role="button"
+      aria-label={`${emoji} from ${names.join(", ")}`}
+      aria-pressed={mine}
+      disabled={disabled}
+      onPress={props.onPress}
+      style={({ hovered }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        minHeight: 30,
+        paddingHorizontal: 9,
+        borderRadius: 15,
+        borderWidth: 2,
+        borderColor: mine ? t.ink : t.surface,
+        backgroundColor: hovered && !disabled ? t.pressed : t.tile,
+      })}
+    >
+      <T size={sizes.text.small}>{emoji}</T>
+      <T size={sizes.text.small} weight="medium">
+        {names.length}
       </T>
     </Touch>
   );

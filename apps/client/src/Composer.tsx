@@ -8,14 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Pressable,
-  ScrollView,
-  TextInput,
-  type TextInputKeyPressEvent,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ScrollView, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
 import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, errorText, useAction } from "./api";
@@ -40,7 +33,6 @@ import {
   uploadedId,
   useUploads,
 } from "./files";
-import { fontStyle } from "./fonts";
 import type { LiveWay, Message, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
 import {
   Attach,
@@ -56,7 +48,32 @@ import {
   Redo,
   Send as SendIcon,
 } from "./icons";
-import { QuoteBox } from "./kit";
+import {
+  Button,
+  Card,
+  CheckLine,
+  Chip,
+  Count,
+  ErrorText,
+  Field,
+  IconButton,
+  type InputRef,
+  ListRow,
+  MediaCard,
+  MenuRow,
+  Net,
+  Popover,
+  QuoteBox,
+  Row,
+  Segments,
+  SendBox,
+  SendField,
+  Sheet,
+  T,
+  Tap,
+  useAnchor,
+  useBubble,
+} from "./kit";
 import { giveMyPosition } from "./live";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
@@ -69,26 +86,6 @@ import { useVoiceText, wordsOf } from "./speech";
 import { TimerStrip } from "./Timers";
 import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
-import {
-  Button,
-  Card,
-  CheckBox,
-  Chip,
-  Count,
-  ErrorText,
-  Field,
-  IconButton,
-  ListRow,
-  MenuRow,
-  Net,
-  Popover,
-  type Press,
-  Row,
-  Segments,
-  Sheet,
-  T,
-  useAnchor,
-} from "./ui";
 
 export type Target = {
   id: string;
@@ -550,7 +547,7 @@ export function Composer(props: {
     [props.draftKey],
   );
 
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const input = useRef<InputRef>(null);
   // The field comes back after the uploads, and the user can write again.
   const waited = useRef(false);
   useEffect(() => {
@@ -725,13 +722,13 @@ export function Composer(props: {
     target &&
     (many || !mail) && (
       <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
-        <Pressable
+        <Tap
           ref={menu.ref}
-          role="button"
+          corner="control"
           aria-haspopup="menu"
-          aria-label={`Next message: ${noNetwork ? selectNetwork : target.label}`}
+          label={`Next message: ${noNetwork ? selectNetwork : target.label}`}
           onPress={menu.open}
-          style={({ pressed, hovered }: Press) => ({
+          style={{
             maxWidth: "100%",
             minWidth: 44,
             minHeight: 44,
@@ -741,9 +738,7 @@ export function Composer(props: {
             gap: complete ? 10 : 6,
             paddingHorizontal: complete || place ? 8 : 0,
             paddingVertical: 2,
-            borderRadius: 12,
-            backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-          })}
+          }}
         >
           {/* The people of an email are above the text, with the icon of the next message. */}
           {mark(target, !mail && !noNetwork)}
@@ -769,7 +764,7 @@ export function Composer(props: {
               </T>
             )
           )}
-        </Pressable>
+        </Tap>
       </Swipe>
     );
   /** The people who get an email. */
@@ -890,18 +885,7 @@ export function Composer(props: {
           }
         />
       )}
-      <View
-        ref={box}
-        style={{
-          display: onWay ? "none" : "flex",
-          backgroundColor: t.surface,
-          borderRadius: 20,
-          borderWidth: 1,
-          borderColor: focus ? t.ink : t.edge,
-          // The second pixel is a shadow, so that nothing moves.
-          boxShadow: focus ? `inset 0 0 0 1px ${t.ink}` : undefined,
-        }}
-      >
+      <SendBox ref={box} focus={focus} hidden={Boolean(onWay)}>
         {replyLine({ above: true, behind: attach })}
         {target?.timer && props.onTimer && (
           <TimerStrip
@@ -974,10 +958,9 @@ export function Composer(props: {
             )}
           </View>
         )}
-        <TextInput
+        <SendField
           ref={input}
-          aria-label={props.thread ? "Reply in this thread" : "Message"}
-          multiline
+          label={props.thread ? "Reply in this thread" : "Message"}
           {...naming.field}
           spellCheck={spelling}
           rows={1}
@@ -1007,18 +990,11 @@ export function Composer(props: {
                   ? "Reply in this thread"
                   : `Message to ${target.name || target.people ? props.to : shortName(props.to)}`
           }
-          placeholderTextColor={t.muted}
           style={{
-            color: t.ink,
-            ...fontStyle(t.font),
-            fontSize: 15 * t.scale,
             lineHeight: line,
-            paddingHorizontal: 16,
             paddingTop: speaks ? 4 : 12,
-            paddingBottom: 2,
             // Two lines, also before the first letter.
             minHeight: 2 * line + (speaks ? 6 : 14),
-            maxHeight: 180,
             display: voice && (records || how === "voice") ? "none" : "flex",
           }}
         />
@@ -1030,22 +1006,9 @@ export function Composer(props: {
           </View>
         )}
         {props.thread?.alsoIn && (
-          <Pressable
-            role="checkbox"
-            aria-label={`Also show in ${props.thread.alsoIn}`}
-            aria-checked={also}
-            onPress={() => setAlso(!also)}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              minHeight: 40,
-              paddingHorizontal: 14,
-            }}
-          >
-            <CheckBox on={also} />
-            <T size={14}>Also show in {props.thread.alsoIn}</T>
-          </Pressable>
+          <View style={{ paddingHorizontal: 14 }}>
+            <CheckLine label={`Also show in ${props.thread.alsoIn}`} on={also} onChange={setAlso} />
+          </View>
         )}
         {records ? (
           <Recorder
@@ -1155,7 +1118,7 @@ export function Composer(props: {
             </View>
           </View>
         )}
-      </View>
+      </SendBox>
       {attach && (
         <AttachSheet
           to={props.to}
@@ -1203,16 +1166,16 @@ export function Composer(props: {
           target={target}
           live={locates === "live"}
           network={
-            <Pressable
+            <Tap
               ref={menu.ref}
-              role="button"
+              corner="control"
               aria-haspopup="menu"
-              aria-label={noNetwork ? selectNetwork : `Goes by ${target.label}. Change`}
+              label={noNetwork ? selectNetwork : `Goes by ${target.label}. Change`}
               onPress={menu.open}
               style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
             >
               {mark(target, !noNetwork)}
-            </Pressable>
+            </Tap>
           }
           onSend={(spot) => void send(undefined, false, spot)}
           onClose={() => setLocates(undefined)}
@@ -1311,37 +1274,16 @@ function Behind(props: { children: ReactNode; round?: boolean }) {
 
 /** A message that waits for the end of its uploads. */
 function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void }) {
-  const t = useTheme();
-  const outline = { borderWidth: 1, borderColor: t.strong, backgroundColor: t.surface };
+  const bubble = useBubble("waits");
   return (
     <View role="group" aria-label="On its way" style={{ alignItems: "flex-end", gap: 6 }}>
       {props.list.map((p) => (
-        <View
-          key={p.key}
-          style={{
-            ...outline,
-            width: 300,
-            maxWidth: "90%",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            padding: 8,
-            borderRadius: 16,
-          }}
-        >
+        <MediaCard key={p.key}>
           <PendingLine noProgress pending={p} />
-        </View>
+        </MediaCard>
       ))}
       {props.body !== "" && (
-        <View
-          style={{
-            ...outline,
-            maxWidth: "90%",
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            borderRadius: t.radius,
-          }}
-        >
+        <View style={[bubble, { maxWidth: "90%" }]}>
           <T lines={6}>{props.body}</T>
         </View>
       )}
@@ -1362,6 +1304,7 @@ function LaterSheet(props: {
   onSend: (date: Date) => void;
 }) {
   const t = useTheme();
+  const bubble = useBubble("later");
   const [choices] = useState(laterChoices);
   const [at, setAt] = useState(choices.length > 2 ? 1 : 0);
   const [custom, setCustom] = useState("");
@@ -1373,16 +1316,7 @@ function LaterSheet(props: {
   return (
     <Sheet title="Send later" onClose={props.onClose}>
       {props.text ? (
-        <View
-          style={{
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            borderRadius: t.radius,
-            borderWidth: 1.5,
-            borderStyle: "dashed",
-            borderColor: t.strong,
-          }}
-        >
+        <View style={bubble}>
           <T lines={6}>{props.text}</T>
         </View>
       ) : (

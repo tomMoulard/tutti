@@ -131,6 +131,14 @@ test.describe("the gallery of the parts", () => {
       "true",
     );
     await expect(state(page, "ActionBar", "Without an action").getByRole("button")).toHaveCount(0);
+    await expect(state(page, "MediaCard", "Error").getByRole("button")).toHaveCount(0);
+    await expect(state(page, "Reaction", "With yours").getByRole("button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(state(page, "CheckRow", "Disabled").getByRole("checkbox")).toBeDisabled();
+    // The keyboard has the buttons of a message, and not its bubble.
+    await expect(part(page, "MessageBox").locator('[tabindex="0"]')).toHaveCount(0);
   });
 
   test("the parts work, also from the keyboard", async ({ page }) => {
@@ -158,6 +166,14 @@ test.describe("the gallery of the parts", () => {
     await expect(models.getByRole("button", { name: "Phi-4 mini" })).toHaveAttribute("aria-pressed", "true");
     await models.getByLabel("Search models").fill("nothing");
     await expect(models.getByRole("status")).toHaveText("No model has this name.");
+    for (const name of ["CheckLine", "CheckRow", "SelectableRow"]) {
+      const box = state(page, name, "Rest").getByRole("checkbox");
+      const before = await box.isChecked();
+      await box.focus();
+      await page.keyboard.press("Enter");
+      await expect(box).toBeChecked({ checked: !before });
+    }
+    await state(page, "SendField", "In its box").getByLabel("Message").fill("One\nTwo");
     await button(page, "Open the menu").click();
     await page.getByRole("menu", { name: "Example menu" }).getByRole("button").click();
     await button(page, "Open the sheet").click();
@@ -171,6 +187,8 @@ test.describe("the gallery of the parts", () => {
     await expect(page.locator('[role="dialog"]:focus, [role="dialog"] :focus')).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
+    await button(page, "Open the pane").click();
+    await dialog(page).getByRole("button", { name: "Send the files" }).click();
     await button(page, "Open the complete screen").click();
     await dialog(page).getByRole("button", { name: "Back" }).click();
     await expect(dialog(page)).toHaveCount(0);
@@ -217,16 +235,7 @@ test("the normal page does not load the gallery", async ({ page, hub }) => {
   expect(scripts.filter((url) => url.includes("Gallery"))).toHaveLength(1);
 });
 
-test("a file leaves the list of the lint rule when it follows the rule", () => {
-  const { linter, overrides } = JSON.parse(read(resolve(root, "biome.json")));
-  const forbidden: string[] =
-    linter.rules.style.noRestrictedImports.options.paths["react-native"].importNames;
-  const waiting: string[] = overrides[1].includes;
-  // The list only gets shorter. Make this number smaller with it.
-  expect(waiting.length).toBeLessThanOrEqual(14);
-  const follows = (file: string) => {
-    const names = /import \{([^}]*)\} from "react-native"/.exec(read(resolve(root, file)))?.[1] ?? "";
-    return !names.split(/[\s,]+/).some((name) => forbidden.includes(name));
-  };
-  expect(waiting.filter(follows)).toEqual([]);
+test("only the kit has an exception from the lint rule", () => {
+  const { overrides } = JSON.parse(read(resolve(root, "biome.json")));
+  expect(overrides.map((o: { includes: string[] }) => o.includes)).toEqual([["apps/client/src/kit/**"]]);
 });

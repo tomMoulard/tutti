@@ -64,31 +64,6 @@
           }
         }
       }
-    },
-    {
-      "includes": [
-        "apps/client/src/Album.tsx",
-        "apps/client/src/AskFile.tsx",
-        "apps/client/src/AttachSheet.tsx",
-        "apps/client/src/Composer.tsx",
-        "apps/client/src/Emoji.tsx",
-        "apps/client/src/FilesAndLinks.tsx",
-        "apps/client/src/Forward.tsx",
-        "apps/client/src/Messages.tsx",
-        "apps/client/src/Once.tsx",
-        "apps/client/src/Pinned.tsx",
-        "apps/client/src/Threads.tsx",
-        "apps/client/src/files.tsx",
-        "apps/client/src/mail.tsx",
-        "apps/client/src/mentions.tsx"
-      ],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": "off"
-          }
-        }
-      }
     }
   ]
 }

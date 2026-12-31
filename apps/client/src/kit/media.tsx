@@ -1,42 +1,200 @@
-import type { ReactNode } from "react";
-import { View } from "react-native";
-import { useTheme } from "../theme";
-import { Tap } from "./press";
+import type { ComponentRef, ReactNode, Ref } from "react";
+import { useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Pause, PlayFull } from "../icons";
+import { corners, sizes, spaces, useTheme } from "../theme";
+import { Tap, Touch } from "./press";
+import { ErrorText, T } from "./text";
 
 /** The frame of a file or of a page in a message. A press opens it. */
-export function MediaCard(props: {
+export function MediaCard(
+  props: {
+    /** A button beside it, for example the download. */
+    right?: ReactNode;
+    /** Without this, the card has one width in all the messages. "fit" is as wide as its content. */
+    size?: "fit" | "wide";
+    /** Something is wrong with the file. */
+    danger?: boolean;
+    children: ReactNode;
+  } & (
+    | { label: string; role?: "button" | "link"; busy?: boolean; onPress: () => void }
+    | { onPress?: undefined }
+  ),
+) {
+  const t = useTheme();
+  const { right, size, children } = props;
+  const inside = {
+    flexGrow: size === "fit" ? 0 : 1,
+    flexShrink: 1,
+    minWidth: 0,
+    overflow: "hidden",
+  } as const;
+  return (
+    <View
+      style={{
+        width: size ? "auto" : 300,
+        maxWidth: size === "fit" ? 300 : "100%",
+        flexDirection: "row",
+        alignItems: "center",
+        paddingRight: right ? spaces.gap : 0,
+        borderRadius: t.radius,
+        borderWidth: 1,
+        borderColor: props.danger ? t.danger : t.line,
+        backgroundColor: t.surface,
+      }}
+    >
+      {props.onPress ? (
+        <Tap
+          label={props.label}
+          role={props.role ?? "button"}
+          aria-busy={props.busy}
+          corner="frame"
+          onPress={props.onPress}
+          style={inside}
+        >
+          {children}
+        </Tap>
+      ) : (
+        <View style={inside}>{children}</View>
+      )}
+      {right}
+    </View>
+  );
+}
+
+/** A photo or a video in a message. A press opens it on the complete screen. */
+export function MediaFrame(props: {
+  ref?: Ref<ComponentRef<typeof View>>;
   label: string;
-  role?: "button" | "link";
+  size: Pick<ViewStyle, "width" | "height" | "flexGrow" | "flexBasis">;
+  /** Has the corners of a message. Many photos share the corners of their group. */
+  round?: boolean;
+  error?: string;
   onPress: () => void;
-  /** A button beside it, for example the download. */
-  right?: ReactNode;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <Touch
+      ref={props.ref}
+      role="button"
+      aria-label={props.label}
+      onPress={props.onPress}
+      style={() => ({
+        ...props.size,
+        borderRadius: props.round ? t.radius : 0,
+        overflow: "hidden",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: t.tile,
+      })}
+    >
+      {props.children}
+      {props.error && (
+        <View style={{ padding: 10 }}>
+          <ErrorText text={props.error} />
+        </View>
+      )}
+    </Touch>
+  );
+}
+
+/** One of many files or pages, in a grid. */
+export function MediaTile(props: {
+  label: string;
+  role: "button" | "link";
+  /** Below a tile that has no picture. */
+  name?: string;
+  onPress: () => void;
   children: ReactNode;
 }) {
   const t = useTheme();
   return (
-    <View
-      style={{
-        width: 300,
-        maxWidth: "100%",
-        flexDirection: "row",
-        alignItems: "center",
-        paddingRight: props.right ? 6 : 0,
-        borderRadius: t.radius,
+    <Touch
+      role={props.role}
+      aria-label={props.label}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        height: 92,
+        borderRadius: corners.control,
         borderWidth: 1,
         borderColor: t.line,
-        backgroundColor: t.surface,
-      }}
+        overflow: "hidden",
+        backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.panel,
+      })}
     >
-      <Tap
-        label={props.label}
-        role={props.role ?? "button"}
-        corner="frame"
-        onPress={props.onPress}
-        style={{ flex: 1, minWidth: 0, overflow: "hidden" }}
-      >
-        {props.children}
-      </Tap>
-      {props.right}
-    </View>
+      <View style={{ flex: 1 }}>{props.children}</View>
+      {props.name && (
+        <T
+          size={sizes.text.small}
+          muted
+          lines={1}
+          style={{ textAlign: "center", padding: spaces.gap, paddingTop: 0 }}
+        >
+          {props.name}
+        </T>
+      )}
+    </Touch>
+  );
+}
+
+/** One file of the row below the open file. */
+export function Thumb(props: {
+  ref?: Ref<ComponentRef<typeof View>>;
+  label: string;
+  /** This file is open. */
+  on: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
+  return (
+    <Touch
+      ref={props.ref}
+      role="button"
+      aria-label={props.label}
+      onPress={props.onPress}
+      style={() => ({
+        width: phone ? 62 : 84,
+        height: phone ? 52 : 64,
+        borderWidth: 2,
+        borderColor: props.on ? t.ink : t.line,
+        borderRadius: corners.control,
+        overflow: "hidden",
+        backgroundColor: t.surface,
+      })}
+    >
+      {props.children}
+    </Touch>
+  );
+}
+
+/** Starts and stops a recording. */
+export function PlayButton(props: {
+  label: string;
+  plays: boolean;
+  /** On the gray of a message. */
+  inside?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const Mark = props.plays ? Pause : PlayFull;
+  const look = props.inside ? { rest: t.surface, over: t.tile } : { rest: t.soft, over: t.hover };
+  return (
+    <Touch
+      role="button"
+      aria-label={props.label}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        width: sizes.touch,
+        height: sizes.touch,
+        borderRadius: sizes.touch / 2,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? t.softPressed : hovered ? look.over : look.rest,
+      })}
+    >
+      <Mark color={t.ink} />
+    </Touch>
   );
 }

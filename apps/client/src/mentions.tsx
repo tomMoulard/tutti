@@ -1,11 +1,11 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Fragment, useState } from "react";
-import { Pressable, ScrollView, type TextInputKeyPressEvent, View } from "react-native";
+import { ScrollView, type TextInputKeyPressEvent, View } from "react-native";
 import type { NamePick } from "./drafts";
 import type { Mention, MentionSchema, Network, Team } from "./gen/tutti/v1/tutti_pb";
 import { Group } from "./icons";
+import { Net, T, Tap } from "./kit";
 import { useTheme } from "./theme";
-import { Net, type Press, T } from "./ui";
 
 /** Somebody that a message can name. */
 export type Choice = {
@@ -189,7 +189,7 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
       <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 232 }}>
         <View id="mentions" {...list} aria-label="Members to name" style={{ padding: 6 }}>
           {props.found.map((c, i) => (
-            <Pressable
+            <Tap
               key={c.identityId || c.name}
               id={`mention-${i}`}
               ref={(el) => {
@@ -198,18 +198,17 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
               }}
               role="option"
               tabIndex={-1}
-              aria-label={c.name}
-              aria-selected={i === props.at}
+              label={c.name}
+              selected={i === props.at}
+              corner="control"
               onPress={() => props.pick(c)}
-              style={({ pressed, hovered }: Press) => ({
+              style={{
                 minHeight: 44,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 10,
                 paddingHorizontal: 10,
-                borderRadius: 12,
-                backgroundColor: pressed ? t.pressed : hovered || i === props.at ? t.soft : "transparent",
-              })}
+              }}
             >
               {c.network ? <Net network={c.network} /> : <Group color={t.ink} />}
               <T size={14} weight="medium" lines={1} style={{ flex: 1 }}>
@@ -220,7 +219,7 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
                   {c.identityId ? c.known : "All the members"}
                 </T>
               )}
-            </Pressable>
+            </Tap>
           ))}
         </View>
       </ScrollView>

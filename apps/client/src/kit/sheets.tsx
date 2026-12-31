@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
 import { Close } from "../icons";
-import { corners, useTheme } from "../theme";
+import { corners, spaces, useTheme } from "../theme";
+import { Header } from "./bars";
 import { IconButton } from "./buttons";
 import { Backdrop } from "./press";
 import { T } from "./text";
@@ -128,6 +129,59 @@ export function TopDialog(props: { title: string; onClose: () => void; children:
           }}
         >
           {props.children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** A dialog at the right edge of a wide screen, from the top to the bottom. The page beside it stays clear. */
+export function SidePane(props: {
+  title: string;
+  width: number;
+  onClose: () => void;
+  children: ReactNode;
+  /** Stays below the part that scrolls. */
+  footer: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <Modal transparent animationType="none" onRequestClose={props.onClose}>
+      <Backdrop onPress={props.onClose} />
+      <View
+        role="dialog"
+        aria-label={props.title}
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          width: props.width,
+          borderLeftWidth: 1,
+          borderColor: t.line,
+          backgroundColor: t.surface,
+        }}
+      >
+        <Header title={props.title}>
+          <IconButton label="Close" icon={Close} onPress={props.onClose} />
+        </Header>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingVertical: 24, paddingHorizontal: spaces.page, gap: 18 }}
+        >
+          {props.children}
+        </ScrollView>
+        <View
+          style={{
+            paddingTop: 12,
+            paddingRight: spaces.page,
+            paddingBottom: 20,
+            paddingLeft: 20,
+            borderTopWidth: 1,
+            borderColor: t.line,
+          }}
+        >
+          {props.footer}
         </View>
       </View>
     </Modal>

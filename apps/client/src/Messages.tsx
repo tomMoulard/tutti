@@ -2,14 +2,7 @@ import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf"
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
 import { type ComponentRef, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  type GestureResponderEvent,
-  Pressable,
-  ScrollView,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
@@ -53,7 +46,32 @@ import {
   Thread,
   Trash,
 } from "./icons";
-import { QuoteBox, Separator } from "./kit";
+import {
+  Avatar,
+  Badge,
+  type BubbleKind,
+  Button,
+  Card,
+  Chip,
+  EmojiButton,
+  ErrorText,
+  Field,
+  IconButton,
+  ListRow,
+  MessageBox,
+  Net,
+  QuoteBox,
+  Reaction,
+  Row,
+  SelectableRow,
+  Separator,
+  Sheet,
+  T,
+  Tap,
+  Toolbar,
+  useBubble,
+  useBubbleColors,
+} from "./kit";
 import { LinkCard } from "./LinkCard";
 import { giveMyPosition } from "./live";
 import { Backdrop } from "./look";
@@ -69,27 +87,10 @@ import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
-import { mix, type Theme, useTheme } from "./theme";
+import { useTheme } from "./theme";
 import { day, dayTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
-import {
-  Avatar,
-  Badge,
-  Button,
-  Card,
-  CheckBox,
-  Chip,
-  ErrorText,
-  Field,
-  IconButton,
-  ListRow,
-  Net,
-  type Press,
-  Row,
-  Sheet,
-  T,
-} from "./ui";
 
 export type Common = {
   networks: Network[];
@@ -523,31 +524,17 @@ export function MessageList(
   );
 }
 
-/** A message that a click selects. Its own buttons do not work during a selection. */
 function Selectable(props: { message: Message; first: boolean; selection: Selection; children: ReactNode }) {
-  const t = useTheme();
   const { message: m, selection } = props;
-  const on = selection.has(m);
   return (
-    <Pressable
-      role="checkbox"
-      aria-label={`Select ${summary(m)}`}
-      aria-checked={on}
+    <SelectableRow
+      label={`Select ${summary(m)}`}
+      on={selection.has(m)}
+      first={props.first}
       onPress={() => selection.toggle(m)}
-      style={({ hovered }: Press) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        padding: 8,
-        marginTop: props.first ? 6 : 2,
-        borderRadius: Math.max(t.radius - 2, 0),
-        // Lighter than a message of the other person, so its edge stays visible.
-        backgroundColor: on || hovered ? mix(t.surface, t.soft, on ? 0.5 : 0.25) : "transparent",
-      })}
     >
-      <CheckBox on={on} />
-      <View style={{ flex: 1, minWidth: 0, pointerEvents: "none" }}>{props.children}</View>
-    </Pressable>
+      {props.children}
+    </SelectableRow>
   );
 }
 
@@ -555,16 +542,12 @@ function label(networks: Network[], id: string): string {
   return networks.find((n) => n.id === id)?.label ?? id;
 }
 
-function bubble(t: Theme, m: Message): ViewStyle {
-  const base: ViewStyle = { borderWidth: 1.5, borderColor: "transparent", backgroundColor: t.theirs };
-  if (m.deleted)
-    return { ...base, borderColor: t.line, backgroundColor: t.picture ? t.surface : "transparent" };
-  if (!m.fromMe) return base;
-  if (nobody(m)) return { ...base, borderColor: t.danger, backgroundColor: t.surface };
-  if (moves(m)) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
-  if (m.onlyPersonId)
-    return { ...base, borderColor: t.ink, borderStyle: "dashed", backgroundColor: t.surface };
-  return { ...base, backgroundColor: t.mine };
+function kindOf(m: Message): BubbleKind {
+  if (m.deleted) return "deleted";
+  if (!m.fromMe) return "theirs";
+  if (nobody(m)) return "failed";
+  if (moves(m)) return "waits";
+  return m.onlyPersonId ? "private" : "mine";
 }
 
 /** The networks of a message. A relay has one or more. */
@@ -884,19 +867,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const reply = props.threads?.(m)
     ? { label: "Reply in a thread", icon: Thread }
     : { label: "Reply", icon: Reply };
-  const shape = bubble(t, m);
+  const kind = kindOf(m);
+  const colors = useBubbleColors(kind);
   // An outline still tells that a message did not leave.
-  const bare = lines && shape.borderColor === "transparent";
-  const look = bare ? { ...shape, backgroundColor: "transparent" } : shape;
-  const color = m.deleted
-    ? t.muted
-    : lines
-      ? t.ink
-      : !mine
-        ? t.onTheirs
-        : look.backgroundColor === t.mine
-          ? t.onMine
-          : t.ink;
+  const bare = lines && (kind === "mine" || kind === "theirs");
+  const { color, back } = bare ? { color: t.ink, back: t.surface } : colors;
   const map = !m.deleted && Boolean(m.place || m.live);
   const resend = (deliveryId: string, network: string) =>
     void run(async () => {
@@ -993,8 +968,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             )}
             {!m.deleted && !m.held && <LinkCard message={m} />}
             {(m.body !== "" || m.deleted || m.attachments.length === 0) && (
-              <Pressable
-                tabIndex={-1}
+              <MessageBox
+                kind={kind}
+                look={map ? "frame" : bare ? "bare" : undefined}
                 onPress={onTap}
                 delayLongPress={times.hold}
                 onLongPress={() => {
@@ -1002,13 +978,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   vibrate();
                   ignoreLift();
                   act(onMessage.hold);
-                }}
-                style={{
-                  paddingHorizontal: bare ? 3 : 14,
-                  paddingVertical: bare ? 0 : compact ? 5 : 10,
-                  borderRadius: t.radius,
-                  cursor: "auto",
-                  ...(map ? { padding: 0 } : look),
                 }}
               >
                 {m.replyTo && !m.deleted && !props.inThread && (
@@ -1020,7 +989,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                         : m.replyTo.body || (m.replyTo.place ? "Location" : "")
                     }
                     color={color}
-                    on={bare ? t.surface : String(look.backgroundColor)}
+                    on={back}
                     onPress={props.onThread && (() => props.onThread?.(m.id))}
                   />
                 )}
@@ -1060,31 +1029,23 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     )
                   )}
                 </View>
-              </Pressable>
+              </MessageBox>
             )}
             {!oldCode && <CodeButton message={m} />}
           </View>
           {!m.deleted && !m.held && (
-            <View
-              role="toolbar"
-              aria-label="Message actions"
-              style={{
-                position: "absolute",
-                top: -44,
-                [right ? "right" : "left"]: 0,
-                flexDirection: "row",
-                padding: 2,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: t.edge,
-                backgroundColor: t.surface,
-                boxShadow: `0 6px 18px ${t.shadow}`,
-              }}
-            >
+            <Toolbar label="Message actions" right={right}>
               {canPick && (
                 <>
                   {quickReactions.slice(0, 3).map((e) => (
-                    <EmojiButton key={e} emoji={e} onPress={() => react(e)} />
+                    <EmojiButton
+                      key={e}
+                      look="bar"
+                      width={38}
+                      emoji={e}
+                      label={`React with ${e}`}
+                      onPress={() => react(e)}
+                    />
                   ))}
                   <EmojiMenu label="Other reaction" size={38} onPick={react} />
                 </>
@@ -1098,7 +1059,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 onPress={() => act(MessageAction.REMIND)}
               />
               <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
-            </View>
+            </Toolbar>
           )}
           {automatic.error && !translation && (
             <T size={12} muted>
@@ -1115,35 +1076,16 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 marginTop: lines ? 0 : -5 - gap,
               }}
             >
-              {m.reactions.map((r) => {
-                const names = [...(r.mine ? ["You"] : []), ...r.names];
-                return (
-                  <Pressable
-                    key={r.emoji}
-                    role="button"
-                    aria-label={`${r.emoji} from ${names.join(", ")}`}
-                    aria-pressed={r.mine}
-                    disabled={!canReact}
-                    onPress={() => react(r.emoji)}
-                    style={({ hovered }: Press) => ({
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                      minHeight: 30,
-                      paddingHorizontal: 9,
-                      borderRadius: 15,
-                      borderWidth: 2,
-                      borderColor: r.mine ? t.ink : t.surface,
-                      backgroundColor: hovered && canReact ? t.pressed : t.tile,
-                    })}
-                  >
-                    <T size={13}>{r.emoji}</T>
-                    <T size={13} weight="medium">
-                      {names.length}
-                    </T>
-                  </Pressable>
-                );
-              })}
+              {m.reactions.map((r) => (
+                <Reaction
+                  key={r.emoji}
+                  emoji={r.emoji}
+                  names={[...(r.mine ? ["You"] : []), ...r.names]}
+                  mine={r.mine}
+                  disabled={!canReact}
+                  onPress={() => react(r.emoji)}
+                />
+              ))}
             </View>
           )}
           {m.thread && !props.inThread && props.onThread && (
@@ -1274,12 +1216,12 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {quickReactions.map((e) => (
                   <View key={e} style={{ flex: 1 }}>
-                    <EmojiButton large emoji={e} onPress={() => react(e)} />
+                    <EmojiButton look="large" emoji={e} label={`React with ${e}`} onPress={() => react(e)} />
                   </View>
                 ))}
                 <View style={{ flex: 1 }}>
                   <EmojiMenu onPick={react}>
-                    {(pick) => <EmojiButton large label="Other reaction" onPress={pick} />}
+                    {(pick) => <EmojiButton look="large" label="Other reaction" onPress={pick} />}
                   </EmojiMenu>
                 </View>
               </View>
@@ -1324,7 +1266,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     }}
                   />
                 ))}
-              <ListRow icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
+              <ListRow deletes icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
             </Card>
           </Sheet>
         )}
@@ -1352,36 +1294,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   );
 }, sameBubble);
 
-/** Without an emoji, the button opens the list of all of them. */
-function EmojiButton(props: { emoji?: string; label?: string; large?: boolean; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      role="button"
-      aria-label={props.label ?? `React with ${props.emoji}`}
-      onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        width: props.large ? "100%" : 38,
-        height: props.large ? 48 : 38,
-        borderRadius: props.large ? 14 : 10,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: pressed
-          ? t.pressed
-          : hovered
-            ? props.large
-              ? t.selected
-              : t.soft
-            : props.large
-              ? t.soft
-              : "transparent",
-      })}
-    >
-      {props.emoji ? <T size={(props.large ? 24 : 18) / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
-    </Pressable>
-  );
-}
-
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
 /** Opens the thread below its first message. */
@@ -1391,11 +1303,12 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
   const s = props.message.thread;
   if (!s) return null;
   return (
-    <Pressable
-      role="button"
-      aria-label={`${replies(s.replies)}${s.unread ? `, ${s.unread} new` : ""}${s.failed ? ", not sent" : ""}`}
+    <Tap
+      kind="card"
+      corner="control"
+      label={`${replies(s.replies)}${s.unread ? `, ${s.unread} new` : ""}${s.failed ? ", not sent" : ""}`}
       onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
+      style={{
         width: 380,
         maxWidth: "100%",
         minHeight: 44,
@@ -1404,11 +1317,7 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
         gap: 8,
         paddingHorizontal: 8,
         paddingVertical: 6,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: t.edge,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
-      })}
+      }}
     >
       <View style={{ flexDirection: "row", gap: 4 }}>
         {s.names.slice(0, phone ? 2 : 3).map((n, i) => (
@@ -1423,12 +1332,12 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
       </T>
       <Badge value={s.unread} />
       <Next size={16} color={t.ink} />
-    </Pressable>
+    </Tap>
   );
 }
 
 function Scheduled(props: Common & { message: Message }) {
-  const t = useTheme();
+  const bubble = useBubble("later");
   const { message: m } = props;
   const [text, setText] = useState<string>();
   const { run, error, busy } = useAction();
@@ -1444,17 +1353,7 @@ function Scheduled(props: Common & { message: Message }) {
       </View>
       <View style={{ flexShrink: 1, maxWidth: 560, minWidth: 220, gap: 5, alignItems: "flex-end" }}>
         {text === undefined ? (
-          <View
-            style={{
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderRadius: t.radius,
-              borderWidth: 1.5,
-              borderStyle: "dashed",
-              borderColor: t.strong,
-              backgroundColor: t.surface,
-            }}
-          >
+          <View style={bubble}>
             <T>{summary(m)}</T>
             {m.body !== "" && m.attachments.length > 0 && (
               <T size={13} muted>

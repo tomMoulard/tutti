@@ -1,10 +1,10 @@
 import { createElement, useEffect, useRef, useState } from "react";
-import { Image, Linking, Modal, Pressable, View } from "react-native";
+import { Image, Linking, View } from "react-native";
 import { errorText, files } from "./api";
 import type { Attachment } from "./gen/tutti/v1/tutti_pb";
 import { Back, Lock } from "./icons";
+import { Button, ErrorText, FullScreen, Header, IconButton, MediaCard, T } from "./kit";
 import { useTheme } from "./theme";
-import { Button, ErrorText, IconButton, type Press, T } from "./ui";
 
 /** The file that a person sent to open one time is a video. */
 const isFilm = (a: Attachment) => a.mediaType.startsWith("video/");
@@ -57,48 +57,32 @@ export function OnceCard(props: { file: Attachment; network: string; from: strin
     setUrl(undefined);
     setGone(true);
   };
-  const box = {
-    width: 300,
-    maxWidth: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: t.edge,
-  } as const;
   const line = (text: string, muted = false) => (
-    <>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 12 }}>
       <Lock color={muted ? t.muted : t.ink} />
       <T size={14} weight="medium" muted={muted} style={{ flexShrink: 1 }}>
         {text}
       </T>
-    </>
+    </View>
   );
   return (
     <View style={{ gap: 6 }}>
       {opened && !url ? (
-        <View style={[box, { backgroundColor: t.surface }]}>{line(`${kind(a)}. Opened.`, true)}</View>
+        <MediaCard>{line(`${kind(a)}. Opened.`, true)}</MediaCard>
       ) : a.onlyThere && !url ? (
-        <View style={[box, { backgroundColor: t.surface }]}>
+        <MediaCard>
           {line(
             `${kind(a)}. You can open it one time, only ${place ? `on ${place.name}` : "on its network"}.`,
           )}
-        </View>
+        </MediaCard>
       ) : (
-        <Pressable
-          role="button"
-          aria-label={`Open the ${kind(a).toLowerCase()} one time`}
-          aria-busy={busy}
+        <MediaCard
+          label={`Open the ${kind(a).toLowerCase()} one time`}
+          busy={busy}
           onPress={() => void open()}
-          style={({ pressed, hovered }: Press) => [
-            box,
-            { backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface },
-          ]}
         >
           {line(busy ? `${kind(a)}. It opens.` : `${kind(a)}. You can open it one time.`)}
-        </Pressable>
+        </MediaCard>
       )}
       <ErrorText text={error} />
       {place && !opened && (a.onlyThere || error !== "") && (
@@ -112,47 +96,33 @@ export function OnceCard(props: { file: Attachment; network: string; from: strin
         </View>
       )}
       {url && (
-        <Modal animationType="fade" onRequestClose={close}>
-          <View role="dialog" aria-label={kind(a)} style={{ flex: 1, backgroundColor: t.panel }}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                minHeight: 68,
-                paddingHorizontal: 8,
-                borderBottomWidth: 1,
-                borderColor: t.line,
-                backgroundColor: t.surface,
-              }}
-            >
-              <IconButton label="Close" icon={Back} onPress={close} />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <T bold lines={1}>
-                  {props.from}
-                </T>
-                <T size={13} muted lines={2}>
-                  Tutti keeps no copy. After you close it, it is gone.
-                </T>
-              </View>
-            </View>
-            <View style={{ flex: 1, padding: 8 }}>
-              {isFilm(a) ? (
-                createElement("video", {
-                  src: url,
-                  "aria-label": kind(a),
-                  controls: true,
-                  autoPlay: true,
-                  playsInline: true,
-                  controlsList: "nodownload",
-                  style: { width: "100%", height: "100%", objectFit: "contain" },
-                })
-              ) : (
-                <Image source={{ uri: url }} resizeMode="contain" style={{ flex: 1 }} aria-label={kind(a)} />
-              )}
-            </View>
+        <FullScreen title={kind(a)} onClose={close}>
+          <Header
+            start={8}
+            title={props.from}
+            left={<IconButton label="Close" icon={Back} onPress={close} />}
+            below={
+              <T size={13} muted lines={2}>
+                Tutti keeps no copy. After you close it, it is gone.
+              </T>
+            }
+          />
+          <View style={{ flex: 1, padding: 8 }}>
+            {isFilm(a) ? (
+              createElement("video", {
+                src: url,
+                "aria-label": kind(a),
+                controls: true,
+                autoPlay: true,
+                playsInline: true,
+                controlsList: "nodownload",
+                style: { width: "100%", height: "100%", objectFit: "contain" },
+              })
+            ) : (
+              <Image source={{ uri: url }} resizeMode="contain" style={{ flex: 1 }} aria-label={kind(a)} />
+            )}
           </View>
-        </Modal>
+        </FullScreen>
       )}
     </View>
   );

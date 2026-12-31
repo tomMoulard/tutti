@@ -3,7 +3,19 @@ import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from
 import { ScrollView, View } from "react-native";
 import { useFont } from "../fonts";
 import { Font, SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
-import { Check, Clock, Download, Forward, More, Pencil, Phone, Search, Settings } from "../icons";
+import {
+  Check,
+  Clock,
+  Close,
+  Download,
+  Forward,
+  More,
+  Pencil,
+  Phone,
+  Search,
+  Settings,
+  Trash,
+} from "../icons";
 import { corners, installWebStyles, makeTheme, sizes, spaces, ThemeContext, useTheme } from "../theme";
 import {
   ActionBar,
@@ -15,9 +27,12 @@ import {
   Button,
   Card,
   CheckBox,
+  CheckLine,
+  CheckRow,
   Chip,
   Column,
   Count,
+  EmojiButton,
   ErrorText,
   FailedMark,
   Field,
@@ -29,7 +44,10 @@ import {
   LineTab,
   ListRow,
   MediaCard,
+  MediaFrame,
+  MediaTile,
   MenuRow,
+  MessageBox,
   NavItem,
   Net,
   Notice,
@@ -37,21 +55,29 @@ import {
   Page,
   Picker,
   PickList,
+  PlayButton,
   Popover,
   Progress,
   QuoteBox,
+  Reaction,
   Row,
   Section,
   Segments,
   Select,
+  SelectableRow,
+  SendBox,
+  SendField,
   Separator,
   Sheet,
+  SidePane,
   Slider,
   Spinner,
   Switch,
   SwitchRow,
   T,
   Tap,
+  Thumb,
+  Toolbar,
   TopDialog,
   useAnchor,
 } from ".";
@@ -177,6 +203,51 @@ function SwitchExample(props: { on: boolean; disabled?: boolean }) {
   return <Switch label="Undo send" on={on} disabled={props.disabled} onChange={setOn} />;
 }
 
+function CheckLineExample() {
+  const [on, setOn] = useState(false);
+  return <CheckLine label="Also show in Studio move" on={on} onChange={setOn} />;
+}
+
+function CheckRowExample() {
+  const [on, setOn] = useState(true);
+  return (
+    <CheckRow
+      title="Theo Okafor"
+      subtitle="Slack"
+      left={<Avatar name="Theo Okafor" size={sizes.avatar.list} />}
+      on={on}
+      onPress={() => setOn(!on)}
+    >
+      {on && <Net network="slack" next />}
+    </CheckRow>
+  );
+}
+
+function SelectableExample() {
+  const [on, setOn] = useState(true);
+  return (
+    <SelectableRow label="Select the message" on={on} first onPress={() => setOn(!on)}>
+      <View style={{ alignItems: "flex-start" }}>
+        <BubbleText kind="theirs">{text}</BubbleText>
+      </View>
+    </SelectableRow>
+  );
+}
+
+function SendExample() {
+  const [focus, setFocus] = useState(false);
+  return (
+    <SendBox focus={focus}>
+      <SendField
+        label="Message"
+        placeholder="Message to Inès"
+        onFocus={() => setFocus(true)}
+        onBlur={() => setFocus(false)}
+      />
+    </SendBox>
+  );
+}
+
 /** Opens something above the page. */
 function Opens(props: { name: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -206,10 +277,11 @@ function PopoverExample() {
   );
 }
 
-const kinds = ["solid", "soft", "quiet", "light", "danger"] as const;
+const kinds = ["solid", "soft", "quiet", "light", "danger", "inside"] as const;
 const networks =
   "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky gvoice x googlechat phone";
 const text = "I will be there at 18:00.";
+const photoSize = { width: 180, height: 118 };
 
 const families: { title: string; parts: Record<string, ComponentType> }[] = [
   {
@@ -287,6 +359,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Small">
             <Button small label="Add" onPress={nothing} />
           </Shown>
+          <Shown name="Opens something">
+            <Button small opens kind="quiet" label="1 more reply" onPress={nothing} />
+          </Shown>
         </>
       ),
       IconButton: () => (
@@ -308,6 +383,20 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Open">
             <IconButton icon={More} label="More" quiet expanded onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      EmojiButton: () => (
+        <>
+          {(["grid", "bar", "large"] as const).map((look) => (
+            <Line key={look}>
+              <Presses of={look}>
+                <EmojiButton look={look} width={52} emoji="👍" label="React with 👍" onPress={nothing} />
+              </Presses>
+            </Line>
+          ))}
+          <Shown name="Opens the list of all of them">
+            <EmojiButton look="large" width={52} label="Other reaction" onPress={nothing} />
           </Shown>
         </>
       ),
@@ -472,6 +561,35 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Focus>
         </>
       ),
+      SendField: () => (
+        <Shown name="In its box" wide>
+          <SendExample />
+        </Shown>
+      ),
+      SendBox: () => (
+        <>
+          <Shown name="Rest" wide>
+            <SendBox focus={false}>
+              <SendField label="Message to Inès" placeholder="Message to Inès" />
+            </SendBox>
+          </Shown>
+          <Focus wide>
+            <SendBox focus={false}>
+              <SendField label="Message to Inès" placeholder="Message to Inès" />
+            </SendBox>
+          </Focus>
+        </>
+      ),
+      CheckLine: () => (
+        <>
+          <Shown name="Rest">
+            <CheckLineExample />
+          </Shown>
+          <Focus>
+            <CheckLineExample />
+          </Focus>
+        </>
+      ),
       CheckBox: () => (
         <>
           <Shown name="On">
@@ -511,6 +629,30 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Error" wide>
             <ListRow icon={Settings} title="LinkedIn" subtitle="Signed out" danger opens />
+          </Shown>
+          <Shown name="With a button beside it" wide>
+            <ListRow
+              title="The van is booked."
+              subtitle="Noor, 09:30"
+              beside={<IconButton icon={Close} label="Unpin" onPress={nothing} />}
+              onPress={nothing}
+            />
+          </Shown>
+          <Shown name="Deletes" wide>
+            <ListRow deletes icon={Trash} title="Delete" onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      CheckRow: () => (
+        <>
+          <Shown name="Rest" wide>
+            <CheckRowExample />
+          </Shown>
+          <Focus wide>
+            <CheckRowExample />
+          </Focus>
+          <Shown name="Disabled" wide>
+            <CheckRow title="Maman" subtitle="SMS cannot carry files" on={false} disabled onPress={nothing} />
           </Shown>
         </>
       ),
@@ -600,6 +742,78 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             >
               <T style={{ padding: spaces.side }}>Plan A.pdf</T>
             </MediaCard>
+          </Shown>
+          <Shown name="As wide as its content" wide>
+            <MediaCard size="fit">
+              <T style={{ padding: spaces.side }}>Plan A.pdf</T>
+            </MediaCard>
+          </Shown>
+          <Shown name="Error" wide>
+            <MediaCard size="wide" danger>
+              <T style={{ padding: spaces.side }}>Plan A.pdf</T>
+            </MediaCard>
+          </Shown>
+        </>
+      ),
+      MediaFrame: () => (
+        <>
+          <Shown name="A photo that loads">
+            <MediaFrame round label="Open Kitchen.jpg" size={photoSize} onPress={nothing} />
+          </Shown>
+          <Shown name="Error">
+            <MediaFrame
+              round
+              label="Open Van.jpg"
+              size={photoSize}
+              error="The file is not here."
+              onPress={nothing}
+            />
+          </Shown>
+          <Focus>
+            <MediaFrame round label="Open Kitchen.jpg" size={photoSize} onPress={nothing} />
+          </Focus>
+        </>
+      ),
+      MediaTile: () => (
+        <Presses wide>
+          <MediaTile role="button" label="Open Plan A.pdf" name="Plan A.pdf" onPress={nothing}>
+            <CheckExample />
+          </MediaTile>
+        </Presses>
+      ),
+      Thumb: () => (
+        <>
+          <Shown name="Rest">
+            <Thumb label="Open Plan A.pdf" on={false} onPress={nothing}>
+              <CheckExample />
+            </Thumb>
+          </Shown>
+          <Shown name="Open now">
+            <Thumb label="Open Plan B.pdf" on onPress={nothing}>
+              <CheckExample />
+            </Thumb>
+          </Shown>
+          <Focus>
+            <Thumb label="Open Plan A.pdf" on={false} onPress={nothing}>
+              <CheckExample />
+            </Thumb>
+          </Focus>
+        </>
+      ),
+      PlayButton: () => (
+        <>
+          <Line>
+            <Presses>
+              <PlayButton label="Play" plays={false} onPress={nothing} />
+            </Presses>
+          </Line>
+          <Line>
+            <Presses of="inside">
+              <PlayButton inside label="Play" plays={false} onPress={nothing} />
+            </Presses>
+          </Line>
+          <Shown name="It plays">
+            <PlayButton label="Pause" plays onPress={nothing} />
           </Shown>
         </>
       ),
@@ -692,6 +906,22 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <TopDialog title="Quick access" onClose={close}>
                 <ListRow title="Next chat" onPress={close} />
               </TopDialog>
+            )}
+          </Opens>
+        </Shown>
+      ),
+      SidePane: () => (
+        <Shown name="At the right edge of a wide screen">
+          <Opens name="pane">
+            {(close) => (
+              <SidePane
+                title="Send 2 files to Inès"
+                width={440}
+                footer={<Button kind="solid" label="Send the files" onPress={close} />}
+                onClose={close}
+              >
+                <T>The chat beside it stays clear.</T>
+              </SidePane>
             )}
           </Opens>
         </Shown>
@@ -908,18 +1138,84 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
     title: "Messages",
     parts: {
       LineLink: () => (
-        <Shown name="Rest">
-          <LineLink label="Show original" onPress={nothing} />
-        </Shown>
+        <>
+          <Shown name="Rest">
+            <LineLink label="Show original" onPress={nothing} />
+          </Shown>
+          <Shown name="Alone">
+            <LineLink plain label="1.5x" hint="Speed: 1.5x" onPress={nothing} />
+          </Shown>
+          <Focus>
+            <LineLink label="Show original" onPress={nothing} />
+          </Focus>
+        </>
       ),
       BubbleText: () => (
         <>
-          {(["mine", "theirs", "waits", "later", "failed", "deleted"] as const).map((kind) => (
+          {(["mine", "theirs", "waits", "private", "later", "failed", "deleted"] as const).map((kind) => (
             <Shown key={kind} name={kind}>
               <BubbleText kind={kind}>{text}</BubbleText>
             </Shown>
           ))}
         </>
+      ),
+      MessageBox: () => (
+        <>
+          <Shown name="A message">
+            <MessageBox kind="theirs">
+              <T>{text}</T>
+            </MessageBox>
+          </Shown>
+          <Shown name="Only its text">
+            <MessageBox kind="theirs" look="bare">
+              <T>{text}</T>
+            </MessageBox>
+          </Shown>
+          <Shown name="Around its own surface">
+            <MessageBox kind="theirs" look="frame">
+              <MediaCard>
+                <T style={{ padding: spaces.side }}>14 rue Oberkampf</T>
+              </MediaCard>
+            </MessageBox>
+          </Shown>
+        </>
+      ),
+      SelectableRow: () => (
+        <>
+          <Shown name="Rest" wide>
+            <SelectableExample />
+          </Shown>
+          <Focus wide>
+            <SelectableExample />
+          </Focus>
+        </>
+      ),
+      Reaction: () => (
+        <>
+          <Shown name="From other people">
+            <Reaction emoji="🎉" names={["Noor", "Theo"]} mine={false} onPress={nothing} />
+          </Shown>
+          <Shown name="With yours">
+            <Reaction emoji="👍" names={["You"]} mine onPress={nothing} />
+          </Shown>
+          <Shown name="Disabled">
+            <Reaction emoji="🎉" names={["Noor"]} mine={false} disabled onPress={nothing} />
+          </Shown>
+          <Focus>
+            <Reaction emoji="🎉" names={["Noor"]} mine={false} onPress={nothing} />
+          </Focus>
+        </>
+      ),
+      Toolbar: () => (
+        <Shown name="Below the pointer">
+          <View role="article" aria-label={text} style={{ marginTop: 44 }}>
+            <BubbleText kind="theirs">{text}</BubbleText>
+            <Toolbar label="Message actions">
+              <EmojiButton look="bar" width={38} emoji="👍" label="React with 👍" onPress={nothing} />
+              <IconButton icon={Forward} label="Forward" size={38} onPress={nothing} />
+            </Toolbar>
+          </View>
+        </Shown>
       ),
       Beside: () => (
         <>

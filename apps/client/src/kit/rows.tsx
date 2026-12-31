@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { type Icon, Next } from "../icons";
 import { sizes, spaces, useTheme } from "../theme";
 import { Below } from "./below";
-import { Switch } from "./fields";
-import { Tap } from "./press";
+import { CheckBox, Switch } from "./fields";
+import { Tap, Touch } from "./press";
 import { T } from "./text";
 
 export function Row(props: { children: ReactNode; gap?: number; wrap?: boolean; end?: boolean }) {
@@ -30,7 +30,11 @@ export function ListRow(props: {
   left?: ReactNode;
   icon?: Icon;
   right?: ReactNode;
+  /** A button after the row. A press on it does not open the row. */
+  beside?: ReactNode;
   selected?: boolean;
+  /** The row deletes something. */
+  deletes?: boolean;
   /** The subtitle tells a problem. */
   danger?: boolean;
   /** Shows an arrow, because the row opens something. */
@@ -46,9 +50,9 @@ export function ListRow(props: {
   const name = (
     <>
       {props.left}
-      {Mark && <Mark color={t.ink} />}
+      {Mark && <Mark color={props.deletes ? t.danger : t.ink} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium" lines={1}>
+        <T weight="medium" danger={props.deletes} lines={1}>
           {props.title}
         </T>
         {props.subtitle && (
@@ -94,10 +98,81 @@ export function ListRow(props: {
     paddingVertical: spaces.gap,
   } as const;
   if (!props.onPress) return <View style={style}>{content}</View>;
-  return (
+  const row = (
     <Tap label={props.hint ?? props.title} selected={props.selected} onPress={props.onPress} style={style}>
       {content}
     </Tap>
+  );
+  if (!props.beside) return row;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingRight: spaces.gap }}>
+      <View style={{ flex: 1, minWidth: 0 }}>{row}</View>
+      {props.beside}
+    </View>
+  );
+}
+
+/** A row that the user checks. Its own control comes after it, in the same color. */
+export function CheckRow(props: {
+  title: string;
+  subtitle?: string;
+  /** Read by a screen reader in place of the title. */
+  hint?: string;
+  left?: ReactNode;
+  on: boolean;
+  /** The subtitle tells why. */
+  disabled?: boolean;
+  onPress: () => void;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  const { on, disabled } = props;
+  const [over, setOver] = useState(false);
+  return (
+    <View
+      onPointerEnter={(e) => setOver(e.nativeEvent.pointerType === "mouse")}
+      onPointerLeave={() => setOver(false)}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingRight: spaces.near,
+        backgroundColor: !disabled && (on || over) ? t.soft : "transparent",
+      }}
+    >
+      <Touch
+        role="checkbox"
+        aria-label={props.hint ?? props.title}
+        aria-checked={on}
+        disabled={disabled}
+        onPress={props.onPress}
+        style={() => ({
+          flex: 1,
+          minWidth: 0,
+          minHeight: sizes.row,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spaces.near,
+          paddingLeft: 14,
+          paddingRight: spaces.gap,
+          paddingVertical: spaces.tight,
+          opacity: disabled ? 0.6 : 1,
+        })}
+      >
+        <CheckBox on={on} />
+        {props.left}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" lines={1}>
+            {props.title}
+          </T>
+          {props.subtitle && (
+            <T size={sizes.text.small} muted lines={2}>
+              {props.subtitle}
+            </T>
+          )}
+        </View>
+      </Touch>
+      {props.children}
+    </View>
   );
 }
 

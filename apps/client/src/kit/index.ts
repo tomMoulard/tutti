@@ -4,6 +4,7 @@ export * from "./bars";
 export * from "./buttons";
 export * from "./cards";
 export * from "./chips";
+export * from "./composer";
 export * from "./fields";
 export * from "./marks";
 export * from "./media";

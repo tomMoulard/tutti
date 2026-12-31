@@ -16,10 +16,11 @@ import { corners, sizes, useTheme } from "../theme";
 import { ShownState, Touch } from "./press";
 import { ErrorText, T } from "./text";
 
+/** Moves the cursor to a field. */
+export type InputRef = ComponentRef<typeof TextInput>;
+
 /** A field without a border, for a place that has its own one. */
-export function Input(
-  props: Omit<TextInputProps, "aria-label"> & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> },
-) {
+export function Input(props: Omit<TextInputProps, "aria-label"> & { label: string; ref?: Ref<InputRef> }) {
   const t = useTheme();
   const { label, style, ...rest } = props;
   return (
@@ -182,6 +183,22 @@ export function Switch(props: {
           backgroundColor: on && !disabled ? t.onInk : "#FFFFFF",
         }}
       />
+    </Touch>
+  );
+}
+
+/** A choice inside a form, with its text beside the box. */
+export function CheckLine(props: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Touch
+      role="checkbox"
+      aria-label={props.label}
+      aria-checked={props.on}
+      onPress={() => props.onChange(!props.on)}
+      style={() => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 })}
+    >
+      <CheckBox on={props.on} />
+      <T size={sizes.text.second}>{props.label}</T>
     </Touch>
   );
 }

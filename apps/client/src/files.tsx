@@ -10,12 +10,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Image, Platform, Pressable, View } from "react-native";
+import { Image, Platform, View } from "react-native";
 import { errorText, files, isUnlocked, onLock, upload } from "./api";
 import { openChooser } from "./device";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
-import { Close, Download, File as FileIcon, Mic, Pause, Play, PlayFull, Redo, Stop } from "./icons";
+import { Close, Download, File as FileIcon, Mic, Play, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
+import { Button, ErrorText, IconButton, LineLink, MediaCard, MediaFrame, PlayButton, T } from "./kit";
 import { languageName } from "./languages";
 import { OnceCard } from "./Once";
 import { MissingLanguage } from "./onDevice";
@@ -30,7 +31,6 @@ import { TranslationLine, TranslationOffer } from "./Translation";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import { later, useTranslation, whenVisible } from "./translate";
-import { ErrorText, IconButton, type Press, T } from "./ui";
 
 export const maxFiles = 10;
 
@@ -293,7 +293,6 @@ export function photoBox(shape: number | undefined) {
 const cell = { flexGrow: 1, flexBasis: "40%", height: 118 } as const;
 
 function Photo(props: { file: Attachment; cell: boolean; onPress: () => void }) {
-  const t = useTheme();
   const { id } = props.file;
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(id, place);
@@ -315,25 +314,15 @@ function Photo(props: { file: Attachment; cell: boolean; onPress: () => void }) 
     };
   }, [url, id]);
   return (
-    <Pressable
+    <MediaFrame
       ref={place}
-      role="button"
-      aria-label={`Open ${props.file.name}`}
+      label={`Open ${props.file.name}`}
+      size={props.cell ? cell : photoBox(shape)}
+      error={error}
       onPress={props.onPress}
-      style={{
-        ...(props.cell ? cell : photoBox(shape)),
-        backgroundColor: t.tile,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
     >
-      {url && <Image source={{ uri: url }} resizeMode="cover" style={{ width: "100%", height: "100%" }} />}
-      {error && (
-        <View style={{ padding: 10 }}>
-          <ErrorText text={error} />
-        </View>
-      )}
-    </Pressable>
+      {url && <Image source={{ uri: url }} resizeMode="cover" style={full} />}
+    </MediaFrame>
   );
 }
 
@@ -344,20 +333,13 @@ function Video(props: { file: Attachment; onPress: () => void }) {
   const { url, error } = useFileUrl(props.file.id, place);
   const { autoplay } = usePrefs();
   return (
-    <Pressable
+    <MediaFrame
       ref={place}
-      role="button"
-      aria-label={`Open ${props.file.name}`}
+      round
+      label={`Open ${props.file.name}`}
+      size={{ width: 260, height: 180 }}
+      error={error}
       onPress={props.onPress}
-      style={{
-        width: 260,
-        height: 180,
-        borderRadius: t.radius,
-        overflow: "hidden",
-        backgroundColor: t.tile,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
     >
       {url &&
         createElement("video", {
@@ -371,73 +353,46 @@ function Video(props: { file: Attachment; onPress: () => void }) {
           loop: true,
           style: { position: "absolute", width: "100%", height: "100%", objectFit: "cover" },
         })}
-      {error ? (
-        <View style={{ padding: 10 }}>
-          <ErrorText text={error} />
+      {!error && !autoplay && (
+        <View
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: t.surface,
+          }}
+        >
+          <Play color={t.ink} />
         </View>
-      ) : (
-        !autoplay && (
-          <View
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: t.surface,
-            }}
-          >
-            <Play color={t.ink} />
-          </View>
-        )
       )}
-    </Pressable>
+    </MediaFrame>
   );
 }
 
 /** A file that is not a picture. A press opens it in the viewer. */
 function FileCard(props: { file: Attachment; onPress: () => void }) {
-  const t = useTheme();
   const { file: a } = props;
   const [error, setError] = useState("");
   return (
     <View style={{ gap: 4 }}>
-      <View
-        style={{
-          width: 300,
-          maxWidth: "100%",
-          flexDirection: "row",
-          alignItems: "center",
-          paddingRight: 6,
-          borderRadius: t.radius,
-          borderWidth: 1,
-          borderColor: t.line,
-          backgroundColor: t.surface,
-        }}
+      <MediaCard
+        label={`Open ${a.name}`}
+        right={
+          <IconButton
+            label={`Download ${a.name}`}
+            icon={Download}
+            onPress={() => {
+              setError("");
+              void save(a).catch((e) => setError(errorText(e)));
+            }}
+          />
+        }
+        onPress={props.onPress}
       >
-        <Pressable
-          role="button"
-          aria-label={`Open ${a.name}`}
-          onPress={props.onPress}
-          style={({ pressed, hovered }: Press) => ({
-            flex: 1,
-            minWidth: 0,
-            padding: 8,
-            borderRadius: Math.max(t.radius - 1, 0),
-            backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-          })}
-        >
-          <FileLine file={a} />
-        </Pressable>
-        <IconButton
-          label={`Download ${a.name}`}
-          icon={Download}
-          onPress={() => {
-            setError("");
-            void save(a).catch((e) => setError(errorText(e)));
-          }}
-        />
-      </View>
+        <FileLine file={a} />
+      </MediaCard>
       <ErrorText text={error} />
     </View>
   );
@@ -448,7 +403,7 @@ export function FileLine(props: { file: Attachment; note?: string; danger?: bool
   const t = useTheme();
   const { file: a } = props;
   return (
-    <View style={{ flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 8 }}>
       <View
         style={{
           width: 60,
@@ -665,28 +620,6 @@ function useTranscript(a: Attachment, said: string) {
   return { view, busy, text, hidden: silentOnes().includes(a.id), error, offer, language };
 }
 
-/** A button below a recording, on the line of its words. */
-function WordsButton(props: { label: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      role="button"
-      onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        minHeight: 44,
-        justifyContent: "center",
-        paddingHorizontal: 14,
-        borderRadius: Math.min(t.radius, 12),
-        backgroundColor: pressed ? t.pressed : hovered ? t.selected : "transparent",
-      })}
-    >
-      <T size={14} weight="medium">
-        {props.label}
-      </T>
-    </Pressable>
-  );
-}
-
 /** Offers the download that this device needs before it can write a recording as text. */
 export function SpeechOffer(props: { language: string; onDone?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -700,7 +633,9 @@ export function SpeechOffer(props: { language: string; onDone?: () => void }) {
           </T>
         </View>
       )}
-      <WordsButton
+      <Button
+        small
+        kind="inside"
         label={name ? `Get ${name} for this device` : "Write it as text on this device"}
         onPress={() => setOpen(true)}
       />
@@ -749,38 +684,20 @@ function PlayLine(props: {
   player: ReturnType<typeof usePlayer>;
   play: string;
   pause: string;
-  soft?: boolean;
+  /** On the gray of a message. */
+  inside?: boolean;
 }) {
   const t = useTheme();
   const { at, total, plays, toggle } = props.player;
-  const Icon = plays ? Pause : PlayFull;
   const part = total > 0 ? at / total : 0;
   return (
     <>
-      <Pressable
-        role="button"
-        aria-label={plays ? props.pause : props.play}
+      <PlayButton
+        inside={props.inside}
+        plays={plays}
+        label={plays ? props.pause : props.play}
         onPress={() => void toggle()}
-        style={({ pressed, hovered }: Press) => ({
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          alignItems: "center",
-          justifyContent: "center",
-          // In a message, t.hover looks the same as the back of the message.
-          backgroundColor: pressed
-            ? t.softPressed
-            : hovered
-              ? props.soft
-                ? t.hover
-                : t.tile
-              : props.soft
-                ? t.soft
-                : t.surface,
-        })}
-      >
-        <Icon color={t.ink} />
-      </Pressable>
+      />
       <View
         style={{
           flex: 1,
@@ -848,17 +765,13 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
             paddingRight: 14,
           }}
         >
-          <PlayLine player={player} play="Play" pause="Pause" />
-          <Pressable
-            role="button"
-            aria-label={`Speed: ${speed}x`}
+          <PlayLine inside player={player} play="Play" pause="Pause" />
+          <LineLink
+            plain
+            label={`${speed}x`}
+            hint={`Speed: ${speed}x`}
             onPress={() => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1)}
-            hitSlop={8}
-          >
-            <T size={13} weight="medium">
-              {speed}x
-            </T>
-          </Pressable>
+          />
         </View>
         {words.busy && (
           <View aria-busy style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
@@ -892,7 +805,9 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
                 </View>
               </View>
             )}
-            <WordsButton
+            <Button
+              small
+              kind="inside"
               label={words.hidden ? "Show text" : "Hide text"}
               onPress={() => showWords(a.id, words.hidden)}
             />
@@ -1104,7 +1019,6 @@ export function PendingFiles(props: {
   onRemove: (key: string) => void;
   onRetry: (p: Pending) => void;
 }) {
-  const t = useTheme();
   const { large } = props;
   if (props.list.length === 0) return null;
   return (
@@ -1119,37 +1033,29 @@ export function PendingFiles(props: {
       }}
     >
       {props.list.map((p) => (
-        <View
-          key={p.key}
-          role="listitem"
-          style={{
-            maxWidth: large ? "100%" : 300,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: large ? 12 : 10,
-            padding: large ? 8 : 6,
-            borderRadius: large ? 16 : 14,
-            borderWidth: 1,
-            borderColor: p.error ? t.danger : large ? t.line : t.edge,
-          }}
-        >
-          <View style={{ flexShrink: 1, flexGrow: large ? 1 : 0, minWidth: 0 }}>
+        <View key={p.key} role="listitem">
+          <MediaCard
+            size={large ? "wide" : "fit"}
+            danger={Boolean(p.error)}
+            right={
+              <>
+                {p.error && p.data && (
+                  <IconButton
+                    label={`Upload ${p.file.name} again`}
+                    icon={Redo}
+                    onPress={() => props.onRetry(p)}
+                  />
+                )}
+                <IconButton
+                  label={`Remove ${p.file.name}`}
+                  icon={Close}
+                  onPress={() => props.onRemove(p.key)}
+                />
+              </>
+            }
+          >
             <PendingLine pending={p} />
-          </View>
-          {p.error && p.data && (
-            <IconButton
-              label={`Upload ${p.file.name} again`}
-              icon={Redo}
-              size={large ? 44 : 36}
-              onPress={() => props.onRetry(p)}
-            />
-          )}
-          <IconButton
-            label={`Remove ${p.file.name}`}
-            icon={Close}
-            size={large ? 44 : 36}
-            onPress={() => props.onRemove(p.key)}
-          />
+          </MediaCard>
         </View>
       ))}
     </View>
@@ -1266,7 +1172,7 @@ export function OwnRecording(props: {
         aria-label="Your recording"
         style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 6 }}
       >
-        <PlayLine soft player={player} play="Play your recording" pause="Pause your recording" />
+        <PlayLine player={player} play="Play your recording" pause="Pause your recording" />
         <IconButton label="Record again" icon={Mic} onPress={props.onAgain} />
         <IconButton label="Delete the recording" icon={Close} onPress={props.onDelete} />
       </View>

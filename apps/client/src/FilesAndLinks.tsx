@@ -1,14 +1,14 @@
-import { type ReactNode, useContext, useEffect, useState } from "react";
-import { Image, Linking, Pressable, useWindowDimensions, View } from "react-native";
+import { type ComponentProps, useContext, useEffect, useState } from "react";
+import { Image, Linking, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { useLive } from "./api";
 import { ForwardSheet } from "./Forward";
 import { AlbumContext, aboutMessage, Cover, isPdf, isPhoto, isSound, isVideo } from "./files";
 import { type Attachment, ChangeKind, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Globe } from "./icons";
+import { Button, ErrorText, MediaTile, Section, T } from "./kit";
 import { firstLink, hasLink, useLinkPreview } from "./LinkCard";
 import { useTheme } from "./theme";
-import { Button, ErrorText, type Press, Section, T } from "./ui";
 
 /** The files and the links that the user and a person sent to each other, the newest first. */
 export function FilesAndLinks(props: {
@@ -63,38 +63,11 @@ export function FilesAndLinks(props: {
   );
 }
 
-function Tile(props: {
-  role: "button" | "link";
-  label: string;
-  /** Below a tile that has no picture. */
-  name?: string;
-  onPress: () => void;
-  children: ReactNode;
-}) {
-  const t = useTheme();
+function Tile(props: ComponentProps<typeof MediaTile>) {
   const phone = useWindowDimensions().width < 600;
   return (
     <View role="listitem" style={{ width: phone ? `${100 / 3}%` : "25%", padding: 4 }}>
-      <Pressable
-        role={props.role}
-        aria-label={props.label}
-        onPress={props.onPress}
-        style={({ pressed, hovered }: Press) => ({
-          height: 92,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: t.line,
-          overflow: "hidden",
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.panel,
-        })}
-      >
-        <View style={{ flex: 1 }}>{props.children}</View>
-        {props.name && (
-          <T size={13} muted lines={1} style={{ textAlign: "center", padding: 8, paddingTop: 0 }}>
-            {props.name}
-          </T>
-        )}
-      </Pressable>
+      <MediaTile {...props} />
     </View>
   );
 }

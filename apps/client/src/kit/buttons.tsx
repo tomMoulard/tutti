@@ -1,5 +1,6 @@
-import type { Icon } from "../icons";
-import { corners, sizes, spaces, useTheme } from "../theme";
+import type { ViewStyle } from "react-native";
+import { Emoji, type Icon, Next } from "../icons";
+import { corners, sizes, spaces, type Theme, useTheme } from "../theme";
 import { Net } from "./networks";
 import { Touch } from "./press";
 import { T } from "./text";
@@ -9,7 +10,8 @@ export function Button(props: {
   onPress: () => void;
   /** Read by a screen reader in place of the label. */
   hint?: string;
-  kind?: "solid" | "soft" | "quiet" | "light" | "danger";
+  /** "inside" is on the gray of a message, on the line of its text. */
+  kind?: "solid" | "soft" | "quiet" | "light" | "danger" | "inside";
   icon?: Icon;
   /** Shows the icon of a network. */
   network?: string;
@@ -17,6 +19,8 @@ export function Button(props: {
   next?: boolean;
   /** Red text. The kind "danger" has a red background. */
   danger?: boolean;
+  /** Shows an arrow after the label, because the button opens something. */
+  opens?: boolean;
   /** True while the thing that the button opens is on the screen. */
   open?: boolean;
   disabled?: boolean;
@@ -33,6 +37,7 @@ export function Button(props: {
     soft: { rest: t.soft, over: t.selected, down: t.softPressed, edge: "transparent", color: t.ink },
     quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
     light: { rest: t.surface, over: t.soft, down: t.pressed, edge: t.edge, color: t.ink },
+    inside: { rest: "transparent", over: t.selected, down: t.pressed, edge: "transparent", color: t.ink },
     danger: {
       rest: t.dangerFill,
       over: t.dangerFill,
@@ -59,7 +64,7 @@ export function Button(props: {
         justifyContent: "center",
         paddingHorizontal: props.small ? 14 : spaces.side,
         borderRadius: corners.control,
-        borderWidth: 1,
+        borderWidth: kind === "inside" ? 0 : 1,
         borderColor: props.open ? t.ink : !disabled ? look.edge : kind === "light" ? t.line : "transparent",
         backgroundColor: disabled
           ? kind === "quiet"
@@ -83,6 +88,46 @@ export function Button(props: {
       >
         {props.label}
       </T>
+      {props.opens && <Next size={16} color={color} />}
+    </Touch>
+  );
+}
+
+const emojiLooks = (t: Theme) => ({
+  /** One of many, in a list with columns. */
+  grid: { height: sizes.touch, corner: corners.inner, size: 24, rest: "transparent", over: t.soft },
+  /** In the toolbar of a message. */
+  bar: { height: 38, corner: corners.inner, size: 18, rest: "transparent", over: t.soft },
+  /** In the sheet of a message. */
+  large: { height: 48, corner: corners.bar, size: 24, rest: t.soft, over: t.selected },
+});
+
+/** One emoji to send, or to react with. Without an emoji, it opens the list of all of them. */
+export function EmojiButton(props: {
+  emoji?: string;
+  label: string;
+  look: keyof ReturnType<typeof emojiLooks>;
+  /** The width. Without it, the button fills its place. */
+  width?: ViewStyle["width"];
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const look = emojiLooks(t)[props.look];
+  return (
+    <Touch
+      role="button"
+      aria-label={props.label}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        width: props.width ?? "100%",
+        height: look.height,
+        borderRadius: look.corner,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? t.pressed : hovered ? look.over : look.rest,
+      })}
+    >
+      {props.emoji ? <T size={look.size / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
     </Touch>
   );
 }

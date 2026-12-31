@@ -20,6 +20,7 @@ import {
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { More, Phone, Tag } from "./icons";
+import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
@@ -49,7 +50,6 @@ import {
 } from "./targets";
 import { useTheme } from "./theme";
 import { TypingBubble } from "./typing";
-import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
 type Common = {

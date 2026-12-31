@@ -1,20 +1,18 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
-import { placeWords } from "./place";
-import { chatKey, usePrefs } from "./prefs";
-import { useTheme } from "./theme";
 import {
   Avatar,
   Button,
   Card,
-  CheckBox,
+  CheckRow,
   ErrorText,
   Field,
   IconButton,
+  MediaCard,
   Net,
   OptionRow,
   Segments,
@@ -22,7 +20,10 @@ import {
   Sheet,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { placeWords } from "./place";
+import { chatKey, usePrefs } from "./prefs";
+import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
 export const carriers = (c: Chat, networks: Network[], files: boolean) =>
@@ -71,7 +72,6 @@ export function ForwardSheet(props: {
   const [comment, setComment] = useState("");
   const [clientId] = useState(() => `forward-${all[0]?.id}-${Date.now().toString(36)}`);
   // The row below the mouse. The gray covers its network button too.
-  const [over, setOver] = useState("");
   const { run, error, busy } = useAction();
   const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
@@ -168,18 +168,9 @@ export function ForwardSheet(props: {
             </T>
           </View>
           {m.attachments.slice(0, 3).map((a) => (
-            <View
-              key={a.id}
-              style={{
-                padding: 8,
-                borderRadius: t.radius,
-                borderWidth: 1,
-                borderColor: t.line,
-                backgroundColor: t.surface,
-              }}
-            >
+            <MediaCard key={a.id} size="wide">
               <FileLine file={a} />
-            </View>
+            </MediaCard>
           ))}
           {m.attachments.length > 3 && (
             <T size={14} muted>
@@ -204,64 +195,34 @@ export function ForwardSheet(props: {
           const can = usable(c);
           const off = person && can.length === 0;
           return (
-            <View
+            <CheckRow
               key={key}
-              onPointerEnter={(e) => e.nativeEvent.pointerType === "mouse" && setOver(key)}
-              onPointerLeave={() => setOver("")}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                backgroundColor: off || !(on || over === key) ? "transparent" : t.soft,
-              }}
+              title={c.title}
+              subtitle={
+                off
+                  ? `${c.networks.map(label).join(" and ")} cannot carry files`
+                  : c.networks.map(label).join(", ")
+              }
+              hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}
+              left={<Avatar name={c.title} of={c.target} group={!person} size={40} />}
+              on={on}
+              disabled={off}
+              onPress={() => toggle(c)}
             >
-              <Pressable
-                role="checkbox"
-                aria-label={`${c.title}, ${c.networks.map(label).join(" and ")}`}
-                aria-checked={on}
-                disabled={off}
-                onPress={() => toggle(c)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: 60,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  paddingLeft: 14,
-                  paddingRight: 8,
-                  paddingVertical: 4,
-                  opacity: off ? 0.6 : 1,
-                }}
-              >
-                <CheckBox on={on} />
-                <Avatar name={c.title} of={c.target} group={!person} size={40} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <T weight="medium" lines={1}>
-                    {c.title}
-                  </T>
-                  <T size={13} muted lines={1}>
-                    {off
-                      ? `${c.networks.map(label).join(" and ")} cannot carry files`
-                      : c.networks.map(label).join(", ")}
-                  </T>
-                </View>
-              </Pressable>
               {on && person && (
-                <View style={{ marginRight: 12 }}>
-                  <Select
-                    place
-                    label={`Network for ${c.title}`}
-                    value={to[key]}
-                    onChange={(network) => setTo({ ...to, [key]: network ?? "" })}
-                    options={can.map((n) => ({
-                      label: label(n),
-                      value: n as string | undefined,
-                      network: n,
-                    }))}
-                  />
-                </View>
+                <Select
+                  place
+                  label={`Network for ${c.title}`}
+                  value={to[key]}
+                  onChange={(network) => setTo({ ...to, [key]: network ?? "" })}
+                  options={can.map((n) => ({
+                    label: label(n),
+                    value: n as string | undefined,
+                    network: n,
+                  }))}
+                />
               )}
-            </View>
+            </CheckRow>
           );
         })}
       </Card>

@@ -96,6 +96,7 @@ export function Tap({
   style,
   ...rest
 }: Omit<PressableProps, "style" | "aria-label"> & {
+  ref?: Ref<ComponentRef<typeof View>>;
   /** Read by a screen reader. */
   label: string;
   kind?: keyof ReturnType<typeof looks>;
@@ -115,7 +116,7 @@ export function Tap({
     <Touch
       role="button"
       aria-label={label}
-      aria-pressed={selected}
+      {...(rest.role === "option" ? { "aria-selected": selected } : { "aria-pressed": selected })}
       {...rest}
       style={({ pressed, hovered }) => ({
         ...style,

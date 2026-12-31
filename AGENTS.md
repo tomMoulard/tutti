@@ -81,7 +81,7 @@ Code is art. The user wants beautiful code, so read your change again as a reade
 - The normal case reads from top to bottom. An error leaves early.
 - Write a thing one time. Use a part that exists before you make a new one, and make a new one before you copy.
 - Remove what your change makes useless: old names, options, branches, tests, and documents.
-- Make a screen from the parts of `apps/client/src/kit/`. Is a part or a state missing? Add it there, and show it in `kit/Gallery.tsx`. `make dev` shows the gallery at http://127.0.0.1:7800/kit. The linter refuses a `Pressable` or a `TextInput` outside `kit/`. `biome.json` lists the files that do not follow this rule yet, and this list only gets shorter.
+- Make a screen from the parts of `apps/client/src/kit/`. Is a part or a state missing? Add it there, and show it in `kit/Gallery.tsx`. `make dev` shows the gallery at http://127.0.0.1:7800/kit. The linter refuses a `Pressable` or a `TextInput` outside `kit/`.
 - Prefer less: fewer lines, states, parameters, and files, but never a short form that hides the meaning.
 - A new part looks like the code around it. If the code around it is not beautiful, improve what you touch.
 

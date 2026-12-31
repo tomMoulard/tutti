@@ -1,11 +1,10 @@
-import { type ReactNode, useEffect, useSyncExternalStore } from "react";
-import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { type ComponentProps, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { onlyTouch } from "./device";
 import { canShrink, PendingFiles, pickFiles, type useUploads } from "./files";
-import { Camera, Close, File as FileIcon, MapPin, Picture } from "./icons";
+import { Camera, File as FileIcon, MapPin, Picture } from "./icons";
+import { Button, Card, Field, Sheet, SidePane, SwitchRow } from "./kit";
 import { usePrefs } from "./prefs";
-import { useTheme } from "./theme";
-import { Button, Card, Field, IconButton, Sheet, SwitchRow, T } from "./ui";
 
 export const paneWidth = 440;
 /** On a wide screen, the files are beside the chat, as a thread is. */
@@ -27,72 +26,13 @@ export const usePaneOpen = () =>
     () => paneOpen,
   );
 
-/** The complete height at the right edge. The chat beside it stays clear. */
-function Pane(props: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
-  const t = useTheme();
+/** Tells the chat to leave its place, while it is on the screen. */
+function Pane(props: Omit<ComponentProps<typeof SidePane>, "width">) {
   useEffect(() => {
     setPane(true);
     return () => setPane(false);
   }, []);
-  return (
-    <Modal transparent animationType="none" onRequestClose={props.onClose}>
-      <Pressable aria-hidden tabIndex={-1} onPress={props.onClose} style={{ flex: 1, cursor: "auto" }} />
-      <View
-        role="dialog"
-        aria-label={props.title}
-        style={{
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: paneWidth,
-          borderLeftWidth: 1,
-          borderColor: t.line,
-          backgroundColor: t.surface,
-        }}
-      >
-        <View
-          style={{
-            // One line of border, as the top of the chat.
-            minHeight: 69,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            paddingLeft: 28,
-            paddingRight: 20,
-            paddingVertical: 10,
-            borderBottomWidth: 1,
-            borderColor: t.line,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T bold size={17} heading lines={1}>
-              {props.title}
-            </T>
-          </View>
-          <IconButton label="Close" icon={Close} onPress={props.onClose} />
-        </View>
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{ paddingVertical: 24, paddingHorizontal: 28, gap: 18 }}
-        >
-          {props.children}
-        </ScrollView>
-        <View
-          style={{
-            paddingTop: 12,
-            paddingRight: 28,
-            paddingBottom: 20,
-            paddingLeft: 20,
-            borderTopWidth: 1,
-            borderColor: t.line,
-          }}
-        >
-          {props.footer}
-        </View>
-      </View>
-    </Modal>
-  );
+  return <SidePane width={paneWidth} {...props} />;
 }
 
 /** Selects the files of a message, before they leave. */

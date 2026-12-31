@@ -11,9 +11,7 @@ import {
 import {
   Animated,
   Image,
-  Modal,
   PanResponder,
-  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -34,12 +32,12 @@ import {
   type ViewerActions,
 } from "./files";
 import type { Attachment, Message } from "./gen/tutti/v1/tutti_pb";
-import { Back, Bot, Download, Forward } from "./icons";
+import { Bot, Download, Forward } from "./icons";
+import { Button, ErrorText, FullScreen, Header, IconButton, Net, Row, T, Thumb } from "./kit";
 import { NoPreview, PdfPages } from "./Preview";
 import { usePrefs } from "./prefs";
 import { takeMoves } from "./Swipe";
 import { useTheme } from "./theme";
-import { Button, ErrorText, IconButton, Net, T } from "./ui";
 
 type Picture = { file: Attachment; message: Message };
 
@@ -131,40 +129,23 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
   );
   const beside = width >= 1000;
   return (
-    <Modal animationType="fade" onRequestClose={close}>
-      <View
-        role="dialog"
-        aria-label={a.name}
-        style={{ flex: 1, flexDirection: "row", backgroundColor: t.panel }}
-      >
+    <FullScreen title={a.name} onClose={close}>
+      <View style={{ flex: 1, flexDirection: "row" }}>
         {/* The file keeps its place below a panel that covers it. */}
         <View style={{ flex: 1, minWidth: 0, display: panel && !beside ? "none" : "flex" }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: phone ? 4 : 10,
-              minHeight: 68,
-              paddingVertical: 10,
-              paddingLeft: phone ? 4 : 16,
-              paddingRight: phone ? 8 : 20,
-              borderBottomWidth: 1,
-              borderColor: t.line,
-              backgroundColor: t.surface,
-            }}
-          >
-            <IconButton label="Back" icon={Back} onPress={close} />
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <T bold size={17} lines={1} style={{ letterSpacing: 17 * t.scale * -0.01 }}>
-                {a.name}
-              </T>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Header
+            title={a.name}
+            start={phone ? 4 : 16}
+            onBack={close}
+            below={
+              <Row gap={6} wrap={false}>
                 {props.network !== "" && <Net network={props.network} />}
                 <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
                   {props.from}
                 </T>
-              </View>
-            </View>
+              </Row>
+            }
+          >
             {onForward && (
               <IconButton
                 label={phone ? "Forward" : "Send to someone else"}
@@ -185,7 +166,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
             />
             {!phone && ask}
             {!phone && answer}
-          </View>
+          </Header>
           {error !== "" && (
             <View style={{ padding: 12 }}>
               <ErrorText text={error} />
@@ -211,7 +192,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
                 horizontal
                 style={{ flexGrow: 0 }}
                 contentContainerStyle={{
-                  gap: 10,
+                  gap: phone ? 8 : 10,
                   paddingHorizontal: 16,
                   paddingTop: 14,
                   // A phone has the bar of its system here.
@@ -221,24 +202,15 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
                 }}
               >
                 {pictures.map(({ file }) => (
-                  <Pressable
+                  <Thumb
                     key={file.id}
                     ref={file.id === a.id ? thumb : undefined}
-                    role="button"
-                    aria-label={`Open ${file.name}`}
+                    label={`Open ${file.name}`}
+                    on={file.id === a.id}
                     onPress={() => props.setOpen(file.id)}
-                    style={{
-                      width: 84,
-                      height: 64,
-                      borderWidth: 2,
-                      borderColor: file.id === a.id ? t.ink : t.line,
-                      borderRadius: 12,
-                      overflow: "hidden",
-                      backgroundColor: t.surface,
-                    }}
                   >
                     <Cover file={file} />
-                  </Pressable>
+                  </Thumb>
                 ))}
               </ScrollView>
             ) : (
@@ -254,7 +226,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
           </View>
         )}
       </View>
-    </Modal>
+    </FullScreen>
   );
 }
 

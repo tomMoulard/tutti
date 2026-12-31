@@ -6,10 +6,10 @@ import { api, useAction, useLive } from "./api";
 import { newClientId } from "./drafts";
 import { ChangeKind, type FoundMessage, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Close, Copy } from "./icons";
+import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./kit";
 import { names } from "./mail";
 import { placeWords } from "./place";
 import { day, time } from "./time";
-import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./ui";
 
 /** A message without a text is a place, or it has the names of its files. */
 export const summary = (m: Message) => m.body || placeWords(m) || m.attachments.map((a) => a.name).join(", ");
@@ -179,20 +179,19 @@ export function StarredSheet(props: { onOpen: (m: FoundMessage) => void; onClose
             if (!m) return null;
             const who = m.fromMe ? "You" : m.senderName;
             return (
-              <View key={m.id} style={{ flexDirection: "row", alignItems: "center", paddingRight: 8 }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <ListRow
-                    title={summary(m)}
-                    subtitle={`${who === f.title ? who : `${who} in ${f.title}`}, ${day(m.sentAt)} ${time(m.sentAt)}`}
-                    onPress={() => props.onOpen(f)}
+              <ListRow
+                key={m.id}
+                title={summary(m)}
+                subtitle={`${who === f.title ? who : `${who} in ${f.title}`}, ${day(m.sentAt)} ${time(m.sentAt)}`}
+                beside={
+                  <IconButton
+                    label={`Remove the star of ${summary(m)}`}
+                    icon={Close}
+                    onPress={() => void run(() => api.starMessage({ messageId: m.id, starred: false }))}
                   />
-                </View>
-                <IconButton
-                  label={`Remove the star of ${summary(m)}`}
-                  icon={Close}
-                  onPress={() => void run(() => api.starMessage({ messageId: m.id, starred: false }))}
-                />
-              </View>
+                }
+                onPress={() => props.onOpen(f)}
+              />
             );
           })}
         </Card>

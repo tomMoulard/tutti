@@ -1,10 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { onlyTouch } from "./device";
 import { Emoji, Search } from "./icons";
+import { EmojiButton, Field, IconButton, Popover, T, useAnchor } from "./kit";
 import { useKept } from "./prefs";
-import { useTheme } from "./theme";
-import { Field, IconButton, Popover, type Press, T, useAnchor } from "./ui";
 
 // The first ones are in the order of the design. A search finds all the others.
 const common =
@@ -79,7 +78,6 @@ export function EmojiMenu(props: {
 }
 
 function Picker(props: { onPick: (emoji: string) => void }) {
-  const t = useTheme();
   const [text, setText] = useState("");
   const [names, setNames] = useState<Record<string, string[]>>();
   const [counts, setCounts] = useKept<Record<string, number>>("emoji", {});
@@ -99,25 +97,17 @@ function Picker(props: { onPick: (emoji: string) => void }) {
       </T>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {list.map((e) => (
-          <Pressable
+          <EmojiButton
             key={e}
-            role="button"
-            aria-label={e}
+            look="grid"
+            width={`${100 / columns}%`}
+            emoji={e}
+            label={e}
             onPress={() => {
               setCounts({ ...counts, [e]: (counts[e] ?? 0) + 1 });
               props.onPick(e);
             }}
-            style={({ pressed, hovered }: Press) => ({
-              width: `${100 / columns}%`,
-              height: 44,
-              borderRadius: 10,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-            })}
-          >
-            <T size={24 / t.scale}>{e}</T>
-          </Pressable>
+          />
         ))}
       </View>
     </View>

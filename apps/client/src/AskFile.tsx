@@ -1,15 +1,26 @@
-import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { ScrollView, TextInput, View } from "react-native";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
 import { api, useAction } from "./api";
 import { getFile, isPdf, isPhoto } from "./files";
-import { fontStyle } from "./fonts";
 import type { Attachment } from "./gen/tutti/v1/tutti_pb";
-import { Bot, Close, Draft, Send } from "./icons";
+import { Close, Draft, Send } from "./icons";
+import {
+  AssistantMark,
+  Beside,
+  BubbleText,
+  Button,
+  ErrorText,
+  Header,
+  IconButton,
+  SendBox,
+  SendField,
+  T,
+  useBubble,
+} from "./kit";
 import { useModels } from "./Models";
 import { closePdf, drawPage, drawPhoto, openPdf } from "./pdf";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
-import { Button, ErrorText, Header, IconButton, T } from "./ui";
 
 /** A question about a file, with its answer. */
 export type Turn = {
@@ -173,23 +184,14 @@ export function AskPanel(props: {
             {model} also gets {also.map((f) => f.name).join(", ")}.
           </T>
         )}
-        <View
-          style={{
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: focus ? t.ink : t.edge,
-            backgroundColor: t.surface,
-          }}
-        >
-          <TextInput
-            aria-label={`Question about ${file.name}`}
-            multiline
+        <SendBox focus={focus}>
+          <SendField
+            label={`Question about ${file.name}`}
             onFocus={() => setFocus(true)}
             onBlur={() => setFocus(false)}
             value={text}
             onChangeText={setText}
             placeholder={`Ask about ${file.name}`}
-            placeholderTextColor={t.muted}
             onKeyPress={(e) => {
               const k = e.nativeEvent as unknown as KeyboardEvent;
               if (k.key !== "Enter" || k.isComposing) return;
@@ -198,16 +200,7 @@ export function AskPanel(props: {
                 void ask();
               }
             }}
-            style={{
-              minHeight: 44,
-              maxHeight: 160,
-              paddingTop: 12,
-              paddingHorizontal: 16,
-              paddingBottom: 2,
-              ...fontStyle(t.font),
-              fontSize: 15 * t.scale,
-              color: t.ink,
-            }}
+            style={{ minHeight: 44, maxHeight: 160 }}
           />
           <View
             style={{
@@ -219,7 +212,7 @@ export function AskPanel(props: {
               paddingLeft: 14,
             }}
           >
-            <Robot next />
+            <AssistantMark next />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14} weight="medium" lines={1}>
                 Ask {model}
@@ -237,76 +230,33 @@ export function AskPanel(props: {
               onPress={() => void ask()}
             />
           </View>
-        </View>
+        </SendBox>
       </View>
-    </View>
-  );
-}
-
-function Robot(props: { next?: boolean }) {
-  const t = useTheme();
-  return (
-    <View
-      style={{
-        width: 21,
-        height: 21,
-        borderRadius: 6,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: props.next ? t.signal : t.tile,
-      }}
-    >
-      <Bot size={16} color={props.next ? t.onSignal : t.ink} />
     </View>
   );
 }
 
 function Mine(props: { text: string }) {
-  const t = useTheme();
   return (
-    <View
-      role="article"
-      aria-label={`You: ${props.text}`}
-      style={{
-        alignSelf: "flex-end",
-        maxWidth: "88%",
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: t.radius,
-        backgroundColor: t.mine,
-      }}
-    >
-      <T color={t.onMine}>{props.text}</T>
+    <View role="article" aria-label={`You: ${props.text}`} style={{ alignSelf: "flex-end", maxWidth: "88%" }}>
+      <BubbleText kind="mine">{props.text}</BubbleText>
     </View>
   );
 }
 
-function Answer(props: { text: string; children?: React.ReactNode }) {
+function Answer(props: { text: string; children?: ReactNode }) {
   const t = useTheme();
+  const bubble = useBubble("theirs");
   return (
-    <View
-      role="article"
-      aria-label={`Assistant: ${props.text}`}
-      style={{ flexDirection: "row", gap: 8, maxWidth: "94%" }}
-    >
-      <View style={{ paddingTop: 11 }}>
-        <Robot />
-      </View>
-      <View style={{ flexShrink: 1, minWidth: 0, gap: 8, alignItems: "flex-start" }}>
-        <View
-          style={{
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            borderRadius: t.radius,
-            backgroundColor: t.theirs,
-          }}
-        >
+    <View role="article" aria-label={`Assistant: ${props.text}`}>
+      <Beside icon={<AssistantMark />}>
+        <View style={bubble}>
           <T color={t.onTheirs} style={{ userSelect: "text" }}>
             {props.text}
           </T>
         </View>
         {props.children}
-      </View>
+      </Beside>
     </View>
   );
 }
