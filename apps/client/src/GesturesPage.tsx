@@ -73,7 +73,7 @@ const onMessage: Option<MessageAction>[] = [
   { label: "Remind me", value: MessageAction.REMIND, icon: Clock },
   { label: "Copy", value: MessageAction.COPY, icon: Copy },
   { label: "Topic", value: MessageAction.TOPIC, icon: Tag },
-  { label: "React 👍", value: MessageAction.LIKE, icon: Emoji },
+  { label: "My top emoji", value: MessageAction.LIKE, icon: Emoji },
   { label: "Pin", value: MessageAction.PIN, icon: Pin },
   { label: "Star", value: MessageAction.STAR, icon: Star },
   { label: "Edit", value: MessageAction.EDIT, icon: Pencil },
@@ -170,7 +170,10 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
       <Column width={432} grow={1.35}>
         <ErrorText text={props.error} />
         <Try settings={s} />
-        <Section title="Touch" note="Pick what each gesture does. “Nothing” is also a choice.">
+        <Section
+          title="Touch"
+          note="Pick what each gesture does. “Nothing” is also a choice. “My top emoji” is the reaction you use most."
+        >
           <Card>
             <View
               style={{

@@ -33,7 +33,7 @@ import {
 } from "./kit";
 import { languages, noTranslation, ownName } from "./languages";
 import { everywhere, isStopped, levelEverywhere, levels, shownLevel, withLevel } from "./levels";
-import { chatKey } from "./prefs";
+import { chatKey, isMuted } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { canRoll, fileChoices } from "./saving";
 import { useTheme } from "./theme";
@@ -49,7 +49,7 @@ const nights: [string, string][] = [
   ["22:00", "08:00"],
   ["18:00", "09:00"],
 ];
-const quietText = (q: QuietHours) => `${clock(q.startMinute)} to ${clock(q.endMinute)}`;
+export const quietText = (q: QuietHours) => `${clock(q.startMinute)} to ${clock(q.endMinute)}`;
 
 /** Selects the start and the end of the quiet hours. */
 export function QuietSelect(props: {
@@ -696,7 +696,7 @@ function personText(c: Chat, networks: Network[]): string {
     o?.vip && "VIP",
     level && `Assistant: ${level.label.toLowerCase()}`,
     o?.alwaysNotify && "Always rings",
-    c.flags?.muted && "Muted",
+    isMuted(c) && "Muted",
     o?.textPx && `Text ${o.textPx} px`,
     o?.undoSendSeconds !== undefined &&
       (o.undoSendSeconds ? `Undo send ${undoText(o.undoSendSeconds)}` : "No undo send"),

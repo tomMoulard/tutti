@@ -35,6 +35,7 @@ import {
   TopicSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { twoFingers } from "./gestures";
+import { FailMenu, NewMessages, ThreadMenu } from "./InPlace";
 import {
   Back,
   Check,
@@ -69,7 +70,6 @@ import {
   IconButton,
   ListRow,
   MessageBox,
-  NewLine,
   QuoteBox,
   Reaction,
   Row,
@@ -79,6 +79,7 @@ import {
   T,
   Tap,
   Toolbar,
+  useAnchor,
   useBubble,
   useBubbleColors,
 } from "./kit";
@@ -315,18 +316,19 @@ export function MessageList(
   const common = useFixed(props);
   // The times of a message name the day, so a new day draws them again.
   const today = new Date().toDateString();
-  const { groupMinutes, networkOnChange } = usePrefs();
+  const { groupMinutes, networkOnChange, newLineStays } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
   const shared = useMemo(() => sharedFirstNames(messages), [messages]);
   const newLine = props.newFrom ?? firstNew;
-  // The line stays until the user answers.
+  // The line stays until the user answers, or leaves the chat.
   const lastMine = messages.findLast((m) => m.fromMe)?.id;
   const [line, setLine] = useState({ id: newLine, mine: lastMine });
   if (line.id !== newLine) setLine({ id: newLine, mine: lastMine });
   const newAt = messages.findIndex((m) => m.id === newLine);
-  const answered = lastMine !== line.mine && messages.findIndex((m) => m.id === lastMine) > newAt;
+  const answered =
+    !newLineStays && lastMine !== line.mine && messages.findIndex((m) => m.id === lastMine) > newAt;
   const news = newAt < 0 || answered ? [] : messages.slice(newAt).filter((m) => !m.fromMe && !m.notice);
   // The bar tells about the line above the view, until the user reaches it.
   const [reached, setReached] = useState<string>();
@@ -538,7 +540,7 @@ export function MessageList(
                 return (
                   <Near key={m.id} id={`message-${m.id}`} now={atStart(i)} height={heightOf(m)}>
                     {i === newAt && news.length > 0 ? (
-                      <NewLine
+                      <NewMessages
                         count={news.length}
                         day={newDay ? day(m.sentAt) : undefined}
                         below={first ? undefined : 9}
@@ -649,7 +651,7 @@ const sides = {
   [MessageAction.TOPIC]: { label: "Topic", icon: Tag },
   [MessageAction.FORWARD]: { label: "Forward", icon: Forward },
   [MessageAction.REMIND]: { label: "Remind me", icon: Clock },
-  [MessageAction.LIKE]: { label: "React 👍", icon: Emoji },
+  [MessageAction.LIKE]: { label: "My top emoji", icon: Emoji },
   [MessageAction.MENU]: { label: "All actions", icon: More },
   [MessageAction.PIN]: { label: "Pin", icon: Pin },
   [MessageAction.STAR]: { label: "Star", icon: Star },
@@ -760,6 +762,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     plainText,
     quickReactions,
     quotesInChat,
+    topEmoji,
   } = usePrefs();
   const { run, error, busy } = useAction();
   const user = useUser()?.name ?? "";
@@ -923,7 +926,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     if (action === MessageAction.DELETE && !m.held) setDialog("delete");
     if (action === MessageAction.STAR && !m.held)
       void run(() => api.starMessage({ messageId: m.id, starred: !m.starred }));
-    if (action === MessageAction.LIKE && canPick) react("👍");
+    if (action === MessageAction.LIKE && canPick) react(topEmoji);
     if (action === MessageAction.PIN && !m.held)
       void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned }));
     if (action === MessageAction.UNREAD && !mine) props.onUnread?.(m);
@@ -1198,7 +1201,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             </View>
           )}
           {m.thread && !(m.thread.fromQuotes && quotesInChat) && !props.inThread && props.onThread && (
-            <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
+            <ThreadLink message={m} run={run} onPress={() => props.onThread?.(m.id)} />
           )}
           {(translation ||
             automatic.offer ||
@@ -1245,6 +1248,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   translation={translation}
                   shown={!original}
                   onPress={() => setOriginal(!original)}
+                  onInto={translate}
+                  run={run}
                 />
               )}
               {automatic.offer && !translation && (
@@ -1327,6 +1332,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                       onPress={() => resend(d.id, n.id)}
                     />
                   ))}
+                  <FailMenu network={d.network} label={by} run={run} />
                 </Row>
               </View>
             );
@@ -1443,12 +1449,17 @@ const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 export const threadFailed = "Not sent. Open to retry.";
 
 /** Opens the thread below its first message. */
-function ThreadLink(props: { message: Message; onPress: () => void }) {
+function ThreadLink(props: {
+  message: Message;
+  run: ReturnType<typeof useAction>["run"];
+  onPress: () => void;
+}) {
   const t = useTheme();
+  const menu = useAnchor();
   const phone = useWindowDimensions().width < 600;
   const s = props.message.thread;
   if (!s) return null;
-  return (
+  const card = (
     <Tap
       kind="card"
       corner="control"
@@ -1456,7 +1467,7 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
       onPress={props.onPress}
       style={{
         width: 380,
-        maxWidth: "100%",
+        flexShrink: 1,
         minHeight: 44,
         flexDirection: "row",
         alignItems: "center",
@@ -1479,6 +1490,17 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
       <Badge value={s.unread} />
       <Next size={16} color={t.ink} />
     </Tap>
+  );
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", maxWidth: "100%" }}>
+      {card}
+      <View ref={menu.ref}>
+        <IconButton icon={More} label="Options of this thread" onPress={menu.open} />
+      </View>
+      {menu.anchor && (
+        <ThreadMenu message={props.message} anchor={menu.anchor} run={props.run} onClose={menu.close} />
+      )}
+    </View>
   );
 }
 

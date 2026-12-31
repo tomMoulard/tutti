@@ -226,7 +226,7 @@ test("a log out, and the option of the device, remove the copy", async ({ page, 
 
   await row(page, "Bob Chen").click();
   await page.getByLabel(field, { exact: true }).fill("Not ready");
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   expect(await saved(page)).toEqual([]);

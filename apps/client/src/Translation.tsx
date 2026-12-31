@@ -1,21 +1,32 @@
 import { useState } from "react";
+import { View } from "react-native";
 import { useLive } from "./api";
 import { DownloadSheet } from "./DownloadSheet";
 import { sizeText } from "./files";
-import { LineLink, T } from "./kit";
+import { type Run, TranslationMenu } from "./InPlace";
+import { LineLink, T, useAnchor } from "./kit";
 import { codeOf, languageName, languages, pairsBetween } from "./languages";
 import type { Translated } from "./translate";
 import { translationPacks } from "./translateHere";
 
-/** Tells that a text is a translation, and brings the original back. */
-export function TranslationLine(props: { translation: Translated; shown: boolean; onPress: () => void }) {
+/** Tells that a text is a translation, and brings the original back. It opens the options of the translations. */
+export function TranslationLine(props: {
+  translation: Translated;
+  shown: boolean;
+  onPress: () => void;
+  /** Translates this message again. */
+  onInto?: (language: string) => unknown;
+  run: Run;
+}) {
+  const menu = useAnchor();
   const { from } = props.translation;
   const about = props.shown ? `Translated${from ? ` from ${from}` : ""}` : from ? `In ${from}` : "Original";
   return (
     <>
-      <T size={13} muted>
-        {about}
-      </T>
+      <View ref={menu.ref}>
+        <LineLink plain muted label={about} hint={`${about}. Options`} onPress={menu.open} />
+      </View>
+      {menu.anchor && <TranslationMenu {...props} anchor={menu.anchor} onClose={menu.close} />}
       <LineLink label={props.shown ? "Show original" : "Translate"} onPress={props.onPress} />
     </>
   );

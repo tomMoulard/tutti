@@ -91,7 +91,7 @@ self.addEventListener("notificationclick", (e) => {
       const chat = target + (e.action && `#${e.action}`);
       return self.clients.openWindow(target ? `/?chat=${encodeURIComponent(chat)}` : "/");
     }
-    if (e.action !== "archive" && e.action !== "read") await page.focus();
+    if (!["archive", "read", "mutehour", "onlynamed"].includes(e.action)) await page.focus();
     page.postMessage({ target, button: e.action });
   };
   e.waitUntil(act());

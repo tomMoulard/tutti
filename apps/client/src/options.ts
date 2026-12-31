@@ -1,5 +1,6 @@
 /** The pages of the settings. */
 export type Tab =
+  | "everyday"
   | "account"
   | "networks"
   | "spaces"
@@ -17,6 +18,7 @@ export type Tab =
 
 /** The options of each page, with more words for the search after a colon. */
 const byPage: Partial<Record<Tab, string[]>> = {
+  everyday: ["Notify me: notifications everything people nothing", "Language of Tutti: english"],
   account: [
     "Account password: change login",
     "Google: connect remove log in account",
@@ -76,6 +78,8 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Show threads: replies",
     "Build threads from quotes: whatsapp sms telegram",
     "Follow a thread",
+    "Open a thread: beside full",
+    "The line “New” goes away: unread",
     "Lines of text for each chat: preview",
     "Show drafts that are ready",
     "Archive quiet chats: old days",
@@ -155,7 +159,10 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Assistant: network level",
     "Reply language: network",
   ],
-  people: ["Update contacts by itself: address book phone import"],
+  people: [
+    "Update contacts by itself: address book phone import",
+    "Suggest chats of the same person: merge duplicate",
+  ],
   assistant: [
     "The assistant can use my free and busy times: calendar",
     "Assistant everywhere: when a message arrives level draft reply nothing",
@@ -165,6 +172,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   privacy: [
     "Lock Tutti: time minutes",
+    "Lock Tutti when I leave: away minute",
     "Lock now",
     "Open with: touch id face fingerprint passkey",
     "Blur Tutti in the app switcher",

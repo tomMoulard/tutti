@@ -40,7 +40,7 @@ import {
   T,
   Tap,
 } from "./kit";
-import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
+import { askToNotify, events, notifyState, type Part, parts, partsOf, play, uses } from "./notify";
 import { changeChat, chatKey } from "./prefs";
 import { canPush, hasPush, pushWay, setPush, startPush, usablePushes, wantsPush } from "./push";
 import { ChatsSheet, useReach } from "./Reach";
@@ -136,8 +136,7 @@ function Ways(props: {
             )}
           </View>
           {parts.map((p) =>
-            // Nothing tells when the user saw it, so its number would never go away.
-            e.id === "workflow" && p === "badge" ? (
+            !partsOf(e.id).includes(p) ? (
               <View key={p} style={cell} />
             ) : (
               <Tap
@@ -316,10 +315,11 @@ const sounds: Choice<NotifySound>[] = [
   { label: "Knock", value: Sounds.KNOCK, old: true },
 ];
 
-const { DRAFT, REPLY, ARCHIVE, READ } = BannerButton;
+const { DRAFT, REPLY, ARCHIVE, READ, MUTE_HOUR, ONLY_NAMED } = BannerButton;
 const buttonSets: Choice<BannerButton[]>[] = [
   { label: "Draft, Archive", value: [DRAFT, ARCHIVE] },
   { label: "Reply, Archive", value: [REPLY, ARCHIVE] },
+  { label: "Mute 1 hour, Only when named", value: [MUTE_HOUR, ONLY_NAMED] },
   { label: "None", value: [] },
   { label: "Draft, Read", value: [DRAFT, READ], old: true },
   { label: "Read, Archive", value: [READ, ARCHIVE], old: true },

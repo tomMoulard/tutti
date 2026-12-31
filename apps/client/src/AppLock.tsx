@@ -28,7 +28,10 @@ export function lockApp() {
 
 /** The user gave a passphrase, a password, or a key. */
 export function opened() {
-  if (typeof localStorage !== "undefined") localStorage.removeItem(keptName(flag));
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem(keptName(flag));
+    localStorage.removeItem(keptName(away));
+  }
   touched();
 }
 
@@ -36,8 +39,22 @@ export function opened() {
 function touched() {
   if (typeof localStorage !== "undefined") localStorage.setItem(keptName(name), String(Date.now()));
 }
+
+const away = "left-at";
+const minute = 60_000;
+
+/** Keeps the time when the user left the last window. All the windows of a browser share it. */
+function noteAway() {
+  if (!hasLeft()) localStorage.removeItem(keptName(away));
+  else if (awayFor() === 0) localStorage.setItem(keptName(away), String(Date.now()));
+}
+const awayFor = () => {
+  const left = typeof localStorage === "undefined" ? null : localStorage.getItem(keptName(away));
+  return left ? Date.now() - Number(left) : 0;
+};
+
 /** The value of the option for a lock as soon as the user leaves. */
-const atOnce = -1;
+export const atOnce = -1;
 const quietFor = () =>
   typeof localStorage === "undefined" ? 0 : Date.now() - Number(localStorage.getItem(keptName(name)) ?? 0);
 
@@ -50,8 +67,10 @@ const quietFor = () =>
 export function AppLock(props: { settings: GetSettingsResponse; children: (target: string) => ReactNode }) {
   const { settings: options, hasPassphrase } = props.settings;
   const minutes = hasPassphrase ? (options?.lockMinutes ?? 0) : 0;
-  const isLate = () => minutes > 0 && quietFor() > minutes * 60_000;
-  const [locked, setLocked] = useState(() => isWanted() || isLate());
+  const locksOnLeave = hasPassphrase && (options?.lockOnLeave ?? false);
+  const isLate = () => minutes > 0 && quietFor() > minutes * minute;
+  const isAway = () => (locksOnLeave && awayFor() > minute) || (minutes === atOnce && hasLeft());
+  const [locked, setLocked] = useState(() => isWanted() || isLate() || isAway());
   // A notification that the user touched while the screen was locked.
   const [target, setTarget] = useState("");
   // Another window can lock, and it can open the lock for all of them.
@@ -74,7 +93,8 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
     if (locked || typeof document === "undefined") return;
     const look = () => {
       // All the windows lock, and the lock stays when the user closes this one.
-      if (minutes === atOnce && hasLeft()) lockApp();
+      if (isAway()) lockApp();
+      noteAway();
       if (!isLate()) return;
       setUnlockToken("");
       setTarget("");
@@ -98,9 +118,9 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
       document.removeEventListener("keydown", onTouch, true);
       document.removeEventListener("visibilitychange", look);
     };
-  }, [minutes, locked]);
+  }, [minutes, locksOnLeave, locked]);
   // Without a passphrase, nobody can open the lock.
-  if (locked && hasPassphrase && (minutes !== 0 || isWanted()))
+  if (locked && hasPassphrase && (minutes !== 0 || locksOnLeave || isWanted()))
     return (
       <Page plain>
         <LockScreen

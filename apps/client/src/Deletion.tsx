@@ -50,7 +50,6 @@ async function remove(m: Message, forEveryone: boolean) {
     text: forEveryone ? "Deleted for everyone" : "Deleted for you",
     label: "Undo the deletion",
     seconds: wait,
-    inChat: true,
     run: () => api.undoDelete({ messageId: m.id }),
   });
 }

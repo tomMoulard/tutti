@@ -10,7 +10,7 @@ import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
 import { Button, ErrorText, Net, Row, Sheet, T } from "./kit";
 import { useDrafts } from "./Models";
-import { chatKey, flagOf, usePrefs } from "./prefs";
+import { chatKey, flagOf, isMuted, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
 import { markChatsRead } from "./read";
 import { useTheme } from "./theme";
@@ -85,7 +85,7 @@ export function useChatGestures(props: {
     if (action === ChatAction.NEXT_UNREAD) {
       const at = props.chats.findIndex((c) => chatKey(c) === props.selected);
       const rest = [...props.chats.slice(at + 1), ...props.chats.slice(0, Math.max(0, at))];
-      const next = rest.find((c) => c.unread > 0 && !c.flags?.muted);
+      const next = rest.find((c) => c.unread > 0 && !isMuted(c));
       if (next) props.onOpen(next.target);
       return;
     }
@@ -128,13 +128,7 @@ export function useChatGestures(props: {
     if (!hasPresses()) return; // An error of a gesture stays on the screen.
     void run(async () => {
       const last = await doPresses();
-      if (!last || gestureUndo <= 0) return;
-      const { target, before } = last;
-      offerUndo({
-        text: done[ChatAction.ARCHIVE]?.off ?? "",
-        label: "Undo the gesture",
-        run: () => api.setChatFlags({ target, flags: before }),
-      });
+      if (last && gestureUndo > 0) offerUndo({ ...last, label: "Undo the gesture" });
     });
   };
 
@@ -195,7 +189,7 @@ export function useChatGestures(props: {
 
   const view = (
     <>
-      <UndoBar error={error} />
+      <UndoBar error={error} inChat={props.selected !== undefined} />
       {peek && (
         <PeekSheet
           chat={peek}

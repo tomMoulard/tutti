@@ -68,7 +68,7 @@ import { folded } from "./match";
 import { isNumber } from "./NewChat";
 import { atOnce, Near, NearList } from "./near";
 import { Keys } from "./Palette";
-import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
+import { chatKey, flagOf, isMuted, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
 import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, SwitchBar, useSpaces } from "./Spaces";
@@ -224,7 +224,7 @@ export function ChatRail(props: ListProps) {
         () => props.onSelect(c),
         <>
           <ChatAvatar chat={c} size={40} selected={props.selected === chatKey(c)} />
-          <RailBadge value={c.flags?.muted ? 0 : c.unread} failed={c.failed} />
+          <RailBadge value={isMuted(c) ? 0 : c.unread} failed={c.failed} />
         </>,
       )}
     </View>
@@ -337,7 +337,7 @@ function keysFit(keys: string, listWidth: number, t: Theme): boolean {
 export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const t = useTheme();
   const { shortcuts, views, findHidden } = usePrefs();
-  const { listWidth } = useContext(PrefsContext);
+  const { listWidth, emptySections } = useContext(PrefsContext);
   const [viewName, setViewName] = useKept("view", "");
   const view = views.find((v) => v.name === viewName);
   const [search, setSearch] = useState("");
@@ -458,8 +458,10 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const inView = (c: Chat) => !test || test(c, props.sections.sections);
   const groups = props.groups
     .map((g) => ({ ...g, chats: g.chats.filter(inView), vips: g.vips.filter(inView) }))
-    // An empty section shows its title while a chat looks for a place.
-    .filter((g) => g.chats.length > 0 || (drag && g.id !== "archived"));
+    // An empty section shows its title while a chat looks for a place, or when the user wants it.
+    .filter(
+      (g) => g.chats.length > 0 || (g.id !== "archived" && (drag || (!test && emptySections.includes(g.id)))),
+    );
   const grabOf = (chat: Chat, from: string): Grab => ({
     row: true,
     onStart: () => setDrag({ chat, from }),
@@ -893,7 +895,7 @@ function SectionHead(props: {
   const menu = useAnchor();
   const Arrow = closed ? Next : Down;
   const quiet = g.id === "archived"; // The user put these chats away.
-  const unread = quiet ? 0 : g.chats.reduce((n, c) => n + (c.flags?.muted ? 0 : c.unread), 0);
+  const unread = quiet ? 0 : g.chats.reduce((n, c) => n + (isMuted(c) ? 0 : c.unread), 0);
   const failed = !quiet && g.chats.some((c) => c.failed);
   const news = `${failed ? ", not sent" : ""}${unread > 0 ? `, ${unread} unread` : ""}`;
   return (
@@ -1076,7 +1078,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               </LastOrTyping>
               {isVip(c) && <VipMark size={14} />}
               {hasDraft && <Draft size={15} color={t.muted} />}
-              {c.flags?.muted && <Mute size={15} color={t.muted} />}
+              {isMuted(c) && <Mute size={15} color={t.muted} />}
               {c.flags?.hidden && <Lock size={15} color={t.muted} />}
               <Badge value={c.unread} />
 
@@ -1093,7 +1095,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                     {c.title}
                   </T>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    {c.flags?.muted && <Mute size={15} color={t.muted} />}
+                    {isMuted(c) && <Mute size={15} color={t.muted} />}
                     {c.flags?.hidden && <Lock size={15} color={t.muted} />}
                     {isVip(c) && <VipMark size={14} />}
                     {hasDraft && <Draft size={15} color={t.muted} />}

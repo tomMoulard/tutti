@@ -3,6 +3,7 @@ import { type PressableProps, View, type ViewStyle } from "react-native";
 import { usePrefs } from "../prefs";
 import { contrastOf, corners, mix, sizes, type Theme, useTheme } from "../theme";
 import { CheckBox, Input } from "./fields";
+import type { useAnchor } from "./menus";
 import { Touch } from "./press";
 import { T } from "./text";
 
@@ -109,6 +110,8 @@ export function LineLink(props: {
   hint?: string;
   /** Without a line below it, for a word that stands alone. */
   plain?: boolean;
+  /** As quiet as the text around it. */
+  muted?: boolean;
   onPress: () => void;
 }) {
   return (
@@ -119,7 +122,12 @@ export function LineLink(props: {
       // The finger gets a large target, and the line keeps its height.
       style={() => ({ height: sizes.touch, marginVertical: -13, justifyContent: "center" })}
     >
-      <T size={13} weight="medium" style={{ textDecorationLine: props.plain ? "none" : "underline" }}>
+      <T
+        size={13}
+        weight={props.muted ? "regular" : "medium"}
+        muted={props.muted}
+        style={{ textDecorationLine: props.plain ? "none" : "underline" }}
+      >
         {props.label}
       </T>
     </Touch>
@@ -301,7 +309,13 @@ export function Separator(props: { text: string; below?: number }) {
 }
 
 /** The line above the first new message. It also names the day, when the message is the first one of it. */
-export function NewLine(props: { count: number; day?: string; below?: number }) {
+export function NewLine(props: {
+  count: number;
+  day?: string;
+  below?: number;
+  /** The options of the line open beside its text. */
+  menu: Pick<ReturnType<typeof useAnchor>, "ref" | "open">;
+}) {
   const t = useTheme();
   const { compact } = usePrefs();
   const line = <View style={{ flex: 1, height: 1.5, backgroundColor: t.ink }} />;
@@ -326,9 +340,14 @@ export function NewLine(props: { count: number; day?: string; below?: number }) 
           {line}
         </>
       )}
-      <T size={13} weight="semibold">
-        {props.day ? "New" : `${props.count} new`}
-      </T>
+      <View ref={props.menu.ref}>
+        <LineLink
+          plain
+          label={props.day ? "New" : `${props.count} new`}
+          hint="Options of this line"
+          onPress={props.menu.open}
+        />
+      </View>
     </View>
   );
 }

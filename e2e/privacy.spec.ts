@@ -67,7 +67,7 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await button(page, lockAgain).click();
   await expect(page.getByText("These options are locked", { exact: true })).toBeVisible();
   await expect(page.getByText("They tell which chats you hide.")).toBeVisible();
-  await expect(page.getByText("Unlock the hidden chats to change it")).toBeVisible();
+  await expect(page.getByText("Unlock the hidden chats to change it")).toHaveCount(2);
 });
 
 test("the screen locks after a time, and opens with the passphrase", async ({ page, hub, context }) => {
@@ -363,7 +363,7 @@ test("a button of a notification acts one time, also after the screen was locked
   await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "are you there?" });
   let reads = 0;
   page.on("request", (r) => {
-    if (r.url().endsWith("/MarkRead")) reads++;
+    if (r.url().endsWith("/MarkChatsRead")) reads++;
   });
   await page.clock.install();
   await openPrivacy(page, hub);

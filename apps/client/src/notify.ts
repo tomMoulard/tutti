@@ -1,3 +1,4 @@
+import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { onNotification } from "./api";
 import { onlyTouch } from "./device";
@@ -7,10 +8,12 @@ import {
   BannerButton,
   type Chat,
   type NotificationSettings,
+  NotificationSettingsSchema,
   NotifySound,
+  NotifyWaySchema,
   type SubscribeResponse,
 } from "./gen/tutti/v1/tutti_pb";
-import { chatKey } from "./prefs";
+import { chatKey, isMuted } from "./prefs";
 import { hasPush, startPush } from "./push";
 import { askShellToNotify, shell } from "./shell";
 
@@ -49,6 +52,9 @@ export const events = [
 export const parts = ["banner", "sound", "badge", "phone", "watch"] as const;
 export type Part = (typeof parts)[number];
 
+/** The parts that an event can have. Nothing tells when the user saw a workflow, so its number would stay. */
+export const partsOf = (event: string) => parts.filter((p) => event !== "workflow" || p !== "badge");
+
 /** Tells if an event uses a part, such as the badge. */
 export function uses(n: NotificationSettings | undefined, event: string, part: Part): boolean {
   const start =
@@ -57,6 +63,29 @@ export function uses(n: NotificationSettings | undefined, event: string, part: P
       ?.start.split(" ")
       .includes(part) ?? false;
   return n?.ways[event]?.[part] ?? start;
+}
+
+/** How much tells the user. */
+export type Amount = "everything" | "people" | "nothing";
+
+/** The complete table for one amount. A message that did not leave always tells the user. */
+export function waysOf(amount: Amount): NotificationSettings["ways"] {
+  if (amount === "people") return {};
+  const on = amount === "everything";
+  return Object.fromEntries(
+    events
+      .filter((e) => on || e.id !== "failed")
+      .map((e) => [e.id, create(NotifyWaySchema, Object.fromEntries(partsOf(e.id).map((p) => [p, on])))]),
+  );
+}
+
+/** The amount of the present table. Undefined when the user made a different one. */
+export function amountOf(n?: NotificationSettings): Amount | undefined {
+  const same = (amount: Amount) => {
+    const ways = create(NotificationSettingsSchema, { ways: waysOf(amount) });
+    return events.every((e) => partsOf(e.id).every((p) => uses(n, e.id, p) === uses(ways, e.id, p)));
+  };
+  return (["people", "everything", "nothing"] as const).find(same);
 }
 
 let audio: AudioContext | undefined;
@@ -98,6 +127,8 @@ export const buttons = [
   { value: BannerButton.REPLY, id: "reply", label: "Reply", opens: true },
   { value: BannerButton.ARCHIVE, id: "archive", label: "Archive", opens: false },
   { value: BannerButton.READ, id: "read", label: "Mark as read", opens: false },
+  { value: BannerButton.MUTE_HOUR, id: "mutehour", label: "Mute 1 hour", opens: false },
+  { value: BannerButton.ONLY_NAMED, id: "onlynamed", label: "Only when named", opens: false },
 ];
 
 /**
@@ -126,9 +157,14 @@ function targetOf(e: SubscribeResponse): string {
   return space === undefined ? chat : `${chat}/${space}`;
 }
 
-/** In a different space only "Reply" works, because it opens the chat. The hub has the same rule. */
-const canPress = (button: BannerButton, spaceId?: string) =>
-  spaceId === undefined || button === BannerButton.REPLY;
+/**
+ * In a different space only "Reply" works, because it opens the chat. Nobody is
+ * named in the chat of one person. The hub has the same rules.
+ */
+const canPress = (button: BannerButton, target: string, spaceId?: string) =>
+  spaceId === undefined
+    ? button !== BannerButton.ONLY_NAMED || target.startsWith("teamId/")
+    : button === BannerButton.REPLY;
 
 /** Shows a notification that can have buttons. It returns false when the browser cannot. */
 async function showWithWorker(title: string, options: NotificationOptions, shown: typeof buttons) {
@@ -181,7 +217,7 @@ export function startNotifications(
     const silent = own || !n.sound;
     // A hidden chat has no target, and so it has no buttons.
     const shown = buttons.filter(
-      (b) => target.includes("/") && s?.buttons.includes(b.value) && canPress(b.value, n.spaceId),
+      (b) => target.includes("/") && s?.buttons.includes(b.value) && canPress(b.value, target, n.spaceId),
     );
     if (app?.notifyWith) {
       const at = n.at ? `@${timestampMs(n.at)}` : "";
@@ -236,7 +272,7 @@ export function countBadge(
 ): number {
   const counts = new Map<string, number>();
   const add = (key: string, by = 1) => counts.set(key, (counts.get(key) ?? 0) + by);
-  const quiet = new Set(chats.filter((c) => c.flags?.muted || c.flags?.archived).map(chatKey));
+  const quiet = new Set(chats.filter((c) => isMuted(c) || c.flags?.archived).map(chatKey));
   const full = new Set<string>(); // The number of a chat already has its mentions.
   for (const c of chats) {
     const key = chatKey(c);

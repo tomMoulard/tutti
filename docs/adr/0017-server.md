@@ -29,7 +29,7 @@ In a new Tutti, the first visitor becomes the administrator. Thus Traefik asks f
 - The hosting has no move of the data to an own server, so the landing page does not promise one. The user connects the accounts there again.
 - The server has its own database and starts empty. The Tutti at home and the Tutti on the server do not know each other.
 - The Messages app of a Mac does not work on the server. The contacts come from the phone app, the Mac app, or a file.
-- After the gate opens, each person on the internet can create an account, as at home. The first user can close this with "New people can join" on the page "Your account".
+- After the gate opens, each person on the internet can create an account, as at home. The first user can close this with "New people can join" on the page "Account".
 - A mail server or a model in the private network of the server does not work.
 - The proxy stops an upload after 60 seconds, which is its default. A file of 25 MB thus needs 3.5 Mbit/s. The option `respondingTimeouts.readTimeout` of the entry point changes this.
 - The proxy blocks an address for three hours after 20 answers with an error in 10 minutes, on all the sites of the server. Many refused actions in Tutti can cause this.

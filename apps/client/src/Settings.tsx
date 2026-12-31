@@ -9,6 +9,7 @@ import { api, useAction } from "./api";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { isAnyChanged, ResetAll } from "./ConfigEditor";
+import { EverydayPage } from "./EverydayPage";
 import { GesturesPage } from "./GesturesPage";
 import {
   type Chat,
@@ -55,6 +56,7 @@ import {
   Refresh,
   Search,
   Settings as SettingsIcon,
+  Star,
 } from "./icons";
 import { KeepQuestion } from "./Keep";
 import {
@@ -76,11 +78,13 @@ import { LookPage, Sample, SampleStrip } from "./LookPage";
 import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
 import { NotifyPage, PauseButton, pausedUntil } from "./NotifyPage";
 import { allOptions, showOption, type Tab } from "./options";
+import { firstOnes } from "./order";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { changeSettings, chatKey } from "./prefs";
 import { clearAssistant, clearRules, hasAssistant, hasRules, NetworkTable, rulesWidth } from "./Rules";
+import { useSpaces } from "./Spaces";
 import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
 import { time } from "./time";
@@ -108,6 +112,14 @@ const groups: { title: string; pages: PageInfo[] }[] = [
     title: "",
     pages: [
       {
+        id: "everyday",
+        title: "Everyday settings",
+        text: "The 20 that most people change",
+        head: "",
+        words: "",
+        icon: Star,
+      },
+      {
         id: "networks",
         title: "Networks",
         text: "Connect, order and tune each network",
@@ -125,8 +137,8 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       },
       {
         id: "account",
-        title: "Your account",
-        text: "Password, devices, people, log out",
+        title: "Account",
+        text: "Password, users, log out",
         head: "",
         words: "login logout sign out up session user add remove family name join server lost phone",
         icon: Person,
@@ -172,7 +184,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       {
         id: "assistant",
         title: "Assistant",
-        text: "Model, permissions and limits",
+        text: "Model, permissions, limits",
         words:
           "ai llm claude openai local calendar busy endpoint model api key permission level stop topic sort",
         icon: Bot,
@@ -218,7 +230,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       {
         id: "advanced",
         title: "Advanced",
-        text: "Config file, profiles, scripts",
+        text: "Config file, profiles, API",
         head: "",
         words:
           "configuration toml text import export compare history profile holidays webhook signature agent token developer",
@@ -257,20 +269,28 @@ export function SettingsMenu(props: {
   const changes = countChanges(props.settings);
   const { networks } = useAccounts();
   const { found: newest } = useLastLook();
+  const { spaces } = useSpaces();
   // On a large screen, only these have a second line, so the complete list is visible.
   const states: Partial<Record<Tab, string>> = {
     networks: networksText(networks.filter((n) => n.accounts.length > 0)),
     version: newest?.isNew ? `${thisVersion().name}, a newer one is ready` : thisVersion().name,
   };
-  const textOf = (p: PageInfo) => states[p.id] || (p.id === "keys" ? `${props.commands} commands` : p.text);
+  const details: Partial<Record<Tab, string>> = {
+    spaces: spaces.map((x) => x.name).join(", "),
+    keys: `${props.commands} commands`,
+  };
+  const textOf = (p: PageInfo) => states[p.id] || details[p.id] || p.text;
   const [search, setSearch] = useState("");
+  // A phone has a finger more often than a keyboard with many networks beside it.
+  const inOrder = (list: PageInfo[]) =>
+    props.wide ? list : firstOnes(list, (p) => p.id === "gestures" || p.id === "keys");
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (p: PageInfo) => {
     const all = `${p.title} ${p.text} ${p.words}`.toLowerCase();
     return words.every((w) => all.includes(w));
   };
   const found = groups
-    .map((g) => ({ ...g, pages: g.pages.filter(matches) }))
+    .map((g) => ({ ...g, pages: inOrder(g.pages.filter(matches)) }))
     .filter((g) => g.pages.length > 0);
   const titleOf = (tab: Tab) => pages.find((p) => p.id === tab)?.title ?? "";
   const options =
@@ -458,6 +478,9 @@ const defaults: Partial<Record<Tab, Change>> = {
     textEmoji: false,
     openLastChat: false,
     openActivity: false,
+    newLineStays: false,
+    threadsFull: false,
+    emptySections: [],
     chatOrder: ChatOrder.UNSPECIFIED,
     sectionOrders: {},
     noVipFirst: false,
@@ -500,7 +523,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     activityDotByAnswer: false,
   },
   rules: { networkRules: {}, replyLanguage: "" },
-  people: { noContactUpdates: false },
+  people: { noContactUpdates: false, noMergeSuggestions: false },
   gestures: {
     chatSwipeRight: ChatAction.UNSPECIFIED,
     chatSwipeLeft: ChatAction.UNSPECIFIED,
@@ -538,6 +561,7 @@ const defaults: Partial<Record<Tab, Change>> = {
   privacy: {
     autoLockMinutes: 5,
     lockMinutes: 0,
+    lockOnLeave: false,
     lockPassphraseOnly: false,
     showInSwitcher: false,
     blockScreenshots: false,
@@ -687,7 +711,18 @@ export function SettingsPage(props: {
         }
         gap={28}
       >
-        {tab === "chats" ? (
+        {tab === "everyday" ? (
+          <EverydayPage
+            current={props.current}
+            settings={s}
+            set={set}
+            chats={props.chats}
+            error={error}
+            phone={phone}
+            columns={room >= 828}
+            onTab={props.onTab}
+          />
+        ) : tab === "chats" ? (
           <ChatsPage
             settings={s}
             set={set}

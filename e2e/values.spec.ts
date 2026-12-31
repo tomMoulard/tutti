@@ -208,7 +208,8 @@ async function setAll(page: Page, hub: Hub) {
 }
 
 const names: Record<string, string> = {
-  account: "Your account",
+  everyday: "Everyday settings",
+  account: "Account",
   networks: "Networks",
   spaces: "Spaces",
   look: "Appearance",

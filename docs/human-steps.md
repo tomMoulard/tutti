@@ -90,7 +90,7 @@ TUTTI_GOOGLE_SECRET=...
 
 Google did not examine the app, so it shows a warning before the sign-in. Select "Advanced", then continue. Without this examination, 100 persons at most can sign in. The administrator of a company can refuse the app for the accounts of the company.
 
-A user who has an account already logs in with the password first, then connects Google in Settings, Your account. Tutti does not connect the two by itself, also when the address is the same.
+A user who has an account already logs in with the password first, then connects Google in Settings, Account. Tutti does not connect the two by itself, also when the address is the same.
 
 With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in. A phone that opens this hub by its address on the Wi-Fi does not show the button "Continue with Google".
 
@@ -140,7 +140,7 @@ TUTTI_APPLE_LOGIN_KEY_ID=...
 TUTTI_APPLE_LOGIN_KEY=...
 ```
 
-The hub does not start when one of these values is absent and the key is there. A user who has an account already logs in with the password first, then connects Apple in Settings, Your account. Tutti does not connect the two by itself.
+The hub does not start when one of these values is absent and the key is there. A user who has an account already logs in with the password first, then connects Apple in Settings, Account. Tutti does not connect the two by itself.
 
 ## The iPhone app on TestFlight
 

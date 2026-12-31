@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Image, Platform, View, type ViewStyle } from "react-native";
-import { errorText, files, isUnlocked, onLock, upload } from "./api";
+import { errorText, files, isUnlocked, onLock, upload, useAction } from "./api";
 import { openChooser } from "./device";
 import { type Attachment, AttachmentSchema, Clear, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Play, Redo, Stop } from "./icons";
@@ -776,6 +776,7 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
   const [speed, setSpeed] = useVoiceSpeed();
   const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed);
   const words = useTranscript(a, props.said);
+  const { run, error: problem } = useAction();
   const { translation, busy, error, offer } = useTranslation(
     { id: a.id, into: props.into, text: words.text ?? "" },
     words.view,
@@ -835,6 +836,7 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
                       translation={translation}
                       shown={!original}
                       onPress={() => setOriginal(!original)}
+                      run={run}
                     />
                   )}
                   {offer && <TranslationOffer language={offer} into={props.into} />}
@@ -849,9 +851,9 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
             />
           </View>
         )}
-        {(player.error || words.error || error) && (
+        {(player.error || words.error || error || problem) && (
           <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
-            <ErrorText text={player.error || words.error || error} />
+            <ErrorText text={player.error || words.error || error || problem} />
           </View>
         )}
       </View>

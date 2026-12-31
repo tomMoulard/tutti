@@ -39,7 +39,18 @@ const groups = [
   { label: "15 minutes", value: 15, old: true },
   { label: "1 hour", value: 60 },
 ];
-const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED;
+export const themes = [
+  { label: "Device", value: Theme.UNSPECIFIED },
+  { label: "Light", value: Theme.LIGHT },
+  { label: "Dark", value: Theme.DARK },
+];
+export const densities = [
+  { label: "Compact", value: Density.COMPACT },
+  { label: "Standard", value: Density.UNSPECIFIED },
+  { label: "Roomy", value: Density.ROOMY },
+];
+/** True when the text does not have the size of the device. */
+export const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED;
 
 /** The page "Appearance". */
 export function LookPage(props: { settings: Settings; set: SetOptions }) {
@@ -83,12 +94,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
             <Segments
               value={s.theme}
               onChange={(theme) => set({ theme })}
-              options={[
-                { label: "Device", value: Theme.UNSPECIFIED },
-                { label: "Light", value: Theme.LIGHT },
-                { label: "Dark", value: Theme.DARK },
-                { label: "Black", value: Theme.BLACK },
-              ]}
+              options={[...themes, { label: "Black", value: Theme.BLACK }]}
             />
           </OptionRow>
           <OptionRow title="Destination color" subtitle="Marks where the next message goes">
@@ -145,15 +151,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
       <Section title="Size">
         <Card>
           <OptionRow title="Density">
-            <Segments
-              value={s.density}
-              onChange={(density) => set({ density })}
-              options={[
-                { label: "Compact", value: Density.COMPACT },
-                { label: "Standard", value: Density.UNSPECIFIED },
-                { label: "Roomy", value: Density.ROOMY },
-              ]}
-            />
+            <Segments value={s.density} onChange={(density) => set({ density })} options={densities} />
           </OptionRow>
           <OptionRow title="Text">
             <Segments

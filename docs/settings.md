@@ -21,8 +21,8 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Picture of a group | Done, on WhatsApp, Telegram, Signal, Instagram, Messenger, and Discord. A new picture arrives when the group changes it. Slack, Teams, Bluesky, Google Voice, X, and Google Chat give no picture for a group, and a team that Tutti relays keeps its initials. |
 | Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS, Google Voice, and the group messages of Slack do not permit it. Tutti cannot change a group on X, or a channel of a server on Discord. |
 | Your own name, photo, and status text on a network | Done, on WhatsApp, Signal, and Telegram: "Your profile" in the menu of an account. Slack and Teams need more permissions for it. |
-| Your name in Tutti | Done, on the page "Your account". It is also the name for the login. |
-| Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
+| Your name in Tutti | Done, on the page "Account". It is also the name for the login. |
+| Linked devices and login | Done. The page "Account" lists the devices, and logs out each one. |
 | Automatic media download | Done, for all the chats, for one network, and for one chat: never, photos only, or all. Off at the start. The computer of Tutti gets the files of a new message before you open them, up to 10 MB for each file. Some networks do not tell the size of a file. Then only a photo arrives by itself. |
 | New photos in the photos of the phone | Done, in the Android app only, for all the chats, for one network, and for one chat. Off at the start. The app saves them while it is open, and the photos from before its first start, or from before the option was on, stay in Tutti. Pictures of emails never go there. |
 | Voice messages as text | Done, on the computer of Tutti with whisper.cpp and ffmpeg, or on this device with TinyASR (`docs/adr/0020-voice-on-the-device.md`). "Hide text" hides the text of one message, on this device only. |
@@ -36,7 +36,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 
 ## More than WhatsApp
 
-Tutti also has these options for people who use it all day:
+Tutti also has these options for people who use it all day. The page "Everyday settings" has the 20 that most people change. Many of the others are also in the menu of the thing that they change: the icon of the network, a translation, a thread, a section, the line "New", and a message that did not leave. Each change there has a way back.
 
 | Option | Default |
 |---|---|
@@ -49,7 +49,7 @@ Tutti also has these options for people who use it all day:
 | Swipe right on a message, short and long | Answer, forward |
 | Swipe left on a message, short and long | Back, remind me |
 | Two fingers up on a message | Select many |
-| Double tap and hold on a message. The mouse selects a word with two clicks, so the thumb is for a finger only | 👍, all actions |
+| Double tap and hold on a message. The mouse selects a word with two clicks, so the reaction is for a finger only | The emoji that you use most, all actions |
 | Distance of a short and of a long swipe | 30%, 60% |
 | Swipe right on a page, or left in an open chat, where no chat or message takes it. Back is also a choice for each gesture on a message | Back |
 | Vibrate, and the speed of a double tap and of a hold | Same as the device |
@@ -112,6 +112,11 @@ Tutti also has these options for people who use it all day:
 | Order of the chats: newest, unread, or name. A section can have its own. The order can wait while you look | Newest first |
 | A new message of a VIP puts the chat at the top of its section | On |
 | Threads that tell you about a reply: yours, all, or none | Yours |
+| Open a thread beside its chat, or in its place. A thread can also be followed or not, in its menu | Beside the chat |
+| The line "New" goes away when you answer, or when you leave the chat | When you answer |
+| Hide a section when it is empty | On |
+| Mute a chat for 1 hour, in its options | Off |
+| Suggest chats of the same person | On |
 | Build threads from quotes, on the networks without threads (`docs/adr/0024-threads-from-quotes.md`) | On |
 | Quiet chats go to the archived ones after a number of days. A new message brings them back | Never |
 | A mark on each chat with a message in its field | On |
@@ -154,6 +159,7 @@ Tutti also has these options for people who use it all day:
 | Voice messages become text | On the server |
 | Save files by itself: never, photos only, or all | Never |
 | Save photos to the camera roll, in the Android app | Never |
+| Lock Tutti one minute after you leave it. It asks for a passphrase first | Off |
 | Lock Tutti when you leave it, or after 1 minute to 1 hour without a touch or a key | Never |
 | Lock the hidden chats again when you leave Tutti, after 1 minute to 1 hour, or never | After 5 minutes |
 | Lock Tutti now, with a button or a key | `alt+shift+k` |

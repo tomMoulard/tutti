@@ -39,11 +39,23 @@ import { languages, noTranslation, ownName } from "./languages";
 import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
 import { BackgroundRow, FontRow } from "./look";
 import { firstName } from "./names";
-import { changeChat, type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
+import {
+  type Change,
+  type Flag,
+  inOneHour,
+  isLater,
+  PrefsContext,
+  replaceChatOptions,
+  restoreFlags,
+  toggleFlag,
+  usePrefs,
+} from "./prefs";
 import { undoOptions } from "./Rules";
 import { SectionRow } from "./Sections";
 import { fileChoices, hasRollChoice } from "./saving";
 import { useTheme } from "./theme";
+import { time } from "./time";
+import { offerUndo } from "./undo";
 import { VipCard } from "./Vip";
 
 /** The options of one chat, and the ways to its other pages. */
@@ -96,11 +108,15 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
   const person = chat.target.case === "personId";
   // Show the choice immediately. The list loads again a moment later.
   const [now, setNow] = useState<Values>(chat.options ?? create(ChatOptionsSchema));
-  const set = (change: Partial<Omit<Values, "$typeName" | "$unknown">>) => {
-    const options = { ...now, ...change };
+  const save = (options: Values) => {
     setNow(options);
-    void run(() => changeChat(chat, options));
+    return replaceChatOptions(chat, options);
   };
+  const set = (change: Change<Values>) =>
+    void run(async () => {
+      await save({ ...now, ...change });
+      offerUndo({ text: `Changed for ${chat.title}`, always: true, run: () => save(now) });
+    });
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));
   const { autoTranslate, translateInto, languages: read, assistantReadsHidden } = usePrefs();
   const usual = autoTranslate ? ownName(translateInto) : "off";
@@ -165,6 +181,12 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
           subtitle="Also in the quiet hours"
           on={now.alwaysNotify}
           onChange={(alwaysNotify) => set({ alwaysNotify })}
+        />
+        <SwitchRow
+          title="Mute for 1 hour"
+          subtitle={isLater(now.mutedUntil) ? `Until ${time(now.mutedUntil)}` : undefined}
+          on={isLater(now.mutedUntil)}
+          onChange={(on) => set({ mutedUntil: on ? inOneHour() : undefined })}
         />
       </Card>
       <Card>
@@ -397,8 +419,13 @@ export const aiRows = (onAnalyze: () => void, onWorkflows: () => void) => [
 function FlagTiles(props: { chat: Chat; run: Run }) {
   const { chat } = props;
   const f = chat.flags;
+  const change = async (flag: Flag) => {
+    await toggleFlag(chat, flag);
+    // The bar stays after a chat is hidden, so it has no name.
+    offerUndo({ text: "This chat is changed", always: true, run: () => restoreFlags(chat) });
+  };
   const tile = (icon: Icon, label: string, flag: Flag) => (
-    <TileButton icon={icon} label={label} onPress={() => void props.run(() => toggleFlag(chat, flag))} />
+    <TileButton icon={icon} label={label} onPress={() => void props.run(() => change(flag))} />
   );
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>

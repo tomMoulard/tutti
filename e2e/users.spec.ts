@@ -49,7 +49,7 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await page.reload();
   await expect(chat(page, "Bob Chen")).toBeVisible();
 
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await page.screenshot({ path: info.outputPath("account.png") });
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
@@ -85,7 +85,7 @@ test("a different device creates the first account in the meantime", async ({ pa
 
 test("two users have separate chats", async ({ page, hub, browser }) => {
   await setUp(page);
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Add a person").click();
   await field(page, "Name").fill("Tom");
   await field(page, "Password").fill("password of ana");
@@ -119,7 +119,7 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await expect(ana.getByRole("log", { name: "Messages" })).toContainText("in the train");
   await expect(ana.getByRole("log", { name: "Messages" })).not.toContainText("Only from Tom");
 
-  await openSettings(ana, "Your account");
+  await openSettings(ana, "Account");
   await expect(button(ana, "Add a person")).toHaveCount(0);
   await expect(ana.getByText("Logged in on 1 device")).toBeVisible();
   await button(ana, "Change the password").click();
@@ -142,7 +142,7 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await expect(ana.getByText("Changed today")).toBeVisible();
 
   // A reset logs out Ana at once, without a touch.
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "New password for Ana").click();
   await field(page, "Password").fill("reset");
   await expect(dialog(page).getByText(/^Missing: 12 characters or more, one capital letter/)).toBeVisible();
@@ -160,7 +160,7 @@ test("a visitor creates an account, and finds the same data on a second device",
   browser,
 }, info) => {
   await setUp(page);
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Log out").click();
   await button(page, "Create an account").click();
   await page.screenshot({ path: info.outputPath("sign-up.png") });
@@ -207,7 +207,7 @@ test("a user logs out a lost device", async ({ page, hub, browser }, info) => {
   await button(phone, "Log in").click();
   await expect(chat(phone, "Bob Chen")).toBeVisible();
 
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await expect(page.getByText("Logged in on 2 devices")).toBeVisible();
   await expect(page.getByText("This device", { exact: true })).toHaveCount(1);
   await expect(page.getByText("Logged in today, last seen today")).toHaveCount(2);
@@ -224,7 +224,7 @@ test("a user logs out a lost device", async ({ page, hub, browser }, info) => {
 
 test("the first user closes the sign-up, and removes a person", async ({ page, hub, browser }, info) => {
   await setUp(page);
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   for (const name of ["Claire", "Guest"]) {
     await button(page, "Add a person").click();
     await field(page, "Name").fill(name);
@@ -251,7 +251,7 @@ test("the first user closes the sign-up, and removes a person", async ({ page, h
   await save();
 
   await button(page, "Chats").click();
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await expect(page.getByText("Last seen today", { exact: true })).toHaveCount(1);
   await expect(page.getByText("Never logged in")).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("people.png") });
@@ -279,7 +279,7 @@ test("without a registration at Google and Apple, nothing about them shows", asy
   await expect(button(page, "Create account")).toBeVisible();
   await expect(page.getByText(/Google|Apple/)).toHaveCount(0);
   await setUp(page);
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await expect(button(page, "Change the password")).toBeVisible();
   await expect(page.getByText("Log in with")).toHaveCount(0);
 });
@@ -347,7 +347,7 @@ test.describe("with a registration at Google", () => {
     await button(page, "Delete everything").click();
     await expect(dialog(page)).toHaveCount(0);
 
-    await openSettings(page, "Your account");
+    await openSettings(page, "Account");
     await expect(page.getByText("You log in with Google only")).toBeVisible();
     await expect(button(page, "Remove Google")).toBeDisabled();
     await page.screenshot({ path: info.outputPath("google-account.png") });
@@ -381,7 +381,7 @@ test.describe("with a registration at Google", () => {
     mail,
   }, info) => {
     await setUp(page);
-    await openSettings(page, "Your account");
+    await openSettings(page, "Account");
     await button(page, "Connect Google").click();
     await expect(button(page, "Continue with Google")).toBeDisabled();
     await field(page, "Password now").fill("a wrong password");
@@ -419,7 +419,7 @@ test.describe("with a registration at Google", () => {
 
     // A person who changes the password sees who else can log in.
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSettings(page, "Your account");
+    await openSettings(page, "Account");
     await button(page, "Change the password").click();
     await expect(page.getByText(`${mail?.address} can log in as you`)).toBeVisible();
     await page.getByRole("switch", { name: "Also remove Google" }).click();
@@ -497,13 +497,13 @@ test.describe("with a registration at Google and Apple", () => {
       const res = await route.fetch();
       await route.fulfill({ response: res, json: { ...(await res.json()), apple: false } });
     });
-    await openSettings(page, "Your account");
+    await openSettings(page, "Account");
     await button(page, "Set a password").click();
     await expect(page.getByText("This server cannot ask Apple who you are.")).toBeVisible();
     await page.unroute("**/ListDevices");
     await page.reload();
 
-    await openSettings(page, "Your account");
+    await openSettings(page, "Account");
     await expect(page.getByText("You log in with Apple only")).toBeVisible();
     await expect(
       page.getByText("Google and Apple learn that you log in to Tutti. They do not see your chats."),

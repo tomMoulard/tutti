@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { type Timestamp, timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { createContext, useContext, useState } from "react";
 import { api, inOrder } from "./api";
 import {
@@ -19,6 +20,9 @@ import { keptName } from "./kept";
 import { readLanguages, translateInto } from "./languages";
 
 export const PrefsContext = createContext<Settings>(create(SettingsSchema));
+
+/** The emoji of most of the reactions of the user. */
+export const TopEmojiContext = createContext("👍");
 
 const firstReactions = ["👌", "❤️", "👀", "😂", "👍"];
 /** The emoji that a message offers first. The toolbar of a mouse shows three. */
@@ -78,6 +82,7 @@ export function usePrefs() {
   const { chat, message } = gesturesOf(s);
   silent = s.noVibration;
   return {
+    topEmoji: useContext(TopEmojiContext),
     compact: s.density === Density.COMPACT,
     roomy: s.density === Density.ROOMY,
     hidePreviews: s.hidePreviews,
@@ -85,6 +90,8 @@ export function usePrefs() {
     composerSwipe: s.composerSwipe,
     repliesInChat: s.repliesInChat,
     quotesInChat: s.quotesInChat,
+    newLineStays: s.newLineStays,
+    threadsFull: s.threadsFull,
     /** A reply there goes in a thread: the one of the network, or the one that Tutti builds from quotes. */
     threadsOn: (n?: Network) => Boolean(n?.hasThreads) || !s.quotesInChat,
     linkPreviews: !s.hideLinkPreviews,
@@ -163,7 +170,7 @@ export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
   ];
 }
 
-type Change<M> = Partial<Omit<M, "$typeName" | "$unknown">>;
+export type Change<M> = Partial<Omit<M, "$typeName" | "$unknown">>;
 
 /** Changes some options of the user. The ones on the screen can be older than the last save. */
 export const changeSettings = (change: (now: Settings) => Change<Settings>) =>
@@ -190,21 +197,32 @@ export const replaceChatOptions = (chat: Chat, options: ChatOptions, allSpaces =
     }),
   );
 
+/** True when the chat is muted now, for ever or for a time. */
+export const isMuted = (c?: Chat) => c?.flags?.muted || isLater(c?.options?.mutedUntil);
+export const isLater = (at?: Timestamp) => at !== undefined && timestampMs(at) > Date.now();
+export const inOneHour = (from = Date.now()) => timestampFromMs(from + 3600_000);
+
 export type Flag = "pinned" | "archived" | "hidden" | "muted";
 
 /** Turns one flag of a chat on or off. */
 export function toggleFlag(chat: Chat, flag: Flag) {
+  const flags = flagsOf(chat);
+  return setFlags(chat, { ...flags, [flag]: !flags[flag] });
+}
+/** Gives a chat the flags of this copy again. */
+export const restoreFlags = (chat: Chat) => setFlags(chat, flagsOf(chat));
+
+const setFlags = (chat: Chat, flags: Record<Flag, boolean>) =>
+  api.setChatFlags({ target: chat.target as { case: "personId"; value: string }, flags });
+
+function flagsOf(chat: Chat): Record<Flag, boolean> {
   const {
     pinned = false,
     archived = false,
     hidden = false,
     muted = false,
   } = (chat.flags ?? {}) as Partial<ChatFlags>;
-  const flags = { pinned, archived, hidden, muted };
-  return api.setChatFlags({
-    target: chat.target as { case: "personId"; value: string },
-    flags: { ...flags, [flag]: !flags[flag] },
-  });
+  return { pinned, archived, hidden, muted };
 }
 
 export const flagOf: Partial<Record<ChatAction, Flag>> = {

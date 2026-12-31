@@ -43,7 +43,7 @@ import { countBadge, readTarget, showCount, startNotifications } from "./notify"
 import { OfflineBar } from "./OfflineBar";
 import { Palette } from "./Palette";
 import { PhotosContext, usePhotoIds } from "./photos";
-import { chatKey, PrefsContext, useKept } from "./prefs";
+import { chatKey, PrefsContext, TopEmojiContext, useKept } from "./prefs";
 import { keepPress } from "./presses";
 import { startPush } from "./push";
 import { SearchPage } from "./SearchPage";
@@ -113,24 +113,26 @@ function Signed() {
   return (
     <ThemeContext value={theme}>
       <PrefsContext value={prefs}>
-        <StatusBar style={theme.dark ? "light" : "dark"} />
-        {error && !settings ? (
-          <Page plain>
-            <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
-          </Page>
-        ) : settings && started ? (
-          <AppLock settings={settings}>
-            {(target) => (
-              <Photos>
-                <Spaces unlocked={unlocked} minutes={s.autoLockMinutes}>
-                  <Main settings={settings} target={target} />
-                </Spaces>
-              </Photos>
-            )}
-          </AppLock>
-        ) : (
-          <Page />
-        )}
+        <TopEmojiContext value={settings?.topEmoji || "👍"}>
+          <StatusBar style={theme.dark ? "light" : "dark"} />
+          {error && !settings ? (
+            <Page plain>
+              <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
+            </Page>
+          ) : settings && started ? (
+            <AppLock settings={settings}>
+              {(target) => (
+                <Photos>
+                  <Spaces unlocked={unlocked} minutes={s.autoLockMinutes}>
+                    <Main settings={settings} target={target} />
+                  </Spaces>
+                </Photos>
+              )}
+            </AppLock>
+          ) : (
+            <Page />
+          )}
+        </TopEmojiContext>
       </PrefsContext>
     </ThemeContext>
   );
@@ -439,7 +441,7 @@ function Main(props: {
   };
   // A new key on lock and unlock removes the messages from the screen.
   const key = `${open?.case}/${open?.value}/${unlocked}/${focus.n}`;
-  const shownTab = tab ?? (wide ? "look" : undefined);
+  const shownTab = tab ?? (wide ? "everyday" : undefined);
   const firstNetwork = first && place === "chats" && !open;
   // On a phone, a chat, a new team, and a page of the settings use the
   // complete screen. They have a back button in place of the navigation.

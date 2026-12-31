@@ -1,7 +1,7 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { lockApp } from "./AppLock";
+import { atOnce, lockApp } from "./AppLock";
 import { api, setUnlockToken, useAction, useLive, users } from "./api";
 import { sizeText } from "./files";
 import {
@@ -38,6 +38,8 @@ import type { Kept } from "./onDevice";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { Proof, withProof } from "./password";
 import { forgetPictures } from "./pictures";
+import { changeSettings } from "./prefs";
+import type { Common } from "./Rules";
 import { BlockedPeople } from "./Safety";
 import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
@@ -54,7 +56,7 @@ const timesOf = (atOnce: number, never: number) => [
   ...[1, 5, 15, 60].map((n) => ({ label: `After ${minutesText(n)}`, value: n, old: n === 15 })),
   { label: "Never", value: never },
 ];
-const lockTimes = timesOf(-1, 0);
+const lockTimes = timesOf(atOnce, 0);
 const hiddenTimes = timesOf(0, -1);
 const idleText = (atOnce: boolean) => (atOnce ? "When you leave Tutti" : "Without a touch or a key");
 
@@ -88,7 +90,7 @@ export function PrivacyPage(props: {
                   ? "Set a passphrase below first"
                   : locked
                     ? "Unlock the hidden chats to change it"
-                    : idleText(s.lockMinutes === -1)
+                    : idleText(s.lockMinutes === atOnce)
               }
             >
               {!hasPassphrase || locked ? (
@@ -104,6 +106,7 @@ export function PrivacyPage(props: {
                 />
               )}
             </OptionRow>
+            <LockOnLeaveRow current={current} settings={s} set={set} />
             {hasPassphrase && (
               <OptionRow title="Lock now">
                 <Button label="Lock" hint="Lock Tutti now" onPress={lockApp} />
@@ -167,6 +170,44 @@ export function PrivacyPage(props: {
         </Section>
         <YourData locked={locked} />
       </Column>
+    </>
+  );
+}
+
+/** The lock one minute after the user leaves. Without a passphrase, it asks for one first. */
+export function LockOnLeaveRow(props: Common & { current: GetSettingsResponse }) {
+  const { settings: s, set } = props;
+  const { hasPassphrase, unlocked } = props.current;
+  const locked = hasPassphrase && !unlocked;
+  const [asks, setAsks] = useState(false);
+  const { device, key } = useWays(!s.lockPassphraseOnly);
+  const opensWith = device ? deviceCheck() : key ? "your passkey" : "your passphrase";
+  const subtitle = !hasPassphrase
+    ? "It asks for a passphrase first"
+    : locked
+      ? "Unlock the hidden chats to change it"
+      : `Opens with ${opensWith}`;
+  const change = (on: boolean) =>
+    set((now) => ({ lockOnLeave: on, lockMinutes: now.lockMinutes === atOnce ? 0 : now.lockMinutes }));
+  return (
+    <>
+      <SwitchRow
+        title="Lock Tutti when I leave"
+        subtitle={subtitle}
+        on={hasPassphrase && (s.lockOnLeave || s.lockMinutes === atOnce)}
+        disabled={locked}
+        onChange={(on) => (hasPassphrase ? change(on) : setAsks(true))}
+      />
+      {asks && (
+        <Sheet title="Lock Tutti when I leave" onClose={() => setAsks(false)}>
+          <Passphrase
+            has={false}
+            // After the passphrase, only a person who knows it can change the lock.
+            before={() => changeSettings(() => ({ lockOnLeave: true }))}
+            onDone={() => setAsks(false)}
+          />
+        </Sheet>
+      )}
     </>
   );
 }
@@ -288,7 +329,13 @@ function HiddenChats(props: {
   );
 }
 
-function Passphrase(props: { has: boolean; setAt?: Timestamp }) {
+function Passphrase(props: {
+  has: boolean;
+  setAt?: Timestamp;
+  /** Runs before the hub saves the passphrase. */
+  before?: () => Promise<unknown>;
+  onDone?: () => void;
+}) {
   const { has } = props;
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -343,10 +390,14 @@ function Passphrase(props: { has: boolean; setAt?: Timestamp }) {
                 hint="Save the passphrase"
                 disabled={busy || next.length < 6 || next !== again}
                 onPress={() =>
-                  void run(() => api.setPassphrase({ current, new: next })).then((ok) => {
+                  void run(async () => {
+                    await props.before?.();
+                    await api.setPassphrase({ current, new: next });
+                  }).then((ok) => {
                     if (!ok) return;
                     close();
                     setUnlockToken("");
+                    props.onDone?.();
                   })
                 }
               />

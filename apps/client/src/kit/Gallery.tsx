@@ -55,7 +55,10 @@ import {
   MediaCard,
   MediaFrame,
   MediaTile,
+  MenuLine,
   MenuRow,
+  MenuSwitch,
+  MenuTitle,
   MessageBox,
   MomentField,
   NavItem,
@@ -176,6 +179,8 @@ function SelectExample(props: { look?: "same" | "changed" | "add" | "quiet" }) {
   const [value, setValue] = useState("medium");
   return <Select label="Size" look={props.look} options={sizeOptions} value={value} onChange={setValue} />;
 }
+
+const noMenu = { ref: { current: null }, open: nothing };
 
 /** The menu has "Bell" only because it is the value of this user. */
 function OldChoiceExample(props: { value: string }) {
@@ -998,6 +1003,31 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
   {
     title: "Menus",
     parts: {
+      MenuTitle: () => (
+        <Shown name="The name of a group" wide>
+          <MenuTitle text="Order of the chats" />
+        </Shown>
+      ),
+      MenuLine: () => (
+        <Shown name="Between two groups" wide>
+          <MenuLine />
+        </Shown>
+      ),
+      MenuSwitch: () => (
+        <>
+          <Shown name="An option" wide>
+            <MenuSwitch label="Hide when empty" on onChange={nothing} />
+          </Shown>
+          <Shown name="With the value of now" wide>
+            <MenuSwitch
+              label="Always use WhatsApp for Alice"
+              detail="Now: the network of the last message"
+              on={false}
+              onChange={nothing}
+            />
+          </Shown>
+        </>
+      ),
       MenuRow: () => (
         <>
           <Presses wide>
@@ -1471,10 +1501,10 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       NewLine: () => (
         <>
           <Shown name="Above the first new message" wide>
-            <NewLine count={3} />
+            <NewLine count={3} menu={noMenu} />
           </Shown>
           <Shown name="The first message of a day" wide>
-            <NewLine count={3} day="Today" />
+            <NewLine count={3} day="Today" menu={noMenu} />
           </Shown>
         </>
       ),

@@ -2,6 +2,7 @@ import { type ComponentRef, type ReactNode, type Ref, useRef, useState } from "r
 import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
 import { Check, Down, type Icon, Plus } from "../icons";
 import { corners, sizes, useTheme } from "../theme";
+import { Switch } from "./fields";
 import { Net } from "./networks";
 import { Backdrop, Tap, Touch } from "./press";
 import { T } from "./text";
@@ -113,6 +114,54 @@ export function MenuRow(props: {
       {props.right}
       {props.selected && <Check color={t.ink} />}
     </Tap>
+  );
+}
+
+/** The name of a group of rows. */
+export function MenuTitle(props: { text: string }) {
+  return (
+    <T size={sizes.text.small} muted style={{ paddingVertical: 4, paddingHorizontal: 12 }}>
+      {props.text}
+    </T>
+  );
+}
+
+/** Separates the groups of a menu. */
+export function MenuLine() {
+  const t = useTheme();
+  return <View style={{ height: 1, marginVertical: 6, marginHorizontal: 12, backgroundColor: t.line }} />;
+}
+
+/** An option in the menu of the thing that it changes. */
+export function MenuSwitch(props: {
+  label: string;
+  detail?: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <View
+      style={{
+        minHeight: 48,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T size={sizes.text.second} weight="medium">
+          {props.label}
+        </T>
+        {props.detail && (
+          <T size={sizes.text.small} muted>
+            {props.detail}
+          </T>
+        )}
+      </View>
+      <Switch label={props.label} on={props.on} onChange={props.onChange} />
+    </View>
   );
 }
 

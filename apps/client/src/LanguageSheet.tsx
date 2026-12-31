@@ -6,26 +6,38 @@ import { languages, ownName } from "./languages";
 
 type Choice = { label: string; detail?: string; value: string };
 
-/** A button with the present choice. It opens the list of the languages, which has a search. */
-export function LanguageSelect(props: {
-  /** The name of the button. */
-  label: string;
+type List = {
   /** The name of the sheet. */
   title: string;
-  /** The present choice. */
-  text: string;
   /** The choices that are not a language. */
   first?: Choice[];
   selected: string[];
   onPick: (value: string) => void;
-}) {
-  const { first = [], selected, onPick } = props;
+};
+
+/** A button with the present choice. It opens the list of the languages. */
+export function LanguageSelect(
+  props: List & {
+    /** The name of the button. */
+    label: string;
+    /** The present choice. */
+    text: string;
+  },
+) {
+  const { label, text, ...list } = props;
   const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Picker label={`${label}: ${text}`} opens="dialog" text={text} onPress={() => setOpen(true)} />
+      {open && <LanguageSheet {...list} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** The list of the languages, with a search. */
+export function LanguageSheet(props: List & { onClose: () => void }) {
+  const { first = [], selected, onPick, onClose } = props;
   const [search, setSearch] = useState("");
-  const close = () => {
-    setOpen(false);
-    setSearch("");
-  };
   const text = search.trim().toLowerCase();
   const names = [...new Set([...languages.map((l) => l.name), ...selected])].filter(
     (name) => !first.some((x) => x.value === name),
@@ -34,46 +46,36 @@ export function LanguageSelect(props: {
     (x) => `${x.label} ${x.value}`.toLowerCase().includes(text),
   );
   return (
-    <>
-      <Picker
-        label={`${props.label}: ${props.text}`}
-        opens="dialog"
-        text={props.text}
-        onPress={() => setOpen(true)}
+    <Sheet
+      title={props.title}
+      onClose={onClose}
+      footer={<Button wide kind="solid" label="Done" onPress={onClose} />}
+    >
+      <Field
+        label="Search a language"
+        hideLabel
+        icon={Search}
+        placeholder="Search a language"
+        value={search}
+        onChangeText={setSearch}
       />
-      {open && (
-        <Sheet
-          title={props.title}
-          onClose={close}
-          footer={<Button wide kind="solid" label="Done" onPress={close} />}
-        >
-          <Field
-            label="Search a language"
-            hideLabel
-            icon={Search}
-            placeholder="Search a language"
-            value={search}
-            onChangeText={setSearch}
+      {/* The sheet keeps its height during a search. */}
+      <View role="group" aria-label="Languages" style={{ minHeight: 320 }}>
+        {found.map((x) => (
+          <MenuRow
+            key={x.value}
+            label={x.label}
+            detail={x.detail}
+            selected={selected.includes(x.value)}
+            onPress={() => onPick(x.value)}
           />
-          {/* The sheet keeps its height during a search. */}
-          <View role="group" aria-label="Languages" style={{ minHeight: 320 }}>
-            {found.map((x) => (
-              <MenuRow
-                key={x.value}
-                label={x.label}
-                detail={x.detail}
-                selected={selected.includes(x.value)}
-                onPress={() => onPick(x.value)}
-              />
-            ))}
-            {found.length === 0 && (
-              <T size={14} muted style={{ padding: 10 }}>
-                No language has this name.
-              </T>
-            )}
-          </View>
-        </Sheet>
-      )}
-    </>
+        ))}
+        {found.length === 0 && (
+          <T size={14} muted style={{ padding: 10 }}>
+            No language has this name.
+          </T>
+        )}
+      </View>
+    </Sheet>
   );
 }

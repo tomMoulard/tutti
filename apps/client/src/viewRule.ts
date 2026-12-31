@@ -1,4 +1,5 @@
 import type { Chat, Section } from "./gen/tutti/v1/tutti_pb";
+import { isMuted } from "./prefs";
 
 type Test = (c: Chat, sections: Section[]) => boolean;
 
@@ -7,7 +8,7 @@ const flags: Record<string, Test> = {
   /** The other person wrote the last message. */
   waiting: (c) => c.lastSender !== "You" && c.lastSender !== "Tutti",
   pinned: (c) => Boolean(c.flags?.pinned),
-  muted: (c) => Boolean(c.flags?.muted),
+  muted: (c) => Boolean(isMuted(c)),
   failed: (c) => c.failed,
   person: (c) => c.target.case === "personId",
   team: (c) => c.target.case === "teamId",

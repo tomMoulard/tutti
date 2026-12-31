@@ -409,7 +409,8 @@ export const messages = (page: Page) => page.getByRole("log", { name: "Messages"
 /** Opens one page of the settings. */
 export async function openSettings(page: Page, name: string) {
   await button(page, "Settings").click();
-  await button(page, name).click();
+  // The menu comes first. A page can have a button with the same name.
+  await button(page, name).first().click();
 }
 
 /** The button that tells where the next message goes, for one network or for each one. */

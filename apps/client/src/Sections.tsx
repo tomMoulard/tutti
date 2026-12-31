@@ -32,7 +32,7 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
-import { arrange, firstOnes, ownOrders, setSectionOrder } from "./order";
+import { arrange, firstOnes, ownOrders, withSectionOrder } from "./order";
 import { changeSettings, chatKey, PrefsContext, toggleFlag, useKept } from "./prefs";
 import { useTheme } from "./theme";
 
@@ -621,7 +621,7 @@ function Content(props: {
           <Select
             label="Order of the chats"
             value={sectionOrders[g.id]}
-            onChange={(order) => void run(() => setSectionOrder(g.id, order))}
+            onChange={(order) => void run(() => changeSettings(withSectionOrder(g.id, order)))}
             options={ownOrders}
           />
         </OptionRow>

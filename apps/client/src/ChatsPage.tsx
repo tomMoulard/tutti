@@ -17,6 +17,7 @@ import { Plus } from "./icons";
 import {
   Button,
   Card,
+  type Choice,
   Column,
   ErrorText,
   ListRow,
@@ -34,7 +35,7 @@ import { deviceLanguage, languageNames, ofDevice, ownName, readLanguages, transl
 import { isStopped, levelEverywhere, withDrafts } from "./levels";
 import { orders } from "./order";
 import { reactionsOf } from "./prefs";
-import { failNote, failOptions } from "./Rules";
+import { type Common, failNote, failOptions } from "./Rules";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
@@ -45,6 +46,60 @@ import { translationPacks, whyNotHere } from "./translateHere";
 import { useViewCount, ViewSheet } from "./Views";
 
 const quiet = [0, 14, 30, 90, 180];
+
+export const replyRules: Choice<ReplyBy | "used">[] = [
+  { label: "Network of the last message", value: ReplyBy.UNSPECIFIED },
+  { label: "The one I use most", value: ReplyBy.MOST_USED },
+  { label: "Ask each time", value: ReplyBy.ASK },
+  { label: "Network that I used last", value: "used", old: true },
+];
+export const replyRule = (s: Settings) =>
+  s.replyBy || (s.replyByLastUsed ? ("used" as const) : ReplyBy.UNSPECIFIED);
+
+/** The option for the threads that Tutti builds. */
+export function QuoteThreadsRow(props: Common) {
+  return (
+    <SwitchRow
+      title="Build threads from quotes"
+      subtitle="WhatsApp, SMS, Telegram and others"
+      on={!props.settings.quotesInChat}
+      onChange={(on) => props.set({ quotesInChat: !on })}
+    />
+  );
+}
+
+/** The option for a draft of the assistant, until the user stops the assistant. */
+export function AutoDraftRow(props: Common) {
+  const level = levelEverywhere(props.settings);
+  if (isStopped(props.settings)) return null;
+  return (
+    <SwitchRow
+      title="Write a draft when a message arrives"
+      subtitle={
+        level === AssistantLevel.ALONE
+          ? "Now the assistant sends a reply. A network or a chat can have its own choice."
+          : "Everywhere. A network or a chat can have its own choice."
+      }
+      on={level === AssistantLevel.ASK}
+      onChange={(on) => props.set(withDrafts(on))}
+    />
+  );
+}
+
+/** Selects the keys that send a message. */
+export function SendKeys(props: Common) {
+  const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
+  return (
+    <Segments
+      value={props.settings.enterIsSend}
+      onChange={(enterIsSend) => props.set({ enterIsSend })}
+      options={[
+        { label: "↵", hint: "Enter", value: true },
+        { label: mac ? "⌘ ↵" : "Ctrl ↵", hint: "Command and Enter", value: false },
+      ]}
+    />
+  );
+}
 
 /** The page "Chats and messages". */
 export function ChatsPage(props: {
@@ -61,7 +116,6 @@ export function ChatsPage(props: {
   const [speed, setSpeed] = useVoiceSpeed();
   const count = useViewCount(chats);
   const read = readLanguages(s);
-  const level = levelEverywhere(s);
   // The list can change while the sheet is open, so a place in it is not enough.
   const edited = typeof sheet === "object" ? sheet.view : undefined;
   const at = edited
@@ -71,7 +125,6 @@ export function ChatsPage(props: {
     .filter((g) => g.id !== "archived")
     .map((g) => g.title)
     .join(", ");
-  const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
   return (
     <>
       <Column width={400}>
@@ -112,12 +165,7 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
-            <SwitchRow
-              title="Build threads from quotes"
-              subtitle="WhatsApp, SMS, Telegram and others"
-              on={!s.quotesInChat}
-              onChange={(on) => set({ quotesInChat: !on })}
-            />
+            <QuoteThreadsRow settings={s} set={set} />
             <OptionRow title="Follow a thread" subtitle="New replies show in Threads">
               <Select
                 label="Follow a thread"
@@ -134,6 +182,28 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
+            <OptionRow title="Open a thread" subtitle="On a window that has the space">
+              <Select
+                label="Open a thread"
+                value={s.threadsFull}
+                onChange={(threadsFull) => set({ threadsFull })}
+                options={[
+                  { label: "Beside the chat", value: false },
+                  { label: "In the place of the chat", value: true },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="The line “New” goes away">
+              <Select
+                label="The line “New” goes away"
+                value={s.newLineStays}
+                onChange={(newLineStays) => set({ newLineStays })}
+                options={[
+                  { label: "When I answer", value: false },
+                  { label: "When I leave the chat", value: true },
+                ]}
+              />
+            </OptionRow>
             <OptionRow title="Lines of text for each chat">
               <Segments
                 value={s.hidePreviews ? 0 : s.longPreviews ? 2 : 1}
@@ -147,18 +217,7 @@ export function ChatsPage(props: {
               on={!s.hideDrafts}
               onChange={(on) => set({ hideDrafts: !on })}
             />
-            {!isStopped(s) && (
-              <SwitchRow
-                title="Write a draft when a message arrives"
-                subtitle={
-                  level === AssistantLevel.ALONE
-                    ? "Now the assistant sends a reply. A network or a chat can have its own choice."
-                    : "Everywhere. A network or a chat can have its own choice."
-                }
-                on={level === AssistantLevel.ASK}
-                onChange={(on) => set(withDrafts(on))}
-              />
-            )}
+            <AutoDraftRow settings={s} set={set} />
             <OptionRow title="Archive quiet chats" subtitle="A new message brings a chat back">
               <Select
                 label="Archive quiet chats"
@@ -226,14 +285,7 @@ export function ChatsPage(props: {
         <Section title="Writing and sending">
           <Card>
             <OptionRow title="Send with" subtitle={s.enterIsSend ? "Shift and Enter makes a new line" : ""}>
-              <Segments
-                value={s.enterIsSend}
-                onChange={(enterIsSend) => set({ enterIsSend })}
-                options={[
-                  { label: "↵", hint: "Enter", value: true },
-                  { label: mac ? "⌘ ↵" : "Ctrl ↵", hint: "Command and Enter", value: false },
-                ]}
-              />
+              <SendKeys settings={s} set={set} />
             </OptionRow>
             <OptionRow title="Undo send" subtitle="Holds each message">
               <Slider
@@ -256,16 +308,11 @@ export function ChatsPage(props: {
               />
             </OptionRow>
             <OptionRow title="Reply by">
-              <Select<ReplyBy | "used">
+              <Select
                 label="Reply by"
-                value={s.replyBy || (s.replyByLastUsed ? "used" : ReplyBy.UNSPECIFIED)}
+                value={replyRule(s)}
                 onChange={(v) => v !== "used" && set({ replyBy: v, replyByLastUsed: false })}
-                options={[
-                  { label: "Network of the last message", value: ReplyBy.UNSPECIFIED },
-                  { label: "The one I use most", value: ReplyBy.MOST_USED },
-                  { label: "Ask each time", value: ReplyBy.ASK },
-                  { label: "Network that I used last", value: "used", old: true },
-                ]}
+                options={replyRules}
               />
             </OptionRow>
             <OptionRow title="Email from the main chat">

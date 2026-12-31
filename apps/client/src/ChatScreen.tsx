@@ -21,6 +21,7 @@ import {
   TeamMode,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
+import { FixedNetwork, useFitsBeside } from "./InPlace";
 import { More, Phone, Tag } from "./icons";
 import { Avatar, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
 import { ChatLook } from "./look";
@@ -130,7 +131,7 @@ function putOf({ files, target, text, reply }: Focus = {}): Put | undefined {
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
-  const both = useWindowDimensions().width >= 1220;
+  const both = useFitsBeside() && !usePrefs().threadsFull;
   const pane = usePaneOpen();
   // The panel of the files covers the thread beside the chat, or it takes a part of the page.
   if (!props.panel || !both) {
@@ -675,11 +676,27 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         )
           .flatMap((x) => mailTargets(x, data?.mailThreads ?? [], newEmail))
           .map((x) => ({ ...x, timer: timerOf(timers, x.id, shortName) }))}
-        onTimer={openTimers}
+        onTimer={timers.timers.length > 0 ? openTimers : undefined}
         defaultTarget={
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
         }
         filterKey={filterKey}
+        fixes={(id, onDone) => {
+          const to = readTarget(id).network;
+          return (
+            props.chat &&
+            known.networks.length > 1 && (
+              <FixedNetwork
+                chat={props.chat}
+                network={to}
+                label={label(to)}
+                to={shortName}
+                run={run}
+                onDone={onDone}
+              />
+            )
+          );
+        }}
         // The user already selected the network of this chat, or of a filter with one network.
         asksNetwork={asksNetwork && networks.length !== 1 && !data?.options?.replyBy}
         put={put}
@@ -1070,7 +1087,7 @@ function TeamView(props: Common & { teamId: string }) {
               "the group",
             ),
           }))}
-          onTimer={openTimers}
+          onTimer={timers.timers.length > 0 ? openTimers : undefined}
           defaultTarget={data?.defaultTeamId}
           filterKey={filterKey}
           put={put}

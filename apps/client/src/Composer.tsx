@@ -43,6 +43,7 @@ import {
   Close,
   Down,
   Draft,
+  Hide,
   Mic,
   Move,
   Next,
@@ -66,6 +67,7 @@ import {
   type InputRef,
   ListRow,
   MediaCard,
+  MenuLine,
   MenuRow,
   MomentField,
   Net,
@@ -267,8 +269,10 @@ export function Composer(props: {
   asksNetwork?: boolean;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
-  /** Opens the options of the messages that delete themselves. */
+  /** Opens the options of the messages that delete themselves. Undefined when no network has them. */
   onTimer?: () => void;
+  /** The option that always uses this network for the person. */
+  fixes?: (network: string, onDone: () => void) => ReactNode;
   /** Asks the assistant for a text. Undefined when the user stopped the assistant. */
   onDraft?: (target: string, draft: { draft: string; change: string; messageId?: string }) => Promise<string>;
   /** What the assistant wrote by itself. It waits in the field until the user sends it. */
@@ -1341,12 +1345,7 @@ export function Composer(props: {
         />
       )}
       {menu.anchor && target && (
-        <Popover
-          anchor={menu.anchor}
-          label="Send with"
-          width={props.targets.some((x) => x.discussion) ? 320 : 300}
-          onClose={menu.close}
-        >
+        <Popover anchor={menu.anchor} label="Send with" width={360} onClose={menu.close}>
           {props.targets.map((x) => {
             const discussion = x.discussion === undefined ? undefined : lineOf(x, props.targets, to, phone);
             return (
@@ -1364,7 +1363,7 @@ export function Composer(props: {
               />
             );
           })}
-          <View style={{ height: 1, marginVertical: 6, marginHorizontal: 10, backgroundColor: t.line }} />
+          <MenuLine />
           <MenuRow
             label="Send later"
             left={<Clock color={t.ink} />}
@@ -1373,6 +1372,22 @@ export function Composer(props: {
               setLater(true);
             }}
           />
+          {props.onTimer && (
+            <MenuRow
+              label="Delete after"
+              left={<Hide color={t.ink} />}
+              onPress={() => {
+                menu.close();
+                props.onTimer?.();
+              }}
+            />
+          )}
+          {props.fixes && !noNetwork && (
+            <>
+              <MenuLine />
+              {props.fixes(target.network, menu.close)}
+            </>
+          )}
         </Popover>
       )}
       {people.anchor && mail && <PeopleSheet reply={mail} anchor={people.anchor} onClose={people.close} />}

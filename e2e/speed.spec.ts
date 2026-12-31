@@ -391,7 +391,7 @@ test("a page of an earlier Tutti stays open, and the new page still has its file
   await expect.poll(async () => (await kept(early, "sizes")).early).toEqual({ size: 12, used: 7 });
   expect(Object.keys(await kept(early, "files"))).toHaveLength(2);
 
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   for (const store of ["answers", "files", "sizes"]) expect(await kept(early, store)).toEqual({});

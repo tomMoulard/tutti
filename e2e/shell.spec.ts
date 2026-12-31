@@ -979,7 +979,7 @@ test("without Firebase, the phone app keeps its own connection for the notificat
   await expect.poll(() => phone.shown.length).toBe(2);
   expect(phone.shown[1]).toMatchObject({ body: "and now?" });
 
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   await expect.poll(() => phone.open).toBe(0);

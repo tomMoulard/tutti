@@ -1,5 +1,4 @@
-import { type Chat, ChatOrder } from "./gen/tutti/v1/tutti_pb";
-import { changeSettings } from "./prefs";
+import { type Chat, ChatOrder, type Settings } from "./gen/tutti/v1/tutti_pb";
 
 export const orders = [
   { label: "Newest first", value: ChatOrder.UNSPECIFIED },
@@ -13,11 +12,10 @@ export const ownOrders: { label: string; value: ChatOrder | undefined }[] = [
   ...orders,
 ];
 
-export const setSectionOrder = (id: string, order?: ChatOrder) =>
-  changeSettings((s) => {
-    const { [id]: _, ...others } = s.sectionOrders;
-    return { sectionOrders: order === undefined ? others : { ...others, [id]: order } };
-  });
+export const withSectionOrder = (id: string, order?: ChatOrder) => (s: Settings) => {
+  const { [id]: _, ...others } = s.sectionOrders;
+  return { sectionOrders: order === undefined ? others : { ...others, [id]: order } };
+};
 
 /** The chats in the order of the user. The hub gives the newest one first. */
 export function arrange(chats: Chat[], order: ChatOrder, isUnread: (c: Chat) => boolean): Chat[] {
@@ -26,8 +24,8 @@ export function arrange(chats: Chat[], order: ChatOrder, isUnread: (c: Chat) => 
   return chats;
 }
 
-/** Puts some chats before the other ones, and keeps the order in each part. */
-export const firstOnes = (chats: Chat[], test: (c: Chat) => boolean) => [
-  ...chats.filter(test),
-  ...chats.filter((c) => !test(c)),
+/** Puts some items before the other ones, and keeps the order in each part. */
+export const firstOnes = <V>(list: V[], test: (v: V) => boolean) => [
+  ...list.filter(test),
+  ...list.filter((v) => !test(v)),
 ];

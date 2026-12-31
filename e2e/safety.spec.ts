@@ -362,11 +362,11 @@ test("the user changes the own profile on a network", async ({ page, hub }, info
 });
 
 test("the user changes the name in Tutti", async ({ page }) => {
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Change your name").click();
   await dialog(page).getByLabel("Name", { exact: true }).fill("Thomas");
   await button(page, "Save").click();
   await expect(dialog(page)).toHaveCount(0);
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await expect(page.getByText("Thomas", { exact: true }).first()).toBeVisible();
 });

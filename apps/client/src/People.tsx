@@ -1,13 +1,25 @@
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
-import { ChangeKind, type MergeSuggestion, type Person, type Settings } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, ListRow, Net, Row, Section, SwitchRow, T } from "./kit";
-import type { SetOptions } from "./Settings";
+import type { Common } from "./Rules";
 import { placeName } from "./targets";
 
+/** The option for the questions about two chats of one person. */
+export function SuggestRow(props: Common) {
+  return (
+    <SwitchRow
+      title="Suggest chats of the same person"
+      subtitle="It always asks before a merge"
+      on={!props.settings.noMergeSuggestions}
+      onChange={(on) => props.set({ noMergeSuggestions: !on })}
+    />
+  );
+}
+
 /** The merges: what Tutti suggests, and what the user did. */
-export function People(props: { settings: Settings; set: SetOptions }) {
+export function People(props: Common) {
   const { data, error } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
     hub.listMergeSuggestions({}),
   );
@@ -32,10 +44,11 @@ export function People(props: { settings: Settings; set: SetOptions }) {
         note="Merge two entries of one person to get one chat. You can undo it."
       >
         <Card>
+          <SuggestRow {...props} />
           {suggestions.map((s) => (
             <Suggestion key={`${s.keep?.id}/${s.merge?.id}`} suggestion={s} />
           ))}
-          {data && suggestions.length === 0 && (
+          {data && suggestions.length === 0 && !props.settings.noMergeSuggestions && (
             <View style={{ padding: 14 }}>
               <T muted>Tutti has no suggestions.</T>
             </View>

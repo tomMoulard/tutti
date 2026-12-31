@@ -329,7 +329,7 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
     let button = r.actionIdentifier == UNNotificationDefaultActionIdentifier ? "" : r.actionIdentifier
     let request = r.notification.request
     let target = request.content.userInfo["target"] as? String ?? ""
-    if button != "archive" && button != "read" { show() }
+    if !["archive", "read", "mutehour", "onlynamed"].contains(button) { show() }
     if ready { return call("tuttiClicked", request.identifier, button, target) }
     self.target = target.isEmpty || button.isEmpty ? target : "\(target)#\(button)"
     if page != nil { load() }
