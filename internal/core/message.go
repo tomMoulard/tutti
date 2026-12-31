@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -87,4 +88,25 @@ func InTime(sentAt, now time.Time, limits []time.Duration) bool {
 		}
 	}
 	return len(limits) > 0
+}
+
+// plainReasons are the errors that many networks have in different words.
+var plainReasons = []struct {
+	raw   *regexp.Regexp
+	plain string
+}{
+	{regexp.MustCompile(`(?i)mailbox (is )?full|over ?quota|quota exceeded`), "the mailbox is full"},
+	{regexp.MustCompile(`(?i)^no (signal|service)$`), "your phone has no signal"},
+	{regexp.MustCompile(`(?i)no such user|user unknown`), "this address does not exist"},
+}
+
+// PlainReason tells a common error of a network in simple words, and each other
+// error as it is.
+func PlainReason(problem string) string {
+	for _, r := range plainReasons {
+		if r.raw.MatchString(problem) {
+			return r.plain
+		}
+	}
+	return problem
 }

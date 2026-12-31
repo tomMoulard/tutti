@@ -64,6 +64,14 @@ service TuttiService {
   // translates a message, without the hub. "GET /device/{name}" returns the
   // content of one.
   rpc ListDeviceFiles(ListDeviceFilesRequest) returns (ListDeviceFilesResponse);
+  // The fonts that the user can select. The hub gets a font of Google Fonts one
+  // time, when a device asks for it. "GET /fonts/{cut}/{name}" returns a file,
+  // and the cut is regular, bold, or sample, which has only the letters of the
+  // name.
+  rpc ListFonts(ListFontsRequest) returns (ListFontsResponse);
+  rpc AddFont(AddFontRequest) returns (AddFontResponse);
+  // A place that uses the font shows Geist after this.
+  rpc DeleteFont(DeleteFontRequest) returns (DeleteFontResponse);
   // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
   // MarkChatsRead marks each message of these chats as read, and also the
@@ -1051,13 +1059,14 @@ enum AssistantLevel {
   ASSISTANT_LEVEL_ALONE = 4;
 }
 message ChatOptions {
+  reserved 4;
   // The network that the send selector starts on. Empty means the last one.
   string reply_by = 1;
   AssistantLevel assistant = 2;
   // Tells you about a message also in the quiet hours.
   bool always_notify = 3;
-  // Unspecified means the font of the app.
-  Font font = 4;
+  // The name of the font for the messages. Empty means as in the settings.
+  string font = 2236;
   // Unset means the background of the app.
   Background background = 5;
   // The language for the messages of this chat, also when auto_translate is
@@ -1089,16 +1098,6 @@ message ChatOptions {
   string assistant_limit = 2100;
   // A muted chat until this time.
   google.protobuf.Timestamp muted_until = 2220;
-}
-enum Font {
-  FONT_UNSPECIFIED = 0;
-  FONT_GEIST = 1;
-  FONT_SYSTEM = 2;
-  FONT_SERIF = 3;
-  FONT_ROUND = 4;
-  FONT_MONO = 5;
-  // Atkinson Hyperlegible, for people who see less well.
-  FONT_READABLE = 6;
 }
 // The picture behind the messages.
 message Background {
@@ -1378,6 +1377,7 @@ enum ClosedSpace {
   CLOSED_SPACE_NUMBER = 2;
 }
 message Settings {
+  reserved 30;
   Theme theme = 1;
   TextSize text_size = 2;
   bool enter_is_send = 3;
@@ -1410,6 +1410,8 @@ message Settings {
   map<string, NetworkRules> network_rules = 17;
   // For example "Europe/Paris". The client writes it.
   string time_zone = 18;
+  // The user selected this time zone. Then a device does not change it.
+  bool own_time_zone = 2230;
   // Tells people that you read their message.
   bool read_receipts = 19;
   // Tells people that you write a message now.
@@ -1433,8 +1435,12 @@ message Settings {
   // The languages that the user reads, for example "French". A message in one of
   // them has no automatic translation. Empty means English. 20 at most.
   repeated string languages = 29;
-  // The font of the app. The default is Geist.
-  Font font = 30;
+  // The names of the fonts, as ListFonts gives them. Empty means Geist, and
+  // JetBrains Mono for the code. font is for Tutti itself.
+  string font = 2232;
+  string message_font = 2233;
+  string email_font = 2234;
+  string code_font = 2235;
   // The picture behind the messages of each chat.
   Background background = 31;
   Colors colors = 32;
@@ -1470,6 +1476,7 @@ message Settings {
   optional int32 group_minutes = 43;
   bool no_motion = 44;
   DateStyle dates = 45;
+  WeekStart week_start = 2231;
   // The old value of contrast is high_contrast.
   Contrast contrast = 46;
   ChatOrder chat_order = 47;
@@ -1698,6 +1705,13 @@ enum HiddenForward {
   HIDDEN_FORWARD_UNSPECIFIED = 0;
   HIDDEN_FORWARD_ALWAYS = 1;
   HIDDEN_FORWARD_NEVER = 2;
+}
+enum WeekStart {
+  // Same as the device.
+  WEEK_START_UNSPECIFIED = 0;
+  WEEK_START_MONDAY = 1;
+  WEEK_START_SATURDAY = 2;
+  WEEK_START_SUNDAY = 3;
 }
 enum DateStyle {
   // Same as the device.
@@ -2505,6 +2519,35 @@ message DeviceFile {
   repeated string languages = 2;
   int64 bytes = 3;
 }
+enum FontKind {
+  FONT_KIND_UNSPECIFIED = 0;
+  FONT_KIND_SANS = 1;
+  FONT_KIND_SERIF = 2;
+  FONT_KIND_MONO = 3;
+  FONT_KIND_HAND = 4;
+  FONT_KIND_DISPLAY = 5;
+  // A file of the user.
+  FONT_KIND_OWN = 6;
+}
+message Font {
+  string name = 1;
+  FontKind kind = 2;
+}
+message ListFontsRequest {}
+message ListFontsResponse {
+  // The fonts of the user first, then the popular ones.
+  repeated Font fonts = 1;
+}
+message AddFontRequest {
+  string name = 1;
+  // A .woff2, .ttf, or .otf file. 5 MB at most, and 20 files at most.
+  bytes data = 2;
+}
+message AddFontResponse {}
+message DeleteFontRequest {
+  string name = 1;
+}
+message DeleteFontResponse {}
 message ListReceiptsRequest {
   // A message that you wrote.
   string message_id = 1;

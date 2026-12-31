@@ -12,8 +12,8 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import type { ListDevicesResponse } from "./gen/tutti/v1/users_pb";
-import { lockNow, minutesText, UnlockForm } from "./Hidden";
-import { Lock } from "./icons";
+import { lockNow, minutesText, UnlockSheet } from "./Hidden";
+import { Key, Lock, Plus } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
 import {
@@ -28,6 +28,7 @@ import {
   Section,
   Select,
   Sheet,
+  SheetButtons,
   SwitchRow,
   T,
 } from "./kit";
@@ -107,11 +108,6 @@ export function PrivacyPage(props: {
               )}
             </OptionRow>
             <LockOnLeaveRow current={current} settings={s} set={set} />
-            {hasPassphrase && (
-              <OptionRow title="Lock now">
-                <Button label="Lock" hint="Lock Tutti now" onPress={lockApp} />
-              </OptionRow>
-            )}
             {hasPassphrase && !locked && (
               <OptionRow title="Open with" subtitle={openWith}>
                 <Select
@@ -132,14 +128,19 @@ export function PrivacyPage(props: {
             />
             <SwitchRow
               title="Block screenshots"
-              subtitle={shell() && !shell()?.cover ? "Install the new phone app first" : "In the Android app"}
+              subtitle={shell() && !shell()?.cover ? "Install the new phone app first" : "On the phone"}
               on={s.blockScreenshots}
               onChange={(blockScreenshots) => set({ blockScreenshots })}
             />
+            {hasPassphrase && (
+              <OptionRow title="Lock now">
+                <Button label="Lock" hint="Lock Tutti now" onPress={lockApp} />
+              </OptionRow>
+            )}
           </Card>
         </Section>
         <HiddenChats current={current} settings={s} set={set} chats={chats} />
-        {hasPassphrase && <Passkeys unlocked={unlocked} />}
+        {hasPassphrase && unlocked && <Passkeys />}
         <Passphrase has={hasPassphrase} setAt={current.passphraseSetAt} />
       </Column>
       <Column width={400}>
@@ -161,12 +162,10 @@ export function PrivacyPage(props: {
         </Section>
         <BlockedPeople />
         <Section title="In a relay team">
-          <Card padded>
-            <T size={14} muted>
-              Tutti passes messages between networks. Each person sees names only, never the number or address
-              of another person. This is always so.
-            </T>
-          </Card>
+          <T>
+            Tutti passes messages between networks. Each person sees names only, never the number or address
+            of another person. This is always so.
+          </T>
         </Section>
         <YourData locked={locked} />
       </Column>
@@ -230,6 +229,7 @@ function HiddenChats(props: {
   const { settings: s, set } = props;
   const { hasPassphrase, unlocked } = props.current;
   const t = useTheme();
+  const [unlocks, setUnlocks] = useState(false);
   const hidden = props.chats.filter((c) => c.flags?.hidden).map((c) => c.title);
   const note = !hasPassphrase
     ? "A hidden chat disappears until you enter the passphrase. If you forget the passphrase, the app cannot show the chat again."
@@ -249,7 +249,15 @@ function HiddenChats(props: {
               </T>
             </View>
           </View>
-          <UnlockForm narrow />
+          <Row>
+            <Button
+              kind="solid"
+              label="Unlock"
+              hint="Unlock the options of the hidden chats"
+              onPress={() => setUnlocks(true)}
+            />
+          </Row>
+          {unlocks && <UnlockSheet minutes={s.autoLockMinutes} onClose={() => setUnlocks(false)} />}
         </Card>
       )}
       {hasPassphrase && unlocked && (
@@ -414,21 +422,28 @@ function Passphrase(props: {
 const dayOnly = (at?: Timestamp) => onDay(at).replace(/^on /, "");
 
 /** A face, a finger, or a PIN in place of the passphrase. */
-function Passkeys(props: { unlocked: boolean }) {
+function Passkeys() {
   const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], (hub) => hub.listPasskeys({}));
   const [name, setName] = useState("");
+  const [adds, setAdds] = useState(false);
   const { run, error, busy } = useAction();
   const passkeys = data?.passkeys ?? [];
   const can = canUsePasskeys() && !needsLocalhost();
+  const close = () => {
+    setName("");
+    setAdds(false);
+  };
+  const add = () => void run(() => addPasskey(name.trim())).then((ok) => ok && close());
   return (
     <Section
-      title="Face, fingerprint, or PIN"
-      note="This replaces the passphrase. Your device keeps your face and your finger."
+      title="Passkeys"
+      note="They open Tutti and the hidden chats. Your device keeps your face and your finger."
     >
       <Card>
         {passkeys.map((p) => (
           <ListRow
             key={p.id}
+            icon={Key}
             title={p.name}
             subtitle={`Added ${dayOnly(p.createdAt)}. ${p.usedAt ? `Used ${dayOnly(p.usedAt)}` : "Not used yet"}`}
             right={
@@ -443,34 +458,36 @@ function Passkeys(props: { unlocked: boolean }) {
             }
           />
         ))}
-        <View style={{ padding: 16, gap: 12 }}>
-          {can && props.unlocked ? (
-            <>
-              <Field
-                label="Name of this device"
-                placeholder={shell() ? "For example: my phone" : "For example: my Mac"}
-                value={name}
-                onChangeText={setName}
-              />
-              <Button
-                label={shell() ? "Add this phone" : "Add a passkey"}
-                disabled={busy || !name.trim()}
-                onPress={() => void run(() => addPasskey(name.trim())).then((ok) => ok && setName(""))}
-              />
-            </>
-          ) : (
-            <T size={14} muted>
-              {can
-                ? "Unlock the hidden chats first. Then you can add a passkey."
-                : needsLocalhost()
+        {can && !adds && <ListRow icon={Plus} title="Add a passkey" onPress={() => setAdds(true)} />}
+        {(!can || adds || error !== "") && (
+          <View style={{ padding: 16, gap: 12 }}>
+            {adds && (
+              <>
+                <Field
+                  autoFocus
+                  label="Name of this device"
+                  placeholder={shell() ? "For example: my phone" : "For example: my Mac"}
+                  value={name}
+                  onChangeText={setName}
+                />
+                <Row>
+                  <Button kind="solid" label="Add" disabled={busy || !name.trim()} onPress={add} />
+                  <Button label="Cancel" onPress={close} />
+                </Row>
+              </>
+            )}
+            {!can && (
+              <T size={14} muted>
+                {needsLocalhost()
                   ? `A browser refuses a passkey at this address. Open Tutti at http://localhost:${location.port} to add one.`
                   : shell()
                     ? "This version of the Android app cannot do this. Install the new one: open this address in the browser of the phone, with /tutti.apk at the end."
                     : "This browser has no passkeys."}
-            </T>
-          )}
-          <ErrorText text={error} />
-        </View>
+              </T>
+            )}
+            <ErrorText text={error} />
+          </View>
+        )}
       </Card>
     </Section>
   );
@@ -493,9 +510,9 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
   return (
     <Section title="Where messages live">
       <Card>
-        <OptionRow title="Stored on" subtitle="Your devices read them from there">
+        <OptionRow title="Stored on">
           <T size={14} muted style={{ textAlign: "right" }}>
-            The computer of Tutti
+            your Tutti server
           </T>
         </OptionRow>
         <SwitchRow
@@ -594,7 +611,7 @@ function YourData(props: { locked: boolean }) {
             onPress={() => void run(exportData)}
           />
         </OptionRow>
-        <OptionRow title="Delete everything in Tutti" subtitle="Your networks keep their copy">
+        <OptionRow title="Delete everything in Tutti" subtitle="The networks keep their copy">
           <Button
             kind="quiet"
             danger
@@ -625,20 +642,24 @@ function DeleteSheet(props: { onClose: () => void }) {
   return (
     <Sheet title="Delete everything in Tutti?" onClose={props.onClose}>
       <T>
-        This deletes your messages, files, workflows, and options, and it disconnects your networks. It also
-        logs out your other devices. Your account stays. You cannot undo this.
+        This deletes your messages, files, rules and settings from your Tutti server, on all your devices. It
+        also disconnects your networks. Your account stays.
       </T>
-      <Proof label="Password of your account" account={account} value={password} onChange={setPassword} />
-      <ErrorText text={error} />
-      <Row end>
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+      <T>The networks keep their copy. Other people on this server keep their messages.</T>
+      <Proof label="Account password" account={account} value={password} onChange={setPassword} />
+      <ErrorText marked text={error} />
+      <T size={14} muted>
+        You cannot undo this.
+      </T>
+      <SheetButtons>
+        <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="danger"
           label="Delete everything"
           disabled={busy || !password}
           onPress={() => void run(erase)}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

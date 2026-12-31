@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { useWindowDimensions, View, type ViewStyle } from "react-native";
-import { mono } from "../fonts";
+import { fontStyle } from "../fonts";
 import { spaces, useTheme } from "../theme";
 import { Input } from "./fields";
 import { T } from "./text";
@@ -99,8 +99,8 @@ export function CodeText(props: { label: string; text: string }) {
 }
 
 function useCodeLook() {
-  const { scale } = useTheme();
+  const { scale, codeFont } = useTheme();
   const phone = useWindowDimensions().width < 600;
   const fontSize = (phone ? 13 : 14) * scale;
-  return { fontFamily: mono, fontSize, lineHeight: Math.round(fontSize * 1.55) };
+  return { ...fontStyle(codeFont), fontSize, lineHeight: Math.round(fontSize * 1.55) };
 }

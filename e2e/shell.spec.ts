@@ -6,6 +6,7 @@ import {
   type Json,
   messages,
   nextMessage,
+  openHidden,
   openSettings,
   test,
   user,
@@ -641,25 +642,27 @@ test("a finger on the phone opens the hidden chats", async ({ page, hub }) => {
   await hub.call("SetPassphrase", { new: "open sesame" });
   await useShell(page);
   await openSettings(page, "Privacy and data");
+  await openHidden(page, "open sesame");
   await expect(page.getByText("This version of the Android app cannot do this.")).toBeVisible();
 
   await usePhoneKey(page);
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
+  await openHidden(page, "open sesame");
+  await button(page, "Add a passkey").click();
   await page.getByLabel("Name of this device").fill("my phone");
   const refuse = (on: boolean) =>
     page.evaluate((x) => Object.assign(globalThis, { refuse: x }) && undefined, on);
   await refuse(true);
-  await button(page, "Add this phone").click();
+  await button(page, "Add").click();
   await expect(page.getByRole("alert")).toContainText("The phone did not confirm that it is you.");
   await refuse(false);
-  await button(page, "Add this phone").click();
+  await button(page, "Add").click();
   await expect(button(page, "Remove my phone")).toBeVisible();
   // A second try that stops leaves the first key.
+  await button(page, "Add a passkey").click();
   await page.getByLabel("Name of this device").fill("again");
   await refuse(true);
-  await button(page, "Add this phone").click();
+  await button(page, "Add").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await refuse(false);
 

@@ -4,6 +4,7 @@ import { api, useAction, useLive } from "./api";
 import { type CallOption, CallState, type Network, type TeamMember } from "./gen/tutti/v1/tutti_pb";
 import { OtherApp } from "./icons";
 import { Avatar, Button, Card, ErrorText, ListRow, Net, Row, Section, Sheet, T } from "./kit";
+import { firstName } from "./names";
 import { readable } from "./targets";
 
 type Run = ReturnType<typeof useAction>["run"];
@@ -54,7 +55,7 @@ export function CallSheet(props: {
   const inside = options.filter((o) => o.inApp);
   const others = options.filter((o) => !o.inApp);
   return (
-    <Sheet title={`Call ${props.name}`} width={540} onClose={props.onClose}>
+    <Sheet title={`Call ${firstName(props.name)}`} width={540} onClose={props.onClose}>
       <ErrorText text={props.error || error} />
       {props.options?.length === 0 && <T muted>There is no way to call {props.name} on your networks.</T>}
       {inside.length > 0 && (

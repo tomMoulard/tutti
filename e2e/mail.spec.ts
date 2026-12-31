@@ -275,7 +275,9 @@ test("the options say who gets a reply, and when Tutti asks", async ({ page, hub
     await page.getByRole("menu", { name: label }).getByRole("button", { name: to, exact: true }).click();
     await expect(button(page, `${label}: ${to}`)).toBeVisible();
   };
-  await pick("Reply to an email with several people", "Ask me", "Sender only");
+  await expect(button(page, "Ask me")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Sender only").click();
+  await expect(button(page, "Sender only")).toHaveAttribute("aria-pressed", "true");
   await pick("Warn before a reply to many people", "Never", "More than 5");
   const { settings } = await hub.call("GetSettings");
   expect(settings).toMatchObject({ mailReply: "MAIL_REPLY_SENDER", warnPeople: 5 });

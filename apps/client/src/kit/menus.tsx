@@ -1,5 +1,5 @@
 import { type ComponentRef, type ReactNode, type Ref, useRef, useState } from "react";
-import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
+import { Modal, ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
 import { Check, Down, type Icon, Plus } from "../icons";
 import { corners, sizes, useTheme } from "../theme";
 import { Switch } from "./fields";
@@ -74,6 +74,8 @@ export function MenuRow(props: {
   label: string;
   hint?: string;
   detail?: string;
+  /** For a label that shows its own font. */
+  labelStyle?: TextStyle;
   left?: ReactNode;
   right?: ReactNode;
   selected?: boolean;
@@ -81,6 +83,8 @@ export function MenuRow(props: {
   tall?: boolean;
   /** As selected, but the row shows it with what is at its left. */
   checked?: boolean;
+  /** Red, for an end or a deletion. */
+  danger?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -102,7 +106,13 @@ export function MenuRow(props: {
     >
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={props.tall ? sizes.text.normal : sizes.text.second} weight="medium" lines={1}>
+        <T
+          size={props.tall ? sizes.text.normal : sizes.text.second}
+          weight="medium"
+          danger={props.danger}
+          lines={1}
+          style={props.labelStyle}
+        >
           {props.label}
         </T>
         {props.detail && (

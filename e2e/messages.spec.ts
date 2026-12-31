@@ -488,7 +488,7 @@ test("a thread tells that a reply did not leave", async ({ page, hub }) => {
   await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
   await thread.getByLabel("Reply in this thread").fill("Nice work");
   await thread.getByLabel("Reply in this thread").press("Enter");
-  await expect(thread).toContainText("Not sent by Slack");
+  await expect(thread).toContainText("Not sent. Offline.");
   await button(page, "Close the thread").click();
   await expect(messages(page)).toContainText("Not sent. Open to retry.");
   await hub.call("SetBehavior", { network: "slack" });
@@ -594,7 +594,7 @@ test("a message that one person did not get stays solid, and one that nobody got
   await hub.call("SendMessage", { personId: id("Bob Chen"), network: "sms", body: "I am late." });
   await open(page, "Bob Chen");
   const late = bubble(page, "I am late.");
-  const reason = late.getByText("Not sent by SMS: no signal");
+  const reason = late.getByText("Not sent. Your phone has no signal.");
   await expect(reason).toBeVisible();
   await expect(back("I am late.")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(late.getByText(/\d\d:\d\d/)).toHaveCount(0);

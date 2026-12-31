@@ -5,7 +5,7 @@ import { Preview } from "./ContactPhoto";
 import { pickFiles } from "./files";
 import { ChangeKind, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
 import { Picture } from "./icons";
-import { Button, Card, ErrorText, Field, ListRow, Net, Row, Section, Sheet, T } from "./kit";
+import { Button, Card, ErrorText, Field, ListRow, Net, Section, Sheet, SheetButtons, T } from "./kit";
 import { shrink } from "./pictures";
 import { readable } from "./targets";
 import { dayAt } from "./time";
@@ -86,10 +86,10 @@ export function BlockButton(props: { name: string; identity: Identity; network?:
           </T>
           {!n.canUnblock && <T>Tutti cannot end this block. Only the app of {n.label} can.</T>}
           <ErrorText text={error} />
-          <Row end>
-            <Button kind="quiet" label="Cancel" onPress={() => setAsks(false)} />
+          <SheetButtons>
+            <Button label="Cancel" onPress={() => setAsks(false)} />
             <Button kind="danger" label="Block" disabled={busy} onPress={() => set(true)} />
-          </Row>
+          </SheetButtons>
         </Sheet>
       )}
     </>
@@ -226,15 +226,15 @@ export function ProfileSheet(props: { accountId: string; label: string; onClose:
         </>
       )}
       <ErrorText text={error || missing} />
-      <Row end>
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+      <SheetButtons>
+        <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="solid"
           label="Save"
           disabled={busy || !changed || (data?.canSetName && !(name ?? old?.name ?? "").trim())}
           onPress={save}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

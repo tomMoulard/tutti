@@ -1,5 +1,4 @@
 import { equals } from "@bufbuild/protobuf";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ScrollView, View, type ViewStyle } from "react-native";
 import { keyLabels, useActions } from "./actions";
@@ -11,7 +10,6 @@ import {
   type Chat,
   ChatAction,
   ChatSchema,
-  Font,
   type Network,
   type NetworkImport,
   PullAction,
@@ -21,7 +19,9 @@ import { lockNow, openTime } from "./Hidden";
 import { ComingChats, hasImportCard, ImportCard, isComing } from "./Import";
 import {
   Analysis,
+  Archive,
   Bell,
+  Bot,
   Chats,
   Down,
   Draft,
@@ -34,6 +34,7 @@ import {
   Group as People,
   Person,
   Phone,
+  Pin,
   Plus,
   Search,
   Settings,
@@ -47,7 +48,6 @@ import {
   Badge,
   Button,
   Chip,
-  Count,
   ErrorText,
   FailedMark,
   Field,
@@ -55,6 +55,7 @@ import {
   MenuRow,
   NavItem,
   Net,
+  PlaceRow,
   Popover,
   Row,
   Sheet,
@@ -62,7 +63,7 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
-import { MergeCard, MergeSheet } from "./Merge";
+import { MergeSheet, SamePerson } from "./Merge";
 import { PeopleAvatar } from "./mail";
 import { folded } from "./match";
 import { isNumber } from "./NewChat";
@@ -74,8 +75,8 @@ import { type Group, moveGroup, orderOf, others, putChat, type Sections, Section
 import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, SwitchBar, useSpaces } from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { plural } from "./Topics";
-import { corners, type Theme, useTheme } from "./theme";
-import { whenShort } from "./time";
+import { corners, spaces, type Theme, textFont, useTheme } from "./theme";
+import { dayKey, whenShort } from "./time";
 import { LastOrTyping } from "./typing";
 import { isVip, VipMark } from "./Vip";
 import { readView } from "./viewRule";
@@ -112,12 +113,14 @@ type Nav = {
   onPlace: (p: Place) => void;
 };
 
-const inChats = (p: Place) =>
-  ["chats", "search", "team", "new", "assistant", "threads", "calls", "import"].includes(p);
+const inChats: Place[] = ["chats", "search", "team", "new", "assistant", "threads", "calls", "import"];
 
 /** The navigation below the chat list. A folded list shows it as a column. */
-export function NavBar(props: Nav & { column?: boolean }) {
+export function NavBar(props: Nav & { column?: boolean; phone?: boolean }) {
   const t = useTheme();
+  // A phone opens the activity from its row above the chats.
+  const shown = props.phone ? places.filter((p) => p.id !== "activity") : places;
+  const inList = (p: Place) => inChats.includes(p) || (props.phone === true && p === "activity");
   return (
     <View
       role="navigation"
@@ -132,8 +135,8 @@ export function NavBar(props: Nav & { column?: boolean }) {
         backgroundColor: t.panel,
       }}
     >
-      {places.map((p) => {
-        const on = p.id === props.place || (p.id === "chats" && inChats(props.place));
+      {shown.map((p) => {
+        const on = p.id === props.place || (p.id === "chats" && inList(props.place));
         const dot = (p.id === "workflows" && props.waiting > 0) || (p.id === "activity" && props.news > 0);
         return (
           <NavItem
@@ -166,8 +169,6 @@ type ListProps = Nav & {
   newThreads: number;
   /** The missed calls that are new. */
   newCalls: number;
-  /** The time of the newest message that waits for an approval. */
-  waitsAt?: Timestamp;
   /** Opens the page that searches in the messages and the files. */
   onSearch: (text: string) => void;
   /** The user wants to write to a phone number. */
@@ -216,10 +217,11 @@ export function ChatRail(props: ListProps) {
       {content}
     </Tap>
   );
+  const more = (value: number) => (value > 0 ? `, ${value} new` : "");
   const row = (c: Chat) => (
     <View key={chatKey(c)} role="listitem">
       {item(
-        c.title,
+        `${c.title}${c.failed ? ", not sent" : c.flags?.muted ? "" : more(c.unread)}`,
         props.selected === chatKey(c),
         () => props.onSelect(c),
         <>
@@ -229,7 +231,6 @@ export function ChatRail(props: ListProps) {
       )}
     </View>
   );
-  const more = (value: number) => (value > 0 ? `, ${value} new` : "");
   return (
     <View style={{ width: 72, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
       <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 4 }}>
@@ -329,8 +330,8 @@ const SearchMark: Icon = (props) => (
 /** Tells if the text of the search field and the keys have a place side by side. */
 function keysFit(keys: string, listWidth: number, t: Theme): boolean {
   const caps = keyLabels(keys).reduce((sum, k) => sum + Math.max(30, 20 + 7 * k.length), 0);
-  // The letters of the monospace font are wider.
-  const text = (t.font === Font.MONO ? 236 : 204) * t.scale;
+  // The letters of a different font can be wider.
+  const text = (t.font === textFont ? 204 : 236) * t.scale;
   return listWidth - 92 - caps >= text;
 }
 
@@ -516,7 +517,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     onPress: (chat) => now.current.onSelect(chat),
     onAction: (action, chat) => now.current.onAction(action, chat),
   }).current;
-  const today = new Date().toDateString();
+  const today = dayKey();
   const height = rowHeight(usePrefs());
   const rows = (chats: Chat[], from?: string) =>
     chats.map((c, i) => (
@@ -525,6 +526,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           chat={c}
           selected={props.selected === chatKey(c)}
           networks={props.networks}
+          section={from}
           from={from && from !== "archived" && from !== "hidden" ? from : undefined}
           lifted={drag !== undefined && chatKey(drag.chat) === chatKey(c)}
           below={(drag?.merge && chatKey(drag.merge) === chatKey(c)) || filesOver === chatKey(c)}
@@ -648,52 +650,48 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           <>
             <PlaceRow
               label="Assistant"
-              tall
-              time={props.waiting > 0 ? whenShort(props.waitsAt) : ""}
+              icon={Bot}
               on={props.place === "assistant"}
-              left={<Avatar name="Assistant" short="Ai" group selected={props.place === "assistant"} />}
+              count={props.waiting}
               onPress={() => props.onPlace("assistant")}
-            >
-              {props.waiting > 0 && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                  <Count value={props.waiting} />
-                  <T size={14} muted lines={1} style={{ flex: 1 }}>
-                    {props.waiting === 1
-                      ? "message waits for your approval"
-                      : "messages wait for your approval"}
-                  </T>
-                  <View style={{ width: 24 }} />
-                </View>
-              )}
-            </PlaceRow>
+            />
             <PlaceRow
               label="Threads"
+              icon={Thread}
               on={props.place === "threads"}
-              left={<Thread color={t.ink} />}
-              badge={props.newThreads}
+              count={props.newThreads}
               onPress={() => props.onPlace("threads")}
             />
             <PlaceRow
               label="Activity"
+              icon={Bell}
               on={props.place === "activity"}
-              left={<Bell color={t.ink} />}
-              badge={props.news}
+              count={props.news}
               onPress={() => props.onPlace("activity")}
             />
             <PlaceRow
               label="Calls"
+              icon={Phone}
               on={props.place === "calls"}
-              left={<Phone color={t.ink} />}
-              badge={props.newCalls}
+              count={props.newCalls}
               onPress={() => props.onPlace("calls")}
+            />
+            <SamePerson networks={props.networks} />
+            <View
+              style={{
+                height: 1,
+                marginTop: 6,
+                marginHorizontal: spaces.near,
+                backgroundColor: t.line,
+              }}
             />
           </>
         )}
         {text !== "" && (
           <PlaceRow
+            quiet
             label="Search messages and files"
-            on={false}
-            left={<Search color={t.ink} />}
+            icon={Search}
             onPress={() => props.onSearch(search.trim())}
           />
         )}
@@ -710,12 +708,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </View>
         </NearList>
         {byNumber && (
-          <PlaceRow
-            label={`Write to ${text}`}
-            on={false}
-            left={<Plus color={t.ink} />}
-            onPress={() => props.onNumber(text)}
-          />
+          <PlaceRow quiet label={`Write to ${text}`} icon={Plus} onPress={() => props.onNumber(text)} />
         )}
         {isLocked(open) ? (
           <LockedSpace />
@@ -736,12 +729,10 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       </ScrollView>
       <SpaceQuestion />
       <NotSentElsewhere />
-      {switched ? (
+      {switched && (
         <View style={{ margin: 12 }}>
           <SwitchBar />
         </View>
-      ) : (
-        !text && <MergeCard networks={props.networks} />
       )}
       {props.lock === "open" && (
         <View style={{ margin: 8 }}>
@@ -840,46 +831,6 @@ function moveTo(view: unknown, at: { x: number; y: number }) {
   style.opacity = "1";
 }
 
-/** A page above the chats. */
-function PlaceRow(props: {
-  label: string;
-  on: boolean;
-  left: ReactNode;
-  badge?: number;
-  /** As high as a chat, with a time and a second line. */
-  tall?: boolean;
-  time?: string;
-  onPress: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <Tap
-      kind="list"
-      corner="bar"
-      label={props.label}
-      aria-current={props.on ? "page" : undefined}
-      onPress={props.onPress}
-      style={{ ...rowStyle, minHeight: props.tall ? 66 : 52, paddingVertical: props.tall ? 8 : 4 }}
-    >
-      <View style={{ width: 46, alignItems: "center" }}>{props.left}</View>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <T weight={props.tall ? "medium" : "semibold"} lines={1} style={{ flex: 1 }}>
-            {props.label}
-          </T>
-          {props.time ? (
-            <T size={13} muted>
-              {props.time}
-            </T>
-          ) : null}
-        </View>
-        {props.children}
-      </View>
-      <Badge value={props.badge ?? 0} />
-    </Tap>
-  );
-}
-
 function SectionHead(props: {
   group: Group;
   closed: boolean;
@@ -970,6 +921,8 @@ type RowProps = {
   chat: Chat;
   selected: boolean;
   networks: Network[];
+  /** Undefined in the results of a search. */
+  section?: string;
   /** The section of the chat, when the mouse can take the chat to a different one. */
   from?: string;
   grabOf: (chat: Chat, from: string) => Grab;
@@ -987,6 +940,7 @@ type RowProps = {
 const sameRow = (a: RowProps, b: RowProps) =>
   a.selected === b.selected &&
   a.networks === b.networks &&
+  a.section === b.section &&
   a.from === b.from &&
   a.today === b.today &&
   !a.lifted === !b.lifted &&
@@ -1013,10 +967,22 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
     const flag = flagOf[action];
     return (flag && c.flags?.[flag] ? look?.on : undefined) ?? look?.label ?? "";
   };
+  // The title of the section tells it already.
+  const isMarked = (flag: "pinned" | "archived") => c.flags?.[flag] && props.section !== flag;
   const side = (action: ChatAction): SwipeSide | undefined => {
     const look = chatActions[action];
     return look && { label: nameOf(action), icon: look.icon, run: () => onAction(action) };
   };
+  const marks = (
+    <>
+      {isMarked("pinned") && <Pin size={15} color={t.muted} />}
+      {isMarked("archived") && <Archive size={15} color={t.muted} />}
+      {isMuted(c) && <Mute size={15} color={t.muted} />}
+      {c.flags?.hidden && <Lock size={15} color={t.muted} />}
+      {isVip(c) && <VipMark size={14} />}
+      {hasDraft && <Draft size={15} color={t.muted} />}
+    </>
+  );
   // A message that was not sent tells more than a person who writes.
   const typingIn = c.failed ? "" : (c.target.value ?? "");
   return (
@@ -1076,12 +1042,8 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                   {c.failed ? "Not sent. Open to retry." : preview}
                 </T>
               </LastOrTyping>
-              {isVip(c) && <VipMark size={14} />}
-              {hasDraft && <Draft size={15} color={t.muted} />}
-              {isMuted(c) && <Mute size={15} color={t.muted} />}
-              {c.flags?.hidden && <Lock size={15} color={t.muted} />}
+              {marks}
               <Badge value={c.unread} />
-
               <T size={13} muted>
                 {whenShort(c.lastAt)}
               </T>
@@ -1095,11 +1057,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                     {c.title}
                   </T>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    {isMuted(c) && <Mute size={15} color={t.muted} />}
-                    {c.flags?.hidden && <Lock size={15} color={t.muted} />}
-                    {isVip(c) && <VipMark size={14} />}
-                    {hasDraft && <Draft size={15} color={t.muted} />}
-
+                    {marks}
                     <T size={13} muted>
                       {whenShort(c.lastAt)}
                     </T>

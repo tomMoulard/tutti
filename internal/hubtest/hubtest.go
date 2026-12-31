@@ -31,6 +31,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/firebase"
+	"github.com/tomMoulard/tutti/internal/fonts"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
@@ -270,7 +271,7 @@ func (e *Env) run() {
 		e.t.Fatal(err)
 	}
 	e.Logs = hub.NewLogBook(slog.NewTextHandler(io.Discard, nil))
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install, Logs: e.Logs})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Fonts: fonts.Simulated(e.t.TempDir()), OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install, Logs: e.Logs})
 	if err != nil {
 		e.t.Fatal(err)
 	}

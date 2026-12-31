@@ -378,3 +378,130 @@ test("a forward asks if it says who wrote the message", async ({ page, hub }) =>
   await expect.poll(hub.sent).toHaveLength(1);
   expect((await hub.sent())[0]).not.toContain("Bob");
 });
+
+test.describe("in Paris", () => {
+  test.use({ timezoneId: "Europe/Paris", locale: "en-US" });
+
+  test("the times and the days follow the time zone that the user selected", async ({ page, hub }) => {
+    const zone = async () => (await hub.call("GetSettings")).settings;
+    await expect.poll(async () => (await zone()).timeZone).toBe("Europe/Paris");
+    await hub.call("Receive", { ...bob, body: "What time is it?" });
+    const chat = list(page).getByRole("button", { name: row("Bob Chen") });
+    await expect(chat).toContainText("What time is it?");
+    const shown = async () => /\d\d:\d\d( [AP]M)?/.exec((await chat.textContent()) ?? "")?.[0];
+    const before = await shown();
+
+    await openSettings(page, "Appearance");
+    await button(page, "Time zone: Same as device").click();
+    await page.getByLabel("Search a city").fill("zzz");
+    await expect(dialog(page)).toContainText("No city has this name.");
+    await page.getByLabel("Search a city").fill("auckland");
+    await button(page, "Pacific/Auckland").click();
+    await button(page, "Done").click();
+    await expect(button(page, "Time zone: Pacific/Auckland")).toBeVisible();
+    await expect.poll(zone).toMatchObject({ timeZone: "Pacific/Auckland", ownTimeZone: true });
+    await expect.poll(shown).not.toBe(before);
+    // The next start of the page keeps it.
+    await page.reload();
+    await expect.poll(shown).not.toBe(before);
+    expect((await zone()).timeZone).toBe("Pacific/Auckland");
+
+    await openSettings(page, "Appearance");
+    await button(page, "Time zone: Pacific/Auckland").click();
+    await button(page, "Same as device").click();
+    await button(page, "Done").click();
+    await expect.poll(shown).toBe(before);
+    await expect.poll(async () => (await zone()).timeZone).toBe("Europe/Paris");
+  });
+
+  test("the week starts on the day that the user selected", async ({ page, hub }) => {
+    await hub.call("SaveSpace", { space: { name: "Work" } });
+    const days = page.getByRole("group", { name: "Days of Work" }).getByRole("button");
+    const first = async () => {
+      await openSettings(page, "Spaces");
+      return days.first().getAttribute("aria-label");
+    };
+    // The language of this browser starts a week on a Sunday.
+    expect(await first()).toBe("Sunday");
+    for (const day of ["Monday", "Saturday", "Sunday"]) {
+      await button(page, "Appearance").click();
+      await button(page, /^First day of the week: /).click();
+      await button(page, day).click();
+      expect(await first()).toBe(day);
+    }
+  });
+});
+
+test("each place has its own font, also one of Google Fonts and one of the user", async ({
+  page,
+  hub,
+}, info) => {
+  const settings = async () => (await hub.call("GetSettings")).settings;
+  const at = (name: string) => page.getByRole("radio", { name });
+  await hub.call("Receive", { ...bob, body: "The door code is `4071-B`." });
+  await openSettings(page, "Appearance");
+  await button(page, "Fonts, 2 in use").click();
+  await expect(at("Messages: Geist")).toHaveAttribute("aria-checked", "true");
+
+  const search = page.getByLabel("Find a font in Google Fonts");
+  await search.fill("nothing at all");
+  await expect(page.getByText("No font has this name.")).toBeVisible();
+  await search.fill("");
+  await button(page, "Hand").click();
+  await expect(page.getByRole("group", { name: "Fonts" }).getByText("Serif")).toHaveCount(0);
+  await button(page, "Caveat").click();
+  await expect(at("Messages: Caveat")).toBeVisible();
+  // The list grows near its end.
+  await button(page, "All").click();
+  const rows = page.getByRole("group", { name: "Fonts" }).getByRole("button");
+  await expect(rows).toHaveCount(60);
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect.poll(() => rows.count()).toBeGreaterThan(60);
+
+  await at("Emails: Geist").click();
+  await search.fill("lora");
+  await button(page, "Lora").click();
+  await expect.poll(settings).toMatchObject({ messageFont: "Caveat", emailFont: "Lora" });
+  await page.screenshot({ path: info.outputPath("fonts.png") });
+
+  const choose = page.waitForEvent("filechooser");
+  await button(page, "Add a file").click();
+  const buffer = readFileSync(new URL("../internal/fonts/simulated.ttf", import.meta.url));
+  await (await choose).setFiles({ name: "My (own) hand.ttf", mimeType: "font/ttf", buffer });
+  await search.fill("my own");
+  await button(page, "My own hand").click();
+  await expect(at("Emails: My own hand")).toBeVisible();
+  await button(page, "Delete the font My own hand").click();
+  await expect(at("Emails: Geist")).toBeVisible();
+
+  const chat = (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SetChatOptions", { personId: chat.personId, options: { font: "Nunito" } });
+  const own = button(page, "Bob Chen");
+  await expect(page.getByText("Nunito")).toBeVisible();
+  await own.last().click();
+  await search.fill("lora");
+  await button(page, "Lora").last().click();
+  await expect
+    .poll(async () => (await hub.call("ListChats")).chats.map((c: Json) => c.options?.font).filter(Boolean))
+    .toEqual(["Lora"]);
+  await button(page, "Remove the font of Bob Chen").click();
+  await expect(button(page, "Remove the font of Bob Chen")).toHaveCount(0);
+
+  await at("Messages: Caveat").click();
+  await button(page, "Back to Appearance").click();
+  await button(page, "Chats").click();
+  await list(page)
+    .getByRole("button", { name: row("Bob Chen") })
+    .click();
+  const words = page.getByRole("article").getByText("The door code is").last();
+  await expect(words).toHaveCSS("font-family", /^"?Caveat/);
+  await expect(page.getByText("4071-B", { exact: true }).last()).toHaveCSS("font-family", /JetBrainsMono/);
+  await expect.poll(() => page.evaluate(() => document.fonts.check('16px "Caveat"'))).toBe(true);
+
+  await openSettings(page, "Appearance");
+  await button(page, "Fonts, 3 in use").click();
+  await button(page, "Use one font everywhere").click();
+  await expect.poll(settings).toMatchObject({ font: "Caveat", emailFont: "Caveat", codeFont: "Caveat" });
+  await button(page, "Back to Geist").click();
+  await expect(at("Code and numbers: JetBrains Mono")).toBeVisible();
+});

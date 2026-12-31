@@ -252,3 +252,18 @@ func TestReadQuote(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainReason(t *testing.T) {
+	t.Parallel()
+	for problem, want := range map[string]string{
+		"552 5.2.2 The recipient's mailbox is full": "the mailbox is full",
+		"452 4.2.2 Over quota":                      "the mailbox is full",
+		"no signal":                                 "your phone has no signal",
+		"550 5.1.1 User unknown":                    "this address does not exist",
+		"SMS is not connected":                      "SMS is not connected",
+	} {
+		if got := PlainReason(problem); got != want {
+			t.Errorf("PlainReason(%q) = %q, want %q", problem, got, want)
+		}
+	}
+}

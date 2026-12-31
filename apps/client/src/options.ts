@@ -5,6 +5,7 @@ export type Tab =
   | "networks"
   | "spaces"
   | "look"
+  | "fonts"
   | "chats"
   | "notifications"
   | "rules"
@@ -51,7 +52,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Density: compact comfortable space",
     "Text: size letters",
     "Corners: round square",
-    "Font: letters serif",
+    "Fonts: letters serif google typeface file",
     "Background picture: wallpaper photo",
     "Chat list width",
     "When the chat list is folded",
@@ -67,6 +68,8 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Network names",
     "Clock: hours 12 24 time",
     "Dates: day month year",
+    "First day of the week: monday sunday saturday",
+    "Time zone: clock travel city",
     "Group messages sent within: minutes",
     "Movement and animation: motion",
   ],

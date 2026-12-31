@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
+import { onlyTouch } from "../device";
 import { type Icon, Next } from "../icons";
 import { sizes, spaces, useTheme } from "../theme";
 import { Below } from "./below";
@@ -109,6 +110,58 @@ export function ListRow(props: {
       <View style={{ flex: 1, minWidth: 0 }}>{row}</View>
       {props.beside}
     </View>
+  );
+}
+
+/** A page or a question above the chats, with a number of what is new there. */
+export function PlaceRow(props: {
+  label: string;
+  icon: Icon;
+  /** It is the open page. */
+  on?: boolean;
+  count?: number;
+  /** In place of the number, in gray. */
+  note?: string;
+  /** Less strong than the pages. */
+  quiet?: boolean;
+  /** For a row that opens something below it. */
+  expanded?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const phone = useWindowDimensions().width < 820;
+  const Mark = props.icon;
+  const newsId = useId();
+  const news = props.note ?? (props.count ? `${props.count} new` : undefined);
+  return (
+    <Tap
+      kind="list"
+      corner="inner"
+      label={props.label}
+      aria-current={props.on ? "page" : undefined}
+      aria-expanded={props.expanded}
+      aria-describedby={news && newsId}
+      onPress={props.onPress}
+      style={{
+        minHeight: phone || onlyTouch() ? sizes.touch : 36,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spaces.near,
+        paddingHorizontal: spaces.near,
+      }}
+    >
+      <Mark color={t.ink} />
+      <T weight={props.quiet ? "regular" : "semibold"} lines={1} style={{ flex: 1 }}>
+        {props.label}
+      </T>
+      {news && (
+        <View id={newsId} aria-label={news}>
+          <T size={sizes.text.small} weight={props.note ? "regular" : "semibold"} muted={Boolean(props.note)}>
+            {props.note ?? props.count}
+          </T>
+        </View>
+      )}
+    </Tap>
   );
 }
 

@@ -122,7 +122,7 @@ test("a video call has mute and video, and the sheet shows the last network", as
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   await button(page, "Call").click();
   // The simulated phone has no video.
-  await expect(page.getByRole("dialog", { name: "Call Bob Chen" })).toContainText("Inside Tutti");
+  await expect(page.getByRole("dialog", { name: "Call Bob" })).toContainText("Inside Tutti");
   await expect(button(page, "Video call with Phone")).toHaveCount(0);
   await button(page, "Call with Phone").click();
   await expect(bar(page).getByRole("button", { name: "Mute" })).toBeVisible();
@@ -130,7 +130,7 @@ test("a video call has mute and video, and the sheet shows the last network", as
   await bar(page).getByRole("button", { name: "End call" }).click();
   await expect(bar(page)).toHaveCount(0);
   await button(page, "Call").click();
-  await expect(page.getByRole("dialog", { name: "Call Bob Chen" })).toContainText("+33600000003. Used last.");
+  await expect(page.getByRole("dialog", { name: "Call Bob" })).toContainText("+33600000003. Used last.");
   await button(page, "Close").click();
 
   await hub.call("Receive", {
@@ -170,7 +170,7 @@ test("a call button in a group opens its members, and the user calls one", async
   await expect(members).toContainText("Dan Okafor");
   expect(await active(hub)).toEqual([]);
   await members.getByRole("button", { name: "Call Alice Martin" }).click();
-  await expect(page.getByRole("dialog", { name: "Call Alice Martin" })).toContainText("@alice");
+  await expect(page.getByRole("dialog", { name: "Call Alice" })).toContainText("@alice");
   await button(page, "Call with Telegram").click();
   await expect(bar(page)).toContainText("Alice Martin");
   expect((await active(hub)).map((c) => c.personName)).toEqual(["Alice Martin"]);

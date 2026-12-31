@@ -21,6 +21,7 @@ import {
   Row,
   Section,
   Sheet,
+  SheetButtons,
   SwitchRow,
   T,
 } from "./kit";
@@ -93,15 +94,15 @@ function NameSheet(props: { name: string; onClose: () => void }) {
         You log in with this name. The people on your networks do not see it.
       </T>
       <ErrorText text={error} />
-      <Row end>
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+      <SheetButtons>
+        <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="solid"
           label="Save"
           disabled={busy || !name.trim() || name.trim() === props.name}
           onPress={save}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }
@@ -432,15 +433,15 @@ function RemoveSheet(props: { user: User; onClose: () => void }) {
         <T>You cannot undo this.</T>
       </View>
       <ErrorText text={error} />
-      <Row end>
-        <Button kind="quiet" label="Cancel" onPress={onClose} />
+      <SheetButtons>
+        <Button label="Cancel" onPress={onClose} />
         <Button
           kind="danger"
           label="Remove"
           disabled={busy}
           onPress={() => void run(() => users.removeUser({ userId: user.id })).then((ok) => ok && onClose())}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

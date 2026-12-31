@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { type ReactNode, useState } from "react";
+import { ScrollView, type TextStyle, View } from "react-native";
 import { Search } from "../icons";
 import { useTheme } from "../theme";
 import { Field } from "./fields";
@@ -12,9 +12,13 @@ export type PickRow = {
   detail: string;
   /** More words that the search finds. */
   also?: string;
+  style?: () => TextStyle;
 };
 
-/** A long list in a sheet, with a search. The user selects one row or more. */
+/** The rows that a list draws first. More of them come near its end. */
+const atOnce = 60;
+
+/** A long list with a search. The user selects one row or more. */
 export function PickList(props: {
   label: string;
   /** The label of the search field. */
@@ -24,9 +28,14 @@ export function PickList(props: {
   /** Shown when the search finds no row. */
   none: string;
   onPick: (id: string) => void;
+  /** Between the search and the list, for example a filter. */
+  filter?: ReactNode;
+  /** On a page, the list is a card. */
+  card?: boolean;
 }) {
   const t = useTheme();
   const [search, setSearch] = useState("");
+  const [most, setMost] = useState(atOnce);
   const text = search.trim().toLowerCase();
   const found = props.rows.filter((r) => `${r.label} ${r.also ?? ""}`.toLowerCase().includes(text));
   return (
@@ -39,23 +48,29 @@ export function PickList(props: {
         value={search}
         onChangeText={setSearch}
       />
+      {props.filter}
       <ScrollView
         role="group"
         aria-label={props.label}
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          const left = contentSize.height - contentOffset.y - layoutMeasurement.height;
+          if (left < layoutMeasurement.height) setMost((n) => Math.min(n, found.length) + atOnce);
+        }}
         style={{
-          maxHeight: 312,
-          marginHorizontal: -12,
-          borderTopWidth: 1,
-          borderBottomWidth: 1,
           borderColor: t.line,
+          ...(props.card
+            ? { maxHeight: 514, borderWidth: 1, borderRadius: t.radius, paddingHorizontal: 6 }
+            : { maxHeight: 312, marginHorizontal: -12, borderTopWidth: 1, borderBottomWidth: 1 }),
         }}
       >
-        {found.map((r) => (
+        {found.slice(0, most).map((r) => (
           <View key={r.id} style={{ marginVertical: 2 }}>
             <MenuRow
               tall
               label={r.label}
               detail={r.detail}
+              labelStyle={r.style?.()}
               selected={props.selected.includes(r.id)}
               onPress={() => props.onPick(r.id)}
             />

@@ -25,9 +25,9 @@ import {
   FullScreen,
   Header,
   ListRow,
-  Row,
   Section,
   Sheet,
+  SheetButtons,
   T,
 } from "./kit";
 import { replaceChatOptions, replaceSettings } from "./prefs";
@@ -274,10 +274,10 @@ export function ResetAll(props: { onClose: () => void }) {
         You can go back to older settings with the history of the config file.
       </T>
       <ErrorText text={error} />
-      <Row end>
+      <SheetButtons>
         <Button label="Cancel" onPress={props.onClose} />
         <Button kind="danger" label="Reset all settings" disabled={busy} onPress={() => void reset()} />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

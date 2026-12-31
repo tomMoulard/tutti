@@ -194,7 +194,7 @@ function TeamPreview(props: {
   const places = [...new Set(members.map((m) => m.network))];
   const answers = [
     [members[1], "I can, from 8 to 12."],
-    [members[2] ?? members[0], "After 10, yes."],
+    [members[2] ?? members[0], "I have a client call until 10. After that, yes."],
   ] as const;
   return (
     <Card>

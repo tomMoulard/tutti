@@ -32,6 +32,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/zulip"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/firebase"
+	"github.com/tomMoulard/tutti/internal/fonts"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
@@ -259,8 +260,10 @@ func run(ctx context.Context) error {
 	world := worldmap.New(worldmap.Services{
 		Tiles: env("TUTTI_MAP_URL", worldmap.DefaultTiles), Search: env("TUTTI_PLACES_URL", worldmap.DefaultSearch), Near: os.Getenv("TUTTI_NEAR_URL"),
 	})
+	fontFolder := filepath.Join(filepath.Dir(*keyFile), "fonts")
+	letters := fonts.New(fontFolder)
 	if *fakes {
-		world = worldmap.Simulated()
+		world, letters = worldmap.Simulated(), fonts.Simulated(fontFolder)
 	}
 	// The first files here were for speech. A new name makes each hub download them again.
 	deviceFiles := filepath.Join(filepath.Dir(*keyFile), "speech")
@@ -268,6 +271,7 @@ func run(ctx context.Context) error {
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
 		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, AppleLogin: withApple, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
 		Logs:     logs,
+		Fonts:    letters,
 		OnDevice: ondevice.New(deviceFiles, ondevice.Speech, ondevice.Translation),
 		Install:  hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})

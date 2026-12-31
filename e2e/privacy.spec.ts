@@ -1,5 +1,16 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, lockAgain, messages, openSettings, test, user } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  lockAgain,
+  messages,
+  openHidden,
+  openSettings,
+  test,
+  user,
+} from "./hub.ts";
 
 const passphrase = "open sesame";
 const row = (page: Page, name: string) =>
@@ -23,8 +34,7 @@ const options = async (hub: Hub) => (await hub.call("GetSettings")).settings;
 async function openPrivacy(page: Page, hub: Hub) {
   await hub.call("SetPassphrase", { new: passphrase });
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
-  await button(page, "Unlock").click();
+  await openHidden(page, passphrase);
   await expect(button(page, lockAgain)).toBeVisible();
 }
 
@@ -138,8 +148,7 @@ test("a lock can come as soon as the user leaves, or never", async ({ page, hub 
   await page.keyboard.press("Escape");
 
   await button(page, "Settings").click();
-  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
-  await button(page, "Unlock").click();
+  await openHidden(page, passphrase);
   await setVisible(page, "visible");
   await select(page, "Lock Tutti", "At once");
   await setVisible(page, "hidden");
@@ -347,7 +356,7 @@ test("the user deletes everything with the password", async ({ page, hub }) => {
   });
   await openSettings(page, "Privacy and data");
   await button(page, "Delete everything in Tutti").click();
-  const password = page.getByLabel("Password of your account");
+  const password = page.getByLabel("Account password");
   await password.fill("wrong");
   await button(page, "Delete everything").click();
   await expect(dialog(page).getByRole("alert")).toContainText("the current password is wrong");

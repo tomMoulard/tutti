@@ -1,7 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 import { textSelect } from "./device";
-import { mono } from "./fonts";
 import type { Mention } from "./gen/tutti/v1/tutti_pb";
 import { T } from "./kit";
 import { type Named, ShowNames, takeNames, withNames } from "./mentions";
@@ -35,7 +34,7 @@ function Words(props: Look & { text: string }): ReactNode {
     <>
       {plain(text.slice(0, found.index) + before)}
       {code !== undefined ? (
-        <T color={look.color} size={14} style={{ fontFamily: mono, backgroundColor: `${t.strong}33` }}>
+        <T code color={look.color} size={14} style={{ backgroundColor: `${t.strong}33` }}>
           {withNames(code, look.names)}
         </T>
       ) : (
@@ -130,7 +129,7 @@ export function Markdown(props: { body: string; color: string; mentions: Mention
         <Fragment key={i}>
           {"code" in b ? (
             <View style={{ padding: 10, borderRadius: 10, backgroundColor: `${t.strong}33` }}>
-              <T color={color} size={13} style={{ ...select, fontFamily: mono }}>
+              <T code color={color} size={13} style={select}>
                 {withNames(b.code, names)}
               </T>
             </View>

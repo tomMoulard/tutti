@@ -225,13 +225,7 @@ function Viewer(
                 </Row>
               }
             >
-              {forward && (
-                <IconButton
-                  label={phone ? "Forward" : "Send to someone else"}
-                  icon={Forward}
-                  onPress={forward}
-                />
-              )}
+              {forward && <IconButton label="Forward" icon={Forward} onPress={forward} />}
               <IconButton label="Download" icon={Download} onPress={download} />
               {takesTouches(a) && (
                 <IconButton label="All actions" icon={More} onPress={() => setMenu(true)} />

@@ -113,8 +113,8 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if r.GetTeamId() != "" && o.Vip {
 		return nil, invalid("only a person can be a VIP")
 	}
-	if tuttiv1.Font_name[int32(o.Font)] == "" {
-		return nil, invalid("unknown font")
+	if err := checkFonts(o.Font); err != nil {
+		return nil, err
 	}
 	if o.TranslateInto != "" && o.TranslateInto != core.NoTranslation && !translate.Known(o.TranslateInto) {
 		return nil, invalid("Tutti does not know the language %q", o.TranslateInto)
@@ -371,6 +371,9 @@ const (
 
 // checkSettings refuses values that the other parts of the hub cannot use.
 func checkSettings(s *tuttiv1.Settings) error {
+	if err := checkFonts(s.Font, s.MessageFont, s.EmailFont, s.CodeFont); err != nil {
+		return err
+	}
 	if s.UndoSendSeconds < 0 || s.UndoSendSeconds > maxUndoSeconds {
 		return invalid("the time to undo must be 0 to %d seconds", maxUndoSeconds)
 	}

@@ -5,7 +5,6 @@ import {
   type ColorSet,
   type Colors,
   Contrast,
-  type Font,
   type Settings,
   SettingsSchema,
   TextSize,
@@ -252,11 +251,19 @@ const networkTiles = (isDark: boolean, high: boolean): Record<string, string> =>
     }),
   );
 
+/** The fonts at the start, for all the texts and for the code. */
+export const textFont = "Geist";
+export const codeFont = "JetBrains Mono";
+
 export type Theme = typeof light & {
   scale: number;
   /** The round corners of a message and of a card. */
   radius: number;
-  font: Font;
+  /** The font of this text. The others are for what people write, and for a code. */
+  font: string;
+  messageFont: string;
+  emailFont: string;
+  codeFont: string;
   /** The text on `signal`. */
   onSignal: string;
   /** Around `signal` when the page has almost the same color. */
@@ -314,7 +321,7 @@ function withOwnPage(t: typeof light, own: Partial<Colors> = {}): typeof light {
 }
 
 export function makeTheme(s: Settings, device: { dark: boolean; high: boolean }): Theme {
-  const { colors, font } = s;
+  const { colors } = s;
   const contrast = contrastWanted(s);
   const high = contrast === Contrast.UNSPECIFIED ? device.high : contrast === Contrast.HIGH;
   const version = versionOf(s.theme, device.dark);
@@ -338,7 +345,10 @@ export function makeTheme(s: Settings, device: { dark: boolean; high: boolean })
     onMine: colors?.myMessages ? readable(mine) : sent.onMain,
     theirs,
     onTheirs: colors?.otherMessages ? readable(theirs) : t.ink,
-    font,
+    font: s.font || textFont,
+    messageFont: s.messageFont || textFont,
+    emailFont: s.emailFont || textFont,
+    codeFont: s.codeFont || codeFont,
     networks: s.networkIconsOneColor ? {} : networkTiles(t.dark, high),
     version,
     picture: false,

@@ -9,6 +9,7 @@ import {
   lockAgain,
   messages,
   nextMessage,
+  openHidden,
   openMerged,
   openSettings,
   quotesInChat,
@@ -105,7 +106,6 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await press(page, "24 h");
   await select(page, "Network icons", "In one color");
   await select(page, "High contrast", "On");
-  await select(page, "Font", "Serif");
   await slide(page, "Text size", 18);
   await slide(page, "Corners", 0);
   await slide(page, "Chat list width", 400);
@@ -1480,9 +1480,9 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await page.clock.install();
   await openSettings(page, "Privacy and data");
   await setPassphrase(page, "open sesame");
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
+  await openHidden(page, "open sesame");
   await select(page, "Lock again by itself", "After 1 minute");
+  await button(page, "Add a passkey").click();
   await page.getByLabel("Name of this device").fill("my Mac");
   for (const [name, text] of [
     ["NotAllowedError", "You canceled the passkey."],
@@ -1492,13 +1492,13 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
     await page.evaluate((n) => {
       navigator.credentials.create = () => Promise.reject(new DOMException("broken", n));
     }, name);
-    await button(page, "Add a passkey").click();
+    await button(page, "Add").click();
     await expect(page.getByRole("alert")).toContainText(text);
   }
   await page.evaluate(() => {
     navigator.credentials.create = () => Promise.resolve(null);
   });
-  await button(page, "Add a passkey").click();
+  await button(page, "Add").click();
   await expect(page.getByRole("alert")).toContainText("The device gave no passkey.");
   await button(page, "Change the passphrase").click();
   await page.getByLabel("Passphrase now").fill("wrong");

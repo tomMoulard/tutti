@@ -35,6 +35,7 @@ import {
   Section,
   Select,
   Sheet,
+  SheetButtons,
   Spinner,
   SwitchRow,
   T,
@@ -574,6 +575,7 @@ function OneAccount(props: { account: Account; many: boolean; hasProfile: boolea
           )}
           {!a.simulated && (
             <MenuRow
+              danger
               label="Disconnect"
               detail="Your messages stay in Tutti"
               left={<Trash color={t.danger} />}
@@ -600,9 +602,9 @@ function Rename(props: { account: Account; onClose: () => void }) {
     <Sheet title={nameOf(a)} onClose={onClose}>
       <NameField network={a.network} value={name} onChange={setName} onSubmit={save} />
       <ErrorText text={error} />
-      <Row end>
+      <SheetButtons>
         <Button kind="solid" label="Save" disabled={busy} onPress={save} />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }
@@ -660,10 +662,10 @@ function Signature(props: {
       <T size={14} muted>
         Tutti adds this text below each message that you write on {props.label}.
       </T>
-      <Row end>
+      <SheetButtons>
         {props.value !== "" && <Button kind="quiet" label="Remove" onPress={() => props.onSave("")} />}
         <Button kind="solid" label="Save" onPress={() => props.onSave(text.trim())} />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }
@@ -688,9 +690,10 @@ function Broken(props: { account: Account; many: boolean; onLogin: () => void })
           width: "100%",
           flexDirection: "row",
           gap: 14,
-          padding: 16,
-          borderRadius: 18,
-          borderWidth: 1,
+          paddingVertical: 14,
+          paddingHorizontal: 16,
+          borderRadius: t.radius,
+          borderWidth: 1.5,
           borderColor: t.danger,
           backgroundColor: t.surface,
         }}

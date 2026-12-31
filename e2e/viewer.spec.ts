@@ -112,7 +112,7 @@ test("a PDF opens in the viewer, with the other files of the chat", async ({ pag
   await expect(viewer(page, "broken.pdf")).toContainText("Tutti cannot read this PDF.");
   await page.keyboard.press("ArrowLeft");
 
-  await viewer(page, "notes.txt").getByRole("button", { name: "Send to someone else" }).click();
+  await viewer(page, "notes.txt").getByRole("button", { name: "Forward" }).click();
   await expect(page.getByRole("dialog", { name: "Forward" })).toContainText("notes.txt");
   await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
   await button(page, "Open Plan A.pdf").click();
@@ -325,7 +325,7 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
 
   await list.getByRole("button", { name: "Open Plan A.pdf" }).click();
   await expect(page1(page, "Plan A.pdf")).toBeVisible();
-  await button(page, "Send to someone else").click();
+  await button(page, "Forward").click();
   await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
   await list.getByRole("button", { name: "Open Plan B.pdf" }).click();
   await button(page, "Reply with this").click();

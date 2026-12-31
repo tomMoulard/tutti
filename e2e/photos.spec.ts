@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, lockAgain, openSettings, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, lockAgain, openHidden, openSettings, test } from "./hub.ts";
 
 const alice = { network: "whatsapp", address: "+33600000002" };
 const list = (page: Page) => page.getByRole("list", { name: "Chats" });
@@ -188,8 +188,7 @@ test("the lock removes the photo of a hidden chat", async ({ page, hub }) => {
   page.on("request", (r) => r.url().endsWith("/GetPhotos") && asked.push(r.postData() ?? ""));
   await openSettings(page, "Privacy and data");
   expect(asked).toEqual([]); // The locked device does not know the photo.
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
+  await openHidden(page, "open sesame");
   await expect(button(page, lockAgain)).toBeVisible();
   await button(page, "Chats").click();
   await expectColor(aliceRow(page), "red");
@@ -203,8 +202,7 @@ test("the lock removes the photo of a hidden chat", async ({ page, hub }) => {
 test("a lock during a load does not lose the photos of the screen", async ({ page, hub }) => {
   await hub.call("SetPassphrase", { new: "open sesame" });
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
+  await openHidden(page, "open sesame");
   await button(page, "Chats").click();
   await expect(aliceRow(page)).toBeVisible();
   let release = () => {};

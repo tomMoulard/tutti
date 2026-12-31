@@ -19,6 +19,7 @@ import {
   Section,
   Select,
   Sheet,
+  SheetButtons,
   T,
 } from "./kit";
 import { NoticesSheet, PeopleSheet, type PersonChat, usePeople } from "./NewTeam";
@@ -206,8 +207,8 @@ function Members(props: { team: Team; networks: Network[]; onChat?: (target: Cha
               ? `${removes.name} gets no more messages of ${team.name}.`
               : `You remove ${removes.name} from ${team.name} on ${label(network)}. The members can see it.`}
           </T>
-          <Row end>
-            <Button kind="quiet" label="Cancel" onPress={() => setRemoves(undefined)} />
+          <SheetButtons>
+            <Button label="Cancel" onPress={() => setRemoves(undefined)} />
             <Button
               kind="danger"
               label="Remove"
@@ -218,7 +219,7 @@ function Members(props: { team: Team; networks: Network[]; onChat?: (target: Cha
                 )
               }
             />
-          </Row>
+          </SheetButtons>
         </Sheet>
       )}
       {leaves &&
@@ -239,15 +240,15 @@ function Members(props: { team: Team; networks: Network[]; onChat?: (target: Cha
               You leave {team.name} on {label(network)}. Only a member can add you again. The messages stay in
               Tutti.
             </T>
-            <Row end>
-              <Button kind="quiet" label="Cancel" onPress={() => setLeaves(false)} />
+            <SheetButtons>
+              <Button label="Cancel" onPress={() => setLeaves(false)} />
               <Button
                 kind="danger"
                 label="Leave"
                 disabled={busy}
                 onPress={() => void change({ case: "leave", value: true }).then(() => setLeaves(false))}
               />
-            </Row>
+            </SheetButtons>
           </Sheet>
         ))}
     </>

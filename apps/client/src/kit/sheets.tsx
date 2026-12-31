@@ -7,6 +7,25 @@ import { IconButton } from "./buttons";
 import { Backdrop } from "./press";
 import { T } from "./text";
 
+/**
+ * The buttons at the end of a sheet, with the main one last. On a phone they are
+ * below each other, and the main one is the first.
+ */
+export function SheetButtons(props: { children: ReactNode }) {
+  const phone = useWindowDimensions().width < 600;
+  return (
+    <View
+      style={{
+        flexDirection: phone ? "column-reverse" : "row",
+        justifyContent: "flex-end",
+        gap: spaces.gap,
+      }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
 /** A dialog on a large screen, and a sheet from the bottom on a phone. */
 export function Sheet(props: {
   title: string;

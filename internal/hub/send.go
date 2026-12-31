@@ -1048,9 +1048,9 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 func reason(err error) string {
 	var e *connect.Error
 	if errors.As(err, &e) {
-		return strings.Replace(err.Error(), e.Error(), e.Message(), 1)
+		return core.PlainReason(strings.Replace(err.Error(), e.Error(), e.Message(), 1))
 	}
-	return err.Error()
+	return core.PlainReason(err.Error())
 }
 
 // unfinished ends a delivery when the job runs again after an error. The first

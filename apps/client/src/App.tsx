@@ -56,7 +56,7 @@ import { useShared, useShell } from "./shell";
 import { possibleVoice } from "./speech";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installOwnCSS, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
-import { setClock } from "./time";
+import { deviceZone, setClock } from "./time";
 import { update } from "./update";
 import { WorkflowsPage } from "./Workflows";
 
@@ -91,7 +91,7 @@ function Signed() {
   const hubWrites = settings?.canTranscribe ?? false;
   const prefs = useMemo(() => possibleVoice(s, hubWrites), [s, hubWrites]);
   const theme = useMemo(() => makeTheme(s, { dark: device === "dark", high }), [s, device, high]);
-  setClock(s.clock, s.dates);
+  setClock(s);
   // The options of the device can be older than a lock without a connection.
   const unlocked = (settings?.unlocked ?? false) && isUnlocked();
   const fontReady = useFont(s.font);
@@ -227,9 +227,8 @@ function Main(props: {
   const options = settings.settings ?? noSettings;
   const [looks, setLooks] = useState(false);
   const chats = loaded?.chats ?? [];
-  const held = waitingRuns(workflows);
   useEffect(() => waitingDraftsAre((workflows?.waiting ?? []).map((r) => r.target.value ?? "")), [workflows]);
-  const waiting = held.length;
+  const waiting = waitingRuns(workflows).length;
   useEffect(() => workflowDraftsAre((workflows?.drafts ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const news = activity?.dot ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
@@ -318,8 +317,8 @@ function Main(props: {
   const unread = countBadge(options.notifications, chats, activity?.items ?? [], waiting);
   useEffect(() => showCount(unread), [unread]);
   // The hub needs the time zone for the quiet hours.
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const otherZone = settings.settings?.timeZone !== zone;
+  const zone = deviceZone();
+  const otherZone = !options.ownTimeZone && options.timeZone !== zone;
   useEffect(() => {
     if (otherZone) void api.setTimeZone({ timeZone: zone }).catch(() => undefined);
   }, [otherZone, zone]);
@@ -405,9 +404,6 @@ function Main(props: {
     imports,
     place,
     waiting,
-    waitsAt: held
-      .map((w) => w.run.createdAt)
-      .sort((a, b) => Number((b?.seconds ?? 0n) - (a?.seconds ?? 0n)))[0],
     selected: place === "chats" && chat ? chatKey(chat) : undefined,
     lock: unlocked ? ("open" as const) : settings.hasPassphrase ? ("closed" as const) : undefined,
     minutes: settings.settings?.autoLockMinutes ?? 5,
@@ -464,7 +460,7 @@ function Main(props: {
     // A page inside a chat closes before the chat, as with the button on the screen.
     else if (goBack()) return true;
     else if (wide) return false;
-    else if (place === "settings" && tab !== undefined) setTab(undefined);
+    else if (place === "settings" && tab !== undefined) setTab(tab === "fonts" ? "look" : undefined);
     else if (place !== "chats") go("chats");
     else if (open) closeChat();
     else return false;
@@ -671,7 +667,7 @@ function Main(props: {
       ) : (
         <>
           {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? content : side}
-          {!deep && <NavBar place={place} waiting={waiting} news={news} onPlace={go} />}
+          {!deep && <NavBar phone place={place} waiting={waiting} news={news} onPlace={go} />}
         </>
       )}
       {wide && folded && (

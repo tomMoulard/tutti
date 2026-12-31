@@ -48,7 +48,7 @@ import { type Common, notifications, QuietSelect } from "./Rules";
 import { useSpaces } from "./Spaces";
 import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
 import { useTheme } from "./theme";
-import { clock, time, whenLater } from "./time";
+import { clock, endOfDay, time, whenLater } from "./time";
 import { isVip, VipMark } from "./Vip";
 
 /** The end of the pause, or nothing when the notifications are not paused. */
@@ -193,10 +193,7 @@ function WordSheet(props: {
   };
   const last = (n: number) => {
     setDays(n);
-    const end = new Date();
-    end.setDate(end.getDate() + n - 1);
-    end.setHours(23, 59, 0, 0);
-    setUntil(n > 0 ? timestampFromDate(end) : n < 0 ? rule?.until : undefined);
+    setUntil(n > 0 ? timestampFromDate(endOfDay(n - 1)) : n < 0 ? rule?.until : undefined);
   };
   return (
     <Sheet

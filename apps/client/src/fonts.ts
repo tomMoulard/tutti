@@ -16,78 +16,98 @@ import { Nunito_600SemiBold } from "@expo-google-fonts/nunito/600SemiBold";
 import { type FontSource, isLoaded, loadAsync } from "expo-font";
 import { useEffect, useState } from "react";
 import type { TextStyle } from "react-native";
-import { Font } from "./gen/tutti/v1/tutti_pb";
+import { download } from "./api";
+import { codeFont, textFont } from "./theme";
 
 export type Weight = "regular" | "medium" | "semibold";
-type Family = { name: string; files: Record<Weight, FontSource> };
 
-// The files are a part of the app, so no other server learns that you use it.
-const geist: Family = {
-  name: "Geist",
-  files: { regular: Geist_400Regular, medium: Geist_500Medium, semibold: Geist_600SemiBold },
-};
-const families: Partial<Record<Font, Family>> = {
-  [Font.SERIF]: {
-    name: "Lora",
-    files: { regular: Lora_400Regular, medium: Lora_500Medium, semibold: Lora_600SemiBold },
+export const deviceFont = "Font of the device";
+
+// These fonts are a part of the app. Each weight has a file.
+const included: Record<string, Record<Weight, FontSource>> = {
+  [textFont]: { regular: Geist_400Regular, medium: Geist_500Medium, semibold: Geist_600SemiBold },
+  Lora: { regular: Lora_400Regular, medium: Lora_500Medium, semibold: Lora_600SemiBold },
+  Nunito: { regular: Nunito_400Regular, medium: Nunito_500Medium, semibold: Nunito_600SemiBold },
+  [codeFont]: {
+    regular: JetBrainsMono_400Regular,
+    medium: JetBrainsMono_500Medium,
+    semibold: JetBrainsMono_600SemiBold,
   },
-  [Font.ROUND]: {
-    name: "Nunito",
-    files: { regular: Nunito_400Regular, medium: Nunito_500Medium, semibold: Nunito_600SemiBold },
-  },
-  [Font.MONO]: {
-    name: "JetBrainsMono",
-    files: {
-      regular: JetBrainsMono_400Regular,
-      medium: JetBrainsMono_500Medium,
-      semibold: JetBrainsMono_600SemiBold,
-    },
-  },
-  [Font.READABLE]: {
-    name: "AtkinsonHyperlegible",
-    files: {
-      regular: AtkinsonHyperlegibleNext_400Regular,
-      medium: AtkinsonHyperlegibleNext_500Medium,
-      semibold: AtkinsonHyperlegibleNext_600SemiBold,
-    },
+  "Atkinson Hyperlegible Next": {
+    regular: AtkinsonHyperlegibleNext_400Regular,
+    medium: AtkinsonHyperlegibleNext_500Medium,
+    semibold: AtkinsonHyperlegibleNext_600SemiBold,
   },
 };
+export const isIncluded = (name: string) => name === deviceFont || name in included;
 
-export const fontOptions = [
-  { label: "Geist", value: Font.GEIST },
-  { label: "Font of the device", value: Font.SYSTEM },
-  { label: "Serif", value: Font.SERIF },
-  { label: "Round", value: Font.ROUND },
-  { label: "Monospace", value: Font.MONO },
-  { label: "Easy to read", value: Font.READABLE },
-];
+const weights = { regular: "400", medium: "500", semibold: "600" } as const;
+/** The name of a font for the browser. Each font of the app has one for each weight. */
+const familyOf = (name: string, weight: Weight) => `${name.replaceAll(" ", "")}_${weight}`;
+const sampleOf = (name: string) => `Sample of ${name}`;
+/** A text has the first font until its own one is here. */
+const orFirst = (family: string) => `"${family}", ${textFont}_regular, system-ui`;
 
-const systemWeights = { regular: "400", medium: "500", semibold: "600" } as const;
-
-/** Each of our fonts has one file for each weight, so a weight is a family. */
-export function fontStyle(font: Font, weight: Weight = "regular"): TextStyle {
-  if (font === Font.SYSTEM) return { fontFamily: "system-ui", fontWeight: systemWeights[weight] };
-  return { fontFamily: `${(families[font] ?? geist).name}_${weight}` };
+/** The look of a text. The font arrives when the first text needs it. */
+export function fontStyle(name: string, weight: Weight = "regular"): TextStyle {
+  if (name === deviceFont) return { fontFamily: "system-ui", fontWeight: weights[weight] };
+  void loadFont(name);
+  if (name in included) return { fontFamily: orFirst(familyOf(name, weight)) };
+  return { fontFamily: orFirst(name), fontWeight: weights[weight] };
 }
 
-/** Loads a font, and tells when the app can show it. */
-export function useFont(font: Font): boolean {
-  const { name, files } = families[font] ?? geist;
-  const [ready, setReady] = useState<string>();
+/** The look of the name of a font, without the complete font. */
+export function sampleStyle(name: string): TextStyle {
+  if (isIncluded(name)) return fontStyle(name);
+  void once(sampleOf(name), () => add(sampleOf(name), "sample", name));
+  return { fontFamily: orFirst(sampleOf(name)) };
+}
+
+const loads = new Map<string, Promise<void>>();
+const nextTry = 60_000;
+
+/** Loads a thing one time. After an error, a later text tries again. */
+function once(key: string, load: () => Promise<void>): Promise<void> {
+  const known = loads.get(key);
+  if (known) return known;
+  // Without the file, the first font is good enough.
+  const now = load().catch(() => void setTimeout(() => loads.delete(key), nextTry));
+  loads.set(key, now);
+  return now;
+}
+
+const loadFont = (name: string) =>
+  once(name, async () => {
+    const files = included[name];
+    if (files)
+      return loadAsync(
+        Object.fromEntries(Object.entries(files).map(([w, file]) => [familyOf(name, w as Weight), file])),
+      );
+    await Promise.all([add(name, "regular", name), add(name, "bold", name)]);
+  });
+
+/** Gives the browser a file of the hub. A font without a bold file has an empty one. */
+async function add(family: string, cut: "regular" | "bold" | "sample", name: string, cache?: RequestCache) {
+  const answer = await download(`/fonts/${cut}/${encodeURIComponent(name)}`, { cache });
+  const file = await answer.arrayBuffer();
+  if (file.byteLength === 0) return;
+  const face = new FontFace(family, file, { weight: weights[cut === "bold" ? "semibold" : "regular"] });
+  document.fonts.add(await face.load());
+}
+
+/** Shows a new file of the user. The browser can have an older one with the same name. */
+export const addOwnFont = (name: string) => once(name, () => add(name, "regular", name, "reload"));
+
+/** Tells when the first screen can show its texts. A font of the hub can arrive later. */
+export function useFont(name: string): boolean {
+  const first = name in included ? name : textFont;
+  const [ready, setReady] = useState(() => name === deviceFont || isLoaded(familyOf(first, "regular")));
   useEffect(() => {
     let current = true;
-    const done = () => current && setReady(name);
-    // Without the file, the font of the device is good enough.
-    loadAsync(Object.fromEntries(Object.entries(files).map(([w, file]) => [`${name}_${w}`, file]))).then(
-      done,
-      done,
-    );
+    void loadFont(first).then(() => current && setReady(true));
     return () => {
       current = false;
     };
-  }, [name, files]);
-  return font === Font.SYSTEM || ready === name || isLoaded(`${name}_regular`);
+  }, [first]);
+  return ready;
 }
-
-/** The font of a code, a command, and a file. */
-export const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";

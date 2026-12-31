@@ -1,6 +1,8 @@
 // The actions that Tutti suggests below a message. The device finds them in the
 // text with these rules only. No server and no model reads the message for it.
 
+import { dayKey, fromClock, onClock } from "./time";
+
 export type Suggestion =
   | { kind: "event"; at: Date; allDay: boolean }
   | { kind: "alarm"; at: Date }
@@ -64,7 +66,10 @@ function clockTime(text: string): number | undefined {
   return ((Number(h) % 12) + (part.toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m);
 }
 
-const midnight = (d: Date, plus = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus);
+function atMinute(d: Date, plus = 0, minute = 0): Date {
+  const day = onClock(d);
+  return fromClock(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + plus, minute);
+}
 
 /** The date that a text names, for example "12 January" or "March 5, 2028". */
 function dateIn(text: string): { month: number; date: number; year?: number } | undefined {
@@ -77,11 +82,12 @@ function dateIn(text: string): { month: number; date: number; year?: number } | 
 
 /** The next day with this date. Undefined for a day that is over, and for 31 June. */
 function comingDay(x: { month: number; date: number; year?: number }, sent: Date): Date | undefined {
-  const inYear = (year: number) => new Date(year, x.month, x.date);
-  const isOver = (d: Date) => d < midnight(sent);
-  let at = inYear(x.year ?? sent.getFullYear());
-  if (isOver(at) && !x.year) at = inYear(sent.getFullYear() + 1);
-  return !isOver(at) && at.getDate() === x.date ? at : undefined;
+  const inYear = (year: number) => fromClock(year, x.month, x.date);
+  const isOver = (d: Date) => d < atMinute(sent);
+  const year = onClock(sent).getUTCFullYear();
+  let at = inYear(x.year ?? year);
+  if (isOver(at) && !x.year) at = inYear(year + 1);
+  return !isOver(at) && onClock(at).getUTCDate() === x.date ? at : undefined;
 }
 
 /** How many days after the message the text names. */
@@ -89,19 +95,19 @@ function daysLater(text: string, sent: Date): number {
   if (tomorrow.test(text)) return 1;
   const weekday = today.test(text) ? -1 : weekdays.findIndex((x) => x.test(text));
   if (weekday < 0) return 0;
-  const days = (weekday - sent.getDay() + 7) % 7;
+  const days = (weekday - onClock(sent).getUTCDay() + 7) % 7;
   return days === 0 && nextWeekdays[weekday]?.test(text) ? 7 : days;
 }
 
 function eventIn(text: string, sent: Date): Suggestion | undefined {
   if (past.test(text) || farAway.test(text)) return undefined;
   const named = dateIn(text);
-  const at = named ? comingDay(named, sent) : midnight(sent, daysLater(text, sent));
-  if (!at) return undefined;
+  const day = named ? comingDay(named, sent) : atMinute(sent, daysLater(text, sent));
+  if (!day) return undefined;
   const minutes = clockTime(text);
   // "See you tomorrow" is not an event, and "the 12 January" is one.
-  if (minutes === undefined) return named ? { kind: "event", at, allDay: true } : undefined;
-  at.setHours(0, minutes);
+  if (minutes === undefined) return named ? { kind: "event", at: day, allDay: true } : undefined;
+  const at = atMinute(day, 0, minutes);
   return at > sent ? { kind: "event", at, allDay: false } : undefined;
 }
 
@@ -137,8 +143,7 @@ export function suggestionsOf(text: string, sent: Date, now = new Date()): Sugge
   return out;
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-const date = (d: Date) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
+const date = (d: Date) => dayKey(d).replaceAll("-", "");
 const utc = (d: Date) => `${d.toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
 const escaped = (text: string) => text.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
 /** A line has 75 bytes at most, and the next one continues it after a space. */

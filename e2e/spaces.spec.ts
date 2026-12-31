@@ -115,7 +115,7 @@ test("a space shows only its accounts, and the menu changes it", async ({ page, 
   // A folded list has the menu too.
   await button(page, "Fold the chat list").click();
   await change(page, "Everything", "Private");
-  await expect(button(page, "Carol Diaz")).toHaveCount(0);
+  await expect(button(page, /^Carol Diaz/)).toHaveCount(0);
   await button(page, "Open the chat list").click();
 
   await page.setViewportSize(small);

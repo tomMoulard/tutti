@@ -3,6 +3,7 @@ import { type ComponentRef, type ReactNode, useContext, useLayoutEffect, useRef,
 import { useWindowDimensions, View } from "react-native";
 import { useAction } from "./api";
 import { keepTitle } from "./Deletion";
+import { ChatFontRow } from "./FontsPage";
 import {
   AssistantLevel,
   BackgroundSchema,
@@ -37,7 +38,7 @@ import {
 import { LanguageSelect } from "./LanguageSheet";
 import { languages, noTranslation, ownName } from "./languages";
 import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
-import { BackgroundRow, FontRow } from "./look";
+import { BackgroundRow } from "./look";
 import { firstName } from "./names";
 import {
   type Change,
@@ -280,7 +281,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
               />
             </OptionRow>
           )}
-          <FontRow chat value={now.font} onChange={(font) => set({ font })} />
+          <ChatFontRow value={now.font} onChange={(font) => set({ font })} />
           <BackgroundRow
             chat
             value={now.background}

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { api, baseUrl, useAction, useLive } from "./api";
 import { CopyBox } from "./CopyBox";
-import { mono } from "./fonts";
 import type { Agent, Webhook } from "./gen/tutti/v1/tutti_pb";
 import { Trash } from "./icons";
 import {
@@ -236,7 +235,8 @@ export function Logs(props: { onClose: () => void }) {
             size={13}
             danger={l.level === "ERROR"}
             muted={l.level === "INFO"}
-            style={{ fontFamily: mono, paddingVertical: 4 }}
+            code
+            style={{ paddingVertical: 4 }}
           >
             {`${dayTime(l.at)}  ${l.level}  ${l.text}`}
           </T>

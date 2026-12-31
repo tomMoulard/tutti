@@ -13,16 +13,14 @@ import { Image, Platform, View } from "react-native";
 import { useAction } from "./api";
 import { colorSets } from "./colorSets";
 import { canPickFiles, pickFiles } from "./files";
-import { fontOptions, useFont } from "./fonts";
 import {
   type Background,
   type Chat,
   type ColorSet,
   type Colors,
   ColorsSchema,
-  Font,
 } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Field, OptionRow, Row, Section, Segments, Select, T, Tap } from "./kit";
+import { Button, Card, ErrorText, Field, OptionRow, Row, Section, Segments, T, Tap } from "./kit";
 import { savePicture, usePicture } from "./pictures";
 import { PlaceContext, PrefsContext } from "./prefs";
 import { shell } from "./shell";
@@ -32,18 +30,25 @@ type Picture = Pick<Background, "pictureId" | "fade">;
 
 const BackgroundContext = createContext<Picture | undefined>(undefined);
 
+/** Shows what a person wrote in the font for it. The names and the buttons keep the font of Tutti. */
+export function Written(props: { email?: boolean; children: ReactNode }) {
+  const t = useTheme();
+  const font = props.email ? t.emailFont : t.messageFont;
+  const theme = useMemo(() => ({ ...t, font }), [t, font]);
+  return <ThemeContext value={theme}>{props.children}</ThemeContext>;
+}
+
 /** Gives a chat its own font, size of the text, and background. */
 export function ChatLook(props: { chat?: Chat; children: ReactNode }) {
   const t = useTheme();
   const app = useContext(PrefsContext);
   const options = props.chat?.options;
-  const font = options?.font || app.font;
-  const ready = useFont(font);
+  const font = options?.font;
   const px = options?.textPx;
   // The same theme object, so the messages do not draw again for each event.
   const theme = useMemo(
-    () => ({ ...t, font: ready ? font : t.font, scale: px ? px / 15 : t.scale }),
-    [t, font, ready, px],
+    () => ({ ...t, messageFont: font || t.messageFont, scale: px ? px / 15 : t.scale }),
+    [t, font, px],
   );
   return (
     <ThemeContext value={theme}>
@@ -99,22 +104,6 @@ function OnPicture(props: { picture: Picture; children: ReactNode }) {
         {props.children}
       </ThemeContext>
     </View>
-  );
-}
-
-export function FontRow(props: { value: Font; onChange: (font: Font) => void; chat?: boolean }) {
-  return (
-    <OptionRow title="Font">
-      <Select
-        label="Font"
-        value={props.chat ? props.value : props.value || Font.GEIST}
-        onChange={props.onChange}
-        options={[
-          ...(props.chat ? [{ label: "As in the app", value: Font.UNSPECIFIED }] : []),
-          ...fontOptions,
-        ]}
-      />
-    </OptionRow>
   );
 }
 

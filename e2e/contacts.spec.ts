@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { button, expect, expectTarget, type Hub, openSettings, startMailServer, test } from "./hub.ts";
+import {
+  button,
+  expect,
+  expectTarget,
+  type Hub,
+  openHidden,
+  openSettings,
+  startMailServer,
+  test,
+} from "./hub.ts";
 
 const names = async (hub: Hub) =>
   ((await hub.call("ListContacts")).contacts ?? []).map(
@@ -657,8 +666,7 @@ test("a contact of a hidden chat stays in Tutti", async ({ page, hub }) => {
   await hub.call("SetPassphrase", { new: "open sesame" });
   await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
+  await openHidden(page, "open sesame");
   await button(page, "Chats").click();
   await page.getByRole("button", { name: /^Lou/ }).click();
   await page.getByRole("link", { name: "Lou" }).click();

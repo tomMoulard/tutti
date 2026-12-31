@@ -11,7 +11,7 @@ import {
   type Network,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock } from "./icons";
-import { Button, Card, ErrorText, ListRow, Net, Row, Section, Segments, Sheet, T, Tap } from "./kit";
+import { Button, Card, ErrorText, ListRow, Net, Section, Segments, Sheet, SheetButtons, T, Tap } from "./kit";
 import { accountName, readTarget } from "./targets";
 import { useTheme } from "./theme";
 
@@ -244,9 +244,9 @@ export function TimerSheet(
       width={480}
       onClose={props.onClose}
       footer={
-        <Row end>
+        <SheetButtons>
           <Button kind="solid" label="Done" onPress={props.onClose} />
-        </Row>
+        </SheetButtons>
       }
     >
       {timers.map((x) => {

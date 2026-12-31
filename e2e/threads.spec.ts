@@ -231,7 +231,7 @@ test("a reply that did not leave says so in the list, and a different network ca
     .click();
   await field(page).fill("At 17:30.");
   await field(page).press("Enter");
-  await expect(thread(page)).toContainText("Not sent by WhatsApp");
+  await expect(thread(page)).toContainText("Not sent. Offline.");
   await button(page, "Threads").click();
   await page
     .getByRole("button", { name: /^Can you send me the door code\?.*Not sent\. Open to retry\.$/ })

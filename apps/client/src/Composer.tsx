@@ -83,6 +83,7 @@ import {
   useAnchor,
 } from "./kit";
 import { giveMyPosition } from "./live";
+import { Written } from "./look";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
 import { MissingLanguage } from "./onDevice";
@@ -1093,46 +1094,48 @@ export function Composer(props: {
             )}
           </View>
         )}
-        <SendField
-          ref={input}
-          label={props.thread ? "Reply in this thread" : "Message"}
-          {...naming.field}
-          spellCheck={spelling}
-          rows={1}
-          value={text}
-          onChangeText={(v) => {
-            setText(v);
-            // The browser moves the cursor before it tells the new text.
-            setCursor((input.current as { selectionEnd?: number } | null)?.selectionEnd ?? v.length);
-            if (!v) setWritten(false);
-            if (v && target && !noNetwork && Date.now() - lastTyping.current > 4000) {
-              lastTyping.current = Date.now();
-              props.onTyping?.(target.id);
+        <Written email={Boolean(mail)}>
+          <SendField
+            ref={input}
+            label={props.thread ? "Reply in this thread" : "Message"}
+            {...naming.field}
+            spellCheck={spelling}
+            rows={1}
+            value={text}
+            onChangeText={(v) => {
+              setText(v);
+              // The browser moves the cursor before it tells the new text.
+              setCursor((input.current as { selectionEnd?: number } | null)?.selectionEnd ?? v.length);
+              if (!v) setWritten(false);
+              if (v && target && !noNetwork && Date.now() - lastTyping.current > 4000) {
+                lastTyping.current = Date.now();
+                props.onTyping?.(target.id);
+              }
+            }}
+            onKeyPress={onKeyPress}
+            onFocus={() => setFocus(true)}
+            onBlur={() => setFocus(false)}
+            onSelectionChange={(e) => {
+              setCursor(e.nativeEvent.selection.end);
+            }}
+            placeholder={
+              !target
+                ? "Loading"
+                : mail
+                  ? "Reply"
+                  : props.thread
+                    ? "Reply in this thread"
+                    : `Message to ${target.name || target.people ? props.to : shortName(props.to)}`
             }
-          }}
-          onKeyPress={onKeyPress}
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
-          onSelectionChange={(e) => {
-            setCursor(e.nativeEvent.selection.end);
-          }}
-          placeholder={
-            !target
-              ? "Loading"
-              : mail
-                ? "Reply"
-                : props.thread
-                  ? "Reply in this thread"
-                  : `Message to ${target.name || target.people ? props.to : shortName(props.to)}`
-          }
-          style={{
-            lineHeight,
-            paddingTop: speaks ? 4 : 12,
-            // A large screen has two lines, also before the first letter.
-            minHeight: (phone ? 1 : 2) * lineHeight + (speaks ? 6 : 14),
-            display: voice && (records || how === "voice") ? "none" : "flex",
-          }}
-        />
+            style={{
+              lineHeight,
+              paddingTop: speaks ? 4 : 12,
+              // A large screen has two lines, also before the first letter.
+              minHeight: (phone ? 1 : 2) * lineHeight + (speaks ? 6 : 14),
+              display: voice && (records || how === "voice") ? "none" : "flex",
+            }}
+          />
+        </Written>
         {target?.signature && text !== "" && (
           <View role="note" aria-label="Your signature">
             <T size={14} muted lines={3} style={{ paddingHorizontal: 16 }}>

@@ -10,6 +10,7 @@ import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { isAnyChanged, ResetAll } from "./ConfigEditor";
 import { EverydayPage } from "./EverydayPage";
+import { FontsPage, fontsInUse } from "./FontsPage";
 import { GesturesPage } from "./GesturesPage";
 import {
   type Chat,
@@ -22,7 +23,6 @@ import {
   DateStyle,
   Density,
   FollowThreads,
-  Font,
   type GetSettingsResponse,
   type GetStorageResponse,
   HiddenForward,
@@ -38,6 +38,7 @@ import {
   TapSpeed,
   TextSize,
   Theme,
+  WeekStart,
 } from "./gen/tutti/v1/tutti_pb";
 import {
   Bell,
@@ -105,6 +106,9 @@ type PageInfo = {
   words: string;
   icon: Icon;
 };
+
+/** A page of the page "Appearance". */
+const fontsInfo = { title: "Fonts", text: "", head: "" };
 
 /** The pages in their groups, with more words for the search. */
 const groups: { title: string; pages: PageInfo[] }[] = [
@@ -292,6 +296,7 @@ export function SettingsMenu(props: {
   const found = groups
     .map((g) => ({ ...g, pages: inOrder(g.pages.filter(matches)) }))
     .filter((g) => g.pages.length > 0);
+  const open = props.tab === "fonts" ? "look" : props.tab;
   const titleOf = (tab: Tab) => pages.find((p) => p.id === tab)?.title ?? "";
   const options =
     words.length === 0
@@ -363,7 +368,7 @@ export function SettingsMenu(props: {
                   label={p.title}
                   kind="list"
                   corner="bar"
-                  aria-current={p.id === props.tab ? "page" : undefined}
+                  aria-current={p.id === open ? "page" : undefined}
                   onPress={() => props.onTab(p.id)}
                   style={{
                     flexDirection: "row",
@@ -457,11 +462,16 @@ const defaults: Partial<Record<Tab, Change>> = {
     groupMinutes: undefined,
     noMotion: false,
     dates: DateStyle.UNSPECIFIED,
+    weekStart: WeekStart.UNSPECIFIED,
+    ownTimeZone: false,
     density: Density.UNSPECIFIED,
     clock: Clock.CLOCK_UNSPECIFIED,
     contrast: Contrast.UNSPECIFIED,
     highContrast: false,
-    font: Font.UNSPECIFIED,
+    font: "",
+    messageFont: "",
+    emailFont: "",
+    codeFont: "",
     background: undefined,
     colors: undefined,
     colorSet: ColorSet.UNSPECIFIED,
@@ -632,7 +642,7 @@ export function SettingsPage(props: {
   const { scale } = useTheme();
   const phone = width < 600;
   const s = props.current.settings;
-  const info = pages.find((p) => p.id === tab);
+  const info = tab === "fonts" ? fontsInfo : pages.find((p) => p.id === tab);
   if (!s || !info) return null;
   const set: SetOptions = (change) =>
     void run(() => changeSettings(typeof change === "function" ? change : () => change));
@@ -667,6 +677,7 @@ export function SettingsPage(props: {
   const beside = room >= 780;
   const paused = tab === "notifications" && phone ? pausedUntil(s) : undefined;
   const pause = tab === "notifications" && <PauseButton settings={s} set={set} small={phone} />;
+  const toLook = () => props.onTab("look");
   const clear = () => start && set(start.clear);
   const reset = async () => {
     if (tab === "rules") {
@@ -682,13 +693,17 @@ export function SettingsPage(props: {
         title={info.title}
         subtitle={text}
         foot={paused && `Paused until ${time(paused)}`}
-        onBack={props.onBack}
+        onBack={tab === "fonts" && phone ? toLook : props.onBack}
         reset={
-          (all || changed) && (
-            <>
-              {all && <Button kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />}
-              {changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
-            </>
+          tab === "fonts" && !phone ? (
+            <Button kind="quiet" label="Back to Appearance" onPress={toLook} />
+          ) : (
+            (all || changed) && (
+              <>
+                {all && <Button kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />}
+                {changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
+              </>
+            )
           )
         }
       >
@@ -743,6 +758,8 @@ export function SettingsPage(props: {
           />
         ) : tab === "spaces" ? (
           <SpacesPage settings={s} set={set} error={error} />
+        ) : tab === "fonts" ? (
+          <FontsPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
         ) : tab === "gestures" ? (
           <GesturesPage settings={s} set={set} error={error} />
         ) : tab === "privacy" ? (
@@ -771,7 +788,14 @@ export function SettingsPage(props: {
         ) : (
           <Column width={432} grow={1.35}>
             <ErrorText text={error} />
-            {tab === "look" && <LookPage settings={s} set={set} />}
+            {tab === "look" && (
+              <LookPage
+                settings={s}
+                set={set}
+                fonts={fontsInUse(s, props.chats)}
+                onFonts={() => props.onTab("fonts")}
+              />
+            )}
             {tab === "people" && <People settings={s} set={set} />}
             {tab === "rules" && (
               <NetworkTable

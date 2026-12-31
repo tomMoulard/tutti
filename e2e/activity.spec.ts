@@ -195,7 +195,7 @@ test("the mouse and the news change the complete line", async ({ page, hub }) =>
     await expect.poll(() => color(line)).toBe("rgb(237, 237, 234)");
   }
   const { settings } = await hub.call("GetSettings");
-  await hub.call("UpdateSettings", { settings: { ...settings, font: "FONT_SERIF" } });
+  await hub.call("UpdateSettings", { settings: { ...settings, font: "Lora" } });
   await expect(name).toHaveCSS("font-family", /Lora_semibold/);
   await button(page, "Mark all as read").click();
   await expect(name).toHaveCSS("font-family", /Lora_medium/);

@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { type Space, type SpaceHours, SpaceHoursSchema } from "./gen/tutti/v1/tutti_pb";
 import { Card, Chip, OptionRow, Row, Select, SwitchRow } from "./kit";
-import { clock } from "./time";
+import { clock, firstWeekday } from "./time";
 
 /** The days of a week. The value of Sunday is 0. */
 export const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(
@@ -16,9 +16,11 @@ export const flipDay = (list: number[], day: number) =>
 
 /** Selects some days of a week. */
 export function DayChips(props: { days: number[]; block?: boolean; onFlip: (day: number) => void }) {
+  const first = days.findIndex((d) => d.value === firstWeekday());
+  const week = [...days.slice(first), ...days.slice(0, first)];
   return (
     <Row gap={props.block ? 6 : undefined}>
-      {days.map((d) => (
+      {week.map((d) => (
         <Chip
           key={d.value}
           block={props.block}

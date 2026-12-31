@@ -2,22 +2,33 @@ import { create } from "@bufbuild/protobuf";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useFont } from "../fonts";
-import { Font, SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
+import { SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
 import {
   Check,
   Clock,
   Close,
   Download,
   Forward,
+  Merge,
   More,
   NoSignal,
   Pencil,
   Phone,
   Search,
   Settings,
+  Thread,
   Trash,
 } from "../icons";
-import { corners, installWebStyles, makeTheme, sizes, spaces, ThemeContext, useTheme } from "../theme";
+import {
+  corners,
+  installWebStyles,
+  makeTheme,
+  sizes,
+  spaces,
+  ThemeContext,
+  textFont,
+  useTheme,
+} from "../theme";
 import {
   ActionBar,
   AnswerBar,
@@ -69,6 +80,7 @@ import {
   Page,
   Picker,
   PickList,
+  PlaceRow,
   PlayButton,
   Popover,
   Progress,
@@ -85,6 +97,7 @@ import {
   SendField,
   Separator,
   Sheet,
+  SheetButtons,
   SidePane,
   Slider,
   Spinner,
@@ -799,6 +812,19 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
+      PlaceRow: () => (
+        <>
+          <Shown name="With news" wide>
+            <PlaceRow label="Threads" icon={Thread} count={2} onPress={nothing} />
+          </Shown>
+          <Shown name="The open page" wide>
+            <PlaceRow label="Calls" icon={Phone} on onPress={nothing} />
+          </Shown>
+          <Shown name="A question" wide>
+            <PlaceRow quiet label="Same person?" icon={Merge} note="3 to check" onPress={nothing} />
+          </Shown>
+        </>
+      ),
       CheckRow: () => (
         <>
           <Shown name="Rest" wide>
@@ -1042,6 +1068,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Checked" wide>
             <MenuRow left={<CheckExample />} label="Newest first" checked onPress={nothing} />
           </Shown>
+          <Shown name="Deletes" wide>
+            <MenuRow danger label="Disconnect" detail="Your messages stay in Tutti" onPress={nothing} />
+          </Shown>
           <Shown name="With a number" wide>
             <MenuRow label="Work" detail="2 accounts" right={<Badge value={3} />} onPress={nothing} />
           </Shown>
@@ -1103,6 +1132,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               </Sheet>
             )}
           </Opens>
+        </Shown>
+      ),
+      SheetButtons: () => (
+        <Shown name="The last buttons of a sheet" wide>
+          <SheetButtons>
+            <Button label="Cancel" onPress={nothing} />
+            <Button kind="danger" label="Delete" onPress={nothing} />
+          </SheetButtons>
         </Shown>
       ),
       TopDialog: () => (
@@ -1594,7 +1631,7 @@ export default function Gallery() {
     [wanted],
   );
   useEffect(() => installWebStyles(theme), [theme]);
-  if (!useFont(Font.UNSPECIFIED)) return null;
+  if (!useFont(textFont)) return null;
   return (
     <ThemeContext value={theme}>
       <View style={{ flex: 1, backgroundColor: theme.surface }}>

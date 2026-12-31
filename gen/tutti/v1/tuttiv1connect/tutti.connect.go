@@ -104,6 +104,12 @@ const (
 	// TuttiServiceListDeviceFilesProcedure is the fully-qualified name of the TuttiService's
 	// ListDeviceFiles RPC.
 	TuttiServiceListDeviceFilesProcedure = "/tutti.v1.TuttiService/ListDeviceFiles"
+	// TuttiServiceListFontsProcedure is the fully-qualified name of the TuttiService's ListFonts RPC.
+	TuttiServiceListFontsProcedure = "/tutti.v1.TuttiService/ListFonts"
+	// TuttiServiceAddFontProcedure is the fully-qualified name of the TuttiService's AddFont RPC.
+	TuttiServiceAddFontProcedure = "/tutti.v1.TuttiService/AddFont"
+	// TuttiServiceDeleteFontProcedure is the fully-qualified name of the TuttiService's DeleteFont RPC.
+	TuttiServiceDeleteFontProcedure = "/tutti.v1.TuttiService/DeleteFont"
 	// TuttiServiceMarkReadProcedure is the fully-qualified name of the TuttiService's MarkRead RPC.
 	TuttiServiceMarkReadProcedure = "/tutti.v1.TuttiService/MarkRead"
 	// TuttiServiceMarkChatsReadProcedure is the fully-qualified name of the TuttiService's
@@ -541,6 +547,14 @@ type TuttiServiceClient interface {
 	// translates a message, without the hub. "GET /device/{name}" returns the
 	// content of one.
 	ListDeviceFiles(context.Context, *v1.ListDeviceFilesRequest) (*v1.ListDeviceFilesResponse, error)
+	// The fonts that the user can select. The hub gets a font of Google Fonts one
+	// time, when a device asks for it. "GET /fonts/{cut}/{name}" returns a file,
+	// and the cut is regular, bold, or sample, which has only the letters of the
+	// name.
+	ListFonts(context.Context, *v1.ListFontsRequest) (*v1.ListFontsResponse, error)
+	AddFont(context.Context, *v1.AddFontRequest) (*v1.AddFontResponse, error)
+	// A place that uses the font shows Geist after this.
+	DeleteFont(context.Context, *v1.DeleteFontRequest) (*v1.DeleteFontResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
 	// MarkChatsRead marks each message of these chats as read, and also the
@@ -990,6 +1004,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceListDeviceFilesProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("ListDeviceFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		listFonts: connect.NewClient[v1.ListFontsRequest, v1.ListFontsResponse](
+			httpClient,
+			baseURL+TuttiServiceListFontsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListFonts")),
+			connect.WithClientOptions(opts...),
+		),
+		addFont: connect.NewClient[v1.AddFontRequest, v1.AddFontResponse](
+			httpClient,
+			baseURL+TuttiServiceAddFontProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("AddFont")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteFont: connect.NewClient[v1.DeleteFontRequest, v1.DeleteFontResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteFontProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteFont")),
 			connect.WithClientOptions(opts...),
 		),
 		markRead: connect.NewClient[v1.MarkReadRequest, v1.MarkReadResponse](
@@ -1898,6 +1930,9 @@ type tuttiServiceClient struct {
 	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
 	transcribeFile         *connect.Client[v1.TranscribeFileRequest, v1.TranscribeFileResponse]
 	listDeviceFiles        *connect.Client[v1.ListDeviceFilesRequest, v1.ListDeviceFilesResponse]
+	listFonts              *connect.Client[v1.ListFontsRequest, v1.ListFontsResponse]
+	addFont                *connect.Client[v1.AddFontRequest, v1.AddFontResponse]
+	deleteFont             *connect.Client[v1.DeleteFontRequest, v1.DeleteFontResponse]
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
 	markChatsRead          *connect.Client[v1.MarkChatsReadRequest, v1.MarkChatsReadResponse]
 	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
@@ -2265,6 +2300,33 @@ func (c *tuttiServiceClient) TranscribeFile(ctx context.Context, req *v1.Transcr
 // ListDeviceFiles calls tutti.v1.TuttiService.ListDeviceFiles.
 func (c *tuttiServiceClient) ListDeviceFiles(ctx context.Context, req *v1.ListDeviceFilesRequest) (*v1.ListDeviceFilesResponse, error) {
 	response, err := c.listDeviceFiles.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListFonts calls tutti.v1.TuttiService.ListFonts.
+func (c *tuttiServiceClient) ListFonts(ctx context.Context, req *v1.ListFontsRequest) (*v1.ListFontsResponse, error) {
+	response, err := c.listFonts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddFont calls tutti.v1.TuttiService.AddFont.
+func (c *tuttiServiceClient) AddFont(ctx context.Context, req *v1.AddFontRequest) (*v1.AddFontResponse, error) {
+	response, err := c.addFont.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteFont calls tutti.v1.TuttiService.DeleteFont.
+func (c *tuttiServiceClient) DeleteFont(ctx context.Context, req *v1.DeleteFontRequest) (*v1.DeleteFontResponse, error) {
+	response, err := c.deleteFont.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3636,6 +3698,14 @@ type TuttiServiceHandler interface {
 	// translates a message, without the hub. "GET /device/{name}" returns the
 	// content of one.
 	ListDeviceFiles(context.Context, *v1.ListDeviceFilesRequest) (*v1.ListDeviceFilesResponse, error)
+	// The fonts that the user can select. The hub gets a font of Google Fonts one
+	// time, when a device asks for it. "GET /fonts/{cut}/{name}" returns a file,
+	// and the cut is regular, bold, or sample, which has only the letters of the
+	// name.
+	ListFonts(context.Context, *v1.ListFontsRequest) (*v1.ListFontsResponse, error)
+	AddFont(context.Context, *v1.AddFontRequest) (*v1.AddFontResponse, error)
+	// A place that uses the font shows Geist after this.
+	DeleteFont(context.Context, *v1.DeleteFontRequest) (*v1.DeleteFontResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
 	// MarkChatsRead marks each message of these chats as read, and also the
@@ -4081,6 +4151,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceListDeviceFilesProcedure,
 		svc.ListDeviceFiles,
 		connect.WithSchema(tuttiServiceMethods.ByName("ListDeviceFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListFontsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListFontsProcedure,
+		svc.ListFonts,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListFonts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceAddFontHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceAddFontProcedure,
+		svc.AddFont,
+		connect.WithSchema(tuttiServiceMethods.ByName("AddFont")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteFontHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteFontProcedure,
+		svc.DeleteFont,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteFont")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceMarkReadHandler := connect.NewUnaryHandlerSimple(
@@ -5011,6 +5099,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceTranscribeFileHandler.ServeHTTP(w, r)
 		case TuttiServiceListDeviceFilesProcedure:
 			tuttiServiceListDeviceFilesHandler.ServeHTTP(w, r)
+		case TuttiServiceListFontsProcedure:
+			tuttiServiceListFontsHandler.ServeHTTP(w, r)
+		case TuttiServiceAddFontProcedure:
+			tuttiServiceAddFontHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteFontProcedure:
+			tuttiServiceDeleteFontHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkReadProcedure:
 			tuttiServiceMarkReadHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkChatsReadProcedure:
@@ -5410,6 +5504,18 @@ func (UnimplementedTuttiServiceHandler) TranscribeFile(context.Context, *v1.Tran
 
 func (UnimplementedTuttiServiceHandler) ListDeviceFiles(context.Context, *v1.ListDeviceFilesRequest) (*v1.ListDeviceFilesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListDeviceFiles is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListFonts(context.Context, *v1.ListFontsRequest) (*v1.ListFontsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListFonts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) AddFont(context.Context, *v1.AddFontRequest) (*v1.AddFontResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AddFont is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteFont(context.Context, *v1.DeleteFontRequest) (*v1.DeleteFontResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteFont is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {

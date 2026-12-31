@@ -239,7 +239,7 @@ test("a draft of a workflow waits until the one of the assistant leaves the fiel
     settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_ASK" } },
   });
   await hub.call("Receive", { ...bob, body: "Can we meet?" });
-  await expect(button(page, "Assistant")).toContainText("message waits for your approval");
+  await expect(button(page, "Assistant")).toHaveAccessibleDescription("1 new");
   await button(page, "Chats").click();
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   const field = page.getByLabel("Message", { exact: true });

@@ -18,12 +18,26 @@ import {
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
 import { Send } from "./icons";
-import { Avatar, Card, Net, OptionRow, Section, Segments, Select, Slider, SwitchRow, T, Tap } from "./kit";
-import { BackgroundRow, ColorsSection, FontRow } from "./look";
+import {
+  Avatar,
+  Card,
+  ListRow,
+  Net,
+  OptionRow,
+  Section,
+  Segments,
+  Select,
+  Slider,
+  SwitchRow,
+  T,
+  Tap,
+} from "./kit";
+import { BackgroundRow, ColorsSection } from "./look";
 import { Bubble } from "./Messages";
+import { RegionSection } from "./Region";
 import type { SetOptions } from "./Settings";
 import { contrastWanted, textPx, themeOfSet, useTheme } from "./theme";
-import { time } from "./time";
+import { fromClock, time } from "./time";
 
 const px = (n: number) => `${n} px`;
 const marks = [
@@ -53,7 +67,13 @@ export const densities = [
 export const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED;
 
 /** The page "Appearance". */
-export function LookPage(props: { settings: Settings; set: SetOptions }) {
+export function LookPage(props: {
+  settings: Settings;
+  set: SetOptions;
+  /** How many different fonts are in use. */
+  fonts: number;
+  onFonts: () => void;
+}) {
   const t = useTheme();
   const { settings: s, set } = props;
   const follows =
@@ -135,7 +155,13 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
               ]}
             />
           </OptionRow>
-          <FontRow value={s.font} onChange={(font) => set({ font })} />
+          <ListRow
+            opens
+            title="Fonts"
+            hint={`Fonts, ${props.fonts} in use`}
+            right={<T size={14} muted>{`${props.fonts} in use`}</T>}
+            onPress={props.onFonts}
+          />
           <BackgroundRow
             value={s.background}
             onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}
@@ -333,24 +359,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
           />
         </Card>
       </Section>
-      <Section title="Region">
-        <Card>
-          <OptionRow title="Dates">
-            <Select
-              label="Dates"
-              value={s.dates}
-              onChange={(dates) => set({ dates })}
-              options={[
-                { label: "Same as device", value: DateStyle.UNSPECIFIED },
-                { label: "31 December", value: DateStyle.DAY_FIRST },
-                { label: "31/12/2026", value: DateStyle.NUMBERS },
-                { label: "2026-12-31", value: DateStyle.ISO },
-                { label: "December 31", value: DateStyle.MONTH_FIRST, old: true },
-              ]}
-            />
-          </OptionRow>
-        </Card>
-      </Section>
+      <RegionSection settings={s} set={set} />
     </>
   );
 }
@@ -379,7 +388,7 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
   );
 }
 
-const at = (hour: number, minute: number) => timestampFromDate(new Date(2027, 0, 5, hour, minute));
+const at = (hour: number, minute: number) => timestampFromDate(fromClock(2027, 0, 5, hour * 60 + minute));
 const onePerson = [
   create(MessageSchema, {
     id: "1",

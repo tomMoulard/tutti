@@ -13,7 +13,7 @@ import {
 import { chatKey } from "./prefs";
 import { kindOf, span, titleOf } from "./StepForm";
 import * as tree from "./steps";
-import { clock, minutesOfDay } from "./time";
+import { clock, minutesOfDay, shownZone } from "./time";
 import { type At, atText, validDay } from "./WhenForm";
 
 /** In place of the key of a chat: each person can start the workflow, or it reads many chats. */
@@ -152,7 +152,7 @@ export function toWorkflow(f: Form): MessageInitShape<typeof WorkflowSchema> {
     // The set time is the only limit of a workflow at a set time.
     windowStartMinute: atATime ? 0 : (minutesOfDay(f.from) ?? 0),
     windowEndMinute: atATime ? 1440 : (minutesOfDay(f.to) ?? 1440),
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: shownZone(),
     autoSend: f.auto,
     enabled: f.enabled,
     plan: {

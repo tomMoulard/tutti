@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { thisDevice } from "./device";
 import { type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
 import { useOffline } from "./hubState";
-import { Beside, BubbleText, Button, Card, ErrorText, Net, Row, T } from "./kit";
+import { Beside, BubbleText, Button, Card, ErrorText, fullSentence, Net, Row, T } from "./kit";
 import { filesOf, type Kept, remove, sendKept, subjectOf, useLeaving, waitedLong } from "./outbox";
 import { plural } from "./Topics";
 
@@ -93,7 +93,7 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
           {withFiles(x)}
         </BubbleText>
         {x.error ? (
-          <ErrorText text={`Not sent ${x.way}: ${x.error}`} />
+          <ErrorText text={`Not sent. ${fullSentence(x.error)}`} />
         ) : (
           <T size={13} muted style={{ paddingHorizontal: 4 }}>
             {leaves ? "Sending" : waits}

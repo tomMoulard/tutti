@@ -3,7 +3,7 @@ import { Linking } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { sizeText } from "./files";
 import { ChangeKind, type ListLocalModelsResponse } from "./gen/tutti/v1/tutti_pb";
-import { Button, ErrorText, ListRow, PickList, Row, Sheet, T } from "./kit";
+import { Button, ErrorText, ListRow, PickList, Row, Sheet, SheetButtons, T } from "./kit";
 
 /** The models that the computer of the hub can download, and the download that runs. */
 export const useLocalModels = () =>
@@ -101,7 +101,7 @@ function LocalModelSheet(props: {
         />
       )}
       <ErrorText text={error || download?.error} />
-      <Row end>
+      <SheetButtons>
         <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="solid"
@@ -109,7 +109,7 @@ function LocalModelSheet(props: {
           disabled={busy || !possible}
           onPress={() => void run(start).then((ok) => ok && props.onClose())}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

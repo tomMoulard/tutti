@@ -1276,14 +1276,14 @@ func TestLook(t *testing.T) {
 		_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o})
 		return err
 	}
-	if err := options(&v1.ChatOptions{Font: v1.Font_FONT_SERIF, Background: &v1.Background{PictureId: picture, Fade: 50}}); err != nil {
+	if err := options(&v1.ChatOptions{Font: "Lora", Background: &v1.Background{PictureId: picture, Fade: 50}}); err != nil {
 		t.Fatal(err)
 	}
-	if o := chatOf(t, e, "Carol").Options; o.Font != v1.Font_FONT_SERIF || o.Background.PictureId != picture || o.Background.Fade != 50 {
+	if o := chatOf(t, e, "Carol").Options; o.Font != "Lora" || o.Background.PictureId != picture || o.Background.Fade != 50 {
 		t.Errorf("options = %v", o)
 	}
 	for name, o := range map[string]*v1.ChatOptions{
-		"font":    {Font: 99},
+		"font":    {Font: "a\"; color: red"},
 		"files":   {SaveFiles: 99},
 		"fade":    {Background: &v1.Background{PictureId: picture, Fade: 100}},
 		"picture": {Background: &v1.Background{PictureId: "../../etc"}},
@@ -1299,7 +1299,7 @@ func TestLook(t *testing.T) {
 		return err
 	}
 	if err := settings(func(s *v1.Settings) {
-		s.Font, s.Colors, s.Background = v1.Font_FONT_MONO, &v1.Colors{MyMessages: "#0b5C8A"}, &v1.Background{PictureId: picture}
+		s.MessageFont, s.Colors, s.Background = "JetBrains Mono", &v1.Colors{MyMessages: "#0b5C8A"}, &v1.Background{PictureId: picture}
 	}); err != nil {
 		t.Fatal(err)
 	}

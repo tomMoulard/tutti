@@ -575,7 +575,7 @@ function Item(props: {
   const own = failed || a.kind === ActivityKind.REMINDER;
   const Kind = icons[a.kind];
   const name = own ? a.title : a.name || "You";
-  const place = failed ? "Open to retry" : own || a.title === a.name ? "Direct chat" : a.title;
+  const place = failed ? "Open to retry" : own || a.title === a.name ? "Direct chat" : `In ${a.title}`;
   const words = text(a);
   // Beside the text, a phone has a place for the first name of a person.
   const person = !props.wide && !props.stacked && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);

@@ -8,6 +8,8 @@ export function T(props: {
   children: ReactNode;
   size?: number;
   weight?: Weight;
+  /** A code, a command, or a file. */
+  code?: boolean;
   bold?: boolean;
   muted?: boolean;
   danger?: boolean;
@@ -32,7 +34,10 @@ export function T(props: {
           fontSize: size,
           lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.45)),
           letterSpacing: size > 18 ? size * -0.02 : 0,
-          ...fontStyle(t.font, props.weight ?? (props.bold ? "semibold" : "regular")),
+          ...fontStyle(
+            props.code ? t.codeFont : t.font,
+            props.weight ?? (props.bold ? "semibold" : "regular"),
+          ),
         },
         props.onPress && { color: t.ink, textDecorationLine: "underline" },
         props.style,
@@ -44,7 +49,7 @@ export function T(props: {
 }
 
 /** Starts a text with a capital letter, and ends it with a period. */
-const sentence = (text: string) =>
+export const fullSentence = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
 export function ErrorText(props: {
@@ -61,7 +66,7 @@ export function ErrorText(props: {
           <ErrorMark size={18} color={t.danger} />
         </View>
         <T danger size={sizes.text.second} style={{ flex: 1 }}>
-          {sentence(props.text)}
+          {fullSentence(props.text)}
         </T>
       </View>
     );

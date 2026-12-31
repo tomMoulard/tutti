@@ -8,7 +8,7 @@ import { goneText } from "./Deletion";
 import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
-import { Button, ErrorText, Net, Row, Sheet, T } from "./kit";
+import { Button, ErrorText, Net, Sheet, SheetButtons, T } from "./kit";
 import { useDrafts } from "./Models";
 import { chatKey, flagOf, isMuted, restoreFlags, toggleFlag, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
@@ -237,9 +237,9 @@ function PeekSheet(props: { chat: Chat; onClose: () => void; onOpen: () => void 
       <T size={13} muted>
         The messages stay unread until you open the chat.
       </T>
-      <Row end>
+      <SheetButtons>
         <Button kind="solid" label="Open the chat" onPress={props.onOpen} />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

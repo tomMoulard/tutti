@@ -86,7 +86,7 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | More than one model, and a model for each workflow | None |
 | A local model from a list of seven. The first user downloads it to the computer of Tutti, with Ollama. The download needs 2 GB of free space more than the size of the model | None |
 | A calendar, for quiet hours, workflows, and the assistant | None |
-| Font of the app, and of one chat | Geist |
+| Fonts: one for Tutti itself, for the messages, for the emails, and for the code. One chat can have a different one for its messages. Each one is a font of Google Fonts, a file of the user, or the font of the device. The server gets a font of Google one time, and only when a device needs it | Geist, and JetBrains Mono for the code |
 | Colors of the app: eight sets, each with a light and a dark version, or your own color for six parts | Tutti |
 | Theme: light, dark, or black. High contrast, 24-hour or 12-hour clock | Same as the device |
 | Size of the text in pixels, round corners, width of the chat list, longest line of a message | 15, 16, 344, 560 |
@@ -107,7 +107,7 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | "Everything" in the menu of the spaces | On |
 | Network icons: each in the color of its network, or all in gray | In their own colors |
 | Messages of one person stay together for a time | 5 minutes |
-| No movement, style of the dates | Same as the device |
+| No movement, style of the dates, first day of the week, time zone | Same as the device |
 | The chat list folds in a narrow window, and shows no chats when it is folded | Off |
 | Order of the chats: newest, unread, or name. A section can have its own. The order can wait while you look | Newest first |
 | A new message of a VIP puts the chat at the top of its section | On |

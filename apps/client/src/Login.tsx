@@ -7,7 +7,7 @@ import { leave, useAction, users } from "./api";
 import { useHighContrast } from "./device";
 import { loadDrafts } from "./drafts";
 import { useFont } from "./fonts";
-import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
+import { SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { Button, ErrorText, Field, T } from "./kit";
@@ -17,7 +17,7 @@ import { loadOutbox } from "./outbox";
 import { isStrong, PasswordRule } from "./password";
 import { ServerChoice } from "./ServerChoice";
 import { servers } from "./shell";
-import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
+import { installWebStyles, makeTheme, ThemeContext, textFont, useTheme } from "./theme";
 import { startUpdates } from "./update";
 
 const UserContext = createContext<LastUser | undefined>(undefined);
@@ -99,7 +99,7 @@ const noSettings = create(SettingsSchema);
 function Plain(props: { children: ReactNode }) {
   const dark = useColorScheme() === "dark";
   const theme = makeTheme(noSettings, { dark, high: useHighContrast() });
-  const ready = useFont(Font.UNSPECIFIED);
+  const ready = useFont(textFont);
   useEffect(() => installWebStyles(theme));
   return (
     <ThemeContext value={theme}>

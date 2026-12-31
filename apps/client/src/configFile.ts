@@ -53,11 +53,15 @@ const places: Record<string, string> = {
   color_set: "look.",
   clock: "look.",
   dates: "look.",
+  week_start: "look.",
   density: "look.",
   text_size: "look.",
   text_px: "look.",
   corners: "look.",
   font: "look.",
+  message_font: "look.",
+  email_font: "look.",
+  code_font: "look.",
   contrast: "look.",
   high_contrast: "look.",
   no_motion: "look.",
@@ -178,6 +182,7 @@ const places: Record<string, string> = {
 /** These values are of one moment or of one device, or an older version wrote them. */
 const outside = new Set([
   "Settings.time_zone",
+  "Settings.own_time_zone",
   "NotificationSettings.paused_until",
   "NotificationSettings.words",
 ]);
@@ -201,10 +206,14 @@ const starts: Record<string, string | number> = {
   theme: "device",
   clock: "device",
   dates: "device",
+  week_start: "device",
   contrast: "device",
   color_set: "tutti",
   density: "standard",
-  font: "geist",
+  font: "Geist",
+  message_font: "Geist",
+  email_font: "Geist",
+  code_font: "JetBrains Mono",
   reply_by: "last_network",
   mail_reply: "everyone",
   tap_speed: "device",
@@ -530,6 +539,7 @@ export function read(text: string, now: Settings, chats: Chat[]): Config {
   }
   const settings = create(SettingsSchema, init as MessageInitShape<typeof SettingsSchema>);
   settings.timeZone = now.timeZone;
+  settings.ownTimeZone = now.ownTimeZone;
   const { pausedUntil, words = [] } = now.notifications ?? {};
   if (pausedUntil || words.length > 0) {
     settings.notifications ??= create(NotificationSettingsSchema);

@@ -67,9 +67,11 @@ import {
   EmojiButton,
   ErrorText,
   Field,
+  fullSentence,
   IconButton,
   ListRow,
   MessageBox,
+  Net,
   QuoteBox,
   Reaction,
   Row,
@@ -86,7 +88,7 @@ import {
 import { LinkCard } from "./LinkCard";
 import { useUser } from "./Login";
 import { giveMyPosition } from "./live";
-import { Backdrop } from "./look";
+import { Backdrop, Written } from "./look";
 import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
@@ -112,7 +114,7 @@ import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
 import { useTheme } from "./theme";
-import { day, dayTime, pastTime, time, whenLater } from "./time";
+import { day, dayKey, dayTime, pastTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
 import { LateCard, Outbox, type Stopped } from "./Waiting";
@@ -315,7 +317,7 @@ export function MessageList(
   const { messages, jump, hasMore, onMore } = props;
   const common = useFixed(props);
   // The times of a message name the day, so a new day draws them again.
-  const today = new Date().toDateString();
+  const today = dayKey();
   const { groupMinutes, networkOnChange, newLineStays } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
@@ -1115,11 +1117,13 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     {topic}
                   </T>
                 )}
-                {subject !== "" && (
-                  <T color={color} bold style={{ userSelect: textSelect() }}>
-                    {subject}
-                  </T>
-                )}
+                <Written email={m.network === "email"}>
+                  {subject !== "" && (
+                    <T color={color} bold style={{ userSelect: textSelect() }}>
+                      {subject}
+                    </T>
+                  )}
+                </Written>
                 {map && (
                   <PlaceCard
                     message={m}
@@ -1127,17 +1131,19 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     onShare={props.onShareLive && (() => props.onShareLive?.(m))}
                   />
                 )}
-                <View aria-busy={translates || automatic.busy || undefined}>
-                  {m.deleted || plainText ? (
-                    <T color={color} style={{ userSelect: textSelect() }}>
-                      {m.deleted ? goneText(m) : <ShowNames {...takeNames(text, mentions)} color={color} />}
-                    </T>
-                  ) : (
-                    text !== "" && (
-                      <Markdown body={text} color={color} mentions={mentions} code={m.loginCode?.text} />
-                    )
-                  )}
-                </View>
+                <Written email={m.network === "email"}>
+                  <View aria-busy={translates || automatic.busy || undefined}>
+                    {m.deleted || plainText ? (
+                      <T color={color} style={{ userSelect: textSelect() }}>
+                        {m.deleted ? goneText(m) : <ShowNames {...takeNames(text, mentions)} color={color} />}
+                      </T>
+                    ) : (
+                      text !== "" && (
+                        <Markdown body={text} color={color} mentions={mentions} code={m.loginCode?.text} />
+                      )
+                    )}
+                  </View>
+                </Written>
               </MessageBox>
             )}
             {!oldCode && <CodeButton message={m} />}
@@ -1307,21 +1313,23 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {refused && <Refused message={m} right={right} />}
           {failed.map((d) => {
             const by = networkLabel(props.networks, d.network);
+            const to = m.teamId && d.recipient;
             return (
               <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
                 <View role="alert">
-                  <T size={13} danger style={{ paddingHorizontal: 4, textAlign: right ? "right" : "left" }}>
-                    Not sent by {by}
-                    {m.teamId && d.recipient ? ` to ${d.recipient}` : ""}: {d.error}
-                  </T>
+                  <Row wrap={false}>
+                    <Net network={d.network} />
+                    <T size={13} danger style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
+                      {to ? `${to} did not get this.` : "Not sent."} {fullSentence(d.error)}
+                    </T>
+                  </Row>
                 </View>
                 <Row end={right}>
                   <Button
                     // Soft when the other people got the message.
                     kind={nobody(m) ? "solid" : "soft"}
-                    network={d.network}
-                    label={m.teamId && d.recipient ? `Retry for ${d.recipient}` : "Retry"}
-                    hint={m.teamId && d.recipient ? `Retry for ${d.recipient} by ${by}` : `Retry by ${by}`}
+                    label="Retry"
+                    hint={to ? `Retry for ${to} by ${by}` : `Retry by ${by}`}
                     onPress={() => void run(() => api.retryDelivery({ deliveryId: d.id }))}
                   />
                   {props.others?.(m).map((n) => (

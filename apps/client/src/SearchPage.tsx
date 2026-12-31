@@ -8,7 +8,6 @@ import { type ChatId, idOf, isUnlocked, useLive } from "./api";
 import { useBack } from "./back";
 import { ChatAvatar, named } from "./ChatList";
 import { AlbumContext, isSound, sizeText } from "./files";
-import { mono } from "./fonts";
 import {
   ChangeKind,
   type Chat,
@@ -264,7 +263,7 @@ export function SearchPage(props: {
                   key={filter}
                   style={{ flexDirection: "row", gap: 12, paddingVertical: 6, paddingHorizontal: 14 }}
                 >
-                  <T size={14} style={{ width: 128, fontFamily: mono }}>
+                  <T code size={14} style={{ width: 128 }}>
                     {filter}
                   </T>
                   <T size={14} muted style={{ flex: 1 }}>

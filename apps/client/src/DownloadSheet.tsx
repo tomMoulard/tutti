@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { useAction } from "./api";
 import { sizeText } from "./files";
 import type { DeviceFile } from "./gen/tutti/v1/tutti_pb";
-import { Button, ErrorText, PickList, type PickRow, Row, Sheet, T } from "./kit";
+import { Button, ErrorText, PickList, type PickRow, Sheet, SheetButtons, T } from "./kit";
 import type { Packs } from "./onDevice";
 
 /** Asks before the download of a program and the packs for some languages, and tells its size. */
@@ -54,7 +54,7 @@ export function DownloadSheet(props: {
         </View>
       )}
       <ErrorText text={error || props.error} />
-      <Row end>
+      <SheetButtons>
         <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="solid"
@@ -62,7 +62,7 @@ export function DownloadSheet(props: {
           disabled={busy || selected.length === 0}
           onPress={() => void run(get)}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

@@ -2,7 +2,6 @@ import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { View } from "react-native";
 import { useAction } from "./api";
-import { mono } from "./fonts";
 import { Button, ErrorText, Row, T } from "./kit";
 import { useTheme } from "./theme";
 
@@ -17,7 +16,7 @@ export function CopyBox(props: { name: string; text: string }) {
       aria-label={props.name}
       style={{ gap: 8, padding: 8, borderRadius: 12, backgroundColor: t.ink }}
     >
-      <T size={13} color={t.onInk} style={{ fontFamily: mono, padding: 8, userSelect: "text" }}>
+      <T code size={13} color={t.onInk} style={{ padding: 8, userSelect: "text" }}>
         {props.text}
       </T>
       <Row end>

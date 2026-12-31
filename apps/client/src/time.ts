@@ -1,21 +1,70 @@
 import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
-import { Clock, DateStyle } from "./gen/tutti/v1/tutti_pb";
+import { Clock, DateStyle, type Settings, WeekStart } from "./gen/tutti/v1/tutti_pb";
 
 let hourCycle: "h23" | "h12" | undefined;
 let dates = DateStyle.UNSPECIFIED;
-/** Sets the clock and the dates for the complete app, before it draws. */
-export function setClock(c: Clock, style = DateStyle.UNSPECIFIED) {
-  dates = style;
-  hourCycle = c === Clock.CLOCK_24 ? "h23" : c === Clock.CLOCK_12 ? "h12" : undefined;
+let weekStart = WeekStart.UNSPECIFIED;
+/** Undefined is the time zone of the device. */
+let timeZone: string | undefined;
+/** Sets the clock, the dates, and the time zone for the complete app, before it draws. */
+export function setClock(s: Settings) {
+  dates = s.dates;
+  weekStart = s.weekStart;
+  hourCycle = s.clock === Clock.CLOCK_24 ? "h23" : s.clock === Clock.CLOCK_12 ? "h12" : undefined;
+  const zone = s.ownTimeZone ? s.timeZone : undefined;
+  if (zone === timeZone) return;
+  timeZone = zone;
+  clockText = clockTextIn(zone);
 }
-const hours = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle });
+
+/** The time zone of the device, for example "Europe/Paris". */
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** The time zone that the app shows. */
+export const shownZone = () => timeZone ?? deviceZone();
+
+const clockTextIn = (zone?: string) =>
+  new Intl.DateTimeFormat("sv", { dateStyle: "short", timeStyle: "medium", timeZone: zone });
+let clockText = clockTextIn();
+
+/**
+ * What the clock of the user shows at a moment. The methods of a `Date` for UTC
+ * read it, because the other ones only know the time zone of the device.
+ */
+export const onClock = (d: Date) => new Date(`${clockText.format(d).replace(" ", "T")}Z`);
+
+/** The moment when the clock of the user shows this day and this minute. */
+export function fromClock(year: number, month: number, date: number, minute = 0): Date {
+  const shown = Date.UTC(year, month, date, 0, minute);
+  const moment = (at: number) => new Date(shown - (onClock(new Date(at)).getTime() - at));
+  // The first answer can be on the other side of a change to summer time.
+  return moment(moment(shown).getTime());
+}
+
+/** The day of a moment, for example "2026-12-28". */
+export const dayKey = (d = new Date()) => onClock(d).toISOString().slice(0, 10);
+const isOn = (d: Date, days: number) => dayKey(d) === dayKey(at(days, 0));
+
+/** The first day of the week. The value of Sunday is 0. */
+export function firstWeekday(): number {
+  if (weekStart === WeekStart.MONDAY) return 1;
+  if (weekStart === WeekStart.SATURDAY) return 6;
+  if (weekStart === WeekStart.SUNDAY) return 0;
+  // TypeScript and older browsers do not know getWeekInfo.
+  const place = new Intl.Locale(navigator.language) as { getWeekInfo?: () => { firstDay: number } };
+  return (place.getWeekInfo?.().firstDay ?? 1) % 7;
+}
+
+const hours = (d: Date, zone = timeZone) =>
+  d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle, timeZone: zone });
+const weekday = (d: Date, form: "long" | "short" = "long") =>
+  d.toLocaleDateString([], { weekday: form, timeZone });
 
 /** A date in the style of the user. "sv" writes 2026-12-28, and "en-GB" 28/12/2026. */
 function dateText(d: Date, form: Intl.DateTimeFormatOptions): string {
-  if (dates === DateStyle.ISO) return d.toLocaleDateString("sv");
-  if (dates === DateStyle.NUMBERS) return d.toLocaleDateString("en-GB");
+  if (dates === DateStyle.ISO) return dayKey(d);
+  if (dates === DateStyle.NUMBERS) return d.toLocaleDateString("en-GB", { timeZone });
   const place = dates === DateStyle.DAY_FIRST ? "en-GB" : dates === DateStyle.MONTH_FIRST ? "en-US" : [];
-  return d.toLocaleDateString(place, form);
+  return d.toLocaleDateString(place, { ...form, timeZone });
 }
 
 export function time(ts: Timestamp | undefined): string {
@@ -26,7 +75,7 @@ export function when(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
   const time = hours(d);
-  if (d.toDateString() === new Date().toDateString()) return time;
+  if (isOn(d, 0)) return time;
   return `${dateText(d, { day: "numeric", month: "short" })} ${time}`;
 }
 
@@ -34,23 +83,21 @@ export function when(ts: Timestamp | undefined): string {
 export function whenShort(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  if (d.toDateString() === new Date().toDateString()) return when(ts);
+  if (isOn(d, 0)) return when(ts);
   return dateText(d, { day: "numeric", month: "short" });
 }
 
 /** The year is necessary only when it is not the present one. */
 function dateOf(d: Date): Intl.DateTimeFormatOptions {
-  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  const year = onClock(d).getUTCFullYear() === onClock(new Date()).getUTCFullYear() ? undefined : "numeric";
   return { day: "numeric", month: "short", year };
 }
 
 export function day(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (d.toDateString() === new Date().toDateString()) return "Today";
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  if (isOn(d, 0)) return "Today";
+  if (isOn(d, -1)) return "Yesterday";
   return dateText(d, { ...dateOf(d), weekday: "long", month: "long" });
 }
 
@@ -60,7 +107,7 @@ export function dayTitle(ts: Timestamp): string {
   const d = timestampDate(ts);
   // The complete day has one title, so the hour has no effect.
   if (/^(Today|Yesterday)$/.test(name) || d < at(-6, 0)) return name;
-  return d.toLocaleDateString([], { weekday: "long" });
+  return weekday(d);
 }
 
 /** The time between two events: "20 seconds", "4 min", or "1 h 5 min". */
@@ -98,7 +145,7 @@ export function dayTime(ts: Timestamp | undefined): string {
   const age = Date.now() - d.getTime();
   if (name === "Yesterday" || age > 6 * 24 * 3600_000 || age < 0)
     return `${name === "Yesterday" ? name : dateText(d, dateOf(d))}, ${hours(d)}`;
-  return `${d.toLocaleDateString([], { weekday: "long" })}, ${hours(d)}`;
+  return `${weekday(d)}, ${hours(d)}`;
 }
 
 /** After a word such as "since": "09:41", "yesterday, 16:20", or "Sunday, 17:05". */
@@ -111,18 +158,20 @@ export function dayAt(ts: Timestamp | undefined): string {
 }
 
 function at(days: number, hour: number): Date {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  d.setHours(hour, 0, 0, 0);
-  return d;
+  const now = onClock(new Date());
+  return fromClock(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days, hour * 60);
 }
+
+/** The last minute of a day. Today is the day 0. */
+export const endOfDay = (days: number) => new Date(at(days + 1, 0).getTime() - 60_000);
 
 export function laterChoices(): { label: string; date: Date }[] {
   const now = new Date();
-  const toMonday = (8 - now.getDay()) % 7 || 7;
+  const clock = onClock(now);
+  const toMonday = (8 - clock.getUTCDay()) % 7 || 7;
   return [
     { label: "In 1 hour", date: new Date(now.getTime() + 3600_000) },
-    ...(now.getHours() < 17 ? [{ label: "Tonight", date: at(0, 18) }] : []),
+    ...(clock.getUTCHours() < 17 ? [{ label: "Tonight", date: at(0, 18) }] : []),
     { label: "Tomorrow morning", date: at(1, 8) },
     // On a Sunday, tomorrow is Monday.
     ...(toMonday > 1 ? [{ label: "Monday morning", date: at(toMonday, 8) }] : []),
@@ -132,27 +181,26 @@ export function laterChoices(): { label: string; date: Date }[] {
 /** For example "Tue 08:00", or "31 Jan, 08:00" for a time after this week. */
 export function whenLater(d: Date): string {
   const time = hours(d);
-  if (d.toDateString() === new Date().toDateString()) return time;
+  if (isOn(d, 0)) return time;
   const soon = d.getTime() - Date.now() < 6 * 24 * 3600_000;
-  const date = soon ? d.toLocaleDateString([], { weekday: "short" }) : dateText(d, dateOf(d));
+  const date = soon ? weekday(d, "short") : dateText(d, dateOf(d));
   return `${date} ${time}`;
 }
 
 /** In a sentence about the next days: "today, 18:00", "tomorrow, 09:00", or "Monday, 09:00". */
 export function soonTime(ts: Timestamp): string {
   const d = timestampDate(ts);
-  const isOn = (days: number) => d.toDateString() === at(days, 0).toDateString();
-  const name = isOn(0) ? "today" : isOn(1) ? "tomorrow" : d.toLocaleDateString([], { weekday: "long" });
+  const name = isOn(d, 0) ? "today" : isOn(d, 1) ? "tomorrow" : weekday(d);
   return `${name}, ${hours(d)}`;
 }
 
 /** The time of a minute of the day, for a text beside other times. */
-export const minuteTime = (minute: number) => hours(new Date(2000, 0, 1, 0, minute));
+export const minuteTime = (minute: number) => hours(new Date(minute * 60_000), "UTC");
 
 /** For a list of times: "18:00" for today, and "Tue 29 Dec, 08:00" for each other day. */
 export function whenFull(d: Date): string {
   const time = hours(d);
-  if (d.toDateString() === new Date().toDateString()) return time;
+  if (isOn(d, 0)) return time;
   return `${dateText(d, { ...dateOf(d), weekday: "short" })}, ${time}`;
 }
 

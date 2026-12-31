@@ -6,7 +6,7 @@ import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName, lastUser } from "./kept";
-import { Button, ErrorText, Row, Sheet, T } from "./kit";
+import { Button, ErrorText, Sheet, SheetButtons, T } from "./kit";
 import { LiveBar } from "./live";
 import { Page } from "./look";
 import { startNotifications } from "./notify";
@@ -217,8 +217,8 @@ function LogOutSheet(props: { onClose: () => void }) {
       <T>You need your account password, or your Google or Apple account, to come back.</T>
       <T>Your messages stay on your Tutti server.</T>
       <ErrorText text={error} />
-      <Row end>
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+      <SheetButtons>
+        <Button label="Cancel" onPress={props.onClose} />
         <Button
           kind="solid"
           label="Log out"
@@ -226,7 +226,7 @@ function LogOutSheet(props: { onClose: () => void }) {
           disabled={busy}
           onPress={() => void run(() => users.logOut({})).then((ok) => (ok ? leave() : undefined))}
         />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

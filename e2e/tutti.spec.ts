@@ -104,7 +104,7 @@ test("a failed message shows an error and stays on its network", async ({ page, 
   await sendWith(page, "WhatsApp");
   await page.getByLabel("Message", { exact: true }).fill("contract attached");
   await button(page, "Send by WhatsApp").click();
-  await expect(page.getByRole("alert")).toContainText("Not sent by WhatsApp: phone offline");
+  await expect(page.getByRole("alert")).toContainText("Not sent. Phone offline.");
   expect(await hub.sent()).toEqual([]);
   await hub.call("SetBehavior", { network: "whatsapp" });
   await button(page, "Retry by WhatsApp").click();
@@ -333,7 +333,7 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await expect(page.getByRole("region", { name: "Check in waits" })).toContainText("I read 1 messages");
   expect(await hub.sent()).toEqual([]);
   // The chat list shows that a message waits, and opens it.
-  await expect(button(page, "Assistant")).toContainText("message waits for your approval");
+  await expect(button(page, "Assistant")).toHaveAccessibleDescription("1 new");
   await button(page, "Assistant").click();
   const waiting = page.getByRole("region", { name: "Check in waits" });
   await expect(waiting).toContainText("Check in wants to write to Bob Chen");
@@ -810,7 +810,7 @@ test("the list folds, and a draft stays when a different page opens", async ({ p
 
   await button(page, "Fold the chat list").click();
   await expect(page.getByLabel("Find a chat")).toHaveCount(0);
-  await button(page, "Bob Chen").click();
+  await button(page, /^Bob Chen/).click();
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
   await page.reload();
   await button(page, "Open the chat list").click();

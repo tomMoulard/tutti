@@ -31,6 +31,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
+	"github.com/tomMoulard/tutti/internal/fonts"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
 	"github.com/tomMoulard/tutti/internal/secret"
@@ -55,6 +56,8 @@ type Config struct {
 	Transcriber *transcribe.Program
 	// OnDevice has the files for the work that a device does without the hub.
 	OnDevice *ondevice.Library
+	// Fonts gets the fonts that a user selects.
+	Fonts *fonts.Library
 	// Voice changes the format of a voice message, or nil.
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
@@ -146,6 +149,7 @@ type Hub struct {
 	translator  string
 	transcriber *transcribe.Program
 	onDevice    *ondevice.Library
+	fonts       *fonts.Library
 	voice       *voice.Converter
 	ollama      *ollama.Server
 	localModel  localModelDownload
@@ -179,7 +183,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, fonts: cfg.Fonts, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), deletionWake: make(chan struct{}, 1), spaceWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {

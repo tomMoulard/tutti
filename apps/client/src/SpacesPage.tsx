@@ -12,10 +12,10 @@ import {
   ListRow,
   Net,
   OptionRow,
-  Row,
   Section,
   Segments,
   Sheet,
+  SheetButtons,
   SwitchRow,
   T,
 } from "./kit";
@@ -167,7 +167,7 @@ function SpaceSheet(props: { space: Space; onClose: () => void }) {
       />
       <HoursCard name={name.trim() || "the space"} hours={hours} onChange={setHours} />
       <ErrorText text={error} />
-      <Row end>
+      <SheetButtons>
         {space.id !== "" && (
           <Button
             kind="danger"
@@ -176,7 +176,7 @@ function SpaceSheet(props: { space: Space; onClose: () => void }) {
           />
         )}
         <Button kind="solid" label="Save" disabled={!name.trim()} onPress={save} />
-      </Row>
+      </SheetButtons>
       {space.id !== "" && (
         <T size={14} muted>
           Without the space, its accounts and their chats stay in Tutti. Its workflows stop, and its

@@ -39,7 +39,7 @@ import { gesturesOf } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
-import { time } from "./time";
+import { fromClock, time } from "./time";
 
 type Option<V> = { label: string; value: V; icon?: Icon };
 
@@ -84,6 +84,9 @@ const onMessage: Option<MessageAction>[] = [
   { label: "Back", value: MessageAction.BACK, icon: Back },
   { label: "Nothing", value: MessageAction.NONE, icon: Close },
 ];
+
+const pickNote = "Pick what each gesture does. “Nothing” is also a choice.";
+const emojiNote = "“My top emoji” is the reaction you use most.";
 
 const percent = (n: number) => `${n}%`;
 
@@ -158,93 +161,121 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
     },
   ];
   const phone = useWindowDimensions().width < 600;
-  // The name of a gesture takes 30 of 100 parts. On a phone, it is above the two choices.
+  // The name of a gesture takes 30 of 100 parts.
   const part = (flexGrow: number) => ({ flexGrow, flexShrink: 1, flexBasis: 0, minWidth: 0 });
   const head = (text: string) => (
     <T size={13} weight="medium" muted style={{ ...part(35), textAlign: "center" }}>
       {text}
     </T>
   );
+  const pageSwipe = (
+    <OnOff
+      title="Swipe right on a page"
+      subtitle="Also left in an open chat, beside the messages"
+      on="Back"
+      no={s.noPageSwipe}
+      onChange={(noPageSwipe) => set({ noPageSwipe })}
+    />
+  );
   return (
     <>
       <Column width={432} grow={1.35}>
         <ErrorText text={props.error} />
         <Try settings={s} />
-        <Section
-          title="Touch"
-          note="Pick what each gesture does. “Nothing” is also a choice. “My top emoji” is the reaction you use most."
-        >
-          <Card>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: phone ? 8 : 12,
-                paddingHorizontal: phone ? 16 : 6,
-                paddingVertical: 10,
-                backgroundColor: t.panel,
-              }}
-            >
-              {!phone && (
+        {phone ? (
+          <>
+            <Section title="On a chat" note={pickNote}>
+              <Card>
+                {touch.map((g) => (
+                  <OptionRow key={g.title} title={g.title}>
+                    <Select
+                      label={g.title}
+                      options={g.options ?? onChat}
+                      value={g.chat}
+                      onChange={g.setChat}
+                    />
+                  </OptionRow>
+                ))}
+                {pageSwipe}
+              </Card>
+            </Section>
+            <Section title="On a message" note={emojiNote}>
+              <Card>
+                {touch.map((g) => (
+                  <OptionRow key={g.title} title={g.title} name={`Message ${g.title.toLowerCase()}`}>
+                    <Select
+                      label={`Message ${g.title.toLowerCase()}`}
+                      options={onMessage}
+                      value={g.message}
+                      onChange={g.setMessage}
+                    />
+                  </OptionRow>
+                ))}
+              </Card>
+            </Section>
+          </>
+        ) : (
+          <Section title="Touch" note={`${pickNote} ${emojiNote}`}>
+            <Card>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 6,
+                  paddingVertical: 10,
+                  backgroundColor: t.panel,
+                }}
+              >
                 <T size={13} weight="medium" muted style={{ ...part(30), paddingLeft: 10 }}>
                   Gesture
                 </T>
-              )}
-              {head("On a chat")}
-              {head("On a message")}
-            </View>
-            {touch.map((g) => (
-              <View
-                key={g.title}
-                role="group"
-                aria-label={g.title}
-                style={{
-                  flexDirection: "row",
-                  flexWrap: phone ? "wrap" : "nowrap",
-                  alignItems: "center",
-                  columnGap: phone ? 8 : 12,
-                  rowGap: 6,
-                  minHeight: 52,
-                  paddingHorizontal: phone ? 16 : 6,
-                  paddingVertical: phone ? 10 : 4,
-                }}
-              >
-                <T weight="medium" style={phone ? { width: "100%" } : { ...part(30), paddingLeft: 10 }}>
-                  {g.title}
-                </T>
-                <View style={part(35)}>
-                  <Select
-                    wide
-                    tight
-                    hideIcon={phone}
-                    label={g.title}
-                    options={g.options ?? onChat}
-                    value={g.chat}
-                    onChange={g.setChat}
-                  />
-                </View>
-                <View style={part(35)}>
-                  <Select
-                    wide
-                    tight
-                    hideIcon={phone}
-                    label={`Message ${g.title.toLowerCase()}`}
-                    options={onMessage}
-                    value={g.message}
-                    onChange={g.setMessage}
-                  />
-                </View>
+                {head("On a chat")}
+                {head("On a message")}
               </View>
-            ))}
-            <OnOff
-              title="Swipe right on a page"
-              subtitle="Also left in an open chat, beside the messages"
-              on="Back"
-              no={s.noPageSwipe}
-              onChange={(noPageSwipe) => set({ noPageSwipe })}
-            />
-          </Card>
-        </Section>
+              {touch.map((g) => (
+                <View
+                  key={g.title}
+                  role="group"
+                  aria-label={g.title}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    minHeight: 52,
+                    paddingHorizontal: 6,
+                    paddingVertical: 4,
+                  }}
+                >
+                  <T weight="medium" style={{ ...part(30), paddingLeft: 10 }}>
+                    {g.title}
+                  </T>
+                  <View style={part(35)}>
+                    <Select
+                      wide
+                      tight
+                      label={g.title}
+                      options={g.options ?? onChat}
+                      value={g.chat}
+                      onChange={g.setChat}
+                    />
+                  </View>
+                  <View style={part(35)}>
+                    <Select
+                      wide
+                      tight
+                      label={`Message ${g.title.toLowerCase()}`}
+                      options={onMessage}
+                      value={g.message}
+                      onChange={g.setMessage}
+                    />
+                  </View>
+                </View>
+              ))}
+              {pageSwipe}
+            </Card>
+          </Section>
+        )}
       </Column>
       <Column width={320}>
         <Section title="Feel">
@@ -443,7 +474,7 @@ function OnOff(props: {
   );
 }
 
-const example = timestampFromDate(new Date(2027, 0, 5, 9, 12));
+const example = timestampFromDate(fromClock(2027, 0, 5, 9 * 60 + 12));
 
 /** Two example chats that take the swipes, and only tell their action. One is open on each side. */
 function Try(props: { settings: Settings }) {

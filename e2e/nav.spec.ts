@@ -1,22 +1,19 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Json, test } from "./hub.ts";
 
 const bar = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const link = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
 
 /** Expects a link that a finger can touch, in the page and with nothing over it. */
-async function expectLink(page: Page) {
-  const activity = link(page, "Activity");
-  await expect(activity).toBeInViewport({ ratio: 1 });
-  await activity.click({ trial: true });
-  const box = await activity.boundingBox();
+async function expectLink(to: Locator) {
+  await expect(to).toBeInViewport({ ratio: 1 });
+  await to.click({ trial: true });
+  const box = await to.boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(44);
   expect(box?.height).toBeGreaterThanOrEqual(44);
 }
 
 for (const [size, width, height] of [
-  ["a small phone", 320, 568],
-  ["a phone", 390, 844],
   ["a tablet", 820, 1180],
   ["a computer", 1280, 800],
 ] as const) {
@@ -26,24 +23,48 @@ for (const [size, width, height] of [
     await page.setViewportSize({ width, height });
     await page.reload();
     const dot = link(page, "Activity").locator('[data-dot="activity"]');
-    await expectLink(page);
+    await expectLink(link(page, "Activity"));
     await expect(dot).toBeVisible();
-    if (width > 800) {
-      await button(page, "Fold the chat list").click();
-      await expectLink(page);
-      await expect(dot).toBeVisible();
-      await button(page, "Open the chat list").click();
-    }
+    await button(page, "Fold the chat list").click();
+    await expectLink(link(page, "Activity"));
+    await expect(dot).toBeVisible();
+    await button(page, "Open the chat list").click();
     for (const place of ["Workflows", "Analysis", "Settings", "Chats"]) {
       await link(page, place).click();
       await expect(link(page, place)).toHaveAttribute("aria-current", "page");
-      await expectLink(page);
+      await expectLink(link(page, "Activity"));
       await expect(dot).toBeVisible();
     }
     await link(page, "Activity").click();
     await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
-    await expectLink(page);
+    await expectLink(link(page, "Activity"));
     await expect(dot).toHaveCount(0);
+  });
+}
+
+for (const [size, width, height] of [
+  ["a small phone", 320, 568],
+  ["a phone", 390, 844],
+] as const) {
+  test(`${size} has the activity above the chats`, async ({ page, hub }) => {
+    const { settings } = await hub.call("GetSettings");
+    await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    for (const place of ["Workflows", "Analysis", "Settings", "Chats"]) {
+      await expectLink(link(page, place));
+      await link(page, place).click();
+      await expect(link(page, place)).toHaveAttribute("aria-current", "page");
+    }
+    await expect(link(page, "Activity")).toHaveCount(0);
+    const activity = button(page, "Activity");
+    await expectLink(activity);
+    await expect(activity).toHaveAccessibleDescription(/^\d+ new$/);
+    await activity.click();
+    await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
+    await expect(link(page, "Chats")).toHaveAttribute("aria-current", "page");
+    await link(page, "Chats").click();
+    await expect(activity).toHaveAccessibleDescription("");
   });
 }
 
@@ -115,12 +136,16 @@ test("the folded list has the places above the chats, and a mark on each avatar"
   expect(activity.y).toBeLessThan(calls.y);
   expect(calls.y).toBeLessThan((await rows.boundingBox())?.y ?? 0);
   // The mark is inside the box of the chat, and red after a problem.
-  const mark = rows.getByRole("button", { name: "Bob Chen", exact: true }).getByText("1", { exact: true });
-  const bob = await boxOf("Bob Chen");
+  const mark = rows
+    .getByRole("button", { name: "Bob Chen, 1 new", exact: true })
+    .getByText("1", { exact: true });
+  const bob = await boxOf(/^Bob Chen/);
   const badge = await mark.locator("..").boundingBox();
   expect(badge?.height).toBe(18);
   expect((badge?.x ?? 0) + (badge?.width ?? 0)).toBe(bob.x + bob.width - 2);
-  await expect(rows.getByRole("button", { name: "Carol Diaz", exact: true }).getByText("!")).toBeVisible();
+  await expect(
+    rows.getByRole("button", { name: "Carol Diaz, not sent", exact: true }).getByText("!"),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: /^Threads/ }).click();
   await expect(page.getByRole("heading", { name: "Threads" })).toBeVisible();

@@ -56,6 +56,7 @@ func newWorld(t *testing.T) *world {
 	w.workflow = w.newWorkflow(false)
 	w.waits = w.newRun()
 	Must(e.SetPhoto(ctx, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_Data{Data: picture(t, 9)}}))(t)
+	Must(e.AddFont(ctx, &v1.AddFontRequest{Name: "Mine", Data: []byte("OTTO")}))(t)
 	w.photo = Must(e.ListPhotoChoices(ctx, &v1.ListPhotoChoicesRequest{PersonId: w.sam}))(t).Choices[0].PhotoId
 	return w
 }
@@ -168,6 +169,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListPhotos":                     run1(h.ListPhotos, &v1.ListPhotosRequest{}),
 		"ListCameraRoll":                 run1(h.ListCameraRoll, &v1.ListCameraRollRequest{}),
 		"GetPhotos":                      run1(h.GetPhotos, &v1.GetPhotosRequest{PhotoIds: []string{w.photo}}),
+		"ListFonts":                      run1(h.ListFonts, &v1.ListFontsRequest{}),
 		"ListPhotoChoices":               run1(h.ListPhotoChoices, &v1.ListPhotoChoicesRequest{PersonId: w.sam}),
 		"ListContacts":                   run1(h.ListContacts, &v1.ListContactsRequest{}),
 		"PreviewTeam":                    run1(h.PreviewTeam, &v1.PreviewTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}}),
@@ -231,6 +233,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ImportContacts":         run1(h.ImportContacts, &v1.ImportContactsRequest{}),
 		"ImportContactPhotos":    run1(h.ImportContactPhotos, &v1.ImportContactPhotosRequest{}),
 		"SaveContact":            run1(h.SaveContact, &v1.SaveContactRequest{Contact: contact("Sam", "", "+33600000001"), PersonId: w.sam}),
+		"AddFont":                run1(h.AddFont, &v1.AddFontRequest{Name: "New", Data: []byte("OTTO")}),
+		"DeleteFont":             run1(h.DeleteFont, &v1.DeleteFontRequest{Name: "Mine"}),
 		"SetPhoto":               run1(h.SetPhoto, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_ChoiceId{ChoiceId: "own"}}),
 		"DeleteContacts":         run1(h.DeleteContacts, &v1.DeleteContactsRequest{}),
 		"ClearAssistantMessages": run1(h.ClearAssistantMessages, &v1.ClearAssistantMessagesRequest{}),

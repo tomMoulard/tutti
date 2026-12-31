@@ -7,6 +7,7 @@ import {
   type Hub,
   lockAgain,
   messages,
+  openHidden,
   openSettings,
   sendWith,
   setPassphrase,
@@ -202,8 +203,7 @@ async function setAll(page: Page, hub: Hub) {
   await page.reload();
   await openSettings(page, "Privacy and data");
   await setPassphrase(page, "open sesame");
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
+  await openHidden(page, "open sesame");
   await expect(button(page, lockAgain)).toBeVisible();
 }
 

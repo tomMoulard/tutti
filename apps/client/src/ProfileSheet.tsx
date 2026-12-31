@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "./api";
 import type { Profile } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Field, OptionRow, Row, Select, Sheet, T } from "./kit";
+import { Button, Card, ErrorText, Field, OptionRow, Select, Sheet, SheetButtons, T } from "./kit";
 import { useSpaces } from "./Spaces";
 
 /** The name of a profile, and when it is on. A profile without an ID is new. */
@@ -45,7 +45,7 @@ export function ProfileSheet(props: { profile: Profile; others: Profile[]; onClo
         The lock, the times to keep messages, and the switches for your scripts are the same in each profile.
       </T>
       <ErrorText text={error} />
-      <Row end>
+      <SheetButtons>
         {isOld && (
           <Button
             kind="quiet"
@@ -62,7 +62,7 @@ export function ProfileSheet(props: { profile: Profile; others: Profile[]; onClo
           />
         )}
         <Button kind="solid" label="Save" disabled={!name.trim()} onPress={save} />
-      </Row>
+      </SheetButtons>
     </Sheet>
   );
 }

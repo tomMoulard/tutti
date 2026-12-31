@@ -168,6 +168,13 @@ type Delivery struct {
 	DeleteError    string
 }
 
+type Font struct {
+	OwnerID string
+	Name    string
+	Data    []byte
+	AddedAt time.Time
+}
+
 type Identity struct {
 	ID          string
 	OwnerID     string

@@ -10,7 +10,7 @@ import {
   type Network,
   type Person,
 } from "./gen/tutti/v1/tutti_pb";
-import { Person as PersonIcon, Search } from "./icons";
+import { Merge as MergeIcon, Person as PersonIcon, Search } from "./icons";
 import {
   Avatar,
   Button,
@@ -20,6 +20,7 @@ import {
   Field,
   ListRow,
   Net,
+  PlaceRow,
   Row,
   Section,
   Sheet,
@@ -28,8 +29,8 @@ import {
 import { Bubble } from "./Messages";
 import { firstName } from "./names";
 import { placeName } from "./targets";
-import { useTheme } from "./theme";
-import { offerUndo, useUndo } from "./undo";
+import { corners, useTheme } from "./theme";
+import { offerUndo } from "./undo";
 
 /** A number or an address has no first name. */
 const firstNameOf = (name: string) => (/^\+?\d|@/.test(name) ? "" : firstName(name));
@@ -61,14 +62,14 @@ export async function split(personId: string, identity: Identity, network: strin
   });
 }
 
-/** Asks about one suggestion at a time, below the chat list. */
-export function MergeCard(props: { networks: Network[] }) {
+/** A row above the chats, which opens the question about each suggestion. */
+export function SamePerson(props: { networks: Network[] }) {
   const t = useTheme();
   const { data } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
     hub.listMergeSuggestions({}),
   );
   const { run, error, busy } = useAction();
-  const undo = useUndo();
+  const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<MergeSuggestion>();
   const list = data?.suggestions ?? [];
   // Each answer makes the list shorter, and the count goes on.
@@ -83,70 +84,82 @@ export function MergeCard(props: { networks: Network[] }) {
       onClose={() => setPreview(undefined)}
     />
   );
-  if (!keep || !other || undo) return sheet;
+  if (!keep || !other) return sheet;
   return (
     <>
-      <View
-        role="region"
-        aria-label="Is this the same person?"
-        style={{
-          margin: 8,
-          padding: 12,
-          paddingBottom: 6,
-          gap: 8,
-          borderRadius: 16,
-          backgroundColor: t.surface,
-          boxShadow: `0 0 0 1px ${t.line}, 0 8px 24px ${t.shadow}`,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <T bold style={{ flex: 1 }}>
-            Is this the same person?
-          </T>
-          <T size={13} muted>
-            {most.current - list.length + 1} of {most.current}
-          </T>
-        </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 4 }}>
-          {[keep, other].map((p) => (
-            <View
-              key={p.id}
-              style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}
-            >
-              {networksOf(p.identities).map((n) => (
-                <Net key={n} network={n} />
-              ))}
-              <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
-                {p.name}
-              </T>
+      <PlaceRow
+        quiet
+        label="Same person?"
+        icon={MergeIcon}
+        note={`${list.length} to check`}
+        expanded={open}
+        onPress={() => setOpen(!open)}
+      />
+      {open && (
+        <View
+          role="region"
+          aria-label="Is this the same person?"
+          style={{
+            marginTop: 2,
+            marginHorizontal: 4,
+            marginBottom: 6,
+            padding: 12,
+            gap: 8,
+            borderRadius: corners.bar,
+            borderWidth: 1,
+            borderColor: t.edge,
+            backgroundColor: t.surface,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <T bold style={{ flex: 1 }}>
+              Is this the same person?
+            </T>
+            <T size={13} muted>
+              {most.current - list.length + 1} of {most.current}
+            </T>
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 4 }}>
+            {[keep, other].map((p) => (
+              <View
+                key={p.id}
+                style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}
+              >
+                {networksOf(p.identities).map((n) => (
+                  <Net key={n} network={n} />
+                ))}
+                <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+                  {p.name}
+                </T>
+              </View>
+            ))}
+          </View>
+          <ErrorText text={error} />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                wide
+                kind="solid"
+                label="Merge"
+                disabled={busy}
+                onPress={() => void run(() => merge(keep, [other.id]))}
+              />
             </View>
-          ))}
-        </View>
-        <ErrorText text={error} />
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Button
-              wide
-              kind="solid"
-              label="Merge"
-              disabled={busy}
-              onPress={() => void run(() => merge(keep, [other.id]))}
-            />
+            <View style={{ flex: 1 }}>
+              <Button wide label="Preview" onPress={() => setPreview(list[0])} />
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Button wide label="Preview" onPress={() => setPreview(list[0])} />
-          </View>
+          <Button
+            wide
+            kind="quiet"
+            label="Not the same person"
+            disabled={busy}
+            onPress={() =>
+              void run(() => api.dismissMergeSuggestion({ personId: keep.id, otherPersonId: other.id }))
+            }
+          />
         </View>
-        <Button
-          wide
-          kind="quiet"
-          label="Not the same person"
-          disabled={busy}
-          onPress={() =>
-            void run(() => api.dismissMergeSuggestion({ personId: keep.id, otherPersonId: other.id }))
-          }
-        />
-      </View>
+      )}
       {sheet}
     </>
   );

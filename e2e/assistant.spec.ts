@@ -265,8 +265,7 @@ test.describe("a draft that the assistant writes when a message arrives", () => 
   const askSam = (hub: Hub) =>
     hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000001", body: "Lunch?" });
   /** The page knows the draft when the chat list counts it. */
-  const isKnown = (page: Page) =>
-    expect(button(page, "Assistant")).toContainText("message waits for your approval");
+  const isKnown = (page: Page) => expect(button(page, "Assistant")).toHaveAccessibleDescription("1 new");
 
   test("it does not change the network that the user selected", async ({ page, hub }) => {
     await openMerged(page, "Sam Rivera");

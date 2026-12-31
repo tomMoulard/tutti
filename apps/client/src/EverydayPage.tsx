@@ -1,6 +1,6 @@
 import { AutoDraftRow, QuoteThreadsRow, replyRule, replyRules, SendKeys } from "./ChatsPage";
-import { fontOptions } from "./fonts";
-import { type Chat, Font, type GetSettingsResponse, MailReply, type Settings } from "./gen/tutti/v1/tutti_pb";
+import { fontsInUse } from "./FontsPage";
+import { type Chat, type GetSettingsResponse, MailReply, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Card, Column, ErrorText, ListRow, OptionRow, Section, Segments, SwitchRow, T } from "./kit";
 import { densities, own, themes } from "./LookPage";
 import { ownName, translateInto } from "./languages";
@@ -93,7 +93,7 @@ export function EverydayPage(
           />
         </OptionRow>
         {link("Text size", own(s) ? `${Math.round(textPx(s))} px` : "As on this device", "look", "Text")}
-        {link("Fonts", labelOf(fontOptions, s.font || Font.GEIST), "look", "Font")}
+        {row("Fonts", `${fontsInUse(s, props.chats)} in use`, () => props.onTab("fonts"))}
         <OptionRow title="Language of Tutti">
           <T size={14} muted>
             English

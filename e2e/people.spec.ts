@@ -4,6 +4,7 @@ import { button, dialog, expect, type Hub, type Json, messages, test } from "./h
 const chat = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
 const card = (page: Page) => page.getByRole("region", { name: "Is this the same person?" });
+const samePerson = (page: Page) => button(page, "Same person?");
 const inCard = (page: Page, name: string) => card(page).getByRole("button", { name, exact: true });
 
 /** Two entries of Noor, and an email of the same family. */
@@ -27,22 +28,26 @@ async function noSuggestions(hub: Hub) {
 }
 
 test("the chat list asks about each suggestion, and a merge has a way back", async ({ page, hub }) => {
-  await expect(card(page)).toBeVisible();
   const total = (await hub.call("ListMergeSuggestions")).suggestions.length;
+  await expect(samePerson(page)).toHaveAccessibleDescription(`${total} to check`);
+  await expect(card(page)).toHaveCount(0);
+  await samePerson(page).click();
   await expect(card(page)).toContainText(`1 of ${total}`);
   await inCard(page, "Not the same person").click();
   await expect(card(page)).toContainText(`2 of ${total}`);
   await noSuggestions(hub);
   await expect(card(page)).toHaveCount(0);
+  await expect(samePerson(page)).toHaveCount(0);
 
   await noor(hub);
   await expect(card(page)).toContainText("1 of 1");
   await expect(card(page)).toContainText("Noor Haddad");
   await expect(card(page)).toContainText("+33655506420");
-  // A search needs the place of the card.
+  // A search needs the place of the question.
   await page.getByLabel("Find a chat").fill("noor");
-  await expect(card(page)).toHaveCount(0);
+  await expect(samePerson(page)).toHaveCount(0);
   await page.getByLabel("Find a chat").fill("");
+  await samePerson(page).click();
 
   await inCard(page, "Merge").click();
   await expect(page.getByRole("status")).toContainText("Merged into one chat with Noor.");
@@ -59,6 +64,7 @@ test("the chat list asks about each suggestion, and a merge has a way back", asy
 test("the merge sheet shows the chat before the merge", async ({ page, hub }) => {
   await noSuggestions(hub);
   await noor(hub);
+  await samePerson(page).click();
   await inCard(page, "Preview").click();
   const sheet = page.getByRole("dialog", { name: "Merge with Noor Haddad" });
   const after = page.getByRole("log", { name: "The chat after the merge" });

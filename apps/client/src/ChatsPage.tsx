@@ -327,11 +327,12 @@ export function ChatsPage(props: {
               />
             </OptionRow>
             <OptionRow
+              below
               title="Reply to an email with several people"
               subtitle="You can change it for each reply"
             >
-              <Select
-                label="Reply to an email with several people"
+              <Segments
+                fill
                 value={s.mailReply}
                 onChange={(mailReply) => set({ mailReply })}
                 options={[

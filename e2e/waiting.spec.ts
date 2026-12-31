@@ -205,7 +205,7 @@ test("the hub refuses a message that waited, and the user decides", async ({ pag
     r.fulfill({ status: 400, json: { code: "failed_precondition", message: "SMS is not connected" } }),
   );
   await context.setOffline(false);
-  await expect(waiting(page).getByRole("alert")).toHaveText("Not sent by SMS: SMS is not connected");
+  await expect(waiting(page).getByRole("alert")).toHaveText("Not sent. SMS is not connected.");
   await page.unroute("**/SendMessage");
   expect(await hub.sent()).toEqual([]);
   await waiting(page).getByRole("button", { name: "Retry" }).click();
@@ -362,5 +362,5 @@ test("Tutti tries again by itself when the user wants it", async ({ page, hub })
   await expect(mine).toContainText(/Not sent yet\. Tries again at \d\d:\d\d/);
   await expect(mine.getByRole("button", { name: "Do not send" })).toBeVisible();
   await say("Asks", "SMS");
-  await expect(messages(page).getByRole("alert")).toContainText("Not sent by SMS: busy");
+  await expect(messages(page).getByRole("alert")).toContainText("Not sent. Busy.");
 });

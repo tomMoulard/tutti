@@ -8,6 +8,7 @@ import {
   type Hub,
   type Json,
   messages,
+  openHidden,
   openMerged,
   openSettings,
   quotesInChat,
@@ -536,8 +537,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "What is the plan?" });
     const waits = page.getByRole("region", { name: "Fake workflow waits" });
     await expect(waits).toContainText("Fake workflow wants to answer Bob Chen");
-    // The chat list says when the message came.
-    await expect(button(page, "Assistant").getByText(/^\d+:\d\d/)).toBeVisible();
+    await expect(button(page, "Assistant")).toHaveAccessibleDescription("1 new");
     expect(await hub.sent()).toEqual([]);
     await waits.getByRole("button", { name: "Do not send" }).click();
     await expect(waits).toHaveCount(0);
@@ -622,10 +622,10 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
   });
   await openSettings(page, "Privacy and data");
   await setPassphrase(page, "open sesame");
-  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
-  await button(page, "Unlock").click();
-  await page.getByLabel("Name of this device").fill("my Mac");
+  await openHidden(page, "open sesame");
   await button(page, "Add a passkey").click();
+  await page.getByLabel("Name of this device").fill("my Mac");
+  await button(page, "Add").click();
   await expect(button(page, "Remove my Mac")).toBeVisible();
   await button(page, "Chats").click();
   const bob = page.getByRole("button", { name: row("Bob Chen") });
@@ -718,8 +718,10 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await openMerged(page, "Sam Rivera");
   await expect.poll(() => style("font-family")).toContain("Geist");
   await button(page, "Chat options").click();
-  await page.getByRole("button", { name: /^Font/ }).click();
-  await page.getByText("Serif", { exact: true }).click();
+  await button(page, "Font in this chat: As in settings").click();
+  await page.getByLabel("Find a font in Google Fonts").fill("lora");
+  await button(page, "Lora").click();
+  await button(page, "Done").click();
   const chooser = page.waitForEvent("filechooser");
   await button(page, "Select a background picture").click();
   const buffer = Buffer.from(await picture(page), "base64");

@@ -24,6 +24,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
+	"github.com/tomMoulard/tutti/internal/fonts"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/ondevice"
 	"github.com/tomMoulard/tutti/internal/secret"
@@ -56,6 +57,8 @@ type ServerConfig struct {
 	Transcriber *transcribe.Program
 	// OnDevice has the files for the work that a device does without the hub.
 	OnDevice *ondevice.Library
+	// Fonts gets the fonts that a user selects.
+	Fonts *fonts.Library
 	// Voice changes the format of a voice message, or nil.
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
@@ -192,7 +195,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Fonts: s.cfg.Fonts, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}
@@ -216,6 +219,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	mux.HandleFunc("POST /files/{id}/open", h.serveOnce)
 	mux.HandleFunc("POST /files", h.uploadFile)
 	mux.HandleFunc("GET /device/{name}", h.serveDeviceFile)
+	mux.HandleFunc("GET /fonts/{cut}/{name}", h.serveFont)
 	mux.HandleFunc("GET /export", h.serveExport)
 	mux.HandleFunc("GET "+tilePath, h.serveTile)
 	if h.simulated {
@@ -356,7 +360,7 @@ func (d *devices) sessions() (all [][]byte) {
 // ownedTables have the data of a user, in an order that the links between them
 // permit. A test makes sure that no table is missing.
 var ownedTables = []string{
-	"photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "unnamed_reaction", "attachment", "delivery", "workflow_run",
+	"font", "photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "unnamed_reaction", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "live_location", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "space_chat", "section",
 	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "settings_version", "profile", "webhook", "agent", "space", "account",

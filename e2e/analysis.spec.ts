@@ -86,7 +86,7 @@ test("a question waits for a draft on its network, or for a call", async ({ page
 
   await analysis(page);
   await button(page, "Call: Bob Chen asks: Can you call me?").click();
-  await expect(dialog(page)).toHaveAttribute("aria-label", "Call Bob Chen");
+  await expect(dialog(page)).toHaveAttribute("aria-label", "Call Bob");
   expect(await hub.sent()).toEqual([]);
 });
 

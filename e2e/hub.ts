@@ -401,6 +401,13 @@ export async function setPassphrase(page: Page, passphrase: string) {
   await expect(button(page, "Change the passphrase")).toBeVisible();
 }
 
+/** Unlocks the hidden chats from the page "Privacy and data". */
+export async function openHidden(page: Page, passphrase: string) {
+  await button(page, "Unlock the options of the hidden chats").click();
+  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await button(page, "Unlock").click();
+}
+
 export const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 /** The open sheet. The window around it is a dialog too, but it has no name. */
 export const dialog = (page: Page) => page.locator('[role="dialog"][aria-label]');
