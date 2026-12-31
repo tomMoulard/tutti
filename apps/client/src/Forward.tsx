@@ -66,7 +66,7 @@ export function ForwardSheet(props: {
   const { forwardSilent, askForward } = usePrefs();
   // Undefined until the user answers.
   const [sayAuthor, setSayAuthor] = useState(
-    others.length > 0 && askForward ? undefined : others.length > 0 && !forwardSilent,
+    others.length === 0 ? false : askForward ? undefined : !forwardSilent,
   );
   const [comment, setComment] = useState("");
   const [clientId] = useState(() => `forward-${all[0]?.id}-${Date.now().toString(36)}`);
