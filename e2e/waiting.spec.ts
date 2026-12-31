@@ -102,7 +102,7 @@ test("a message whose answer did not arrive leaves one time only", async ({ page
   await expect.poll(calls).toBeGreaterThan(1);
   await expect(waiting(page)).toHaveCount(0);
   await expect(messages(page).getByText("One time")).toHaveCount(1);
-  expect(await hub.sent()).toEqual(["sms:One time"]);
+  await expect.poll(hub.sent).toEqual(["sms:One time"]);
 });
 
 test("a file whose answer did not arrive leaves one time only", async ({ page, hub }) => {
@@ -115,7 +115,7 @@ test("a file whose answer did not arrive leaves one time only", async ({ page, h
   await expect(waiting(page)).toHaveCount(0);
   await expect(messages(page)).toContainText("plan.txt");
   await expect(messages(page).getByRole("alert")).toHaveCount(0);
-  expect(await hub.sent()).toHaveLength(1);
+  await expect.poll(hub.sent).toHaveLength(1);
 });
 
 test("a stopped message that possibly left is a new one after each change", async ({ page, hub }) => {

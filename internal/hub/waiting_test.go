@@ -23,24 +23,23 @@ func setBehavior(ctx context.Context, t *testing.T, e *Env, r *v1.SetBehaviorReq
 	Must(e.Fake.SetBehavior(ctx, r))(t)
 }
 
-func networkOf(t *testing.T, e *Env, id string) *v1.Network {
+func whatsApp(t *testing.T, e *Env) *v1.Network {
 	t.Helper()
 	all := Must(e.ListNetworks(t.Context(), &v1.ListNetworksRequest{}))(t).Networks
-	return all[slices.IndexFunc(all, func(n *v1.Network) bool { return n.Id == id })]
+	return all[slices.IndexFunc(all, func(n *v1.Network) bool { return n.Id == "whatsapp" })]
 }
 
-// breakNetwork ends the connection of a network until the user of the test
-// repairs it.
-func breakNetwork(ctx context.Context, t *testing.T, e *Env, network string) {
+// breakWhatsApp ends its connection until the test repairs it.
+func breakWhatsApp(ctx context.Context, t *testing.T, e *Env) {
 	t.Helper()
-	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: network, LinkError: "no answer"})
-	e.Eventually("a network that does not answer", func() bool { return networkOf(t, e, network).Accounts[0].NoAnswer })
+	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: "whatsapp", LinkError: "no answer"})
+	e.Eventually("a network that does not answer", func() bool { return whatsApp(t, e).Accounts[0].NoAnswer })
 }
 
-func repairNetwork(ctx context.Context, t *testing.T, e *Env, network string) {
+func repairWhatsApp(ctx context.Context, t *testing.T, e *Env) {
 	t.Helper()
-	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: network})
-	Must(e.RetryAccount(ctx, &v1.RetryAccountRequest{AccountId: networkOf(t, e, network).Accounts[0].Id}))(t)
+	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: "whatsapp"})
+	Must(e.RetryAccount(ctx, &v1.RetryAccountRequest{AccountId: whatsApp(t, e).Accounts[0].Id}))(t)
 }
 
 func sendAll(t *testing.T, e *Env, person, network string, texts ...string) {
@@ -61,13 +60,13 @@ func TestMessageWaitsForItsNetwork(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	sam := mergedFriend(t, e)
-	breakNetwork(ctx, t, e, "whatsapp")
+	breakWhatsApp(ctx, t, e)
 	sendAll(t, e, sam, "whatsapp", "one", "two", "three")
 	e.Eventually("the wait", func() bool { return waits(t, e, sam) })
 	sendAll(t, e, sam, "sms", "by another network")
 	e.Eventually("the other network", func() bool { return len(e.Sent()) == 1 })
 	e.Restart() // The messages wait in the database.
-	repairNetwork(ctx, t, e, "whatsapp")
+	repairWhatsApp(ctx, t, e)
 	want := []string{"sms:by another network", "whatsapp:one", "whatsapp:two", "whatsapp:three"}
 	e.Eventually("the messages in their order", func() bool { return slices.Equal(e.Sent(), want) })
 	e.Eventually("no wait", func() bool {
@@ -81,11 +80,11 @@ func TestMessageAsksAfterALongWait(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	sam := mergedFriend(t, e)
-	breakNetwork(ctx, t, e, "whatsapp")
+	breakWhatsApp(ctx, t, e)
 	sendAll(t, e, sam, "whatsapp", "lunch?")
 	e.Eventually("the wait", func() bool { return waits(t, e, sam) })
 	ageWaits(t, e)
-	repairNetwork(ctx, t, e, "whatsapp")
+	repairWhatsApp(ctx, t, e)
 	var d *v1.Delivery
 	e.Eventually("the question", func() bool { d = last(t, e, sam).Deliveries[0]; return d.Status == failed })
 	if d.WaitsSince == nil || !strings.Contains(d.Error, "it waited more than one hour") || len(e.Sent()) != 0 {
@@ -99,7 +98,7 @@ func TestDropWaiting(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	sam := mergedFriend(t, e)
-	breakNetwork(ctx, t, e, "whatsapp")
+	breakWhatsApp(ctx, t, e)
 	file, _ := upload(t, e, "a.txt", "a")
 	request := &v1.SendMessageRequest{PersonId: sam, Network: "whatsapp", Body: "no", AttachmentIds: []string{file}}
 	Must(e.SendMessage(ctx, request))(t)
@@ -111,7 +110,7 @@ func TestDropWaiting(t *testing.T) {
 	}
 	_, err := e.DropWaiting(ctx, drop)
 	wantCode(t, err, connect.CodeNotFound)
-	repairNetwork(ctx, t, e, "whatsapp")
+	repairWhatsApp(ctx, t, e)
 	request.Body = "yes" // The file is free again.
 	Must(e.SendMessage(ctx, request))(t)
 	e.Eventually("only the second message", func() bool { return slices.Equal(e.Sent(), []string{"whatsapp:yes"}) })
@@ -212,12 +211,12 @@ func TestNewConnectionKeepsThePlan(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	sam := mergedFriend(t, e)
-	breakNetwork(ctx, t, e, "whatsapp")
+	breakWhatsApp(ctx, t, e)
 	sendAll(t, e, sam, "whatsapp", "later")
 	e.Eventually("the wait", func() bool { return waits(t, e, sam) })
 	changeSettings(t, e, func(s *v1.Settings) { s.SendTries = 3 })
 	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "busy", NotSent: true})
-	Must(e.RetryAccount(ctx, &v1.RetryAccountRequest{AccountId: networkOf(t, e, "whatsapp").Accounts[0].Id}))(t)
+	Must(e.RetryAccount(ctx, &v1.RetryAccountRequest{AccountId: whatsApp(t, e).Accounts[0].Id}))(t)
 	message := last(t, e, sam).Id
 	planned := func() bool {
 		var tries int
@@ -225,9 +224,9 @@ func TestNewConnectionKeepsThePlan(t *testing.T) {
 		return tries == 1
 	}
 	e.Eventually("the plan of a new try", planned)
-	breakNetwork(ctx, t, e, "whatsapp")
-	repairNetwork(ctx, t, e, "whatsapp")
-	e.Eventually("the connection", func() bool { return !networkOf(t, e, "whatsapp").Accounts[0].NoAnswer })
+	breakWhatsApp(ctx, t, e)
+	repairWhatsApp(ctx, t, e)
+	e.Eventually("the connection", func() bool { return !whatsApp(t, e).Accounts[0].NoAnswer })
 	sendAll(t, e, sam, "whatsapp", "now")
 	e.Eventually("only the new message", func() bool { return slices.Equal(e.Sent(), []string{"whatsapp:now"}) })
 	if !planned() {
@@ -241,7 +240,7 @@ func TestUnknownResultNeverWaits(t *testing.T) {
 	e, ctx := Start(t), t.Context()
 	sam := mergedFriend(t, e)
 	d := planTry(t, e, sam, "one time")
-	breakNetwork(ctx, t, e, "whatsapp")
+	breakWhatsApp(ctx, t, e)
 	Must(e.Pool.Exec(ctx, "UPDATE delivery SET status = 'sending' WHERE id = $1", d.Id))(t)
 	if err := e.Hub.WorkSend(ctx, d.Id, 2); err != nil {
 		t.Fatal(err)
@@ -255,7 +254,7 @@ func TestDropWaitingSolvesTheActivity(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	team := officeTeam(t, e)
-	breakNetwork(ctx, t, e, "whatsapp")
+	breakWhatsApp(ctx, t, e)
 	m := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "hi"}))(t).MessageId
 	count := func(status string) (n int) {
 		Must(0, e.Pool.QueryRow(ctx, "SELECT count(*) FROM delivery WHERE message_id = $1 AND status = $2 AND (waits_since IS NOT NULL) = ($2 <> 'sent')", m, status).Scan(&n))(t)
@@ -263,7 +262,7 @@ func TestDropWaitingSolvesTheActivity(t *testing.T) {
 	}
 	e.Eventually("one part, and one that waits", func() bool { return count("sent") == 1 && count("queued") == 1 })
 	ageWaits(t, e)
-	repairNetwork(ctx, t, e, "whatsapp")
+	repairWhatsApp(ctx, t, e)
 	failures := func() int { return len(activity(t, e, v1.ActivityKind_ACTIVITY_KIND_FAILED).Items) }
 	e.Eventually("the question", func() bool { return failures() == 1 })
 	Must(e.DropWaiting(ctx, &v1.DropWaitingRequest{MessageId: m}))(t)
