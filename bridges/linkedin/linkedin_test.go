@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,7 @@ type fakeSite struct {
 	blocked  []linkedingo.URN
 	name     string // The name of the last blocked person.
 	reactors []linkedingo.MessagingParticipant
+	asked    int // The requests for the people of a reaction.
 }
 
 func direct() linkedingo.Conversation {
@@ -187,6 +189,7 @@ func (s *fakeSite) RemoveReaction(_ context.Context, id linkedingo.URN, emoji st
 }
 
 func (s *fakeSite) GetReactors(context.Context, linkedingo.URN, string) (*linkedingo.CollectionResponse[any, linkedingo.MessagingParticipant], error) {
+	s.asked++
 	if s.reactors == nil {
 		return nil, errors.New("too many requests")
 	}
@@ -736,7 +739,8 @@ func TestOldReactions(t *testing.T) {
 		{"none", false, nil, nil, ""},
 		{"the owner", false, summary(1, true), nil, " | me 👍 true | map[👍:1]"},
 		{"the two people of a direct chat", false, summary(2, true), nil, " | me 👍 true | Alice 👍 true | map[👍:2]"},
-		{"a group", true, summary(3, true), []linkedingo.MessagingParticipant{member("ME", "Me"), alice, bob}, " | me 👍 true | Alice 👍 true | Bob 👍 true | map[👍:3]"},
+		{"the owner in a group", true, summary(1, true), nil, " | me 👍 true | map[👍:1]"},
+		{"a group", true, summary(3, true), []linkedingo.MessagingParticipant{member("ME", "Me"), alice, bob}, " | me 👍 true | map[👍:3] | Alice 👍 true | Bob 👍 true | map[👍:3]"},
 		{"a group without an answer", true, summary(3, false), nil, " | map[👍:3]"},
 	} {
 		l, s := start(func(s *fakeSite) { s.older, s.reactors = true, tt.reactors })
@@ -749,9 +753,84 @@ func TestOldReactions(t *testing.T) {
 		}
 		l.keep(c)
 		page, err := l.Older(t.Context(), c.EntityURN.String(), connector.Place{At: time.Now()})
-		_, got, _ := strings.Cut(text(page.Events), "hi true")
+		all := slices.Concat(page.Events, answers(t, l))
+		_, got, _ := strings.Cut(text(all), "hi true")
 		if err != nil || got != tt.want {
 			t.Errorf("%s: %q, %v, want %q", tt.name, got, err, tt.want)
 		}
+	}
+}
+
+// answers gives the people of the reactions that wait for a request.
+func answers(t *testing.T, l *linkedIn) (all []connector.Event) {
+	t.Helper()
+	out := make(chan []connector.Event, 1)
+	for len(l.asks) > 0 {
+		if err := l.askWhoReacted(t.Context(), <-l.asks, out); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-out:
+			all = append(all, got...)
+		default:
+		}
+	}
+	return all
+}
+
+// Too many requests can close the session, so Tutti asks only for what changed.
+func TestFewRequestsForReactions(t *testing.T) {
+	t.Parallel()
+	l, s := start(func(s *fakeSite) { s.reactors = []linkedingo.MessagingParticipant{member("ALICE", "Alice")} })
+	m := message("1", "ALICE", "hi")
+	m.Conversation.GroupChat = true
+	read := func(count int) {
+		m.ReactionSummaries = []linkedingo.ReactionSummary{{Emoji: "👍", Count: count}, {Emoji: "🎉", Count: 1}}
+		l.oldReactions(m)
+	}
+	for i, tt := range []struct{ count, asked int }{{1, 2}, {1, 2}, {2, 4}} {
+		read(tt.count)
+		if answers(t, l); s.asked != tt.asked {
+			t.Errorf("read %d: %d requests, want %d", i, s.asked, tt.asked)
+		}
+	}
+	s.reactors = nil
+	read(3)
+	read(4)
+	if answers(t, l); s.asked != 5 {
+		t.Errorf("%d requests, but LinkedIn refused the first one of the new ones", s.asked)
+	}
+}
+
+// The messages do not wait for the people of their reactions.
+func TestHistoryAsksWhoReacted(t *testing.T) {
+	t.Parallel()
+	l, _ := start(func(s *fakeSite) {
+		c := direct()
+		c.GroupChat, c.LastReadAt.Time = true, time.Now()
+		s.list = []linkedingo.Conversation{c}
+		s.reactors = []linkedingo.MessagingParticipant{member("ALICE", "Alice")}
+		for _, id := range []string{"1", "2"} {
+			m := message(id, "ALICE", id)
+			m.ReactionSummaries = []linkedingo.ReactionSummary{{Emoji: "👍", Count: 1}}
+			s.messages = append(s.messages, m)
+		}
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	var got []string
+	_ = l.Run(ctx, func(_ context.Context, e connector.Event) error {
+		switch e := e.(type) {
+		case connector.MessageReceived:
+			got = append(got, e.Body)
+		case connector.ReactionChanged:
+			if got = append(got, e.From.Name); len(got) == 4 {
+				stop()
+			}
+		}
+		return nil
+	})
+	if want := []string{"1", "2", "Alice", "Alice"}; !slices.Equal(got, want) {
+		t.Errorf("events = %q", got)
 	}
 }
