@@ -955,7 +955,7 @@ const sameRow = (a: RowProps, b: RowProps) =>
 
 /** For example "Inès: See you there", or "Inès sent a GIF". */
 function lastOf(c: Chat): string {
-  if (c.lastIsGif) return `${c.lastSender || firstName(c.title)} sent a GIF`;
+  if (c.lastIsGif) return `${firstName(c.lastSender || c.title)} sent a GIF`;
   return `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
 }
 

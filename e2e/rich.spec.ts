@@ -216,6 +216,7 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
 
   // A network without files gets no GIF.
   await chat(page, "Bob Chen").click();
+  await expectTarget(page, "SMS");
   await page.keyboard.press("Alt+v");
   await found.first().click();
   await expect(pane).toContainText("SMS cannot carry files");
