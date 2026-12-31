@@ -98,6 +98,9 @@ const (
 	TuttiServiceTranscribeFileProcedure = "/tutti.v1.TuttiService/TranscribeFile"
 	// TuttiServiceMarkReadProcedure is the fully-qualified name of the TuttiService's MarkRead RPC.
 	TuttiServiceMarkReadProcedure = "/tutti.v1.TuttiService/MarkRead"
+	// TuttiServiceMarkChatsReadProcedure is the fully-qualified name of the TuttiService's
+	// MarkChatsRead RPC.
+	TuttiServiceMarkChatsReadProcedure = "/tutti.v1.TuttiService/MarkChatsRead"
 	// TuttiServiceMarkUnreadProcedure is the fully-qualified name of the TuttiService's MarkUnread RPC.
 	TuttiServiceMarkUnreadProcedure = "/tutti.v1.TuttiService/MarkUnread"
 	// TuttiServiceSetTypingProcedure is the fully-qualified name of the TuttiService's SetTyping RPC.
@@ -414,6 +417,10 @@ type TuttiServiceClient interface {
 	TranscribeFile(context.Context, *v1.TranscribeFileRequest) (*v1.TranscribeFileResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// MarkChatsRead marks each message of these chats as read, and also the
+	// replies in the threads. A network gets a receipt only where read_receipts
+	// is on.
+	MarkChatsRead(context.Context, *v1.MarkChatsReadRequest) (*v1.MarkChatsReadResponse, error)
 	// Makes a message and the later messages of its chat unread. The network
 	// does not know it.
 	MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error)
@@ -739,6 +746,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceMarkReadProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+			connect.WithClientOptions(opts...),
+		),
+		markChatsRead: connect.NewClient[v1.MarkChatsReadRequest, v1.MarkChatsReadResponse](
+			httpClient,
+			baseURL+TuttiServiceMarkChatsReadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("MarkChatsRead")),
 			connect.WithClientOptions(opts...),
 		),
 		markUnread: connect.NewClient[v1.MarkUnreadRequest, v1.MarkUnreadResponse](
@@ -1375,6 +1388,7 @@ type tuttiServiceClient struct {
 	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
 	transcribeFile         *connect.Client[v1.TranscribeFileRequest, v1.TranscribeFileResponse]
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
+	markChatsRead          *connect.Client[v1.MarkChatsReadRequest, v1.MarkChatsReadResponse]
 	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
 	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
@@ -1679,6 +1693,15 @@ func (c *tuttiServiceClient) TranscribeFile(ctx context.Context, req *v1.Transcr
 // MarkRead calls tutti.v1.TuttiService.MarkRead.
 func (c *tuttiServiceClient) MarkRead(ctx context.Context, req *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
 	response, err := c.markRead.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MarkChatsRead calls tutti.v1.TuttiService.MarkChatsRead.
+func (c *tuttiServiceClient) MarkChatsRead(ctx context.Context, req *v1.MarkChatsReadRequest) (*v1.MarkChatsReadResponse, error) {
+	response, err := c.markChatsRead.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2637,6 +2660,10 @@ type TuttiServiceHandler interface {
 	TranscribeFile(context.Context, *v1.TranscribeFileRequest) (*v1.TranscribeFileResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// MarkChatsRead marks each message of these chats as read, and also the
+	// replies in the threads. A network gets a receipt only where read_receipts
+	// is on.
+	MarkChatsRead(context.Context, *v1.MarkChatsReadRequest) (*v1.MarkChatsReadResponse, error)
 	// Makes a message and the later messages of its chat unread. The network
 	// does not know it.
 	MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error)
@@ -2958,6 +2985,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceMarkReadProcedure,
 		svc.MarkRead,
 		connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceMarkChatsReadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceMarkChatsReadProcedure,
+		svc.MarkChatsRead,
+		connect.WithSchema(tuttiServiceMethods.ByName("MarkChatsRead")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceMarkUnreadHandler := connect.NewUnaryHandlerSimple(
@@ -3614,6 +3647,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceTranscribeFileHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkReadProcedure:
 			tuttiServiceMarkReadHandler.ServeHTTP(w, r)
+		case TuttiServiceMarkChatsReadProcedure:
+			tuttiServiceMarkChatsReadHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkUnreadProcedure:
 			tuttiServiceMarkUnreadHandler.ServeHTTP(w, r)
 		case TuttiServiceSetTypingProcedure:
@@ -3915,6 +3950,10 @@ func (UnimplementedTuttiServiceHandler) TranscribeFile(context.Context, *v1.Tran
 
 func (UnimplementedTuttiServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkRead is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) MarkChatsRead(context.Context, *v1.MarkChatsReadRequest) (*v1.MarkChatsReadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkChatsRead is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error) {

@@ -13,7 +13,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus, Tag } from "./icons";
 import { MergeSheet, split } from "./Merge";
-import { PrefsContext } from "./prefs";
+import { changeChat, PrefsContext } from "./prefs";
 import { hasRollChoice, savesPhotos } from "./saving";
 import { placeName, whoThere } from "./targets";
 import { useTheme } from "./theme";
@@ -35,6 +35,7 @@ import {
   SwitchRow,
   T,
 } from "./ui";
+import { isVip, VipCard } from "./Vip";
 
 const numbers = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const count = (n: number) => `${numbers[n] ?? n} ${n === 1 ? "address" : "addresses"}`;
@@ -122,6 +123,7 @@ export function PersonPage(props: {
           </View>
         )}
         <Column gap={gap}>
+          {own && <VipCard on={isVip(own)} onChange={(vip) => void run(() => changeChat(own, { vip }))} />}
           {contact?.note && (
             <Section title="Note" note="Only you see it.">
               <Card padded>
@@ -230,14 +232,7 @@ export function PersonPage(props: {
                   saves ? "On: the Android app puts new ones on the phone" : "Off: they stay in Tutti"
                 }
                 on={saves}
-                onChange={(cameraRoll) =>
-                  void run(() =>
-                    api.setChatOptions({
-                      target: { case: "personId", value: person.id },
-                      options: own.options ? { ...own.options, cameraRoll } : { cameraRoll },
-                    }),
-                  )
-                }
+                onChange={(cameraRoll) => void run(() => changeChat(own, { cameraRoll }))}
               />
             </Card>
           </View>

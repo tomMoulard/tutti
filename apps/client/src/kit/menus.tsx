@@ -77,6 +77,8 @@ export function MenuRow(props: {
   selected?: boolean;
   /** As high as a row of a card. */
   tall?: boolean;
+  /** As selected, but the row shows it with what is at its left. */
+  checked?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -85,6 +87,7 @@ export function MenuRow(props: {
       label={props.hint ?? props.label}
       corner="control"
       selected={props.selected}
+      aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{
         minHeight: props.tall ? sizes.row : 48,

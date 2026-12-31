@@ -267,6 +267,10 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: "unread"})
 			return run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: w.sam}, LastMessageId: m})
 		},
+		"MarkChatsRead": func() func(context.Context) error {
+			receive(t, w.Env, alice("news"))
+			return run1(h.MarkChatsRead, &v1.MarkChatsReadRequest{PersonIds: []string{w.alice}, TeamIds: []string{w.group}, Until: timestamppb.Now()})
+		},
 		"MarkRead of a team": func() func(context.Context) error {
 			m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: w.groupConv, Body: "unread"})
 			return run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_TeamId{TeamId: w.group}, LastMessageId: m})
@@ -448,7 +452,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	for name, prepare := range steps {
 		t.Run(name, func(t *testing.T) {
 			hidden := []string{"GetMessageTarget"}
-			if strings.HasPrefix(name, "MarkRead") {
+			if strings.HasPrefix(name, "MarkRead") || name == "MarkChatsRead" {
 				hidden = append(hidden, "GetSettings", "ListReadPlaces") // Only the receipt is missing.
 			}
 			EachFault(t, prepare, hidden...)

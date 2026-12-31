@@ -116,6 +116,11 @@ test.describe("the gallery of the parts", () => {
     );
     await expect(state(page, "QuoteBox", "Opens the thread").getByRole("button")).toBeVisible();
     await expect(state(page, "SwitchRow", "Off").getByRole("switch")).not.toBeChecked();
+    await expect(state(page, "MenuRow", "Checked").getByRole("button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(state(page, "ActionBar", "Without an action").getByRole("button")).toHaveCount(0);
   });
 
   test("the parts work, also from the keyboard", async ({ page }) => {

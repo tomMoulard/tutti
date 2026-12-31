@@ -20,7 +20,6 @@ import { chatActions, rowPrefix } from "./gestures";
 import { lockNow, minutesText } from "./Hidden";
 import {
   Analysis,
-  ArrowDown,
   Bell,
   Chats,
   Down,
@@ -36,7 +35,6 @@ import {
   Phone,
   Plus,
   Search,
-  Send,
   Settings,
   Thread,
   Unlock,
@@ -48,17 +46,8 @@ import { isNumber } from "./NewChat";
 import { atOnce, Near, NearList } from "./near";
 import { Keys } from "./Palette";
 import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
-import {
-  allGroups,
-  type Group,
-  groupChats,
-  moveGroup,
-  orderOf,
-  others,
-  putChat,
-  type Sections,
-  SectionsSheet,
-} from "./Sections";
+import { SectionMenu } from "./SectionMenu";
+import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { mix, type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
@@ -77,6 +66,7 @@ import {
   T,
   useAnchor,
 } from "./ui";
+import { isVip, VipMark } from "./Vip";
 import { readView } from "./viewRule";
 
 export type Place =
@@ -193,6 +183,8 @@ type ListProps = Nav & {
   /** Puts files in the message field of a chat. Nothing leaves. */
   onFiles: (chat: Chat, files: File[]) => void;
   chats: Chat[];
+  /** The same chats in their groups, in the order of the screen. */
+  groups: Group[];
   sections: Sections;
   /** The threads with new replies. */
   newThreads: number;
@@ -227,7 +219,7 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
 export function ChatRail(props: ListProps) {
   const t = useTheme();
   const { hideFoldedChats } = useContext(PrefsContext);
-  const groups = groupChats(props.chats, props.sections).filter((g) => g.id !== "archived");
+  const groups = props.groups.filter((g) => g.chats.length > 0 && g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
   const item = (name: string, on: boolean, onPress: () => void, content: ReactNode, height = 52) => (
     <Pressable
@@ -409,7 +401,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   // The mouse waits above a chat before a merge, because each place of a section has a chat.
   const waits = useRef<{ key?: string; timer?: ReturnType<typeof setTimeout>; into?: Chat }>({});
   const [filesOver, setFilesOver] = useState<string>();
-  const [organize, setOrganize] = useState<string>();
+  const [organise, setOrganise] = useState<string>();
   const ghost = useRef<ComponentRef<typeof View>>(null);
   const whole = useRef<ComponentRef<typeof View>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -494,11 +486,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       tell.current?.(false);
     };
   }, []);
-  const groups = allGroups(
-    test ? props.chats.filter((c) => test(c, props.sections.sections)) : props.chats,
-    props.sections,
+  const inView = (c: Chat) => !test || test(c, props.sections.sections);
+  const groups = props.groups
+    .map((g) => ({ ...g, chats: g.chats.filter(inView), vips: g.vips.filter(inView) }))
     // An empty section shows its title while a chat looks for a place.
-  ).filter((g) => g.chats.length > 0 || (drag && g.id !== "archived"));
+    .filter((g) => g.chats.length > 0 || (drag && g.id !== "archived"));
   const grabOf = (chat: Chat, from: string): Grab => ({
     row: true,
     onStart: () => setDrag({ chat, from }),
@@ -588,10 +580,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
                 ? () => void run(() => moveGroup(props.sections, g.id, 1))
                 : undefined
             }
-            onOrganize={() => setOrganize(g.id)}
+            onOrganise={() => setOrganise(g.id)}
+            run={run}
           />
         )}
-        {!closed[g.id] && rows(g.chats, g.id)}
+        {rows(closed[g.id] ? g.vips : g.chats, g.id)}
       </View>
     );
   };
@@ -839,12 +832,12 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           onClose={() => setMerge(undefined)}
         />
       )}
-      {organize && (
+      {organise && (
         <SectionsSheet
           chats={props.chats}
           networks={props.networks}
-          start={organize}
-          onClose={() => setOrganize(undefined)}
+          start={organise}
+          onClose={() => setOrganise(undefined)}
         />
       )}
     </View>
@@ -970,7 +963,8 @@ function SectionHead(props: {
   /** Absent when the section cannot move there. */
   onUp?: () => void;
   onDown?: () => void;
-  onOrganize: () => void;
+  onOrganise: () => void;
+  run: (f: () => Promise<unknown>) => unknown;
 }) {
   const t = useTheme();
   const { group: g, closed } = props;
@@ -980,10 +974,6 @@ function SectionHead(props: {
   const unread = quiet ? 0 : g.chats.reduce((n, c) => n + (c.flags?.muted ? 0 : c.unread), 0);
   const failed = !quiet && g.chats.some((c) => c.failed);
   const news = `${failed ? ", not sent" : ""}${unread > 0 ? `, ${unread} unread` : ""}`;
-  const act = (run: () => void) => () => {
-    menu.close();
-    run();
-  };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
       <Pressable
@@ -1022,19 +1012,7 @@ function SectionHead(props: {
           <IconButton quiet label={`Menu of ${g.title}`} icon={More} size={36} onPress={menu.open} />
         </View>
       )}
-      {menu.anchor && (
-        <Popover anchor={menu.anchor} label={g.title} width={230} onClose={menu.close}>
-          {props.onUp && <MenuRow label="Move up" left={<Send color={t.ink} />} onPress={act(props.onUp)} />}
-          {props.onDown && (
-            <MenuRow label="Move down" left={<ArrowDown color={t.ink} />} onPress={act(props.onDown)} />
-          )}
-          <MenuRow
-            label="Organize sections"
-            left={<Settings color={t.ink} />}
-            onPress={act(props.onOrganize)}
-          />
-        </Popover>
-      )}
+      {menu.anchor && <SectionMenu {...props} anchor={menu.anchor} onClose={menu.close} />}
     </View>
   );
 }
@@ -1158,7 +1136,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
       >
         <Pressable
           role="button"
-          aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}`}
+          aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}${isVip(c) ? ", VIP" : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress(c)}
           delayLongPress={times.hold}
@@ -1198,6 +1176,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               <T size={14} muted={!c.failed} danger={c.failed} lines={1} style={{ flex: 1 }}>
                 {c.failed ? "Not sent. Open to retry." : preview}
               </T>
+              {isVip(c) && <VipMark size={14} />}
               {hasDraft && <Draft size={15} color={t.muted} />}
               {c.flags?.muted && <Mute size={15} color={t.muted} />}
               {c.flags?.hidden && <Lock size={15} color={t.muted} />}
@@ -1218,6 +1197,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                     {c.flags?.muted && <Mute size={15} color={t.muted} />}
                     {c.flags?.hidden && <Lock size={15} color={t.muted} />}
+                    {isVip(c) && <VipMark size={14} />}
                     {hasDraft && <Draft size={15} color={t.muted} />}
 
                     <T size={13} muted>

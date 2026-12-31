@@ -2032,10 +2032,13 @@ func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]str
 }
 
 const listUnreadCounts = `-- name: ListUnreadCounts :many
-SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, count(*)::integer AS unread
+SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, count(*)::integer AS unread,
+       coalesce(bool_or((f.options ->> 'vip')::boolean), false)::boolean AS vip
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
+LEFT JOIN identity s ON s.id = m.sender_identity_id
+LEFT JOIN chat_flags f ON f.owner_id = m.owner_id AND f.chat_id = s.person_id
 WHERE m.owner_id = $1 AND m.unread
 GROUP BY 1
 `
@@ -2043,8 +2046,10 @@ GROUP BY 1
 type ListUnreadCountsRow struct {
 	ChatID string
 	Unread int32
+	Vip    bool
 }
 
+// vip is true when a VIP wrote one of the messages.
 func (q *Queries) ListUnreadCounts(ctx context.Context, ownerID string) ([]ListUnreadCountsRow, error) {
 	rows, err := q.db.Query(ctx, listUnreadCounts, ownerID)
 	if err != nil {
@@ -2054,7 +2059,7 @@ func (q *Queries) ListUnreadCounts(ctx context.Context, ownerID string) ([]ListU
 	items := []ListUnreadCountsRow{}
 	for rows.Next() {
 		var i ListUnreadCountsRow
-		if err := rows.Scan(&i.ChatID, &i.Unread); err != nil {
+		if err := rows.Scan(&i.ChatID, &i.Unread, &i.Vip); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2193,27 +2198,27 @@ UPDATE message m SET unread = false
 WHERE m.owner_id = $1 AND m.unread
   AND (m.team_id = ANY ($2::text[])
        OR (m.team_id IS NULL AND m.conversation_id IN (
-           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = $3)))
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = ANY ($3::text[]))))
   AND ($4::boolean OR m.thread_id IS NULL OR m.also_in_chat)
-  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = $5)
+  AND m.sent_at <= $5
 RETURNING m.id
 `
 
 type MarkChatReadParams struct {
-	OwnerID       string
-	TeamIds       []string
-	PersonID      string
-	Replies       bool
-	LastMessageID string
+	OwnerID   string
+	TeamIds   []string
+	PersonIds []string
+	Replies   bool
+	Until     time.Time
 }
 
 func (q *Queries) MarkChatRead(ctx context.Context, arg MarkChatReadParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, markChatRead,
 		arg.OwnerID,
 		arg.TeamIds,
-		arg.PersonID,
+		arg.PersonIds,
 		arg.Replies,
-		arg.LastMessageID,
+		arg.Until,
 	)
 	if err != nil {
 		return nil, err

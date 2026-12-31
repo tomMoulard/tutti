@@ -928,21 +928,21 @@ WHERE a.id IN (
     LEFT JOIN identity ki ON ki.id = k.identity_id
     WHERE u.owner_id = $1 AND u.unread AND u.kind IN ('reaction', 'call')
       AND (m.team_id = ANY ($2::text[])
-           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = $3)
-           OR ki.person_id = $3))
+           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = ANY ($3::text[]))
+           OR ki.person_id = ANY ($3::text[])))
 `
 
 type MarkChatActivityReadParams struct {
-	OwnerID  string
-	TeamIds  []string
-	PersonID string
+	OwnerID   string
+	TeamIds   []string
+	PersonIds []string
 }
 
 // The reactions and the calls of a chat are visible when the user opens it. The
 // query starts from the few new lines, and reads the message or the call of
 // each one.
 func (q *Queries) MarkChatActivityRead(ctx context.Context, arg MarkChatActivityReadParams) error {
-	_, err := q.db.Exec(ctx, markChatActivityRead, arg.OwnerID, arg.TeamIds, arg.PersonID)
+	_, err := q.db.Exec(ctx, markChatActivityRead, arg.OwnerID, arg.TeamIds, arg.PersonIds)
 	return err
 }
 

@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { type ComponentRef, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
-import { api, inOrder, useAction } from "./api";
+import { useAction } from "./api";
 import {
   AssistantLevel,
   BackgroundSchema,
@@ -15,7 +15,7 @@ import { KeepSelect } from "./Keep";
 import { LanguageSelect } from "./LanguageSheet";
 import { languages, noTranslation, ownName } from "./languages";
 import { BackgroundRow, FontRow } from "./look";
-import { type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
+import { changeChat, type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
 import { undoOptions } from "./Rules";
 import { SectionRow } from "./Sections";
 import { fileChoices, hasRollChoice } from "./saving";
@@ -37,6 +37,7 @@ import {
   T,
   useAnchor,
 } from "./ui";
+import { VipCard } from "./Vip";
 
 /** The levels of the assistant, from none to all. */
 export const levels = [
@@ -97,11 +98,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
   const set = (change: Partial<Omit<Values, "$typeName" | "$unknown">>) => {
     const options = { ...now, ...change };
     setNow(options);
-    void run(() =>
-      inOrder(() =>
-        api.setChatOptions({ target: chat.target as { case: "personId"; value: string }, options }),
-      ),
-    );
+    void run(() => changeChat(chat, options));
   };
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));
   const { autoTranslate, translateInto, languages: read, assistantReadsHidden } = usePrefs();
@@ -119,6 +116,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
   const known = [...new Set([...languages.map((l) => l.name), ...now.replyLanguages])];
   return (
     <>
+      {person && <VipCard on={now.vip} onChange={(vip) => set({ vip })} />}
       {person && mine.length > 1 && (
         <Choice
           title="Reply by"

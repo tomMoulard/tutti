@@ -102,7 +102,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()
 	}
-	var personID, teamID string
+	var personID, teamID, writerID string
 	var isNew, noted bool
 	var read []string
 	var news *news
@@ -150,7 +150,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 					return err
 				}
 			}
-			msg.SenderIdentityID, senderName = &sender.ID, sender.DisplayName
+			msg.SenderIdentityID, senderName, writerID = &sender.ID, sender.DisplayName, sender.PersonID
 			msg.Unread = !e.Seen && !history
 		}
 		team, err := h.findMailTeam(ctx, q, x, conv, e)
@@ -248,6 +248,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			h.bus.activity()
 		}
 		if news != nil {
+			news.writerID = writerID
 			h.notify(ctx, *news)
 		}
 	}

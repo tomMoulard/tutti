@@ -3,7 +3,7 @@ import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from
 import { ScrollView, View } from "react-native";
 import { useFont } from "../fonts";
 import { Font, SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
-import { Clock, Download, Forward, Pencil, Phone, Search, Settings } from "../icons";
+import { Check, Clock, Download, Forward, Pencil, Phone, Search, Settings } from "../icons";
 import { corners, installWebStyles, makeTheme, sizes, spaces, ThemeContext, useTheme } from "../theme";
 import {
   ActionBar,
@@ -144,6 +144,10 @@ function Opens(props: { name: string; children: (close: () => void) => ReactNode
       {open && props.children(() => setOpen(false))}
     </>
   );
+}
+
+function CheckExample() {
+  return <Check size={18} color={useTheme().ink} />;
 }
 
 function PopoverExample() {
@@ -431,6 +435,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Disabled" wide>
             <SwitchRow
+              left={<Net network="slack" />}
               title="Read receipts on Slack"
               subtitle="Slack does not have them"
               on={false}
@@ -505,6 +510,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Tall" wide>
             <MenuRow label="Gemma 3 4B" detail="3 GB" tall onPress={nothing} />
+          </Shown>
+          <Shown name="Checked" wide>
+            <MenuRow left={<CheckExample />} label="Newest first" checked onPress={nothing} />
           </Shown>
         </>
       ),
@@ -599,9 +607,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       ActionBar: () => (
-        <Presses wide>
-          <ActionBar text="Deleted for everyone" action="Undo" onPress={nothing} />
-        </Presses>
+        <>
+          <Presses wide>
+            <ActionBar text="Deleted for everyone" action="Undo" onPress={nothing} />
+          </Presses>
+          <Shown name="Without an action" wide>
+            <ActionBar text="Work: 3 messages marked as read" />
+          </Shown>
+        </>
       ),
       Spinner: () => (
         <Shown name="Busy">

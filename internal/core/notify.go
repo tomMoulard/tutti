@@ -13,6 +13,7 @@ type NewsKind string
 
 // The kinds of a notification. The names are keys in the settings.
 const (
+	NewsVIP       NewsKind = "vip"
 	NewsPerson    NewsKind = "person"
 	NewsTeam      NewsKind = "team"
 	NewsMention   NewsKind = "mention"
@@ -25,7 +26,7 @@ const (
 )
 
 // NewsKinds lists all the kinds in the order of the settings.
-var NewsKinds = []NewsKind{NewsPerson, NewsTeam, NewsMention, NewsReaction, NewsFailed, NewsAssistant, NewsWorkflow, NewsCall, NewsReminder}
+var NewsKinds = []NewsKind{NewsVIP, NewsPerson, NewsTeam, NewsMention, NewsReaction, NewsFailed, NewsAssistant, NewsWorkflow, NewsCall, NewsReminder}
 
 // Way is how a notification appears. A phone uses Phone in place of Banner.
 type Way struct{ Banner, Sound, Phone, Watch bool }
@@ -35,7 +36,7 @@ var loud = Way{Banner: true, Sound: true, Phone: true, Watch: true}
 // DefaultWay is the way of a kind that the user did not change.
 func DefaultWay(k NewsKind) Way {
 	switch k {
-	case NewsPerson, NewsMention, NewsCall, NewsReminder:
+	case NewsVIP, NewsPerson, NewsMention, NewsCall, NewsReminder:
 		return loud
 	case NewsFailed:
 		return Way{Banner: true, Sound: true, Phone: true}
@@ -89,6 +90,9 @@ type News struct {
 	// muted chat still tells it.
 	Named  bool
 	Always bool // The user always wants the notifications of this chat.
+	VIP    bool // A VIP wrote the message.
+	// QuietVIP is true when a VIP does not tell the user in the quiet hours.
+	QuietVIP bool
 
 	Ways        map[NewsKind]Way
 	PausedUntil time.Time
@@ -110,23 +114,37 @@ func NotifiedAt(now, sentAt time.Time) time.Time {
 	return now
 }
 
+func (n News) way(k NewsKind) Way {
+	if way, changed := n.Ways[k]; changed {
+		return way
+	}
+	return DefaultWay(k)
+}
+
+// isQuiet tells if a time is in one of the quiet hours of the news.
+func (n News) isQuiet(now time.Time) bool {
+	weekend := now.Weekday() == time.Saturday || now.Weekday() == time.Sunday
+	return n.Busy || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) ||
+		(n.QuietSection && (weekend || Night.Contains(now)))
+}
+
 // Notify tells how a notification appears at a time. The location of now is
 // the time zone of the user.
 func Notify(n News, now time.Time) Way {
-	way, changed := n.Ways[n.Kind]
-	if !changed {
-		way = DefaultWay(n.Kind)
-	}
 	if now.Before(n.PausedUntil) {
 		return Way{}
 	}
 	if n.Kind == NewsFailed {
-		return way // The user wrote the message, so the user is awake.
+		return n.way(n.Kind) // The user wrote the message, so the user is awake.
 	}
 	for _, w := range n.Words {
 		if w.matches(n, now) {
 			return loud
 		}
+	}
+	quiet := n.isQuiet(now)
+	if n.VIP && (!quiet || !n.QuietVIP) {
+		return n.way(NewsVIP)
 	}
 	if n.Muted && (n.Kind != NewsMention || !n.Named) {
 		return Way{}
@@ -134,12 +152,10 @@ func Notify(n News, now time.Time) Way {
 	if n.Always {
 		return loud
 	}
-	weekend := now.Weekday() == time.Saturday || now.Weekday() == time.Sunday
-	if n.Busy || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) ||
-		(n.QuietSection && (weekend || Night.Contains(now))) {
+	if quiet {
 		return Way{}
 	}
-	return way
+	return n.way(n.Kind)
 }
 
 // NextAt returns the first of some times of a day after now. The times are

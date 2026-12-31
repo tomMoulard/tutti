@@ -286,7 +286,7 @@ test("a failed message can leave by a different network, after a click", async (
 
 test("sections group the chats", async ({ page }, info) => {
   await openSettings(page, "Chats and messages");
-  await button(page, "Organize the sections").click();
+  await button(page, "Organise the sections").click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
   for (const name of ["Job", "Family"]) {
     await sheet.getByLabel("Name of a new section").fill(name);
@@ -381,9 +381,9 @@ test("the mouse moves chats and sections", async ({ page, hub }, info) => {
 
   await group("Family").hover();
   await button(page, "Menu of Family").click();
-  await button(page, "Organize sections").click();
+  await button(page, "Organise sections").click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
-  await expect(sheet).toContainText("What goes in Family");
+  await expect(sheet).toContainText("A chat you move by hand stays where you put it.");
   await expect(sheet).toContainText("Bob Chen");
   const rows = sheet.getByRole("list").getByRole("button", { name: /^Change / });
   await expect(rows).toHaveText([/Pinned/, /Work/, /Family/]);

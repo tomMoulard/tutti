@@ -5,11 +5,11 @@ import { ActionBar, Notice } from "./kit";
 import { usePrefs } from "./prefs";
 import { corners, useTheme } from "./theme";
 
-/** What the user did last, and the way back. `label` is for a screen reader. */
+/** What the user did last, and the way back when there is one. `label` is for a screen reader. */
 type Undo = {
   text: string;
-  label: string;
-  run: () => Promise<unknown>;
+  label?: string;
+  run?: () => Promise<unknown>;
   /** Also when the gestures offer no way back. */
   always?: boolean;
 };
@@ -33,12 +33,13 @@ export const useUndo = () =>
     () => last,
   );
 
-/** The bar at the bottom of the list, for the gestures, the merges, and the splits. */
+/** The bar at the bottom of the list. */
 export function UndoBar(props: { error?: string }) {
   const t = useTheme();
   const undo = useUndo();
   const { gestureUndo } = usePrefs();
   const { run, error } = useAction();
+  const back = undo?.run;
   useEffect(() => {
     if (!undo) return;
     const seconds = undo.always && gestureUndo === 0 ? 5 : gestureUndo;
@@ -61,11 +62,11 @@ export function UndoBar(props: { error?: string }) {
       {undo ? (
         <ActionBar
           text={undo.text}
-          action="Undo"
+          action={back && "Undo"}
           hint={undo.label}
           onPress={() => {
             offerUndo(undefined);
-            void run(undo.run);
+            if (back) void run(back);
           }}
         />
       ) : (

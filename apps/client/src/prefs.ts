@@ -1,11 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { createContext, useContext, useState } from "react";
-import { api } from "./api";
+import { api, inOrder } from "./api";
 import {
   AssistantLevel,
   type Chat,
   ChatAction,
   type ChatFlags,
+  type ChatOptions,
+  ChatOptionsSchema,
   Density,
   MessageAction,
   type Settings,
@@ -90,9 +92,7 @@ export function usePrefs() {
     networkNames: s.networkNames,
     initialsOnly: s.initialsOnly,
     groupMinutes: s.groupMinutes ?? 5,
-    chatOrder: s.chatOrder,
     showDrafts: !s.hideDrafts,
-    archiveAfterDays: s.archiveAfterDays,
     askFirst: s.askFirst,
     mailReply: s.mailReply,
     warnPeople: s.warnPeople,
@@ -123,7 +123,6 @@ export function usePrefs() {
     pageSwipe: !s.noPageSwipe,
     swapSides: s.swapSides,
     pullDown: s.pullDown,
-    hiddenApart: s.hiddenApart,
     findHidden: !s.hiddenNotInSearch,
   };
 }
@@ -147,6 +146,24 @@ export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
     },
   ];
 }
+
+type Change<M> = Partial<Omit<M, "$typeName" | "$unknown">>;
+
+/** Changes some options of the user. The ones on the screen can be older than the last save. */
+export const changeSettings = (change: (now: Settings) => Change<Settings>) =>
+  inOrder(async () => {
+    const now = (await api.getSettings({})).settings ?? create(SettingsSchema);
+    await api.updateSettings({ settings: { ...now, ...change(now) } });
+  });
+
+/** Changes some options of one chat. */
+export const changeChat = (chat: Chat, change: Change<ChatOptions>) =>
+  inOrder(() =>
+    api.setChatOptions({
+      target: chat.target as { case: "personId"; value: string },
+      options: { ...(chat.options ?? create(ChatOptionsSchema)), ...change },
+    }),
+  );
 
 export type Flag = "pinned" | "archived" | "hidden" | "muted";
 

@@ -977,6 +977,14 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id})
 			return err
 		},
+		"MarkChatsRead": func() error {
+			_, err := e.MarkChatsRead(ctx, &v1.MarkChatsReadRequest{PersonIds: []string{person}, Until: timestamppb.Now()})
+			return err
+		},
+		"MarkChatsRead of a team": func() error {
+			_, err := e.MarkChatsRead(ctx, &v1.MarkChatsReadRequest{TeamIds: []string{hiddenTeam}, Until: timestamppb.Now()})
+			return err
+		},
 		"MarkUnread": func() error {
 			_, err := e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: id})
 			return err

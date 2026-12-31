@@ -218,6 +218,7 @@ func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, netw
 			return err
 		}
 		joinFiles(values, options)
+		values.Vip = values.Vip || options.Vip
 	}
 	if proto.Size(values) == 0 {
 		return nil
@@ -286,7 +287,7 @@ func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, 
 	if err != nil {
 		return err
 	}
-	options.KeepDays, options.SaveFiles, options.CameraRoll = values.KeepDays, values.SaveFiles, values.CameraRoll
+	options.KeepDays, options.SaveFiles, options.CameraRoll, options.Vip = values.KeepDays, values.SaveFiles, values.CameraRoll, values.Vip
 	text, err := protojson.Marshal(options)
 	if err != nil {
 		return err

@@ -22,6 +22,8 @@ type news struct {
 	kind                      core.NewsKind
 	network, personID, teamID string
 	title, body               string
+	// writerID is the person who wrote a message, also in a team.
+	writerID string
 	// messageID is set for a message that a summary can hold.
 	messageID string
 	// sentAt is the time of this message. It is zero for the other news.
@@ -59,9 +61,14 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if err != nil {
 		return err
 	}
+	writer, err := readChatOptions(flags[n.writerID])
+	if err != nil {
+		return err
+	}
 	info, _ := core.FindNetwork(n.network)
 	in := core.News{
 		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Named: n.named, Always: options.AlwaysNotify,
+		VIP: writer.Vip, QuietVIP: s.Notifications.GetNoVipInQuiet(),
 		Ways: map[core.NewsKind]core.Way{},
 	}
 	if x := s.Notifications; x != nil {
@@ -364,12 +371,12 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 				return err
 			}
 			ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
-				OwnerID: h.ownerID, TeamIds: teams, PersonID: personID, Replies: s.RepliesInChat, LastMessageID: r.LastMessageId,
+				OwnerID: h.ownerID, TeamIds: teams, PersonIds: []string{personID}, Replies: s.RepliesInChat, Until: last.SentAt.AsTime(),
 			})
 			if err != nil {
 				return err
 			}
-			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: h.ownerID, TeamIds: teams, PersonID: personID}); err != nil {
+			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: h.ownerID, TeamIds: teams, PersonIds: []string{personID}}); err != nil {
 				return err
 			}
 		}
@@ -385,6 +392,51 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 		h.sendReceipts(ctx, ids)
 	}
 	return &tuttiv1.MarkReadResponse{}, err
+}
+
+// MarkChatsRead implements the API.
+func (h *Hub) MarkChatsRead(ctx context.Context, r *tuttiv1.MarkChatsReadRequest) (*tuttiv1.MarkChatsReadResponse, error) {
+	if r.Until == nil {
+		return nil, invalid("the time of the newest message is missing")
+	}
+	persons, teams := list(r.PersonIds), []string{}
+	for _, id := range persons {
+		if _, err := h.chatIDs(ctx, id, ""); err != nil {
+			return nil, err
+		}
+	}
+	for _, id := range r.TeamIds {
+		chat, err := h.chatIDs(ctx, "", id)
+		if err != nil {
+			return nil, err
+		}
+		teams = append(teams, chat...)
+	}
+	var ids []string
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) (err error) {
+		ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
+			OwnerID: h.ownerID, TeamIds: teams, PersonIds: persons, Replies: true, Until: r.Until.AsTime(),
+		})
+		if err != nil {
+			return err
+		}
+		if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: h.ownerID, TeamIds: teams, PersonIds: persons}); err != nil {
+			return err
+		}
+		return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(ids)})
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range persons {
+		h.bus.chat(id, "")
+	}
+	for _, id := range r.TeamIds {
+		h.bus.chat("", id)
+	}
+	h.bus.activity()
+	h.sendReceipts(ctx, ids)
+	return &tuttiv1.MarkChatsReadResponse{}, nil
 }
 
 // MarkUnread implements the API.

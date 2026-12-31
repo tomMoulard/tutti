@@ -187,13 +187,13 @@ export function Notice(props: {
   );
 }
 
-/** Tells what the user did, or what is open now, with the one way to end it. */
+/** Tells what the user did, or what is open now, with the one way to end it when there is one. */
 export function ActionBar(props: {
   text: string;
-  action: string;
+  action?: string;
   /** Read by a screen reader in place of the action. */
   hint?: string;
-  onPress: () => void;
+  onPress?: () => void;
 }) {
   const t = useTheme();
   return (
@@ -203,8 +203,10 @@ export function ActionBar(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: spaces.gap,
+        minHeight: sizes.touch + 12,
         padding: 6,
         paddingLeft: spaces.side,
+        paddingRight: props.action ? 6 : spaces.side,
         borderRadius: corners.bar,
         backgroundColor: t.ink,
       }}
@@ -212,24 +214,26 @@ export function ActionBar(props: {
       <T size={sizes.text.second} color={t.onInk} style={{ flexGrow: 1, flexShrink: 1 }}>
         {props.text}
       </T>
-      <Touch
-        role="button"
-        aria-label={props.hint ?? props.action}
-        onPress={props.onPress}
-        style={({ pressed, hovered }) => ({
-          minHeight: sizes.touch,
-          justifyContent: "center",
-          paddingHorizontal: spaces.near,
-          borderRadius: corners.inner,
-          // The usual color of the focus is the color of the bar.
-          outlineColor: t.onInk,
-          backgroundColor: mix(t.inkHover, t.onInk, pressed ? 0.22 : hovered ? 0.12 : 0),
-        })}
-      >
-        <T size={sizes.text.second} weight="medium" color={t.onInk}>
-          {props.action}
-        </T>
-      </Touch>
+      {props.action && (
+        <Touch
+          role="button"
+          aria-label={props.hint ?? props.action}
+          onPress={props.onPress}
+          style={({ pressed, hovered }) => ({
+            minHeight: sizes.touch,
+            justifyContent: "center",
+            paddingHorizontal: spaces.near,
+            borderRadius: corners.inner,
+            // The usual color of the focus is the color of the bar.
+            outlineColor: t.onInk,
+            backgroundColor: mix(t.inkHover, t.onInk, pressed ? 0.22 : hovered ? 0.12 : 0),
+          })}
+        >
+          <T size={sizes.text.second} weight="medium" color={t.onInk}>
+            {props.action}
+          </T>
+        </Touch>
+      )}
     </View>
   );
 }

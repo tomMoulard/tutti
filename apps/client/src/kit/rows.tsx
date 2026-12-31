@@ -107,6 +107,7 @@ export function OptionRow(props: {
   subtitle?: string;
   /** Read by a screen reader when the title alone is not clear. */
   name?: string;
+  left?: ReactNode;
   children: ReactNode;
 }) {
   const phone = useWindowDimensions().width < 600;
@@ -126,6 +127,7 @@ export function OptionRow(props: {
         paddingVertical: spaces.gap,
       }}
     >
+      {props.left}
       {/* The title takes the free space. A control takes it only on its own line. */}
       <View style={{ flexGrow: phone ? 1000 : 1, flexShrink: 1, flexBasis: 130 }}>
         <T weight="medium">{props.title}</T>
@@ -143,13 +145,14 @@ export function OptionRow(props: {
 export function SwitchRow(props: {
   title: string;
   subtitle?: string;
+  left?: ReactNode;
   on: boolean;
   /** The option does nothing now. The subtitle tells why. */
   disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
-    <OptionRow title={props.title} subtitle={props.subtitle}>
+    <OptionRow title={props.title} subtitle={props.subtitle} left={props.left}>
       <Switch label={props.title} on={props.on} disabled={props.disabled} onChange={props.onChange} />
     </OptionRow>
   );

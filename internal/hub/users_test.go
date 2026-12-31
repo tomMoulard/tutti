@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
@@ -213,6 +214,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"StarMessage":      run1(ana.StarMessage, &v1.StarMessageRequest{MessageId: m.Id, Starred: true})(ctx),
 		"EditMessage":      run1(ana.EditMessage, &v1.EditMessageRequest{MessageId: m.Id, Body: "x"})(ctx),
 		"DeleteMessage":    run1(ana.DeleteMessage, &v1.DeleteMessageRequest{MessageId: m.Id})(ctx),
+		"MarkChatsRead":    run1(ana.MarkChatsRead, &v1.MarkChatsReadRequest{PersonIds: []string{sam}, Until: timestamppb.Now()})(ctx),
 		"MarkUnread":       run1(ana.MarkUnread, &v1.MarkUnreadRequest{MessageId: m.Id})(ctx),
 		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),
 		"MergePersons 2":   run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: sam, MergePersonId: own})(ctx),
