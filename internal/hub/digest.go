@@ -174,7 +174,10 @@ func (h *Hub) digestChats(ctx context.Context, s *tuttiv1.Settings, since time.T
 		counts[i] = len(c.ids)
 	}
 	shares := core.Shares(counts, digestOfOne, digestMessages)
-	return chats, !slices.Equal(shares, counts), h.loadLast(ctx, chats, shares)
+	for i, share := range shares {
+		chats[i].keepLast(share)
+	}
+	return chats, !slices.Equal(shares, counts), h.loadMessagesOf(ctx, chats)
 }
 
 // chatsSince is readableChats with the last messages of each conversation since

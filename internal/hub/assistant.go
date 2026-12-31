@@ -687,7 +687,7 @@ type readable struct {
 	networks []string
 	// ids are the messages on these networks, the newest first.
 	ids []string
-	// messages are the ones that loadLast selected, the oldest first.
+	// messages are the ones of ids after loadMessagesOf, the oldest first.
 	messages []*tuttiv1.Message
 }
 
@@ -742,12 +742,15 @@ func (h *Hub) readableChats(
 	return out, nil
 }
 
-// loadLast loads the last messages of each chat. shares has their numbers. One
-// load for all the chats needs far fewer queries than one for each.
-func (h *Hub) loadLast(ctx context.Context, chats []readable, shares []int) error {
+// keepLast forgets the messages before the last ones.
+func (r *readable) keepLast(most int) { r.ids = r.ids[:min(len(r.ids), most)] }
+
+// loadMessagesOf loads the messages of each chat. One load for all the chats
+// needs far fewer queries than one for each.
+func (h *Hub) loadMessagesOf(ctx context.Context, chats []readable) error {
 	var ids []string
-	for i, c := range chats {
-		ids = append(ids, c.ids[:shares[i]]...)
+	for _, c := range chats {
+		ids = append(ids, c.ids...)
 	}
 	loaded, err := h.loadMessages(ctx, ids)
 	if err != nil {
@@ -758,7 +761,7 @@ func (h *Hub) loadLast(ctx context.Context, chats []readable, shares []int) erro
 		byID[m.Id] = m
 	}
 	for i := range chats {
-		for _, id := range slices.Backward(chats[i].ids[:shares[i]]) {
+		for _, id := range slices.Backward(chats[i].ids) {
 			// A message can go away between the two queries.
 			if m := byID[id]; m != nil {
 				chats[i].messages = append(chats[i].messages, m)
@@ -814,12 +817,12 @@ func (h *Hub) latestChats(ctx context.Context, s *tuttiv1.Settings, hidden map[s
 
 // writeChats writes the last messages of each chat for the LLM.
 func (h *Hub) writeChats(ctx context.Context, chats []readable, loc *time.Location) (string, error) {
-	shares, budget := make([]int, len(chats)), llmMessages
-	for i, c := range chats {
-		shares[i] = min(len(c.ids), messagesOfOne, budget)
-		budget -= shares[i]
+	budget := llmMessages
+	for i := range chats {
+		chats[i].keepLast(min(messagesOfOne, budget))
+		budget -= len(chats[i].ids)
 	}
-	if err := h.loadLast(ctx, chats, shares); err != nil {
+	if err := h.loadMessagesOf(ctx, chats); err != nil {
 		return "", err
 	}
 	var b strings.Builder

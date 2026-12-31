@@ -187,8 +187,9 @@ func (h *Hub) agentReadChat(ctx context.Context, in chatInput) (agentMessages, e
 	if err != nil {
 		return agentMessages{}, err
 	}
+	chat.keepLast(messagesOfOne)
 	chats := []readable{chat}
-	if err := h.loadLast(ctx, chats, []int{min(len(chat.ids), messagesOfOne)}); err != nil {
+	if err := h.loadMessagesOf(ctx, chats); err != nil {
 		return agentMessages{}, err
 	}
 	return agentMessages{Messages: h.transcript(chats[0].messages, location(s))}, nil
