@@ -23,6 +23,10 @@ export const everywhere = levels.map((l) =>
 export const shownLevel = (level: AssistantLevel) =>
   level === AssistantLevel.DRAFT ? AssistantLevel.OFF : level;
 
+/** What makes DRAFT different from "Do nothing". */
+export const readsNote = (level?: AssistantLevel) =>
+  level === AssistantLevel.DRAFT ? "It still reads for your questions" : undefined;
+
 export function levelEverywhere(s: Settings): AssistantLevel {
   const level = s.assistant?.level ?? AssistantLevel.UNSPECIFIED;
   return level === AssistantLevel.DRAFT ? AssistantLevel.UNSPECIFIED : level;

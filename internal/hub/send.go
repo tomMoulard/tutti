@@ -50,6 +50,7 @@ type outgoing struct {
 // draft is a message that is ready to go in the queue.
 type draft struct {
 	msg        db.CreateMessageParams
+	personID   string // Empty for a team.
 	files      []string
 	deliveries []draftDelivery
 	// hold is the time to undo the send.
@@ -227,7 +228,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body}}
+	d := draft{personID: personID, msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body}}
 	e, err := h.prepare(ctx, &d, o, caps.Threads, func(q *tuttiv1.Message, id string) error {
 		if q.TeamId != "" || id != personID || q.Network != network {
 			return invalid("the answer must be on the same network and in the same chat as the question")
@@ -427,7 +428,8 @@ func (h *Hub) send(ctx context.Context, d draft, clientID string, sendAt *timest
 		if id, err = h.queue(ctx, tx, q, d, clientID, sendAt); err != nil {
 			return err
 		}
-		answered, err = h.closeDrafts(ctx, q, d.msg.ConversationID)
+		// The user can send the text of a draft on a different network.
+		answered, err = h.closeDrafts(ctx, q, db.DismissDraftsParams{PersonID: optional(d.personID)})
 		return err
 	})
 	if err != nil {

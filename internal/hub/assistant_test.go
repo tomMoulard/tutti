@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
+	"github.com/tomMoulard/tutti/internal/store"
 )
 
 func TestTimeZoneKeepsTheOtherOptions(t *testing.T) {
@@ -198,6 +200,61 @@ func TestADraftWaitsUntilTheNextMessage(t *testing.T) {
 	closed("Where?")
 }
 
+func TestAnAnswerOnADifferentNetworkEndsTheDraft(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	person := e.Receive("whatsapp", "+33600000002", "Alice", "first")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: person, MergePersonId: e.Receive("sms", "+33600000009", "Al", "first")}))(t)
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ASK})
+	receive(t, e, alice("Lunch?"))
+	receive(t, e, carol("Lunch?"))
+	e.Eventually("two drafts", func() bool { return len(waiting(t, e)) == 2 })
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "sms", Body: "Yes"}))(t)
+	if w := waiting(t, e); len(w) != 1 || w[0].GetPersonId() == person {
+		t.Errorf("drafts = %v", w)
+	}
+}
+
+// The migration runs a second time here, on the rows of an older version.
+func TestTheUpdateEndsTheOldDrafts(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("Lunch?"))
+	receive(t, e, alice("Never mind"))
+	receive(t, e, carol("Dinner?"))
+	for _, body := range []string{"Lunch?", "Never mind", "Dinner?"} {
+		_, err := e.Pool.Exec(ctx, `INSERT INTO workflow_run (id, owner_id, status, body, person_id, network, message_id, steps)
+			SELECT 'run-' || m.id, m.owner_id, 'waiting', 'Yes', i.person_id, 'whatsapp', m.id, '[{"title": "Send", "status": 2}]'
+			FROM message m JOIN conversation c ON c.id = m.conversation_id JOIN identity i ON i.id = c.identity_id WHERE m.body = $1`, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := Must(fs.Glob(store.Migrations(), "migrations/*_old_drafts.sql"))(t)
+	if len(files) != 1 {
+		t.Fatalf("migrations = %v", files)
+	}
+	up, _, _ := strings.Cut(string(Must(fs.ReadFile(store.Migrations(), files[0]))(t)), "-- +goose Down")
+	if _, err := e.Pool.Exec(ctx, up); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs(t, e) {
+		want, detail := v1.RunStatus_RUN_STATUS_WAITING, ""
+		if r.Source == "Lunch?" {
+			want, detail = v1.RunStatus_RUN_STATUS_DISMISSED, "The chat got a newer message"
+		}
+		if r.Status != want || len(r.Steps) != 1 || r.Steps[0].Title != "Send" || r.Steps[0].Detail != detail {
+			t.Errorf("run = %v", r)
+		}
+	}
+	if n := len(waiting(t, e)); n != 2 {
+		t.Errorf("%d drafts wait", n)
+	}
+}
+
 func TestLimitOfAnAnswer(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -219,7 +276,7 @@ func TestLimitOfAnAnswer(t *testing.T) {
 		})
 		return err
 	}
-	wantCode(t, limit(strings.Repeat("é", 201)), connect.CodeInvalidArgument)
+	wantCode(t, limit(strings.Repeat("é", 1001)), connect.CodeInvalidArgument)
 	if err := limit("  May say you will call "); err != nil {
 		t.Fatal(err)
 	}

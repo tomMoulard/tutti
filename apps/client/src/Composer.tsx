@@ -245,6 +245,11 @@ export function Composer(props: {
   // The text that the assistant wrote, and the panel that changes it.
   const [written, setWritten] = useState(false);
   const [offered, setOffered] = useState<{ id: string; text: string }>();
+  // The user selected where the next message goes, or opened the chat with something for the
+  // field, so a draft of the assistant does not change it.
+  const [chose, setChose] = useState(
+    start.picked !== undefined || (props.put !== undefined && !taken.has(props.put)),
+  );
   const [change, setChange] = useState<string>();
   const drafting = useAction();
   const [later, setLater] = useState(false);
@@ -343,6 +348,7 @@ export function Composer(props: {
     if (filter.current === props.filterKey) return;
     filter.current = props.filterKey;
     setPicked(undefined);
+    setChose(false);
     setSent(undefined);
     setReply(undefined);
     stopWay(props.draftKey);
@@ -386,6 +392,7 @@ export function Composer(props: {
   // An answer stays on the network of its question.
   const pick = (id: string) => {
     setPicked(id);
+    setChose(true);
     if (id !== target?.id) setReply(undefined);
   };
 
@@ -451,6 +458,8 @@ export function Composer(props: {
     uploads.clear();
     setReply(undefined);
     setWritten(false);
+    setOffered(undefined);
+    setChose(false);
     setChange(undefined);
     // A text that stays is a draft, so it keeps the network of the message before it.
     setPicked(after(latestText.current) === "" ? undefined : to);
@@ -530,7 +539,10 @@ export function Composer(props: {
       setPicked(from);
     }
     if (put.text) setText((old) => [old, put.text].filter(Boolean).join("\n"));
-    if (put.target) setPicked(put.target);
+    if (put.target) {
+      setPicked(put.target);
+      setChose(true);
+    }
     if (put.files) paste.current(put.files);
     input.current?.focus();
   }, [put, setList, props.draftKey]);
@@ -577,10 +589,10 @@ export function Composer(props: {
   const waitingId = waiting?.id;
   const offer = useRef(() => {});
   offer.current = () => {
-    // The text of the user stays.
-    if (text !== "" && !isOffered) return;
-    setOffered(waiting);
-    if (!waiting && !isOffered) return;
+    // What the user put in the field stays, and its text is no longer the one of the assistant.
+    const free = (text === "" || isOffered) && !hasFiles && !reply && !records && !chose;
+    setOffered(free ? waiting : undefined);
+    if (!free || (!waiting && !isOffered)) return;
     setText(waiting?.text ?? "");
     setPicked(waiting?.target);
     setWritten(Boolean(waiting));
@@ -983,16 +995,18 @@ export function Composer(props: {
               {mail && (
                 <IconButton label="Send later" icon={Clock} width={width} onPress={() => setLater(true)} />
               )}
-              {onDraft && target && !voice && (
+              {(onDraft || written) && target && !voice && (
                 <>
-                  <IconButton
-                    label={written ? "Write a different draft" : "Draft a reply"}
-                    icon={written ? Redo : Draft}
-                    width={width}
-                    disabled={drafting.busy}
-                    onPress={() => draft("")}
-                  />
-                  {text.trim() !== "" && (
+                  {onDraft && (
+                    <IconButton
+                      label={written ? "Write a different draft" : "Draft a reply"}
+                      icon={written ? Redo : Draft}
+                      width={width}
+                      disabled={drafting.busy}
+                      onPress={() => draft("")}
+                    />
+                  )}
+                  {onDraft && text.trim() !== "" && (
                     <IconButton
                       label="Change the draft"
                       icon={Pencil}

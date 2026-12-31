@@ -311,7 +311,6 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		}
 		res.DefaultIdentityId = to.ID
 	}
-	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
 	if res.DefaultAccounts, err = h.lastAccounts(ctx, r.PersonId); err != nil {
 		return nil, err
 	}

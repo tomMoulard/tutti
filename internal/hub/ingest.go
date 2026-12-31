@@ -212,7 +212,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if history || e.Notice {
 			return nil
 		}
-		if answered, err = h.closeDrafts(ctx, q, msg.ConversationID); err != nil {
+		if answered, err = h.closeDrafts(ctx, q, db.DismissDraftsParams{ConversationID: msg.ConversationID}); err != nil {
 			return err
 		}
 		if e.Sender == nil {

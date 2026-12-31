@@ -242,6 +242,35 @@ func TestASplitKeepsTheSilenceAndTheAssistantLevel(t *testing.T) {
 	}
 }
 
+// The limits of all the chats stay, so the assistant never says more than before.
+func TestAMergeKeepsTheLimitsOfTheAssistant(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	sms := e.Receive("sms", "+33600000009", "Noor H", "one")
+	chat := e.Receive("telegram", "@noorh", "Noor Haddad", "two")
+	mail := e.Receive("email", "noor@studio.example", "Noor", "three")
+	limit := func(person, text string) {
+		t.Helper()
+		o := &v1.ChatOptions{AssistantLimit: text}
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o}))(t)
+	}
+	has := func(person, want string) {
+		t.Helper()
+		if got := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Options.AssistantLimit; got != want {
+			t.Errorf("limit = %q, want %q", got, want)
+		}
+	}
+	limit(chat, "Only say you will call")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sms, MergePersonId: chat}))(t)
+	has(sms, "Only say you will call")
+	limit(mail, "Only the time")
+	id := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sms, MergePersonId: mail}))(t).MergeId
+	has(sms, "Only say you will call; Only the time")
+	Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: id}))(t)
+	has(mail, "Only say you will call; Only the time")
+}
+
 // A translation gives a message to the model, so a split must not start one.
 func TestASplitStartsNoTranslation(t *testing.T) {
 	t.Parallel()

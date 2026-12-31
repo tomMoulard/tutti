@@ -225,19 +225,23 @@ func (q *Queries) DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) 
 }
 
 const dismissDrafts = `-- name: DismissDrafts :many
-UPDATE workflow_run r SET status = 'dismissed' FROM message m
-WHERE r.owner_id = $1 AND m.id = r.message_id AND m.conversation_id = $2 AND r.workflow_id IS NULL AND r.status = 'waiting'
+UPDATE workflow_run r SET status = 'dismissed'
+FROM message m JOIN conversation c ON c.id = m.conversation_id LEFT JOIN identity i ON i.id = c.identity_id
+WHERE r.owner_id = $1 AND m.id = r.message_id AND r.workflow_id IS NULL AND r.status = 'waiting'
+  AND (c.id = $2::text OR i.person_id = $3::text)
 RETURNING r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps
 `
 
 type DismissDraftsParams struct {
 	OwnerID        string
 	ConversationID *string
+	PersonID       *string
 }
 
-// The answers of the assistant that wait in a conversation.
+// The answers of the assistant that wait in a conversation, or in all the
+// conversations with a person.
 func (q *Queries) DismissDrafts(ctx context.Context, arg DismissDraftsParams) ([]WorkflowRun, error) {
-	rows, err := q.db.Query(ctx, dismissDrafts, arg.OwnerID, arg.ConversationID)
+	rows, err := q.db.Query(ctx, dismissDrafts, arg.OwnerID, arg.ConversationID, arg.PersonID)
 	if err != nil {
 		return nil, err
 	}

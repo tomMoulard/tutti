@@ -14,7 +14,7 @@ import { Archive, Bell, Globe, Hide, type Icon, Mute, Pin } from "./icons";
 import { KeepSelect } from "./Keep";
 import { LanguageSelect } from "./LanguageSheet";
 import { languages, noTranslation, ownName } from "./languages";
-import { isStopped, levelIn, levels, readsByItself, shownLevel } from "./levels";
+import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
 import { BackgroundRow, FontRow } from "./look";
 import { type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
 import { undoOptions } from "./Rules";
@@ -297,17 +297,18 @@ function Arrival(props: { chat: Chat; own: AssistantLevel; set: (level: Assistan
   const { chat, own } = props;
   const app = useContext(PrefsContext);
   const options = create(ChatOptionsSchema, { assistant: own });
+  const level = levelIn(app, chat.lastNetwork, options);
+  const reads = readsNote(level);
+  const choice = own ? "A draft waits here until you send it." : "As in the settings.";
   const note = isStopped(app)
     ? "You stopped the assistant. Start it again in the settings."
-    : own
-      ? "A draft waits here until you send it. The assistant buttons always work."
-      : "As in the settings. The assistant buttons always work.";
+    : `${reads ? `${reads}.` : choice} The assistant buttons always work.`;
   return (
     <View style={{ gap: 4 }}>
       <Choice
         title="When a message arrives"
         note={note}
-        value={shownLevel(levelIn(app, chat.lastNetwork, options))}
+        value={shownLevel(level)}
         onChange={props.set}
         options={levels}
       />

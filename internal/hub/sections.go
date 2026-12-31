@@ -272,7 +272,7 @@ func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionReque
 
 const (
 	maxUndoSeconds = 60
-	maxLimitText   = 200
+	maxLimitText   = 1000 // The field has 200, and a merge joins the limits of the chats.
 	maxWords       = 50
 	minTextPx      = 12
 	maxTextPx      = 22

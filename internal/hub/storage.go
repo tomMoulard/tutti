@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -212,13 +215,18 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 // networks of each chat.
 func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, networks map[string][]string) error {
 	values := &tuttiv1.ChatOptions{KeepDays: r.joinDays(networks)}
-	for id := range networks {
+	var limits []string
+	for _, id := range slices.Sorted(maps.Keys(networks)) {
 		options, err := readChatOptions(r.flags[id])
 		if err != nil {
 			return err
 		}
 		joinFiles(values, options)
+		if limit := options.AssistantLimit; limit != "" && !slices.Contains(limits, limit) {
+			limits = append(limits, limit)
+		}
 	}
+	values.AssistantLimit = strings.Join(limits, "; ") // Each one still applies.
 	if proto.Size(values) == 0 {
 		return nil
 	}
@@ -287,6 +295,7 @@ func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, 
 		return err
 	}
 	options.KeepDays, options.SaveFiles, options.CameraRoll = values.KeepDays, values.SaveFiles, values.CameraRoll
+	options.AssistantLimit = values.AssistantLimit
 	text, err := protojson.Marshal(options)
 	if err != nil {
 		return err

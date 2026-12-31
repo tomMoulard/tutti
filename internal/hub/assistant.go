@@ -40,10 +40,6 @@ func assistantStopped(s *tuttiv1.Settings) bool {
 	return core.Level(s.Assistant.GetLevel()) == core.LevelOff
 }
 
-func protoLevel(l core.Level) tuttiv1.AssistantLevel {
-	return tuttiv1.AssistantLevel(l) //nolint:gosec // The levels are 0 to 4.
-}
-
 // languageRule tells the LLM in which language to write. A chat wins over a
 // network.
 func languageRule(s *tuttiv1.Settings, network string, chat *tuttiv1.ChatOptions) string {
@@ -167,12 +163,11 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	if hidden, err := h.allHidden(ctx); err != nil || hidden[m.personID] {
 		return err
 	}
-	alone := level == core.LevelAlone
 	_, err = h.runTask(ctx, task{
 		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s),
 		instructions: h.answerInstructions(options.AssistantLimit),
-		autoSend:     alone,
-		onlyLast:     !alone,
+		autoSend:     level == core.LevelAlone,
+		onlyLast:     true,
 		mustAsk:      func(ctx context.Context, body string) (string, error) { return h.mustAsk(ctx, s, m, body) },
 	})
 	h.workflowChanged()
@@ -188,10 +183,12 @@ func (h *Hub) answerInstructions(limit string) string {
 	return text
 }
 
-// closeDrafts ends the drafts of the assistant that wait in a conversation,
-// because a newer message makes them wrong. It tells if there was one.
-func (h *Hub) closeDrafts(ctx context.Context, q *db.Queries, conversationID *string) (bool, error) {
-	runs, err := q.DismissDrafts(ctx, db.DismissDraftsParams{OwnerID: h.ownerID, ConversationID: conversationID})
+// closeDrafts ends the drafts of the assistant that wait in a conversation or
+// for a person, because a newer message makes them wrong. It tells if there was
+// one.
+func (h *Hub) closeDrafts(ctx context.Context, q *db.Queries, of db.DismissDraftsParams) (bool, error) {
+	of.OwnerID = h.ownerID
+	runs, err := q.DismissDrafts(ctx, of)
 	if err != nil {
 		return false, err
 	}
@@ -206,10 +203,6 @@ func (h *Hub) closeDrafts(ctx context.Context, q *db.Queries, conversationID *st
 // mustAsk returns the reason why the assistant cannot send an answer on its
 // own, or an empty text.
 func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body string) (string, error) {
-	// The model needs time to write. An answer to an old question is wrong.
-	if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
-		return newerMessage, err
-	}
 	if core.Sensitive(body, m.Body) {
 		return "It is about a code, a password, or money.", nil
 	}

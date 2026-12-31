@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, expect, type Hub, openSettings, test } from "./hub.ts";
+import { button, expect, expectTarget, type Hub, openMerged, openSettings, sendWith, test } from "./hub.ts";
 
 // The look of the assistant, the workflows, and the people of an email. Their
 // behavior is in design.spec.ts, details.spec.ts, and mail.spec.ts.
@@ -254,6 +254,80 @@ test.describe("a draft that the assistant writes when a message arrives", () => 
     await expect(text(page)).toHaveValue("");
     expect(await hub.sent()).toEqual([]);
   });
+
+  const askSam = (hub: Hub) =>
+    hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000001", body: "Lunch?" });
+  /** The page knows the draft when the chat list counts it. */
+  const isKnown = (page: Page) =>
+    expect(button(page, "Assistant")).toContainText("message waits for your approval");
+
+  test("it does not change the network that the user selected", async ({ page, hub }) => {
+    await openMerged(page, "Sam Rivera");
+    await sendWith(page, "SMS");
+    await askSam(hub);
+    await isKnown(page);
+    await expect(text(page)).toHaveValue("");
+    await expectTarget(page, "SMS");
+  });
+
+  test("it stays out of a field that has a file", async ({ page, hub }) => {
+    const drop = async (type: string, at: Locator) => {
+      const dataTransfer = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(["x"], "plan.txt", { type: "text/plain" }));
+        return data;
+      });
+      const { x, y } = await box(at);
+      await at.dispatchEvent(type, { dataTransfer, clientX: x + 20, clientY: y + 20 });
+    };
+    await bob(page).click();
+    await drop("drop", text(page));
+    await expect(page.getByText("plan.txt")).toBeVisible();
+    await write(hub, "Can we meet?");
+    await isKnown(page);
+    await expect(text(page)).toHaveValue("");
+    await button(page, "Remove plan.txt").click();
+
+    // The page knows the chat and its draft before the file opens it.
+    await page.getByRole("button", { name: /^Emma Rossi/ }).click();
+    await bob(page).click();
+    await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
+    await page.getByRole("button", { name: /^Emma Rossi/ }).click();
+    await expect(text(page)).toHaveValue("");
+    await drop("dragover", bob(page));
+    await drop("drop", bob(page));
+    await expect(page.getByText("plan.txt")).toBeVisible();
+    await expect(text(page)).toHaveValue("");
+  });
+
+  test("it ends when the user sends it on a different network", async ({ page, hub }) => {
+    await openMerged(page, "Sam Rivera");
+    await askSam(hub);
+    await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
+    await expectTarget(page, "WhatsApp");
+    await sendWith(page, "SMS");
+    await text(page).press("Enter");
+    await expect.poll(hub.sent).toEqual([expect.stringMatching(/^sms:Hello from the fake LLM/)]);
+    await expect.poll(() => waits(hub)).toBe(0);
+    await page.getByRole("button", { name: /^Emma Rossi/ }).click();
+    await page.getByRole("button", { name: /^Sam Rivera/ }).click();
+    await expect(page.getByText("Lunch?").last()).toBeVisible();
+    await expect(text(page)).toHaveValue("");
+  });
+
+  test("the user can remove it after a stop of the assistant", async ({ page, hub }) => {
+    await write(hub, "Can we meet?");
+    await expect.poll(() => waits(hub)).toBe(1);
+    await openSettings(page, "Assistant");
+    await button(page, "Stop the assistant").click();
+    await button(page, "Chats").click();
+    await bob(page).click();
+    await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
+    await expect(button(page, "Write a different draft")).toHaveCount(0);
+    await button(page, "Remove the draft").click();
+    await expect(text(page)).toHaveValue("");
+    await expect.poll(() => waits(hub)).toBe(0);
+  });
 });
 
 test("the buttons of the assistant work in each chat until the user stops it", async ({ page, hub }) => {
@@ -277,6 +351,22 @@ test("the buttons of the assistant work in each chat until the user stops it", a
   await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText(
     "You stopped the assistant.",
   );
+});
+
+test("an old level that only reads tells it", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  const networkRules = {
+    whatsapp: { assistant: "ASSISTANT_LEVEL_DRAFT" },
+    slack: { assistant: "ASSISTANT_LEVEL_OFF" },
+  };
+  await hub.call("UpdateSettings", { settings: { ...settings, networkRules } });
+  await openSettings(page, "Assistant");
+  const reads = "It still reads for your questions";
+  const whatsapp = page.getByRole("group", { name: "Assistant for WhatsApp" });
+  await expect(whatsapp).toContainText(reads);
+  await expect(page.getByText(reads)).toHaveCount(1);
+  await whatsapp.getByRole("button", { name: /Do nothing$/ }).click();
+  await expect(page.getByText(reads)).toHaveCount(0);
 });
 
 test("a team has one choice: the assistant can read it by itself", async ({ page, hub }) => {

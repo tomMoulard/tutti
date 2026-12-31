@@ -1441,8 +1441,7 @@ message GetPersonChatResponse {
   // Messages that wait for their time, the next one first.
   repeated Message scheduled = 7;
   ChatOptions options = 8;
-  // The level of the assistant for the default network.
-  AssistantLevel assistant = 9;
+  reserved 9; // The level of the assistant. The client reads the options.
   // The networks where the user never wrote to this person.
   repeated string new_networks = 10;
   // The pinned messages of the chat, the last pin first. A filter does not

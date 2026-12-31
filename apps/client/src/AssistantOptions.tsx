@@ -21,6 +21,7 @@ import {
   levelIn,
   levels,
   readsByItself,
+  readsNote,
   shownLevel,
   withAssistant,
   withDrafts,
@@ -105,7 +106,7 @@ export function AssistantOptions(props: {
           >
             <ErrorText text={props.error} />
             <Card>
-              <LevelRow title="Everywhere" name="Assistant everywhere">
+              <LevelRow title="Everywhere" name="Assistant everywhere" note={readsNote(a.level)}>
                 <Levels
                   name="Assistant everywhere"
                   value={levelEverywhere(s)}
@@ -148,6 +149,7 @@ function NetworkLevel(props: { network: Network; settings: Settings; set: SetOpt
       left={<Net network={n.id} />}
       title={n.label}
       name={name}
+      note={readsNote(s.networkRules[n.id]?.assistant)}
       below={
         s.networkRules[n.id]?.assistant
           ? {
@@ -192,6 +194,7 @@ function Exceptions(props: { settings: Settings; chats: Chat[] }) {
                 title={c.title}
                 name={name}
                 small={isTeam}
+                note={isTeam ? undefined : readsNote(c.options?.assistant)}
                 below={{
                   text: c.options?.assistantLimit || (isTeam ? "Reads it by itself" : "Limit or remove"),
                   hint: `Exception for ${c.title}`,
@@ -352,6 +355,7 @@ function LevelRow(props: {
   /** Read by a screen reader. */
   name: string;
   left?: ReactNode;
+  note?: string;
   /** A small button below the title. */
   below?: { text: string; hint: string; onPress: () => void };
   /** The control stays beside the name on a phone. */
@@ -391,6 +395,11 @@ function LevelRow(props: {
           <T weight="medium" lines={1}>
             {props.title}
           </T>
+          {props.note && (
+            <T size={14} muted>
+              {props.note}
+            </T>
+          )}
           {below && (
             <Pressable
               role="button"
