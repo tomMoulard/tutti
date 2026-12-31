@@ -16,7 +16,7 @@ const received = (from, ExternalID, Body) =>
 
 serve({
   async login(fields) {
-    if (fields.request.includes("old")) throw new Error("X closed the session, so copy the request again");
+    if (fields.request.includes("old")) throw new Error("X closed the session, so log in again");
     return { Kind: "done", Login: { auth_token: "1" }, Address: "@ada" };
   },
   async run() {

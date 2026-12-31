@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { CameraRollPhoto } from "./gen/tutti/v1/tutti_pb";
+import type { CameraRollPhoto, LoginWindow } from "./gen/tutti/v1/tutti_pb";
 
 /**
  * What the Android app (apps/android) gives to this page. The app is only a
@@ -77,6 +77,8 @@ export type Shell = {
   shared?: () => string;
   /** Asks for the part of a shared file from this byte, because a call has a limit. The answer arrives in tuttiSharedPart. */
   sharedPart?: (id: number, file: number, at: number) => void;
+  /** Opens the login page of a network in a window of its own. The answer arrives in tuttiLoggedIn. */
+  openLogin?: (wish: string) => void;
   /** The app forgets what was shared. The page calls it after a chat, a cancel, and a log out. */
   sharedEnd?: (id: number) => void;
 };
@@ -107,6 +109,9 @@ type AddedAnswer = { added?: boolean; error?: string };
 /** The address of this phone, which the hub needs to send to it. The key and the secret are base64. */
 type PushAnswer = { id?: string; key?: string; auth?: string; error?: string };
 
+/** The cookies of a login by name, an error, or nothing when the user closed the window. */
+type LoginAnswer = { cookies?: Record<string, string>; error?: string };
+
 type Signed = { publicKey?: string; signature?: string; error?: string };
 
 /** The functions that the Android app calls. */
@@ -120,6 +125,7 @@ type Hooks = {
   tuttiBattery?: () => void;
   tuttiContacts?: (answer: BookAnswer) => void;
   tuttiContactAdded?: (answer: AddedAnswer) => void;
+  tuttiLoggedIn?: (answer: LoginAnswer) => void;
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
   tuttiServer?: (problem: string) => void;
@@ -129,6 +135,7 @@ type MacApp = {
   tuttiReadContacts?: () => Promise<BookAnswer>;
   tuttiMayReadContacts?: () => Promise<boolean>;
   tuttiAddContact?: (contact: NewDeviceContact) => Promise<AddedAnswer>;
+  tuttiOpenLogin?: (wish: string) => Promise<LoginAnswer>;
   /** Only in the iPhone app. */
   tuttiApplePush?: { start: () => Promise<PushAnswer>; stop: () => void };
   webkit?: { messageHandlers?: { tutti?: object } };
@@ -363,8 +370,37 @@ export function deviceBook(): AddressBook | undefined {
   return { on: app || /iPhone/.test(navigator.userAgent) ? "phone" : "Mac", read, mayRead, add };
 }
 
+/** True in the Android, Mac, or iPhone app, also in an old one. */
+export const isApp = () => Boolean(shell() ?? hooks.webkit?.messageHandlers?.tutti);
+
 /** True in an app from before the contacts. */
-export const isOldApp = () => !deviceBook() && Boolean(shell() ?? hooks.webkit?.messageHandlers?.tutti);
+export const isOldApp = () => !deviceBook() && isApp();
+
+function openOnPhone(app: Shell, wish: string): Promise<LoginAnswer> {
+  return new Promise((done) => {
+    hooks.tuttiLoggedIn = done;
+    app.openLogin?.(wish);
+  });
+}
+
+/**
+ * Opens the login page of a network in a window of the app. It gives the headers that the hub needs,
+ * or nothing when the user closed the window. Undefined where only a paste works. The headers are
+ * as strong as a password, so nothing here keeps them.
+ */
+export function loginWindow(): ((page: LoginWindow) => Promise<string | undefined>) | undefined {
+  const app = shell();
+  const open = app?.openLogin ? (wish: string) => openOnPhone(app, wish) : hooks.tuttiOpenLogin;
+  if (!open) return undefined;
+  return async ({ name, start, site, domains, needed, optional, unfinished }) => {
+    const wish = { name, start, site, domains, needed, optional, unfinished };
+    const { cookies, error } = await open(JSON.stringify(wish));
+    if (error) throw new Error(error);
+    if (!cookies) return undefined;
+    const pairs = Object.entries(cookies).map(([key, value]) => `${key}=${value}`);
+    return `Cookie: ${pairs.join("; ")}\nUser-Agent: ${navigator.userAgent}`;
+  };
+}
 
 const partSize = 768 * 1024; // A multiple of 3, so each part is complete base64.
 

@@ -7,7 +7,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await button(page, "Connect Google Voice").click();
     const form = dialog(page);
     await expect(form).toContainText("it reaches only numbers of the United States and Canada");
-    await expect(form).toContainText("The copied text opens your complete Google account");
+    await expect(form).toContainText("The login opens your complete Google account");
     await expect(form).toContainText("Tutti sends no video and no voice message");
     await expect(form.getByRole("button", { name: "Open Google Voice" })).toBeVisible();
     const request = form.getByLabel("The copied request");
@@ -15,7 +15,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await request.fill("curl 'https://voice.google.com/'");
     await page.screenshot({ path: info.outputPath("form.png") });
     await connect.click();
-    await expect(form).toContainText("this request has no session of Google");
+    await expect(form).toContainText("this login has no session of Google");
     await request.fill("curl 'https://voice.google.com/' -b 'SID=1'");
     await connect.click();
     await expect(form).toHaveCount(0);
@@ -47,7 +47,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await request.fill("curl 'https://x.com/home' -b 'auth_token=old; ct0=c; twid=u%3D1'");
     await page.screenshot({ path: info.outputPath("form.png") });
     await connect.click();
-    await expect(form).toContainText("copy the request again");
+    await expect(form).toContainText("log in again");
     await request.fill("auth_token=new; ct0=c; twid=u%3D1");
     await connect.click();
     await expect(form).toHaveCount(0);

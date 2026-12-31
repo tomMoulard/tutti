@@ -15,7 +15,7 @@ const received = (ExternalID, Body) =>
 
 serve({
   async login({ request }) {
-    if (!request.includes("SID=")) throw new Error("this request has no session of Google");
+    if (!request.includes("SID=")) throw new Error("this login has no session of Google");
     return { Kind: "done", Login: { SID: "1" }, Address: "+12025550100" };
   },
   async run() {

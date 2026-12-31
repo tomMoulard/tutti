@@ -12,7 +12,7 @@ const received = (Conversation, Sender, ExternalID, Body, ReplyTo) =>
 
 serve({
   async login({ request }) {
-    if (request.includes("old")) throw new Error("Google ended the session, so copy the request again");
+    if (request.includes("old")) throw new Error("Google ended the session, so log in again");
     return { Kind: "done", Login: { Me: "1" }, Address: "ada@example.com" };
   },
   async run() {

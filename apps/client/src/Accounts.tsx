@@ -15,6 +15,7 @@ import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } 
 import { PageCode, PageWait, untilBack } from "./LoginWith";
 import { NameField, type useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
+import { isApp, loginWindow } from "./shell";
 import { useTheme } from "./theme";
 import { askAgain, useTrip } from "./trip";
 
@@ -42,7 +43,8 @@ const ways: Record<string, { first: string; more?: string }> = {
 };
 export const wayOf = (network: string, more: boolean) => {
   const way = ways[network];
-  return (more && way?.more) || way?.first;
+  const text = (more && way?.more) || way?.first;
+  return text === copied && loginWindow() ? "Log in on its own page" : text;
 };
 
 const titles: Record<string, string> = {
@@ -329,11 +331,17 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
   );
 }
 
+/** How a network with its own form gets a login: the stored one, its login page, or the fields. */
+type Way = "renew" | "page" | "fields";
+
 /** The login of a network that describes its own form. */
 function NetworkForm(props: Login & { network: string; label: string; form: LoginForm; account?: Account }) {
   const { form, network, account, accountName, onClose, onDone } = props;
+  const page = form.window;
+  const openPage = page && loginWindow();
+  const newLogin: Way = openPage ? "page" : "fields";
+  const [way, setWay] = useState<Way>(account?.signedOut && form.renew ? "renew" : newLogin);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [renews, setRenews] = useState(account?.signedOut === true && form.renew !== "");
   const [step, setStep] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
   const trip = useTrip();
@@ -343,48 +351,99 @@ function NetworkForm(props: Login & { network: string; label: string; form: Logi
       { signal: trip.signal() },
     );
   // The user does each step in a different app or on a different device.
-  const signIn = async () => {
+  const signIn = async (login: { values?: Record<string, string>; renew?: string }) => {
     trip.start();
-    let next = await ask(renews ? { renew: account?.id } : { values });
+    let next = await ask(login);
     while (next.next !== LoginStep.UNSPECIFIED) {
       setStep(next);
       next = await askAgain(trip.signal(), () => ask({ wait: true }));
     }
     onDone();
   };
+  const signInOnPage = async () => {
+    const headers = page && (await openPage?.(page));
+    if (headers) await signIn({ values: { [page.field]: headers } });
+  };
+  const start: Record<Way, () => Promise<void>> = {
+    renew: () => signIn({ renew: account?.id }),
+    page: signInOnPage,
+    fields: () => signIn({ values }),
+  };
+  const action: Record<Way, string> = {
+    renew: "Sign in again",
+    page: `Log in to ${page?.name}`,
+    fields: form.action,
+  };
   const backToForm = (e: unknown) => {
     setStep(undefined);
     const isRefused = ConnectError.from(e).code === Code.InvalidArgument;
-    if (isRefused) setRenews(false);
+    if (isRefused && way === "renew") setWay(newLogin);
     throw e;
   };
-  const connect = () => void run(() => signIn().catch(backToForm));
-  const ready = renews || form.fields.every((f) => f.optional || values[f.key]?.trim());
+  const connect = () => void run(() => start[way]().catch(backToForm));
+  const ready = way !== "fields" || form.fields.every((f) => f.optional || values[f.key]?.trim());
   return (
     <View style={{ gap: 12 }}>
       {step ? (
         <StepView step={step} label={props.label} />
-      ) : renews ? (
+      ) : way === "renew" ? (
         <T size={14}>{form.renew}</T>
       ) : (
-        <FormValues form={form} values={values} onChange={setValues} />
+        <>
+          <FormHelp form={form} />
+          {way === "page" ? (
+            <T size={13} muted>
+              The page of {page?.name} opens in its own window. Tutti does not see your password. Your Tutti
+              server keeps the login to stay signed in.
+            </T>
+          ) : (
+            <FormValues form={form} values={values} onChange={setValues} />
+          )}
+        </>
       )}
       <Row>
         {!step && (
           <Button
             kind="solid"
-            label={busy ? "Please wait" : renews ? "Sign in again" : form.action}
+            label={busy ? "Please wait" : action[way]}
             disabled={busy || !ready}
             onPress={connect}
           />
         )}
-        {!step && renews && (
-          <Button label="Use a new login" disabled={busy} onPress={() => setRenews(false)} />
+        {!step && way === "renew" && (
+          <Button label="Use a new login" disabled={busy} onPress={() => setWay(newLogin)} />
+        )}
+        {!step && way === "page" && (
+          <Button label="Paste a request" disabled={busy} onPress={() => setWay("fields")} />
         )}
         <Button kind="quiet" label="Cancel" onPress={onClose} />
       </Row>
       <ErrorText text={error} />
     </View>
+  );
+}
+
+function FormHelp({ form }: { form: LoginForm }) {
+  return (
+    <>
+      {form.help !== "" && <T size={14}>{form.help}</T>}
+      {form.warning !== "" && (
+        <T size={14} weight="medium">
+          {form.warning}
+        </T>
+      )}
+    </>
+  );
+}
+
+/** Tells which app opens the login page of the network. */
+function AppHint() {
+  return (
+    <T size={14}>
+      {isApp()
+        ? "This version of the app cannot open the login page. Install the new one to log in without a paste."
+        : "The Tutti app for Android, Mac, or iPhone opens the login page, so you paste nothing there."}
+    </T>
   );
 }
 
@@ -396,12 +455,8 @@ function FormValues(props: {
   const { form, values, onChange } = props;
   return (
     <>
-      <T size={14}>{form.help}</T>
-      {form.warning !== "" && (
-        <T size={14} weight="medium">
-          {form.warning}
-        </T>
-      )}
+      {form.window && !loginWindow() && <AppHint />}
+      {form.copy !== "" && <T size={14}>{form.copy}</T>}
       {form.links.length > 0 && (
         <Row>
           {form.links.map((l) => (

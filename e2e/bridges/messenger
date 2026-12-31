@@ -29,7 +29,7 @@ const notice = (peer) =>
 
 const methods = {
   async login(fields) {
-    if (fields.request.includes("xs=old")) throw new Error("Messenger closed the session: copy the request again");
+    if (fields.request.includes("xs=old")) throw new Error("Messenger closed the session: log in again");
     return { Kind: "done", Login: { Me: 1 }, Address: "Ada" };
   },
   async run() {

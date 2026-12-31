@@ -25,7 +25,7 @@ test.describe("with the program of Messenger", () => {
     await request.fill("curl 'https://www.facebook.com/' -b 'c_user=1; xs=old; datr=d'");
     await page.screenshot({ path: info.outputPath("form.png") });
     await connect.click();
-    await expect(form).toContainText("copy the request again");
+    await expect(form).toContainText("log in again");
     await request.fill("c_user=1; xs=new; datr=d");
     await connect.click();
     await expect(form).toHaveCount(0);
