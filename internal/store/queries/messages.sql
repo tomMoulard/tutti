@@ -481,9 +481,14 @@ WHERE m.owner_id = @owner_id AND m.unread AND (m.id = @thread_id::text OR m.thre
 RETURNING m.id;
 
 -- name: FindLastMessageAt :one
--- The last message of a conversation at a time.
-SELECT id, team_id, thread_id, sender_identity_id, body, sent_at FROM message
-WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND sent_at <= @at
+-- The last message of a conversation at a time, also one that Tutti sent there.
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
+ WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.sent_at <= @at
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+UNION ALL
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
+ WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.status = 'sent' AND m.sent_at <= @at
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
 ORDER BY sent_at DESC, id DESC LIMIT 1;
 
 -- name: MarkConversationRead :many

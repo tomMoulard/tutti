@@ -250,10 +250,11 @@ func TestTheEvents(t *testing.T) {
 	if e, ok := next(t, events).(connector.Typing); !ok || e.ConversationID != space || e.From.Name != "Bob" {
 		t.Errorf("typing = %+v", e)
 	}
-	for _, own := range []bool{false, true} {
-		if e, ok := next(t, events).(connector.MessagesRead); !ok || e.ByOwner != own || e.SentAt.UnixMicro() != at {
-			t.Errorf("read = %+v", e)
-		}
+	if e, ok := next(t, events).(connector.MessagesRead); !ok || e.ByOwner || e.From.Name != "Bob" || e.SentAt.UnixMicro() != at {
+		t.Errorf("read = %+v", e)
+	}
+	if e, ok := next(t, events).(connector.MessagesRead); !ok || !e.ByOwner || e.SentAt.UnixMicro() != at {
+		t.Errorf("own read = %+v", e)
 	}
 	if e, ok := next(t, events).(connector.MessageDeleted); !ok || e.ExternalID != id+"/"+id {
 		t.Errorf("deletion = %+v", e)

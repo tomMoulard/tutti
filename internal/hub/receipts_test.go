@@ -79,6 +79,27 @@ func TestReadMessageGetsNoLaterArrival(t *testing.T) {
 	}
 }
 
+// Google Chat tells the time until which a person read, and no message.
+func TestGroupIsReadUntilATime(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	bob := &v1.FakeContact{Address: "bob", Name: "Bob"}
+	group := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "googlechat", Title: "Trip", Members: []*v1.FakeContact{bob}}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "googlechat", FromAddress: bob.Address, GroupId: group, Body: "Who comes?"})
+	team := chatOf(t, e, "Trip").GetTeamId()
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "I do"}))(t)
+	conversation, _ := externalID(t, e, "I do")
+	read := connector.MessagesRead{ConversationID: conversation, SentAt: time.Now(), From: &connector.Contact{Address: bob.Address}, At: time.Now()}
+	if err := e.Hub.Ingest(ctx, "googlechat", read); err != nil {
+		t.Fatal(err)
+	}
+	messages := teamMessages(t, e, team)
+	if m := messages[len(messages)-1]; m.Body != "I do" || m.ReadAt == nil {
+		t.Errorf("the last message = %v", m)
+	}
+}
+
 func TestGroupIsReadWhenEachMemberReadIt(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

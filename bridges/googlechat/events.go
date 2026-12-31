@@ -206,13 +206,7 @@ func (g *googleChat) translate(ctx context.Context, e *pb.Event) ([]connector.Ev
 	case body.GetMessageReaction() != nil:
 		return g.reaction(ctx, chat, body.GetMessageReaction())
 	case body.GetReadReceiptChanged() != nil:
-		var out []connector.Event
-		for _, r := range body.GetReadReceiptChanged().GetReadReceiptSet().GetReadReceipts() {
-			if at := gchatmeow.MicrosToTime(r.GetReadTimeMicros()); r.GetUser().GetUserId().GetId() != g.me {
-				out = append(out, connector.MessagesRead{ConversationID: chat, SentAt: at, At: at})
-			}
-		}
-		return out, nil
+		return g.reads(ctx, chat, body.GetReadReceiptChanged().GetReadReceiptSet().GetReadReceipts())
 	case body.GetGroupViewed() != nil:
 		at := gchatmeow.MicrosToTime(body.GetGroupViewed().GetViewTime())
 		return []connector.Event{connector.MessagesRead{ConversationID: chat, SentAt: at, At: at, ByOwner: true}}, nil
@@ -222,6 +216,22 @@ func (g *googleChat) translate(ctx context.Context, e *pb.Event) ([]connector.Ev
 		g.chats.Delete(chat)
 	}
 	return nil, nil
+}
+
+// reads tells until which time the other people read a chat.
+func (g *googleChat) reads(ctx context.Context, chat string, receipts []*pb.ReadReceipt) ([]connector.Event, error) {
+	var out []connector.Event
+	for _, r := range receipts {
+		from, err := g.other(ctx, r.GetUser().GetUserId())
+		if err != nil {
+			return nil, err
+		}
+		if from != nil {
+			at := gchatmeow.MicrosToTime(r.GetReadTimeMicros())
+			out = append(out, connector.MessagesRead{ConversationID: chat, SentAt: at, From: from, At: at})
+		}
+	}
+	return out, nil
 }
 
 func (g *googleChat) reaction(ctx context.Context, chat string, x *pb.MessageReactionEvent) ([]connector.Event, error) {

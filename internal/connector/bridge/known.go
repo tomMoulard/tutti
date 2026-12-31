@@ -193,7 +193,7 @@ var all = []Driver{
 			Action: "Connect Google Chat",
 		},
 		Capabilities: connector.Capabilities{
-			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Typing: true,
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, TellsRead: true, Receipts: true, Typing: true,
 			Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always,
 		},
 	},

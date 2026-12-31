@@ -524,8 +524,13 @@ func (q *Queries) FindDeliveredText(ctx context.Context, arg FindDeliveredTextPa
 }
 
 const findLastMessageAt = `-- name: FindLastMessageAt :one
-SELECT id, team_id, thread_id, sender_identity_id, body, sent_at FROM message
-WHERE owner_id = $1 AND conversation_id = $2 AND sent_at <= $3
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
+ WHERE m.owner_id = $1 AND m.conversation_id = $2 AND m.sent_at <= $3
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+UNION ALL
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
+ WHERE d.owner_id = $1 AND d.conversation_id = $2 AND d.status = 'sent' AND m.sent_at <= $3
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
 ORDER BY sent_at DESC, id DESC LIMIT 1
 `
 
@@ -544,7 +549,7 @@ type FindLastMessageAtRow struct {
 	SentAt           time.Time
 }
 
-// The last message of a conversation at a time.
+// The last message of a conversation at a time, also one that Tutti sent there.
 func (q *Queries) FindLastMessageAt(ctx context.Context, arg FindLastMessageAtParams) (FindLastMessageAtRow, error) {
 	row := q.db.QueryRow(ctx, findLastMessageAt, arg.OwnerID, arg.ConversationID, arg.At)
 	var i FindLastMessageAtRow
