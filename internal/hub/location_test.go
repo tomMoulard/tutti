@@ -284,7 +284,7 @@ func interrupt(t *testing.T, e *Env, m *v1.Message) *v1.Message {
 
 func TestLinkThatPossiblyLeft(t *testing.T) {
 	t.Parallel()
-	e := onTheInternet(t)
+	e := withPublicAddress(t)
 	sam := mergedFriend(t, e)
 	m := interrupt(t, e, sendPlace(t, e, sam, "sms", 60))
 	path := strings.TrimPrefix(m.Live.Link, appURL)
@@ -306,7 +306,7 @@ func TestLinkThatPossiblyLeft(t *testing.T) {
 
 func TestLiveLocationThatPossiblyLeft(t *testing.T) {
 	t.Parallel()
-	e := onTheInternet(t)
+	e := withPublicAddress(t)
 	ctx := t.Context()
 	gina := e.Receive("telegram", "@gina", "Gina", "where?")
 	m := interrupt(t, e, sendPlace(t, e, gina, "telegram", 60))
