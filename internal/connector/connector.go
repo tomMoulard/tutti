@@ -9,6 +9,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tomMoulard/tutti/internal/core"
@@ -270,6 +271,15 @@ func ReplaceMentions(text string, mentions []Mention, with func(i int, old strin
 		}
 	}
 	return text, out
+}
+
+// ShowLink returns a link with its real address, because a person can hide it
+// behind a different text.
+func ShowLink(shown, address string) string {
+	if strings.Contains(address, strings.TrimSuffix(shown, "...")) {
+		return address
+	}
+	return shown + " (" + address + ")"
 }
 
 // Outgoing is one message to send.

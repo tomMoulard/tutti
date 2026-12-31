@@ -1,6 +1,6 @@
 # 11. Bridges and the new networks
 
-WhatsApp, Signal, Google Messages, LinkedIn, Instagram, Messenger, and Google Voice have no official API for a personal account, and the one of X needs a paid app. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
+WhatsApp, Signal, Google Messages, LinkedIn, Instagram, Messenger, and Google Voice have no official API for a personal account. The one of X needs a paid app, and the one of Google Chat needs the account of a company. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
 
 A bridge uses the contract of a connector, so the same contract tests apply. The hub gives the login to the bridge at each start. The bridge gets no variable of the hub, because the variables can hold the password of the database. The hub shows a network only when its program is in `bin/bridges/`.
 
@@ -42,6 +42,7 @@ The rules of the networks are different:
   - The library repeats a request without an answer. Tutti stops this for a message, because the first request can have sent it. Such a message fails, and the user looks at Google Voice.
   - Google keeps each call in its own thread. Tutti puts the calls, the voicemails, and the texts with a person in one chat. The ID of a chat is its numbers, so Tutti knows it before the first message.
   - A message has one picture, with 2 MB at most. Google Voice has no read receipts. Thus Tutti has no such option for it, and a chat that the user reads in Tutti stays unread on the website.
+- Google Chat: Tutti uses the session of chat.google.com, from one copied request. See the section below.
 - X: Tutti uses the cookies of x.com, and it reads only the messages without encryption.
   - X moves its chats to end-to-end encryption, and [names 31 December 2026 as the last day](https://docs.x.com/xchat/migrate-from-legacy-dms) before the direct chats between two persons with X Chat change. These chats never go back. The keys are behind a passcode of the user. X tells programs never to ask for it, and some wrong tries delete the keys. Thus Tutti does not ask.
   - The chats without encryption are the message requests, the chats with a person who has no X Chat, some groups, and the older messages. For these chats, the older service continues, and X tells no end date for it.
@@ -84,5 +85,29 @@ Tutti uses signal-cli 0.14.11. Signal refuses old clients after some months, so 
 - If one person of a group gets a message, it counts as sent. A second try would give it to this person two times.
 - A message with a timer also goes away in Tutti at the end of its time, unless the user keeps such messages. The time of a received message starts when the user reads it. Tutti does not show a message that a person can see one time only.
 - Calls, stories, and the length of a voice message do not come to Tutti.
+
+## Google Chat
+
+Google Chat has an official API, so there are two ways:
+
+| | The official API, with the login of the user | The protocol of the website |
+|---|---|---|
+| Account | The person who makes the app needs [a Business or Enterprise account of Google Workspace](https://developers.google.com/workspace/chat/quickstart/go). A private person has none. | Each Google account |
+| Before the first login | A project of Google Cloud, a Chat app, a page of consent, and a Pub/Sub topic for the events | One copied request |
+| New messages | Google sends them to the Pub/Sub topic. Without it, Tutti asks again and again. | A live connection, as in the browser |
+| Risk for the account | None | Google can end the session or restrict the account |
+
+Tutti uses the website, because the user has a private account. If the user gets a Workspace account, the official API is the better way.
+
+- The library is gchatmeow of Deniel9204/mautrix-googlechat, at v0.2609.2. The bridge of the mautrix project is a Python program, and its new version in Go is not complete. Tutti takes the messages, the format, and the parts of the live connection from the library. It has its own HTTP client, for two reasons. The library changes the case of the names of the cookies, and it repeats a message after a lost answer.
+- Google changes a cookie of the session often, and ends a session that continues with the old one. Tutti stores each new value at once. For the same reason, the browser must not use the same session, so the user copies it from a private window. A new Chrome can bind a session to one computer, so the form names Firefox.
+- The session opens the complete Google account. Tutti sends it only to google.com, with HTTPS. The files are on googleusercontent.com, which gets no cookie.
+- Google asks for the key of its page with each request. The key is public and the same for everybody, but it has the form of a secret, so this repository does not contain it. The user copies it from the source code of the library.
+- Tutti sends each message one time. It repeats a request only after Google refused the token of the page, because Google did nothing then. Without an answer, the message fails, and the user looks at Google Chat.
+- Google Chat has topics in each chat. A new message starts a topic. An answer to the first message of a topic is a quote in a new topic, as in a chat. An answer to a message inside a thread goes in this thread.
+- At the start, Tutti reads the 200 chats with the newest messages, with 20 topics each. The protocol gives no way to the older topics, so Tutti has no older messages.
+- Tutti tells Google that a page is open, because Google sends no events without it. The other persons can thus see the user as active.
+- An invitation to a space, a person in the list of blocked people, and a hidden chat do not come to Tutti. Accept the invitation in Google Chat first.
+- A message that Tutti cannot read, for example the card of an app, shows a line that tells it. Tutti has no calls, no own emoji of a company, and no picture of a space. It does not convert bold text.
 
 An unofficial network can block the account of the user. The form shows this before the login, and no network connects without the user.

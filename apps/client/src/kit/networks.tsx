@@ -19,6 +19,7 @@ const marks: Record<string, I.Icon> = {
   bluesky: I.Bluesky,
   gvoice: I.GoogleVoice,
   x: I.XCom,
+  googlechat: I.GoogleChat,
   phone: I.Phone,
 };
 

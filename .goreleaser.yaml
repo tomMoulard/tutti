@@ -62,6 +62,10 @@ builds:
     main: ./x
     binary: x
   - <<: *bridge
+    id: googlechat
+    main: ./googlechat
+    binary: googlechat
+  - <<: *bridge
     id: signal
     main: ./signal
     binary: signal

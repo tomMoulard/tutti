@@ -156,6 +156,7 @@ const colored = [
   "bluesky",
   "gvoice",
   "x",
+  "googlechat",
 ];
 
 test("each network icon has the color of its network, and yellow still marks the destination", async ({

@@ -171,4 +171,30 @@ var all = []Driver{
 		},
 		Capabilities: connector.Capabilities{Photos: true, History: true, Files: true, OneFile: true, MediaOnly: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
 	},
+	{
+		Name: "googlechat",
+		Login: connector.Form{
+			Help: "Tutti shows the newest messages of your chats, and it cannot load older ones. " +
+				"Tutti uses a session of your browser. Open a private window of Firefox and log in to Google Chat there, because Chrome can bind a session to one computer. " +
+				"Open the developer tools (F12), then \"Network\", and load the page again. " +
+				"Click the first request to chat.google.com with the right button, and select \"Copy as cURL\". " +
+				"Then close the private window without a log out, and paste the text here. Two programs cannot share one session. " +
+				"The key of the page is the same for everybody. Open it with the second link, and copy the value of \"apiKey\".",
+			Warning: "This connection is not official. Google can change it at any time. It can end the session, and it can restrict your account. " +
+				"The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
+			Links: []connector.Link{
+				{Label: "Open Google Chat", URL: "https://chat.google.com/"},
+				{Label: "Open the key of the page", URL: "https://github.com/Deniel9204/mautrix-googlechat/blob/v0.2609.2/pkg/gchatmeow/api.go"},
+			},
+			Fields: []connector.Field{
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://chat.google.com/...", Secret: true},
+				{Key: "key", Label: "The key of the page", Secret: true},
+			},
+			Action: "Connect Google Chat",
+		},
+		Capabilities: connector.Capabilities{
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Typing: true,
+			Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always,
+		},
+	},
 }

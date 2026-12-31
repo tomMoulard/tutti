@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// A simulated bridge for Google Chat, with a person and a space with a thread.
+// It refuses a request with an old session.
+import { event, forever, serve } from "./serve.mjs";
+
+const alice = { Address: "20", Name: "Alice Martin" };
+const bruno = { Address: "21", Name: "Bruno Costa" };
+const direct = { ID: "dm:20", Peer: alice };
+const space = { ID: "space:1", Title: "Climbing", Members: [alice, bruno] };
+const received = (Conversation, Sender, ExternalID, Body, ReplyTo) =>
+  event("MessageReceived", { Conversation, Sender, ExternalID, Body, ReplyTo, At: new Date() });
+
+serve({
+  async login({ request }) {
+    if (request.includes("old")) throw new Error("Google ended the session, so copy the request again");
+    return { Kind: "done", Login: { Me: "1" }, Address: "ada@example.com" };
+  },
+  async run() {
+    await event("Connected", {});
+    await received(space, bruno, "1/1", "Who has a rope?");
+    await received(space, alice, "1/2", "I have one", "1/1");
+    await received(direct, alice, "3/3", "Hello from Google Chat");
+    await forever();
+  },
+  async direct() {
+    return direct.ID;
+  },
+  async send({ ConversationID, Ref, Body, ReplyTo }) {
+    const chat = ConversationID === direct.ID ? direct : space;
+    const text = ReplyTo ? `You answered ${ReplyTo}: ${Body}` : `You wrote: ${Body}`;
+    setTimeout(() => received(chat, alice, `${Ref}/2`, text), 100);
+    return `${Ref}/1`;
+  },
+});

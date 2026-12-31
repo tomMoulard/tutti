@@ -29,7 +29,7 @@ COPY --from=whisper /src/build/bin/whisper-cli /usr/local/bin/
 ARG TARGETPLATFORM
 COPY $TARGETPLATFORM/tutti /usr/local/bin/
 COPY $TARGETPLATFORM/hub ./
-COPY $TARGETPLATFORM/whatsapp $TARGETPLATFORM/sms $TARGETPLATFORM/linkedin $TARGETPLATFORM/instagram $TARGETPLATFORM/messenger $TARGETPLATFORM/gvoice $TARGETPLATFORM/x $TARGETPLATFORM/signal bridges/
+COPY $TARGETPLATFORM/whatsapp $TARGETPLATFORM/sms $TARGETPLATFORM/linkedin $TARGETPLATFORM/instagram $TARGETPLATFORM/messenger $TARGETPLATFORM/gvoice $TARGETPLATFORM/x $TARGETPLATFORM/googlechat $TARGETPLATFORM/signal bridges/
 COPY --from=java /out/signal-cli bridges/signal-cli
 COPY --from=java /opt/java/openjdk /opt/java
 COPY apps/client/dist web

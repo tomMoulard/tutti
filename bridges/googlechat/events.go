@@ -1,0 +1,289 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"math/rand/v2"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow"
+	pb "github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow/proto"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+const (
+	maxChats   = 200 // Chats that Tutti looks at after each connection.
+	maxTopics  = 20  // Topics of each chat that Tutti reads then.
+	maxReplies = 20  // Messages of each topic.
+)
+
+// readWait is the shortest time between two reads of old messages. A person
+// does not open twenty chats in one second.
+var readWait = 2 * time.Second
+
+// batch is what is new in one chat.
+type batch struct {
+	chat   string
+	upTo   int64 // The time of its last change.
+	events []connector.Event
+}
+
+// Run implements connector.Connector. The connection must not wait for the hub,
+// so the events wait in a queue.
+func (g *googleChat) Run(ctx context.Context, sink connector.Sink) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	var jobs sync.WaitGroup
+	defer jobs.Wait()
+	defer stop(nil)
+	events := make(chan *pb.Event, 4096)
+	opened := make(chan struct{}, 1)
+	jobs.Go(func() {
+		stop(g.listen(ctx, func() {
+			select {
+			case opened <- struct{}{}:
+			default:
+			}
+		}, func(e *pb.Event) {
+			select {
+			case events <- e:
+			default:
+				stop(errors.New("too many events wait: connect again"))
+			}
+		}))
+	})
+	select {
+	case <-opened:
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
+		return err
+	}
+	old := make(chan batch)
+	jobs.Go(func() { stop(g.history(ctx, opened, old)) })
+	for {
+		var b batch
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case b = <-old:
+		case e := <-events:
+			var err error
+			if b.events, err = g.translate(ctx, e); err != nil {
+				return err // The next connection reads this chat again.
+			}
+		}
+		for _, e := range b.events {
+			if err := connector.Deliver(ctx, sink, e); err != nil {
+				return context.Cause(ctx)
+			}
+		}
+		if b.chat != "" {
+			g.arrived.Store(b.chat, b.upTo)
+		}
+	}
+}
+
+// history reads the chats that changed after each new connection, one after the
+// other.
+func (g *googleChat) history(ctx context.Context, opened <-chan struct{}, out chan<- batch) error {
+	for {
+		if err := g.catchUp(ctx, out); err != nil {
+			return err
+		}
+		select {
+		case <-opened:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (g *googleChat) catchUp(ctx context.Context, out chan<- batch) error {
+	var world pb.PaginatedWorldResponse
+	err := g.call(ctx, "paginated_world", &pb.PaginatedWorldRequest{
+		FetchFromUserSpaces:  proto.Bool(true),
+		FetchOptions:         []pb.PaginatedWorldRequest_FetchOptions{pb.PaginatedWorldRequest_EXCLUDE_GROUP_LITE},
+		WorldSectionRequests: []*pb.WorldSectionRequest{{PageSize: proto.Int32(maxChats)}},
+	}, &world)
+	if err != nil {
+		return err
+	}
+	items := world.GetWorldItems()
+	slices.SortStableFunc(items, func(a, b *pb.WorldItemLite) int { return cmp.Compare(b.GetSortTimestamp(), a.GetSortTimestamp()) })
+	for _, x := range items {
+		chat, state := chatID(x.GetGroupId()), x.GetReadState()
+		last, _ := g.arrived.Load(chat)
+		if chat == "" || last == x.GetSortTimestamp() || g.Before(gchatmeow.MicrosToTime(x.GetSortTimestamp())) ||
+			state.GetBlocked() || state.GetHideTimestamp() > 0 || state.GetMembershipState() != pb.MembershipState_MEMBER_JOINED {
+			continue
+		}
+		events, err := g.recent(ctx, chat, state.GetLastReadTime())
+		if err != nil {
+			return err
+		}
+		select {
+		case out <- batch{chat, x.GetSortTimestamp(), events}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		select {
+		case <-time.After(readWait + rand.N(readWait+1)): //nolint:gosec // This is not a secret.
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// recent returns the last messages of a chat, the oldest first.
+func (g *googleChat) recent(ctx context.Context, chat string, read int64) ([]connector.Event, error) {
+	var res pb.ListTopicsResponse
+	err := g.call(ctx, "list_topics", &pb.ListTopicsRequest{
+		GroupId: groupID(chat), PageSizeForTopics: proto.Int32(maxTopics), PageSizeForReplies: proto.Int32(maxReplies),
+	}, &res)
+	if err != nil {
+		return nil, gone(err)
+	}
+	var all []*pb.Message
+	for _, t := range res.GetTopics() {
+		all = append(all, t.GetReplies()...)
+	}
+	slices.SortStableFunc(all, func(a, b *pb.Message) int { return cmp.Compare(a.GetCreateTime(), b.GetCreateTime()) })
+	var out []connector.Event
+	for _, m := range all {
+		if g.Before(gchatmeow.MicrosToTime(m.GetCreateTime())) {
+			continue
+		}
+		events, err := g.message(ctx, chat, m, m.GetCreateTime() <= read)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, events...)
+	}
+	return out, nil
+}
+
+// gone ignores the error of a chat or a person that the owner cannot see now.
+// The next try has the same answer.
+func gone(err error) error {
+	if is(err, http.StatusBadRequest) || is(err, http.StatusForbidden) || is(err, http.StatusNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (g *googleChat) translate(ctx context.Context, e *pb.Event) ([]connector.Event, error) {
+	chat, body := chatID(e.GetGroupId()), e.GetBody()
+	switch {
+	case body.GetMessagePosted() != nil:
+		return g.message(ctx, chat, body.GetMessagePosted().GetMessage(), false)
+	case body.GetMessageDeleted() != nil:
+		x := body.GetMessageDeleted()
+		return []connector.Event{connector.MessageDeleted{ConversationID: chat, ExternalID: g.known(x.GetMessageId(), 0), At: gchatmeow.MicrosToTime(x.GetTimestamp())}}, nil
+	case body.GetMessageReaction() != nil:
+		return g.reaction(ctx, chat, body.GetMessageReaction())
+	case body.GetReadReceiptChanged() != nil:
+		var out []connector.Event
+		for _, r := range body.GetReadReceiptChanged().GetReadReceiptSet().GetReadReceipts() {
+			if at := gchatmeow.MicrosToTime(r.GetReadTimeMicros()); r.GetUser().GetUserId().GetId() != g.me {
+				out = append(out, connector.MessagesRead{ConversationID: chat, SentAt: at, At: at})
+			}
+		}
+		return out, nil
+	case body.GetGroupViewed() != nil:
+		at := gchatmeow.MicrosToTime(body.GetGroupViewed().GetViewTime())
+		return []connector.Event{connector.MessagesRead{ConversationID: chat, SentAt: at, At: at, ByOwner: true}}, nil
+	case body.GetTypingStateChanged() != nil:
+		return g.typing(ctx, body.GetTypingStateChanged())
+	case body.GetGroupUpdated() != nil, body.GetMembershipChanged() != nil:
+		g.chats.Delete(chat)
+	}
+	return nil, nil
+}
+
+func (g *googleChat) reaction(ctx context.Context, chat string, x *pb.MessageReactionEvent) ([]connector.Event, error) {
+	e := connector.ReactionChanged{
+		ConversationID: chat, ExternalID: g.known(x.GetMessageId(), 0), Emoji: x.GetEmoji().GetUnicode(),
+		Removed: x.GetType() == pb.MessageReactionEvent_REMOVE, At: gchatmeow.MicrosToTime(x.GetTimestamp()),
+	}
+	if e.Emoji == "" { // A picture that a company added.
+		return nil, nil
+	}
+	var err error
+	e.From, err = g.other(ctx, x.GetUserId())
+	return []connector.Event{e}, err
+}
+
+func (g *googleChat) typing(ctx context.Context, x *pb.TypingStateChangedEvent) ([]connector.Event, error) {
+	in := x.GetContext()
+	from, err := g.other(ctx, x.GetUserId())
+	if err != nil || from == nil || x.GetState() != pb.TypingState_TYPING {
+		return nil, err
+	}
+	return []connector.Event{connector.Typing{ConversationID: cmp.Or(chatID(in.GetGroupId()), chatID(in.GetTopicId().GetGroupId())), From: *from}}, nil
+}
+
+// other returns a person, or nil for the owner.
+func (g *googleChat) other(ctx context.Context, id *pb.UserId) (*connector.Contact, error) {
+	if id.GetId() == g.me {
+		return nil, nil
+	}
+	return g.contact(ctx, id.GetId())
+}
+
+func (g *googleChat) message(ctx context.Context, chat string, m *pb.Message, seen bool) ([]connector.Event, error) {
+	if m.GetMessageType() == pb.Message_SYSTEM_MESSAGE { // For example "Alice joined".
+		g.chats.Delete(chat)
+		return nil, nil
+	}
+	id := g.known(m.GetId(), m.GetCreateTime())
+	if m.GetDeleteTime() > 0 {
+		return []connector.Event{connector.MessageDeleted{ConversationID: chat, ExternalID: id, At: gchatmeow.MicrosToTime(m.GetDeleteTime())}}, nil
+	}
+	conv, err := g.conversation(ctx, chat)
+	if err != nil {
+		return nil, gone(err)
+	}
+	from, err := g.other(ctx, m.GetCreator().GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	e := connector.MessageReceived{
+		Conversation: conv, Sender: from, ExternalID: id, ReplyTo: g.question(m), Files: readFiles(m), At: gchatmeow.MicrosToTime(m.GetCreateTime()), Seen: seen,
+	}
+	e.Body, e.Mentions = readText(m, g.me)
+	if e.Body == "" && len(e.Files) == 0 {
+		e.Body = onlyThere
+	}
+	e.Mentioned = connector.ForOwner(e.Mentions) || m.GetReplyTo().GetSenderId().GetId() == g.me
+	if ref, ok := strings.CutPrefix(m.GetLocalId(), refPrefix); ok && from == nil {
+		e.Ref = ref
+	}
+	out := []connector.Event{e}
+	if m.GetLastEditTime() > 0 {
+		// The hub ignores the first event if it has the message.
+		out = append(out, connector.MessageEdited{ConversationID: chat, ExternalID: id, Body: e.Body, Mentions: e.Mentions, At: gchatmeow.MicrosToTime(m.GetLastEditTime())})
+	}
+	return out, nil
+}
+
+// question returns the message that this one answers: the one in its quote, or
+// the first one of its thread.
+func (g *googleChat) question(m *pb.Message) string {
+	if q := m.GetReplyTo().GetId(); q != nil {
+		return g.known(q, m.GetReplyTo().GetCreateTime())
+	}
+	topic := m.GetId().GetParentId().GetTopicId().GetTopicId()
+	if topic == "" || topic == m.GetId().GetMessageId() {
+		return ""
+	}
+	return topic + "/" + topic
+}

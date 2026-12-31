@@ -140,6 +140,7 @@ const networkColors: Record<string, [light: string, dark: string]> = {
   bluesky: ["#006AFF", "#4C96FF"],
   gvoice: ["#0F9D58", "#34B87A"],
   x: ["#0F1419", "#E7E9EA"],
+  googlechat: ["#00AC47", "#2BC46A"],
 };
 
 const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));

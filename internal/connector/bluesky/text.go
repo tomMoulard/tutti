@@ -37,7 +37,7 @@ func newFacet(start, length int, f feature) facet {
 }
 
 // readText returns the text for the user. A link shows its complete address,
-// because Bluesky shows a short one, and a person can hide a different one.
+// because Bluesky shows a short one.
 func readText(text string, facets []facet, self string) (string, []connector.Mention) {
 	facets = slices.Clone(facets)
 	slices.SortFunc(facets, func(a, b facet) int { return cmp.Compare(a.Index.Start, b.Index.Start) })
@@ -57,7 +57,7 @@ func readText(text string, facets []facet, self string) (string, []connector.Men
 				mentions = append(mentions, connector.Mention{Address: x.DID, Owner: x.DID == self})
 				shown = core.Mark(len(mentions)-1, "@"+strings.TrimPrefix(shown, "@"))
 			case linkKind:
-				shown = showLink(shown, x.URI)
+				shown = connector.ShowLink(shown, x.URI)
 			}
 		}
 		out.WriteString(shown)
@@ -65,13 +65,6 @@ func readText(text string, facets []facet, self string) (string, []connector.Men
 	}
 	out.WriteString(core.Unmarked(text[last:]))
 	return connector.PlaceMentions(out.String(), mentions)
-}
-
-func showLink(shown, address string) string {
-	if strings.Contains(address, strings.TrimSuffix(shown, "...")) {
-		return address
-	}
-	return shown + " (" + address + ")"
 }
 
 // writeText returns the text of a message with its links and its mentions. The

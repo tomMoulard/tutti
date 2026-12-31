@@ -46,6 +46,7 @@ var Networks = []NetworkInfo{
 	{ID: "bluesky", Label: "Bluesky"},
 	{ID: "gvoice", Label: "Google Voice"},
 	{ID: "x", Label: "X"},
+	{ID: "googlechat", Label: "Google Chat"},
 }
 
 // FindNetwork returns the network with this ID.

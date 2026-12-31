@@ -255,7 +255,7 @@ func (h *Hub) wroteName(ctx context.Context, ids []string, persons map[string]*t
 }
 
 // noNames are the texts of the connectors for a person without a name.
-var noNames = []string{"WhatsApp user", "Signal user", "Telegram user", "Instagram user", "Messenger user", "X user", "LinkedIn user", "Teams user", "Unknown"}
+var noNames = []string{"WhatsApp user", "Signal user", "Telegram user", "Instagram user", "Messenger user", "X user", "LinkedIn user", "Teams user", "Google Chat user", "Unknown"}
 
 // unnamed tells if a person has only an address in place of a name.
 func unnamed(name, address string) bool {

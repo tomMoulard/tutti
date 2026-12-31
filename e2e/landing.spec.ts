@@ -52,7 +52,7 @@ test("the page names the networks that Tutti has", async ({ page }) => {
   const region = page.getByRole("region", { name: "networks, one list" });
   const shown = await region.getByRole("listitem").allTextContents();
   expect(shown.toSorted()).toEqual(names.toSorted());
-  const words = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen"];
+  const words = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen"];
   await expect(region.getByRole("heading")).toHaveText(`${words[names.length - 10]} networks, one list`);
 });
 

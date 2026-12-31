@@ -14,5 +14,6 @@ These programs contain libraries with a copyleft license. If you give a program 
 | `messenger` | messagix of mautrix-meta (AGPL 3.0), and whatsmeow (MPL 2.0) with libsignal (GPL 3.0) | AGPL 3.0 |
 | `gvoice` | libgv of mautrix-gvoice | AGPL 3.0 |
 | `x` | twittermeow of mautrix-twitter | AGPL 3.0 |
+| `googlechat` | gchatmeow of Deniel9204/mautrix-googlechat | AGPL 3.0 |
 
 Never import these libraries in the module of the hub. The linter refuses it.
