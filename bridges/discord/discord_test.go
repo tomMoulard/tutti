@@ -149,8 +149,82 @@ func TestAChatWithoutAccessDoesNotStopTheOthers(t *testing.T) {
 	}
 
 	s.refuse("GET /channels/301/messages", http.StatusInternalServerError, "")
-	if err := s.connector().Run(t.Context(), func(context.Context, connector.Event) error { return nil }); err == nil {
-		t.Error("a problem of the server has no error")
+	events, _ = s.run(t, s.connector())
+	if m := nextOf[connector.MessageReceived](t, events); m.Body != "Hello" {
+		t.Errorf("message after a problem of the server = %+v", m)
+	}
+}
+
+func TestTheStartWaitsAsLongAsDiscordAsks(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	lastID(s.ready["private_channels"].([]fields)[0], s.write(direct, alice, "Hello", nil)["id"])
+	s.refuse("GET /channels/300/messages", http.StatusTooManyRequests, `{"retry_after":0.02}`)
+	d := s.connector()
+	d.patience = time.Millisecond
+	events, _ := s.run(t, d)
+	if m := nextOf[connector.MessageReceived](t, events); m.Body != "Hello" {
+		t.Errorf("message = %+v", m)
+	}
+	if got := s.called("GET /gateway"); len(got) != 1 {
+		t.Errorf("Tutti logged in %d times", len(got))
+	}
+}
+
+func TestTheStartContinuesAfterALostConnection(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	private := s.ready["private_channels"].([]fields)
+	lastID(private[0], s.write(direct, alice, "Second", nil)["id"])
+	lastID(private[1], s.write(group, bob, "First", nil)["id"])
+	s.refuse("GET /channels/300/messages", -1, "")
+	s.refuse("GET /channels/300/messages", -1, "") // The program for HTTP tries one time more.
+	events, _ := s.run(t, s.connector())
+	for _, want := range []string{"First", "Second"} {
+		if m := nextOf[connector.MessageReceived](t, events); m.Body != want {
+			t.Errorf("message = %+v, want %s", m, want)
+		}
+	}
+	if got := s.starts(); len(got) != 2 || got[1]["op"] != float64(opIdentify) {
+		t.Errorf("the connections start with %+v", got)
+	}
+}
+
+func TestALongStartKeepsTheConnection(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	events, _ := s.run(t, s.connector())
+	const all = 2 * maxPackets
+	go func() {
+		for range all {
+			s.tell("TYPING_START", fields{"channel_id": direct, "user_id": alice})
+		}
+	}()
+	time.Sleep(300 * time.Millisecond) // The hub takes nothing for many signs of life.
+	for range all {
+		nextOf[connector.Typing](t, events)
+	}
+	if got := s.called("GET /gateway"); len(got) != 1 || len(s.starts()) != 1 {
+		t.Errorf("the connection started %d times", len(s.starts()))
+	}
+}
+
+func TestANewPersonHasAName(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	d := s.connector()
+	events, _ := s.run(t, d)
+	s.tell("MESSAGE_REACTION_ADD", fields{
+		"channel_id": general, "guild_id": climb, "message_id": "7", "user_id": "22", "emoji": fields{"name": "👍"},
+		"member": fields{"user": person("22", "carol", "Carol")},
+	})
+	if e := nextOf[connector.ReactionChanged](t, events); e.From.Name != "Carol" {
+		t.Errorf("reaction = %+v", e.From)
+	}
+	s.tell("RELATIONSHIP_ADD", fields{"id": "23", "type": 2, "user": person("23", "dan", "Dan")})
+	nextOf[connector.BlocksChanged](t, events)
+	if all, _ := d.Blocked(t.Context()); len(all) != 1 || all[0].Name != "Dan" {
+		t.Errorf("blocked = %+v", all)
 	}
 }
 
@@ -248,26 +322,48 @@ func TestAConnectionContinues(t *testing.T) {
 	if m := nextOf[connector.MessageReceived](t, events); m.Body != "Two" {
 		t.Errorf("after a new connection = %+v", m)
 	}
-	resume, _ := s.first[1]["d"].(map[string]any)
-	if s.first[1]["op"] != float64(opResume) || resume["session_id"] != "session" || resume["seq"] != float64(2) {
-		t.Errorf("the second connection starts with %+v", s.first[1])
+	resume, _ := s.starts()[1]["d"].(map[string]any)
+	if s.starts()[1]["op"] != float64(opResume) || resume["session_id"] != "session" || resume["seq"] != float64(2) {
+		t.Errorf("the second connection starts with %+v", s.starts()[1])
 	}
-	identify, _ := s.first[0]["d"].(map[string]any)
+	identify, _ := s.starts()[0]["d"].(map[string]any)
 	if state, _ := identify["presence"].(map[string]any); state["status"] != "invisible" || state["afk"] != true {
-		t.Errorf("the first connection starts with %+v", s.first[0])
+		t.Errorf("the first connection starts with %+v", s.starts()[0])
 	}
 	for len(s.called("beat")) == 0 {
 		time.Sleep(time.Millisecond)
 	}
-	s.packets <- fields{"op": opInvalid, "d": false}
-	if err := next(t, end); err == nil || d.place.session != "" {
-		t.Errorf("an ended session = %v, %q", err, d.place.session)
+	s.packets <- websocket.StatusCode(1001)
+	s.tell("MESSAGE_CREATE", s.write(direct, alice, "Three", nil))
+	if m := nextOf[connector.MessageReceived](t, events); m.Body != "Three" || s.starts()[2]["op"] != float64(opResume) {
+		t.Errorf("after the end of the connection = %+v, %v", m, s.starts()[2])
 	}
 
-	_, end = s.run(t, d)
+	four := s.write(direct, alice, "Four", nil)
+	lastID(s.ready["private_channels"].([]fields)[0], four["id"])
+	s.packets <- fields{"op": opInvalid, "d": false}
+	if m := nextOf[connector.MessageReceived](t, events); m.Body != "Four" || s.starts()[3]["op"] != float64(opIdentify) {
+		t.Errorf("after the end of the session = %+v, %v", m, s.starts()[3])
+	}
 	s.packets <- websocket.StatusCode(4004)
 	if err := next(t, end); !errors.Is(err, connector.ErrLogin) {
 		t.Errorf("a wrong token = %v", err)
+	}
+}
+
+func TestTheHubLearnsThatDiscordDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	_, end := s.run(t, s.connector())
+	for range maxTries {
+		s.refuse("GET /", http.StatusServiceUnavailable, "")
+	}
+	s.packets <- websocket.StatusCode(1001)
+	if err := next(t, end); err == nil {
+		t.Error("no connection has no error")
+	}
+	if got := s.starts(); len(got) != 1 {
+		t.Errorf("the connection started %d times", len(got))
 	}
 }
 
@@ -444,13 +540,53 @@ func TestOpenDirect(t *testing.T) {
 	s := start(t)
 	d := s.connector()
 	s.run(t, d)
-	for address, want := range map[string]string{alice: direct, "@Alice.M": direct, "bob": "310"} {
+	for address, want := range map[string]string{alice: direct, bob: "310"} {
 		if got, err := d.OpenDirect(t.Context(), address); err != nil || got != want {
 			t.Errorf("%s opens %q, %v", address, got, err)
 		}
 	}
-	if _, err := d.OpenDirect(t.Context(), "@nobody"); err == nil {
-		t.Error("an unknown name opens a chat")
+}
+
+func TestOnlyASelectedMentionNotifies(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	d := s.connector()
+	at := func(start, length int, m connector.Mention) connector.Mention {
+		m.Part = core.Part{Start: start, Length: length}
+		return m
+	}
+	for name, x := range map[string]struct {
+		body     string
+		mentions []connector.Mention
+		want     string
+	}{
+		"a text of another person": {
+			"@everyone look, <@21>", nil,
+			`{"content":"@everyone look, \u003c@21\u003e","allowed_mentions":{"parse":[],"users":[],"replied_user":true}`,
+		},
+		"everyone": {
+			"@everyone look",
+			[]connector.Mention{at(0, 9, connector.Mention{Everyone: true})},
+			`{"content":"@everyone look","allowed_mentions":{"parse":["everyone"],"users":[],"replied_user":true}`,
+		},
+		"the same person two times": {
+			"@bob @bob",
+			[]connector.Mention{at(0, 4, connector.Mention{Address: bob}), at(5, 4, connector.Mention{Address: bob})},
+			`{"content":"\u003c@21\u003e \u003c@21\u003e","allowed_mentions":{"parse":[],"users":["21"],"replied_user":true}`,
+		},
+	} {
+		if _, err := d.Send(t.Context(), connector.Outgoing{ConversationID: group, Body: x.body, Mentions: x.mentions}); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Edit(t.Context(), connector.Edit{ConversationID: group, ExternalID: "9", Body: x.body, Mentions: x.mentions}); err != nil {
+			t.Fatal(err)
+		}
+		for _, request := range []string{"POST /channels/301/messages ", "PATCH /channels/301/messages/9 "} {
+			all := s.called(request)
+			if got := strings.TrimPrefix(all[len(all)-1], request); !strings.HasPrefix(got, strings.TrimSuffix(x.want, "}")) {
+				t.Errorf("%s, %s = %s", name, request, got)
+			}
+		}
 	}
 }
 

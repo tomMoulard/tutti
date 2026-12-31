@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,7 +21,7 @@ type discord struct {
 	*directory
 
 	save  func(session) error
-	pause time.Duration // The time between two chats at the start.
+	pause time.Duration // The time between two chats at the start, and before a new connection.
 	sent  sync.Map      // The Ref of each message, for the number that Tutti gave it.
 
 	// Only Run uses these.
@@ -56,21 +54,12 @@ func (*discord) AnswerCall(context.Context, string) error { return connector.Err
 
 func (*discord) EndCall(context.Context, string) error { return connector.ErrUnsupported }
 
-var isID = regexp.MustCompile(`^\d+$`)
-
-// OpenDirect implements connector.Connector. The address is the ID of a person,
-// or the user name of a person that Discord told about.
+// OpenDirect implements connector.Connector. The address is the ID of a person.
 func (d *discord) OpenDirect(ctx context.Context, address string) (string, error) {
-	id := address
-	if !isID.MatchString(address) {
-		if id = d.named(strings.TrimPrefix(address, "@")); id == "" {
-			return "", errors.New("Tutti finds only the people of your friends, your chats, and your servers on Discord") //nolint:staticcheck // Tutti is a name.
-		}
-	}
-	if chat := d.directWith(id); chat != "" {
+	if chat := d.directWith(address); chat != "" {
 		return chat, nil
 	}
-	c, err := d.open(ctx, id)
+	c, err := d.open(ctx, address)
 	return c.ID, err
 }
 
@@ -92,7 +81,8 @@ type reference struct {
 }
 
 type outgoing struct {
-	Content     string     `json:"content"`
+	text
+
 	Nonce       string     `json:"nonce"`
 	Reference   *reference `json:"message_reference,omitempty"`
 	Attachments []uploaded `json:"attachments,omitempty"`
@@ -100,7 +90,7 @@ type outgoing struct {
 
 // Send implements connector.Connector.
 func (d *discord) Send(ctx context.Context, m connector.Outgoing) (string, error) {
-	out := outgoing{Content: writeText(m.Body, m.Mentions), Nonce: d.nextNonce(m.Ref)}
+	out := outgoing{text: writeText(m.Body, m.Mentions), Nonce: d.nextNonce(m.Ref)}
 	if m.ReplyTo != "" {
 		out.Reference = &reference{m.ConversationID, m.ReplyTo}
 	}
@@ -138,7 +128,7 @@ func refusal(err error) error {
 
 // Edit implements connector.Editor.
 func (d *discord) Edit(ctx context.Context, e connector.Edit) error {
-	return d.call(ctx, http.MethodPatch, messagePath(e.ConversationID, e.ExternalID), map[string]string{"content": writeText(e.Body, e.Mentions)}, nil)
+	return d.call(ctx, http.MethodPatch, messagePath(e.ConversationID, e.ExternalID), writeText(e.Body, e.Mentions), nil)
 }
 
 // Delete implements connector.Editor.

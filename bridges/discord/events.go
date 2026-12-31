@@ -20,14 +20,25 @@ const (
 	// the usual period and for a longer one.
 	usualChats = 30
 	moreChats  = 200
+	// maxTries is how many times in a row Tutti connects again without the hub.
+	maxTries = 5
 )
 
-// Run implements connector.Connector.
+// Run implements connector.Connector. It connects again by itself after the end
+// of a connection, because only this program knows where the session continues.
 func (d *discord) Run(ctx context.Context, sink connector.Sink) error {
 	d.connected = false
-	for {
-		// Discord moves a connection to another server from time to time.
-		if err := d.follow(ctx, sink); !errors.Is(err, errReconnect) {
+	d.place.forget()
+	for try := 0; ; try++ {
+		last := d.place.sequence.Load()
+		err := d.follow(ctx, sink)
+		if d.place.sequence.Load() != last {
+			try = 0 // The last connection gave something new.
+		}
+		if !d.connected || errors.Is(err, connector.ErrLogin) || try == maxTries {
+			return err
+		}
+		if err := sleep(ctx, d.pause<<try); err != nil {
 			return err
 		}
 	}
@@ -57,7 +68,7 @@ func (d *discord) follow(ctx context.Context, sink connector.Sink) error {
 				return err
 			}
 		case opReconnect:
-			return errReconnect
+			return errors.New("the server of Discord asks for a new connection")
 		case opInvalid:
 			if string(p.Data) != "true" {
 				d.place.forget()
@@ -71,21 +82,8 @@ func (d *discord) follow(ctx context.Context, sink connector.Sink) error {
 // handle gives one event to the hub. It ignores the events that Tutti cannot
 // read, because one of them must not stop the others.
 func (d *discord) handle(ctx context.Context, p packet, sink connector.Sink) error {
-	switch p.Type {
-	case "READY":
-		r, err := decode[ready](p)
-		if err != nil {
-			return err
-		}
-		if err := d.begin(r); err != nil {
-			return err
-		}
-		if err := d.connect(ctx, sink); err != nil {
-			return err
-		}
-		return d.catchUp(ctx, r, sink)
-	case "RESUMED":
-		return d.connect(ctx, sink)
+	if p.Type == "READY" {
+		return d.begin(ctx, p, sink)
 	}
 	all, err := d.convert(ctx, p)
 	if err != nil {
@@ -109,14 +107,27 @@ func decode[T any](p packet) (T, error) {
 	return out, err
 }
 
-// begin takes the start of a new connection.
-func (d *discord) begin(r ready) error {
-	d.learn(r)
-	d.place.url, d.place.session = r.ResumeURL, r.SessionID
-	if r.Token == "" {
-		return nil
+// begin takes the start of a new session.
+func (d *discord) begin(ctx context.Context, p packet, sink connector.Sink) error {
+	r, err := decode[ready](p)
+	if err != nil {
+		return err
 	}
-	return d.save(d.renew(r.Token))
+	d.learn(r)
+	if r.Token != "" {
+		if err := d.save(d.renew(r.Token)); err != nil {
+			return err
+		}
+	}
+	if err := d.connect(ctx, sink); err != nil {
+		return err
+	}
+	if err := d.catchUp(ctx, r, sink); err != nil {
+		return err
+	}
+	// Only now, because a session that continues does not read the chats again.
+	d.place.url, d.place.session = r.ResumeURL, r.SessionID
+	return nil
 }
 
 // connect tells the hub one time that the account works.
@@ -137,10 +148,7 @@ func (d *discord) catchUp(ctx context.Context, r ready, sink connector.Sink) err
 				return err
 			}
 		}
-		all, err := d.messages(ctx, c.ID, "")
-		if is(err, http.StatusForbidden) || is(err, http.StatusNotFound) {
-			continue
-		}
+		all, err := d.newest(ctx, c.ID)
 		if err != nil {
 			return err
 		}
@@ -153,6 +161,25 @@ func (d *discord) catchUp(ctx context.Context, r ready, sink connector.Sink) err
 		}
 	}
 	return nil
+}
+
+// newest returns the last messages of a chat, or nothing when Discord refuses
+// them, because the other chats must arrive. It waits as long as Discord asks: a
+// new login instead can close the account.
+func (d *discord) newest(ctx context.Context, chat string) ([]message, error) {
+	for {
+		all, err := d.messages(ctx, chat, "")
+		var r *refused
+		if !errors.As(err, &r) {
+			return all, err
+		}
+		if r.wait() <= 0 {
+			return nil, nil
+		}
+		if err := sleep(ctx, r.wait()); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // unread returns the chats that catchUp reads, the newest first.
@@ -261,6 +288,7 @@ func (d *discord) convert(ctx context.Context, p packet) ([]connector.Event, err
 		if err != nil {
 			return nil, nil //nolint:nilerr // See handle.
 		}
+		d.meet(x.Member.User)
 		return d.convertAction(p.Type, x), nil
 	case "RELATIONSHIP_ADD", "RELATIONSHIP_REMOVE":
 		x, err := decode[relationship](p)
@@ -270,6 +298,7 @@ func (d *discord) convert(ctx context.Context, p packet) ([]connector.Event, err
 		if p.Type == "RELATIONSHIP_REMOVE" {
 			x.Type = 0
 		}
+		d.meet(x.User)
 		d.relate(x.ID, x.Type)
 		return []connector.Event{connector.BlocksChanged{}}, nil
 	}
@@ -319,6 +348,9 @@ type action struct {
 	MessageID string   `json:"message_id"`
 	UserID    string   `json:"user_id"`
 	Emoji     emoji    `json:"emoji"`
+	Member    struct {
+		User user `json:"user"`
+	} `json:"member"` // Only in a server.
 }
 
 func (d *discord) convertAction(kind string, x action) []connector.Event {

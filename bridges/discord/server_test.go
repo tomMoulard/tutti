@@ -234,6 +234,13 @@ func (s *server) called(what string) []string {
 	return slices.DeleteFunc(slices.Clone(s.calls), func(call string) bool { return !strings.HasPrefix(call, what) })
 }
 
+// starts returns the first packets of the connections.
+func (s *server) starts() []fields {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.first)
+}
+
 // write makes a message, and keeps it.
 func (s *server) write(chat, author, body string, more fields) fields {
 	s.mu.Lock()
@@ -315,8 +322,8 @@ func (s *server) list(chat, before string) []fields {
 func (s *server) post(chat string, in fields) fields {
 	more := fields{"nonce": in["nonce"], "message_reference": in["message_reference"]}
 	body, _ := in["content"].(string)
-	if strings.Contains(body, "@everyone") {
-		more["mention_everyone"] = true
+	if who, ok := in["allowed_mentions"].(fields); !ok || slices.Contains(who["parse"].([]any), any("everyone")) {
+		more["mention_everyone"] = strings.Contains(body, "@everyone")
 	}
 	all, _ := in["attachments"].([]any)
 	var files []fields

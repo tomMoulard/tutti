@@ -130,6 +130,7 @@ const blockedPerson = 2
 type relationship struct {
 	ID   string `json:"id"`
 	Type int    `json:"type"`
+	User user   `json:"user"` // Only a new relationship has it.
 }
 
 type readState struct {

@@ -183,18 +183,6 @@ func (d *directory) person(id string) (user, bool) {
 	return u, ok
 }
 
-// named returns the ID of the person with this user name.
-func (d *directory) named(name string) string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for id, u := range d.people {
-		if strings.EqualFold(u.Username, name) {
-			return id
-		}
-	}
-	return ""
-}
-
 // directWith returns the direct chat with a person.
 func (d *directory) directWith(id string) string {
 	d.mu.Lock()

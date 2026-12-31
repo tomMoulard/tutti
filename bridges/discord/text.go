@@ -84,14 +84,34 @@ func readFiles(c content) []connector.File {
 	return out
 }
 
+// text is what a person writes, and who gets a notification for it.
+type text struct {
+	Content string  `json:"content"`
+	Allowed allowed `json:"allowed_mentions"`
+}
+
+// allowed names the mentions of a text. Without it, Discord also takes an
+// "@everyone" that another person wrote.
+type allowed struct {
+	Parse   []string `json:"parse"`
+	Users   []string `json:"users"`
+	Replied bool     `json:"replied_user"` // The author of the question.
+}
+
 // writeText returns a text with the mentions of Discord. They have the ID of the
 // person, so the name of a contact stays in Tutti.
-func writeText(body string, mentions []connector.Mention) string {
-	out, _ := connector.ReplaceMentions(body, mentions, func(i int, _ string) string {
+func writeText(body string, mentions []connector.Mention) text {
+	who := allowed{Parse: []string{}, Users: []string{}, Replied: true}
+	content, _ := connector.ReplaceMentions(body, mentions, func(i int, _ string) string {
 		if mentions[i].Everyone {
+			who.Parse = []string{"everyone"}
 			return "@everyone"
 		}
-		return "<@" + mentions[i].Address + ">"
+		id := mentions[i].Address
+		if !slices.Contains(who.Users, id) { // Discord refuses an ID that is there two times.
+			who.Users = append(who.Users, id)
+		}
+		return "<@" + id + ">"
 	})
-	return out
+	return text{content, who}
 }

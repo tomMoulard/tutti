@@ -26,21 +26,20 @@ const (
 	api     = site + "/api/v9"
 	files   = "https://cdn.discordapp.com"
 	maxFile = 500 << 20 // The limit of Discord with Nitro.
-	// patience is the longest time that Tutti waits when Discord asks for it.
-	patience = 10 * time.Second
 )
 
 // client speaks the API of the website. The Go library for Discord writes that
 // it is a Chrome that nobody changed, so Tutti has its own client.
 type client struct {
-	web *http.Client
+	web      *http.Client
+	patience time.Duration // The longest wait of a request, when Discord asks for one.
 
 	mu  sync.Mutex
 	now session
 }
 
 func newClient(s session, next http.RoundTripper) *client {
-	return &client{now: s, web: &http.Client{Transport: next, Timeout: 5 * time.Minute}}
+	return &client{now: s, patience: 10 * time.Second, web: &http.Client{Transport: next, Timeout: 5 * time.Minute}}
 }
 
 func (c *client) session() session {
@@ -87,6 +86,15 @@ func (e *refused) Error() string {
 	return cmp.Or(reasons[e.Code], fmt.Sprintf("the server of Discord answers %d: %s", e.Status, cmp.Or(e.Message, http.StatusText(e.Status))))
 }
 
+// wait returns the time after which Discord takes the request, or zero when it
+// refuses the request itself.
+func (e *refused) wait() time.Duration {
+	if e.Status != http.StatusTooManyRequests {
+		return 0
+	}
+	return time.Duration(e.Wait * float64(time.Second))
+}
+
 // is tells if Discord refused a request with this status.
 func is(err error, status int) bool {
 	var r *refused
@@ -109,16 +117,15 @@ func (c *client) call(ctx context.Context, method, path string, in, out any) err
 		if !errors.As(err, &r) {
 			return err
 		}
-		wait := time.Duration(r.Wait * float64(time.Second))
 		switch {
 		case r.Status == http.StatusUnauthorized:
 			return fmt.Errorf("%w: Discord ended the session, so copy the request again", connector.ErrLogin)
 		case r.Code == mustVerify:
 			return fmt.Errorf("%w: Discord stopped this account. Open the app of Discord and do what it asks, then copy a request again", connector.ErrLogin)
-		case r.Status != http.StatusTooManyRequests || wait <= 0 || wait > patience:
+		case r.wait() <= 0 || r.wait() > c.patience:
 			return err
 		}
-		if err := sleep(ctx, wait); err != nil {
+		if err := sleep(ctx, r.wait()); err != nil {
 			return err
 		}
 	}

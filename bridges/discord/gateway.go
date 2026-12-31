@@ -40,8 +40,6 @@ const dialTime = 45 * time.Second
 // maxPackets is how many events wait while Tutti reads the older messages.
 const maxPackets = 1000
 
-var errReconnect = errors.New("the server of Discord asks for a new connection")
-
 // place is where the last connection ended. Discord then gives what is new.
 type place struct {
 	url, session string
@@ -55,6 +53,7 @@ type line struct {
 	place *place
 	every time.Duration // The time between two signs of life.
 	heard atomic.Int64  // The time of the last packet.
+	full  atomic.Bool   // Too many packets wait, so Tutti does not listen.
 }
 
 // dial opens a live connection, and continues the last one if it can.
@@ -137,8 +136,8 @@ func (l *line) beat(ctx context.Context) error {
 func (l *line) live(ctx context.Context) {
 	wait := rand.N(l.every) //nolint:gosec // This is not a secret.
 	for sleep(ctx, wait) == nil {
-		silent := time.Since(time.UnixMilli(l.heard.Load()))
-		if silent > 2*l.every || l.beat(ctx) != nil {
+		silent := !l.full.Load() && time.Since(time.UnixMilli(l.heard.Load())) > 2*l.every
+		if silent || l.beat(ctx) != nil {
 			_ = l.CloseNow()
 			return
 		}
@@ -158,13 +157,15 @@ func (l *line) packets(ctx context.Context) (<-chan packet, func() error) {
 			if end = wsjson.Read(ctx, l.Conn, &p); end != nil {
 				return
 			}
-			l.heard.Store(time.Now().UnixMilli())
+			l.full.Store(len(out) == maxPackets)
 			select {
 			case out <- p:
 			case <-ctx.Done():
 				end = ctx.Err()
 				return
 			}
+			l.heard.Store(time.Now().UnixMilli())
+			l.full.Store(false)
 		}
 	}()
 	return out, func() error { return explainEnd(end) }
