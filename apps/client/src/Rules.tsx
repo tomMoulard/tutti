@@ -555,11 +555,12 @@ function OneNetwork(props: { rows: RuleRow[]; networks: Network[] }) {
   );
 }
 
-/** For example "Always rings. Text 18 px. Reply by SMS." */
+/** For example "VIP. Text 18 px. Reply by SMS." */
 function personText(c: Chat, networks: Network[]): string {
   const o = c.options;
   const level = levels.find((l) => l.value === o?.assistant);
   const all = [
+    o?.vip && "VIP",
     level && (level.value === AssistantLevel.OFF ? "No assistant" : `Assistant: ${level.label}`),
     o?.alwaysNotify && "Always rings",
     c.flags?.muted && "Muted",

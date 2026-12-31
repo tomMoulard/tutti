@@ -85,6 +85,20 @@ func (q *Queries) DeleteSection(ctx context.Context, arg DeleteSectionParams) (i
 	return result.RowsAffected(), nil
 }
 
+const forgetSectionOrder = `-- name: ForgetSectionOrder :exec
+UPDATE settings SET options = options #- ARRAY['sectionOrders', $1::text] WHERE owner_id = $2
+`
+
+type ForgetSectionOrderParams struct {
+	SectionID string
+	OwnerID   string
+}
+
+func (q *Queries) ForgetSectionOrder(ctx context.Context, arg ForgetSectionOrderParams) error {
+	_, err := q.db.Exec(ctx, forgetSectionOrder, arg.SectionID, arg.OwnerID)
+	return err
+}
+
 const getSettings = `-- name: GetSettings :one
 SELECT owner_id, options, passphrase_salt, passphrase_hash, passphrase_set_at FROM settings WHERE owner_id = $1
 `

@@ -303,11 +303,9 @@ export const Picture = icon(
   </>,
 );
 export const Star = path("M10 3l2.1 4.5 4.9.6-3.6 3.4.9 4.9-4.3-2.4-4.3 2.4.9-4.9L3 8.1l4.9-.6z");
-export const StarFull: Icon = ({ size = 20, color }) => (
-  <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>
-    <Path d="M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" />
-  </Svg>
-);
+export const StarFull = mark(() => (
+  <Path d="M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" />
+));
 export const Tag = icon(
   <>
     <Path d="M3.5 4.5h6l7 7-5 5-7-7z" />

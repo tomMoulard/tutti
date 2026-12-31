@@ -110,6 +110,29 @@ test("a VIP goes to the top of its section, also when the section has its own or
   await expect(page.getByRole("switch", { name: "New messages from VIPs at the top" })).toBeChecked();
 });
 
+test("a new order shows at once, also while the chats keep their places", async ({ page, hub }) => {
+  await work(page, hub);
+  await hub.call("Receive", { network: "telegram", fromAddress: "@dan", body: "Newest" });
+  await expect.poll(async () => (await names(page))[0]).toBe("Dan");
+  await change(hub, { keepOrder: true });
+  // The new order comes when the mouse is on the list again.
+  const choose = async (order: string) => {
+    const back = Promise.withResolvers<void>();
+    await page.route("**/UpdateSettings", (route) => back.promise.then(() => route.continue()), { times: 1 });
+    await openMenu(page);
+    await button(page, order).click();
+    await button(page, "Work chats").hover();
+    back.resolve();
+  };
+  await choose("By name");
+  await expect.poll(() => names(page)).toEqual(["Bob", "Carol", "Dan", "Emma"]);
+  await choose("Newest first");
+  await expect.poll(async () => (await names(page))[0]).toBe("Dan");
+  await bobWrites(hub, "Do not move");
+  await expect(row(page, "Bob Chen")).toContainText("Do not move");
+  expect((await names(page))[0]).toBe("Dan");
+});
+
 test("“Unread first” does not move the open chat, and all the chats can be read at once", async ({
   page,
   hub,
@@ -164,6 +187,9 @@ test("a person becomes a VIP in the chat options, on its page, and in the notifi
   await dialog(page).getByRole("button", { name: "Close" }).click();
   await page.getByRole("switch", { name: "Also in quiet hours" }).click();
   await expect.poll(async () => (await settings(hub)).notifications?.noVipInQuiet).toBe(true);
+  await openSettings(page, "Rules by network");
+  await expect(page.getByText("VIP.", { exact: true })).toBeVisible();
+  await openSettings(page, "Notifications");
   await button(page, "Remove Bob Chen").click();
   await expect.poll(() => isVip("Bob Chen")).toBe(false);
 });

@@ -47,9 +47,12 @@ export type Group = {
   title: string;
   emoji?: string;
   chats: Chat[];
+  order: ChatOrder;
   /** The chats with a new message of a VIP. They show also below a closed section. */
   vips: Chat[];
 };
+/** A group before its chats are in the order of the user. */
+type Loose = Omit<Group, "order" | "vips">;
 /** The news that the open chat had when it opened. They stay, so that it does not move while the user reads. */
 type Opened = { key: string; unread: number; vipUnread: boolean };
 export type Sections = {
@@ -98,25 +101,34 @@ export function useGroups(
   open: Chat | undefined,
   still: boolean,
 ): Group[] {
-  const last = useRef<string[]>([]);
+  const last = useRef<Group[]>([]);
   const opened = useOpened(open);
   const groups = allGroups(chats, { ...sections, opened });
-  if (still && last.current.length > 0) {
-    const at = new Map(last.current.map((key, i) => [key, i]));
-    for (const g of groups) g.chats.sort((a, b) => (at.get(chatKey(a)) ?? -1) - (at.get(chatKey(b)) ?? -1));
+  if (still) {
+    const at = new Map(last.current.flatMap((g) => g.chats).map((c, i) => [chatKey(c), i]));
+    const orders = new Map(last.current.map((g) => [g.id, g.order]));
+    // A new order of the user shows at once.
+    for (const g of groups)
+      if (orders.get(g.id) === g.order)
+        g.chats.sort((a, b) => (at.get(chatKey(a)) ?? -1) - (at.get(chatKey(b)) ?? -1));
   }
-  last.current = groups.flatMap((g) => g.chats.map(chatKey));
+  last.current = groups;
   return groups;
 }
 
 /** Puts the chats of a group in the order of the user. */
-function ordered(g: Omit<Group, "vips">, now: Sections): Group {
+function ordered(g: Loose, now: Sections): Group {
   const { opened } = now;
   const was = (c: Chat) => (chatKey(c) === opened?.key ? opened : c);
   const byVip = (c: Chat) => !c.flags?.hidden && (c.vipUnread || was(c).vipUnread);
   const order = now.sectionOrders[g.id] ?? now.chatOrder;
   const chats = arrange(g.chats, order, (c) => was(c).unread > 0);
-  return { ...g, chats: now.noVipFirst ? chats : firstOnes(chats, byVip), vips: chats.filter(byVip) };
+  return {
+    ...g,
+    chats: now.noVipFirst ? chats : firstOnes(chats, byVip),
+    order,
+    vips: chats.filter(byVip),
+  };
 }
 
 /** All the groups in the order of the screen, also the empty ones. */
@@ -135,7 +147,7 @@ export function allGroups(all: Chat[], now: Sections): Group[] {
   const active = chats.filter((c) => c.lastAt && !away(c));
   const loose = active.filter((c) => !c.flags?.pinned);
   const known = new Set(sections.map((s) => s.id));
-  const groups: Omit<Group, "vips">[] = sections.map((s) => ({
+  const groups: Loose[] = sections.map((s) => ({
     id: s.id,
     title: s.name,
     emoji: s.emoji,

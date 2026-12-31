@@ -228,6 +228,9 @@ func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest
 		if err := q.ReleaseSection(ctx, db.ReleaseSectionParams{OwnerID: h.ownerID, SectionID: &r.SectionId}); err != nil {
 			return err
 		}
+		if err := q.ForgetSectionOrder(ctx, db.ForgetSectionOrderParams{OwnerID: h.ownerID, SectionID: r.SectionId}); err != nil {
+			return err
+		}
 		n, err := q.DeleteSection(ctx, db.DeleteSectionParams{OwnerID: h.ownerID, ID: r.SectionId})
 		if err == nil && n == 0 {
 			err = found(pgx.ErrNoRows, "section")
