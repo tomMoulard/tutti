@@ -250,7 +250,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			noted = len(read) > 0
 		} else if title, err := h.titleOf(ctx, q, personID, senderName); err != nil {
 			return err
-		} else if news, noted, err = h.noteMessage(ctx, tx, q, msg, network, personID, title, team, names, e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
+		} else if news, noted, err = h.noteMessage(ctx, tx, q, msg, network, x.accountID, personID, title, team, names, e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
 			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
@@ -279,7 +279,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			h.bus.activity()
 		}
 		if news != nil {
-			news.writerID = writerID
+			news.writerID, news.accounts = writerID, []string{x.accountID}
 			h.notify(ctx, *news)
 		}
 	}
@@ -353,6 +353,7 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 			ID: newID(), OwnerID: h.ownerID, Kind: "reaction", IdentityID: &from.ID, MessageID: &m.ID, Emoji: e.Emoji, CreatedAt: orNow(e.At),
 		})
 		news = newNews(core.NewsReaction, network, personID, teamID, from.DisplayName, e.Emoji+" "+m.Body)
+		news.accounts = []string{x.accountID}
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

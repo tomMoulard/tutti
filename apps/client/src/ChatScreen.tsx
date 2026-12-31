@@ -30,6 +30,7 @@ import { chatKey, toggleFlag } from "./prefs";
 import { useReadUpTo } from "./read";
 import { PresenceLine } from "./Safety";
 import { SelectionBar, useSelection } from "./Selection";
+import { Elsewhere } from "./Spaces";
 import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
 import { TimerBar, TimerSheet, timerOf } from "./Timers";
@@ -396,6 +397,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           )}
         </Filters>
       )}
+      {data && <Elsewhere name={name} places={data.elsewhere} />}
       <Problem text={error || callError || older.error} />
       <TimerBar {...timers} to={firstName} onOpen={openTimers} />
       {data && (

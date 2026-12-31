@@ -12,6 +12,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { GoogleCode, GoogleWait, untilBack } from "./google";
 import { NameField, stateOf, useAccounts } from "./NetworksPage";
+import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, T } from "./ui";
 
@@ -77,6 +78,11 @@ export function AddAccount(props: {
   const [done, setDone] = useState(false);
   const n = networks.find((x) => x.id === picked);
   const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
+  const { spaces } = useSpaces();
+  const hasSpaces = spaces.length > 0;
+  useEffect(() => {
+    if (hasSpaces) rememberAccounts(networks, spaces);
+  }, [hasSpaces]);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {

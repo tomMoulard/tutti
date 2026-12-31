@@ -1,0 +1,396 @@
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
+import { useActions } from "./actions";
+import { api, inOrder, useAction, useLive } from "./api";
+import { firstName } from "./files";
+import {
+  type Account,
+  ChangeKind,
+  type ChatElsewhere,
+  ClosedSpace,
+  type NotSent,
+  type Space,
+} from "./gen/tutti/v1/tutti_pb";
+import { UnlockSheet } from "./Hidden";
+import { Down, Grid, Lock, Next } from "./icons";
+import { keptName } from "./kept";
+import { nameOf, useAccounts } from "./NetworksPage";
+import { PrefsContext } from "./prefs";
+import { sizes, useTheme } from "./theme";
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorText,
+  IconButton,
+  MenuRow,
+  Net,
+  Popover,
+  Row,
+  Segments,
+  Sheet,
+  T,
+  Tap,
+  useAnchor,
+} from "./ui";
+
+/** The view of all the accounts. */
+export const everything = "";
+
+type SpacesNow = {
+  spaces: Space[];
+  /** Undefined for "Everything". */
+  open?: Space;
+  notSent: NotSent[];
+  error: string;
+  /** True for a space that needs an unlock. */
+  isLocked: (space?: Space) => boolean;
+  /** Opens a space on all the devices, after the unlock that it needs. */
+  go: (spaceId: string, then?: () => void) => void;
+  /** Changes the spaces, after the unlock that they need. */
+  change: (run: () => Promise<unknown>, then?: () => void) => void;
+};
+
+const SpacesContext = createContext<SpacesNow>({
+  spaces: [],
+  notSent: [],
+  error: "",
+  isLocked: () => false,
+  go: () => undefined,
+  change: () => undefined,
+});
+export const useSpaces = () => useContext(SpacesContext);
+
+export function Spaces(props: { unlocked: boolean; minutes: number; children: ReactNode }) {
+  const [some, setSome] = useState(false);
+  const { data } = useLive("spaces", some ? [ChangeKind.CHAT, ChangeKind.ACCOUNT] : [], (hub) =>
+    hub.listSpaces({}),
+  );
+  const spaces = data?.spaces ?? [];
+  if (some !== spaces.length > 0) setSome(!some);
+  const { run, error } = useAction();
+  const [door, setDoor] = useState<{ title: string; act: () => void }>();
+  const isLocked = (space?: Space) => (space?.askPasskey ?? false) && !props.unlocked;
+  const behind = (title: string, locked: boolean, act: () => void) =>
+    locked ? setDoor({ title, act }) : act();
+  const now: SpacesNow = {
+    spaces,
+    open: spaces.find((s) => s.id === data?.openSpaceId),
+    notSent: data?.notSent ?? [],
+    error,
+    isLocked,
+    go: (spaceId, then) => {
+      const space = spaces.find((s) => s.id === spaceId);
+      behind(
+        `Open ${space?.name}`,
+        isLocked(space),
+        () => void run(() => api.openSpace({ spaceId })).then((ok) => ok && then?.()),
+      );
+    },
+    change: (save, then) =>
+      behind(
+        "Change your spaces",
+        spaces.some(isLocked),
+        () => void run(() => inOrder(save)).then((ok) => ok && then?.()),
+      ),
+  };
+  return (
+    <SpacesContext value={now}>
+      {props.children}
+      {door && (
+        <UnlockSheet
+          minutes={props.minutes}
+          title={door.title}
+          note="This also shows your hidden chats."
+          onDone={door.act}
+          onClose={() => setDoor(undefined)}
+        />
+      )}
+    </SpacesContext>
+  );
+}
+
+/** Saves each space that the edit changes. */
+export async function editSpaces(edit: (space: Space) => Space) {
+  // The values on the screen can be older than the last save.
+  const { spaces } = await api.listSpaces({});
+  for (const old of spaces) {
+    const space = edit(old);
+    if (space !== old) await api.saveSpace({ space });
+  }
+}
+
+/** Puts an account in some spaces, and in no other one. */
+const putAccount = (id: string, isIn: (space: Space) => boolean) =>
+  editSpaces((s) => {
+    if (isIn(s) === s.accountIds.includes(id)) return s;
+    return { ...s, accountIds: isIn(s) ? [...s.accountIds, id] : s.accountIds.filter((x) => x !== id) };
+  });
+
+export const countOf = (space: Space) => {
+  const n = space.accountIds.length;
+  return n === 0 ? "No accounts" : `${n} ${n === 1 ? "account" : "accounts"}`;
+};
+const together = (spaces: Space[]) => (spaces.length === 2 ? "Both together" : "All together");
+
+/** What the user sees of the messages in a closed space: nothing, a dot, or a number. */
+function ClosedMark(props: { unread: number }) {
+  const t = useTheme();
+  const { closedSpace } = useContext(PrefsContext);
+  if (props.unread === 0 || closedSpace === ClosedSpace.UNSPECIFIED) return null;
+  if (closedSpace === ClosedSpace.NUMBER) return <Badge value={props.unread} />;
+  return (
+    <View
+      {...{ dataSet: { dot: "space" } }}
+      style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.ink }}
+    />
+  );
+}
+
+/** The name on top of the chat list. With spaces, it opens their menu. */
+export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) {
+  const t = useTheme();
+  const { hideEverything } = useContext(PrefsContext);
+  const { spaces, open, isLocked, go } = useSpaces();
+  const { width } = useWindowDimensions();
+  const size = width >= 820 ? 20 : 26;
+  const menu = useAnchor();
+  useActions(spaces.length > 0 ? [{ id: "space", run: menu.open }] : []);
+  if (spaces.length === 0)
+    return props.folded ? null : (
+      <T bold size={size} heading style={{ flex: 1 }}>
+        Tutti
+      </T>
+    );
+  const name = open?.name ?? "Everything";
+  const label = `Space: ${name}. Change`;
+  const then = (act: () => void) => () => {
+    menu.close();
+    act();
+  };
+  const phone = width < 600;
+  const rows = (
+    <View style={{ gap: 2 }}>
+      {spaces.map((s) => (
+        <MenuRow
+          key={s.id}
+          label={s.name}
+          detail={countOf(s)}
+          selected={s === open}
+          right={isLocked(s) ? <Lock color={t.muted} /> : <ClosedMark unread={s.unread} />}
+          onPress={then(() => go(s.id))}
+        />
+      ))}
+      {(!hideEverything || !open) && (
+        <MenuRow
+          label="Everything"
+          detail={together(spaces)}
+          selected={!open}
+          onPress={then(() => go(everything))}
+        />
+      )}
+      <View style={{ height: 1, marginHorizontal: 10, marginVertical: 6, backgroundColor: t.line }} />
+      <MenuRow label="Accounts" right={phone && <Next color={t.ink} />} onPress={then(props.onSettings)} />
+    </View>
+  );
+  return (
+    <View ref={menu.ref} style={props.folded ? undefined : { flex: 1, alignItems: "flex-start" }}>
+      {props.folded ? (
+        <IconButton label={label} icon={Grid} onPress={menu.open} />
+      ) : (
+        <Tap
+          label={label}
+          aria-haspopup="menu"
+          kind="list"
+          corner="control"
+          onPress={menu.open}
+          style={{
+            maxWidth: "100%",
+            minHeight: sizes.touch,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            marginLeft: -8,
+            paddingHorizontal: 8,
+          }}
+        >
+          <T bold size={size} heading lines={1} style={{ flexShrink: 1 }}>
+            {name}
+          </T>
+          <Down size={16} color={t.ink} />
+          <ClosedMark unread={spaces.reduce((n, s) => n + s.unread, 0)} />
+        </Tap>
+      )}
+      {menu.anchor &&
+        (phone ? (
+          <Sheet title="Spaces" onClose={menu.close}>
+            {rows}
+          </Sheet>
+        ) : (
+          <Popover
+            anchor={{ ...menu.anchor, x: 12 }}
+            label="Spaces"
+            width={props.folded ? 280 : 312}
+            onClose={menu.close}
+          >
+            {rows}
+          </Popover>
+        ))}
+    </View>
+  );
+}
+
+/** Takes the place of the chats while the open space waits for the passkey. */
+export function LockedSpace() {
+  const { open, go } = useSpaces();
+  if (!open) return null;
+  return (
+    <View style={{ padding: 12, gap: 12, alignItems: "flex-start" }}>
+      <T muted>{open.name} asks for your passkey.</T>
+      <Button kind="solid" label={`Open ${open.name}`} onPress={() => go(open.id)} />
+    </View>
+  );
+}
+
+/** The spaces of an account, as one press for each. */
+export function SpaceChoice(props: { account: Account }) {
+  const { spaces, change } = useSpaces();
+  const { id } = props.account;
+  return (
+    <Segments
+      options={spaces.map((s) => ({ label: s.name, value: s.id }))}
+      values={spaces.filter((s) => s.accountIds.includes(id)).map((s) => s.id)}
+      onChange={(spaceId) =>
+        change(() => putAccount(id, (s) => s.accountIds.includes(id) !== (s.id === spaceId)))
+      }
+    />
+  );
+}
+
+const before = () => keptName("accounts-before");
+/**
+ * Remembers the accounts before the user adds one, to know which one is new. An
+ * account that still waits for its space stays new.
+ */
+export function rememberAccounts(networks: { accounts: Account[] }[], spaces: Space[]) {
+  const known = networks.flatMap((n) => n.accounts).filter((a) => !isNew(a) || hasSpace(a, spaces));
+  localStorage.setItem(before(), JSON.stringify(known.map((a) => a.id)));
+}
+const hasSpace = (a: Account, spaces: Space[]) => spaces.some((s) => s.accountIds.includes(a.id));
+function isNew(a: Account): boolean {
+  const known = localStorage.getItem(before());
+  return known !== null && !(JSON.parse(known) as string[]).includes(a.id);
+}
+
+/** Asks for the space of an account that the user just added. */
+export function SpaceQuestion() {
+  return useSpaces().spaces.length > 0 && <Question />;
+}
+
+function Question() {
+  const { spaces, change } = useSpaces();
+  const { networks } = useAccounts();
+  const account = networks.flatMap((n) => n.accounts).find((a) => isNew(a) && !hasSpace(a, spaces));
+  if (!account) return null;
+  const put = (isIn: (space: Space) => boolean) => () => change(() => putAccount(account.id, isIn));
+  return (
+    <SpaceCard title="Where does this account go?">
+      <T bold>Where does this account go?</T>
+      <NetText network={account.network}>
+        <T size={14}>
+          {account.label}, {nameOf(account)}
+        </T>
+      </NetText>
+      <Row>
+        {spaces.map((s, i) => (
+          <Button
+            key={s.id}
+            kind={i === 0 ? "solid" : "soft"}
+            label={s.name}
+            onPress={put((x) => x.id === s.id)}
+          />
+        ))}
+        {spaces.length > 1 && (
+          <Button label={spaces.length === 2 ? "Both" : "All"} onPress={put(() => true)} />
+        )}
+      </Row>
+      <T size={13} muted>
+        All its chats go to that space. You can change it later.
+      </T>
+    </SpaceCard>
+  );
+}
+
+/** The messages of the closed spaces that did not leave, because the user must know. */
+export function NotSentElsewhere() {
+  const t = useTheme();
+  const { spaces, notSent, error, go } = useSpaces();
+  return (
+    <>
+      <ErrorText text={error} />
+      {notSent.map((n) => {
+        const place = spaces.find((s) => s.id === n.spaceId)?.name ?? "Everything";
+        const text = n.messages === 1 ? "1 message was not sent" : `${n.messages} messages were not sent`;
+        return (
+          <SpaceCard key={`${n.spaceId}/${n.network}`} title={`Not sent in ${place}`}>
+            <NetText network={n.network}>
+              <T size={14} color={t.danger}>
+                {text} in {place}
+              </T>
+            </NetText>
+            <Row>
+              <Button label={`Open in ${place}`} onPress={() => go(n.spaceId)} />
+            </Row>
+          </SpaceCard>
+        );
+      })}
+    </>
+  );
+}
+
+function SpaceCard(props: { title: string; children: ReactNode }) {
+  return (
+    <View role="region" aria-label={props.title} style={{ margin: 8 }}>
+      <Card padded>{props.children}</Card>
+    </View>
+  );
+}
+
+const NetText = (props: { network: string; children: ReactNode }) => (
+  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <Net network={props.network} />
+    <View style={{ flex: 1 }}>{props.children}</View>
+  </View>
+);
+
+/** Tells which networks of a person are in a closed space. */
+export function Elsewhere(props: { name: string; places: ChatElsewhere[] }) {
+  const t = useTheme();
+  const { go } = useSpaces();
+  return [...new Set(props.places.map((p) => p.spaceId))].map((id) => {
+    const places = props.places.filter((p) => p.spaceId === id);
+    const space = places[0]?.spaceName ?? "";
+    const networks = places.map((p) => p.label);
+    return (
+      <View
+        key={id}
+        style={{
+          minHeight: 49,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "center",
+          columnGap: 14,
+          paddingHorizontal: 20,
+          borderBottomWidth: 1,
+          borderColor: t.line,
+        }}
+      >
+        <T size={14} muted>
+          {networks.join(" and ")} with {firstName(props.name)} {places.length > 1 ? "are" : "is"} in {space}.
+        </T>
+        <Button kind="quiet" small label={`Open in ${space}`} onPress={() => go(id)} />
+      </View>
+    );
+  });
+}

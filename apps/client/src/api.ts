@@ -6,6 +6,7 @@ import { draftChatsAre } from "./drafts";
 import {
   ChangeKind,
   type Chat,
+  type ListChatsRequest,
   type ListChatsResponse,
   type SubscribeResponse,
   TuttiService,
@@ -36,7 +37,8 @@ const addUnlock: Interceptor = (next) => async (req) => {
   try {
     const res = await next(req);
     if (!res.stream) {
-      if (req.method.name === "ListChats") listed((res.message as ListChatsResponse).chats, token !== "");
+      if (req.method.name === "ListChats" && !(req.message as ListChatsRequest).allSpaces)
+        listed(res.message as ListChatsResponse, token !== "");
       forgetTimedFiles(res.message);
       keep?.(res.message);
     }
@@ -47,9 +49,9 @@ const addUnlock: Interceptor = (next) => async (req) => {
   }
 };
 
-function listed(chats: Chat[], unlocked: boolean) {
+function listed({ chats, spaceId }: ListChatsResponse, unlocked: boolean) {
   const ids = (of: Chat[]) => of.map((c) => c.target.value ?? "");
-  draftChatsAre(ids(chats), unlocked ? ids(chats.filter((c) => c.flags?.hidden)) : undefined);
+  draftChatsAre(ids(chats), unlocked ? ids(chats.filter((c) => c.flags?.hidden)) : undefined, spaceId);
   chatsAre(chats, unlocked, (c) => {
     const limit = Math.max(completeChat, c.unread + 50);
     if (c.target.case === "teamId") return api.getTeamChat({ teamId: c.target.value, limit });
@@ -396,8 +398,9 @@ export function useLive<T>(
       const has = latest.current.shown === forKey;
       // The page tells one time that there is no connection.
       next = { key: forKey, error: has && isUnreachable(e) ? undefined : errorText(e) };
-      // Keep the old data on a network failure, but not for a locked chat.
-      if (ConnectError.from(e).code !== Code.PermissionDenied) {
+      // Keep the old data on a network failure, but not for a locked chat, or
+      // for a chat of a space that the user closed.
+      if (![Code.PermissionDenied, Code.FailedPrecondition].includes(ConnectError.from(e).code)) {
         setState((old) =>
           turn === latest.current.turn
             ? { ...next, ...(old.key === forKey && { data: old.data, old: old.old }) }

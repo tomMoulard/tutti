@@ -339,6 +339,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               ]}
             />
           </Shown>
+          <Shown name="More than one">
+            <Segments options={sizeOptions} values={["small", "large"]} onChange={nothing} />
+          </Shown>
         </>
       ),
     },
@@ -437,11 +440,18 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       OptionRow: () => (
-        <Shown name="Rest" wide>
-          <OptionRow title="Size" subtitle="Of each picture">
-            <SelectExample />
-          </OptionRow>
-        </Shown>
+        <>
+          <Shown name="Rest" wide>
+            <OptionRow title="Size" subtitle="Of each picture">
+              <SelectExample />
+            </OptionRow>
+          </Shown>
+          <Shown name="With an icon" wide>
+            <OptionRow left={<Net network="sms" />} title="SMS" subtitle="+33 6 55 50 41 18">
+              <SelectExample />
+            </OptionRow>
+          </Shown>
+        </>
       ),
       SwitchRow: () => (
         <>
@@ -536,6 +546,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Checked" wide>
             <MenuRow left={<CheckExample />} label="Newest first" checked onPress={nothing} />
+          </Shown>
+          <Shown name="With a number" wide>
+            <MenuRow label="Work" detail="2 accounts" right={<Badge value={3} />} onPress={nothing} />
           </Shown>
         </>
       ),

@@ -178,7 +178,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"GetSettings":           run1(h.GetSettings, &v1.GetSettingsRequest{}),
 		"ListSections":          run1(h.ListSections, &v1.ListSectionsRequest{}),
 		"ListPasskeys":          run1(h.ListPasskeys, &v1.ListPasskeysRequest{}),
-		"the export":            func(ctx context.Context) error { return h.Export(ctx, io.Discard, nil) },
+		"the export":            func(ctx context.Context) error { return h.Export(ctx, io.Discard) },
 		"TranslateMessage":      run1(h.TranslateMessage, &v1.TranslateMessageRequest{MessageId: w.question}),
 	}
 	// These can run again with the same values.
@@ -490,8 +490,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	t.Run("RunWorkflow", func(t *testing.T) {
 		// A run that fails is in the log of the workflow, with its reason.
 		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
-			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListChatFlags",
-			"begin", "LockWorkflow", "ListOpenRuns", "CreateRun", "commit")
+			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListChatFlags", "ListClosedAccounts",
+			"ListChatAccounts", "ListPersonAccounts", "begin", "LockWorkflow", "ListOpenRuns", "CreateRun", "commit")
 	})
 }
 
@@ -590,10 +590,10 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 		}},
 		"typing": {network: "whatsapp", event: func() connector.Event {
 			return connector.Typing{ConversationID: w.aliceConv, From: *peer}
-		}, hidden: []string{"FindConversation", "FindIdentity", "ListChatFlags"}}, // Not important enough for a second try.
+		}, hidden: []string{"FindConversation", "FindIdentity", "ListChatFlags", "GetSettings", "ListClosedAccounts"}}, // Not important enough for a second try.
 		"typing in a group": {network: "slack", event: func() connector.Event {
 			return connector.Typing{ConversationID: w.groupConv, From: people[0]}
-		}, hidden: []string{"FindConversation", "ListTeamsOfConversation", "ListChatFlags"}},
+		}, hidden: []string{"FindConversation", "ListTeamsOfConversation", "ListChatFlags", "GetSettings", "ListClosedAccounts"}},
 		"a call": {network: "whatsapp", event: func() connector.Event {
 			return connector.CallReceived{CallID: unique("call"), From: *peer}
 		}},
@@ -603,7 +603,7 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 				t.Fatal(err)
 			}
 			return connector.CallChanged{CallID: id, State: "ended", At: time.Now()}
-		}, hidden: []string{"GetSettings", "ListChatFlags", "ListSections", "ListPushDevices"}}, // Only the notification is missing.
+		}, hidden: []string{"GetSettings", "ListChatFlags", "ListSections", "ListPushDevices", "ListClosedAccounts"}}, // Only the notification is missing.
 	}
 	for name, x := range events {
 		t.Run(name, func(t *testing.T) {

@@ -54,7 +54,11 @@ func (h *Hub) listPersonTopics(ctx context.Context, personID string) (*tuttiv1.L
 	if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID}); err != nil {
 		return nil, found(err, "person")
 	}
-	topics, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID})
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	topics, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Closed: closed.accounts})
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +66,7 @@ func (h *Hub) listPersonTopics(ctx context.Context, personID string) (*tuttiv1.L
 	if err != nil {
 		return nil, err
 	}
-	counts, err := h.q.CountPersonTopics(ctx, db.CountPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Replies: s.RepliesInChat})
+	counts, err := h.q.CountPersonTopics(ctx, db.CountPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Replies: s.RepliesInChat, Closed: closed.accounts})
 	if err != nil {
 		return nil, err
 	}
@@ -148,13 +152,14 @@ func (h *Hub) RenameTopic(ctx context.Context, r *tuttiv1.RenameTopicRequest) (*
 
 // freeTopicName refuses a name that a different topic has. A topic that the
 // chat of the person does not show is no reason to refuse: the user cannot
-// merge it, so it becomes a part of this topic.
+// merge it, so it becomes a part of this topic. A topic of a closed space is a
+// reason, because it still has messages.
 func (h *Hub) freeTopicName(ctx context.Context, q *db.Queries, topic db.Topic, personID, name string) error {
 	same, err := q.ListTopicsWithName(ctx, db.ListTopicsWithNameParams{OwnerID: h.ownerID, ID: topic.ID, Name: name, PersonID: topic.PersonID})
 	if err != nil || len(same) == 0 {
 		return err
 	}
-	shown, err := q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID})
+	shown, err := q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Closed: []string{}})
 	if err != nil {
 		return err
 	}
@@ -242,12 +247,17 @@ func (h *Hub) SortTopics(ctx context.Context, r *tuttiv1.SortTopicsRequest) (*tu
 	if len(networks) == 0 {
 		return nil, precondition("the assistant does not sort this chat: permit it in the settings of the assistant")
 	}
+	if ctx, err = h.talkIn(ctx); err != nil {
+		return nil, err
+	}
 	return &tuttiv1.SortTopicsResponse{}, h.sortTopics(ctx, s, r.PersonId, networks)
 }
 
 type sortArgs struct {
-	PersonID string    `json:"person_id"`
-	At       time.Time `json:"at"`
+	PersonID string `json:"person_id"`
+	// AccountID is the account of the messages. The sort reads its space only.
+	AccountID string    `json:"account_id"`
+	At        time.Time `json:"at"`
 }
 
 func (sortArgs) Kind() string { return "topic_sort" }
@@ -262,22 +272,22 @@ func (w *sortWorker) Timeout(*river.Job[sortArgs]) time.Duration { return 3 * ti
 // Work sorts the new messages of a person. It never tries again: the next
 // message starts the next sort, which has these messages too.
 func (w *sortWorker) Work(ctx context.Context, job *river.Job[sortArgs]) error {
-	if err := w.hub.sortLater(ctx, job.Args.PersonID); err != nil && connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if err := w.hub.sortLater(ctx, job.Args); err != nil && connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		slog.Error("sort the messages by topic", "error", err)
 	}
 	return nil
 }
 
 // planSort adds the job of a sort, one time for all the messages of some minutes.
-func (h *Hub) planSort(ctx context.Context, tx pgx.Tx, personID string, now time.Time) error {
+func (h *Hub) planSort(ctx context.Context, tx pgx.Tx, personID, accountID string, now time.Time) error {
 	at := now.UTC().Truncate(sortEvery).Add(sortEvery)
-	return h.insert(ctx, tx, sortArgs{personID, at}, river.InsertOpts{
+	return h.insert(ctx, tx, sortArgs{personID, accountID, at}, river.InsertOpts{
 		ScheduledAt: at, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByArgs: true, ByQueue: true},
 	})
 }
 
-func (h *Hub) sortLater(ctx context.Context, personID string) error {
-	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: personID})
+func (h *Hub) sortLater(ctx context.Context, args sortArgs) error {
+	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: args.PersonID})
 	if err != nil {
 		return err
 	}
@@ -294,13 +304,22 @@ func (h *Hub) sortLater(ctx context.Context, personID string) error {
 	if err != nil || len(networks) == 0 {
 		return err
 	}
-	return h.sortTopics(ctx, s, personID, networks)
+	space, err := h.spaceOf(ctx, args.AccountID)
+	if err != nil {
+		return err
+	}
+	return h.sortTopics(withView(ctx, view{space, alwaysShut}), s, personID, networks)
 }
 
 // sortTopics asks the model for the topics of the new messages of a person. The
-// caller made sure that the assistant can read these networks.
+// caller made sure that the assistant can read these networks, and the context
+// sees the space.
 func (h *Hub) sortTopics(ctx context.Context, s *tuttiv1.Settings, personID string, networks []string) error {
-	rows, err := h.q.ListMessagesToSort(ctx, db.ListMessagesToSortParams{OwnerID: h.ownerID, PersonID: personID, Networks: networks, MaxRows: llmMessages})
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := h.q.ListMessagesToSort(ctx, db.ListMessagesToSortParams{OwnerID: h.ownerID, PersonID: personID, Networks: networks, MaxRows: llmMessages, Closed: closed.accounts})
 	if err != nil {
 		return err
 	}
@@ -326,7 +345,7 @@ func (h *Hub) sortTopics(ctx context.Context, s *tuttiv1.Settings, personID stri
 	if err != nil {
 		return err
 	}
-	own, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID})
+	own, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Closed: closed.accounts})
 	if err != nil {
 		return err
 	}

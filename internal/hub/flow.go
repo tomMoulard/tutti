@@ -37,6 +37,7 @@ type task struct {
 	source                    *tuttiv1.Message // The message that started the task, or nil.
 	anyone                    bool             // The workflow has no chat of its own.
 	loc                       *time.Location
+	place                     view // Where the task reads and writes.
 	autoSend                  bool
 	// onlyLast tells that a newer message in the chat of the source stops the
 	// send, because this message has its own run.
@@ -95,7 +96,7 @@ func (h *Hub) workflowTask(ctx context.Context, wf db.Workflow, source *located)
 	}
 	t := task{
 		workflowID: &wf.ID, workflow: wf, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
-		instructions: wf.Instructions, plan: plan, loc: loc, autoSend: wf.AutoSend,
+		instructions: wf.Instructions, plan: plan, loc: loc, autoSend: wf.AutoSend, place: workView(wf, plan),
 	}
 	t.anyone = t.personID == "" && t.teamID == ""
 	if source != nil {
@@ -146,6 +147,11 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 		ID: newID(), OwnerID: h.ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
 		Network: t.network, CreatedAt: time.Now(),
 	}
+	accounts, err := h.taskAccounts(withView(ctx, t.place), t)
+	if err != nil {
+		return run, err
+	}
+	run.Accounts = list(accounts)
 	st := runState{Instructions: t.instructions}
 	if t.source != nil {
 		run.MessageID, st.Source = &t.source.Id, t.source.Id
@@ -217,7 +223,7 @@ func (h *Hub) startRun(ctx context.Context, t task, run db.WorkflowRun, steps []
 		}
 		started, err = q.CreateRun(ctx, db.CreateRunParams{
 			ID: run.ID, OwnerID: run.OwnerID, WorkflowID: run.WorkflowID, Status: "running", PersonID: run.PersonID, TeamID: run.TeamID,
-			Network: run.Network, MessageID: run.MessageID, Steps: text,
+			Network: run.Network, MessageID: run.MessageID, Steps: text, Accounts: run.Accounts,
 		})
 		return err
 	})
@@ -238,6 +244,7 @@ func (h *Hub) failRun(ctx context.Context, run db.WorkflowRun, problem error) {
 // proceed does the next steps of a run, until it ends or waits. A run without a
 // status is not in the database. A run of a workflow is there before it writes.
 func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runState, steps []runStep) (db.WorkflowRun, error) {
+	ctx = withView(ctx, t.place)
 	for {
 		now, err := h.nextTurn(ctx, t, &st, &steps, func() (err error) {
 			if t.workflowID != nil {
@@ -344,7 +351,7 @@ func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun
 			saved, err = q.CreateRun(ctx, db.CreateRunParams{
 				ID: r.ID, OwnerID: r.OwnerID, WorkflowID: r.WorkflowID, Status: r.Status, Body: r.Body, Error: r.Error, PersonID: r.PersonID,
 				TeamID: r.TeamID, Network: r.Network, MessageID: r.MessageID, Steps: r.Steps, State: r.State, ResumeAt: r.ResumeAt,
-				Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo,
+				Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo, Accounts: r.Accounts,
 			})
 		} else {
 			saved, err = q.ContinueRun(ctx, db.ContinueRunParams{
@@ -359,7 +366,7 @@ func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun
 		case r.Status == "paused":
 			return h.insert(ctx, tx, resumeArgs{RunID: r.ID, At: *r.ResumeAt}, onceAt(*r.ResumeAt))
 		case r.Status == "told":
-			return q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: r.Body, WorkflowName: t.name})
+			return q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: r.Body, WorkflowName: t.name, SpaceID: optional(t.place.space)})
 		case sends:
 			_, err = h.queue(ctx, tx, q, d, "", nil)
 		}
@@ -384,8 +391,12 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 			return
 		}
 	}
+	tell := func(n *news) {
+		n.accounts = run.Accounts
+		h.notify(ctx, *n)
+	}
 	news := func(kind core.NewsKind, title, body string) {
-		h.notify(ctx, *newNews(kind, t.network, personID, t.teamID, title, body))
+		tell(newNews(kind, t.network, personID, t.teamID, title, body))
 	}
 	switch run.Status {
 	case "waiting":
@@ -399,7 +410,7 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 	case "told":
 		h.assistantChanged()
 		// The text is in the conversation with the assistant, not in the chat.
-		h.notify(ctx, *newNews(core.NewsAssistant, "", "", "", t.name, run.Body))
+		tell(newNews(core.NewsAssistant, "", "", "", t.name, run.Body))
 	case "paused":
 		// A message that came while the LLM worked has no job, because the run
 		// did not wait at that time.
@@ -424,8 +435,12 @@ func (h *Hub) resumeAfterAnswer(ctx context.Context, t task, run db.WorkflowRun,
 }
 
 func (h *Hub) answeredSince(ctx context.Context, t task, run db.WorkflowRun, st runState, personID string) (bool, error) {
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return false, err
+	}
 	return h.q.HasAnswerSince(ctx, db.HasAnswerSinceParams{
-		OwnerID: h.ownerID, After: st.Read, Since: run.CreatedAt.Add(-maxLateness), TeamID: t.teamID, PersonID: personID, Network: t.network,
+		OwnerID: h.ownerID, After: st.Read, Since: run.CreatedAt.Add(-maxLateness), TeamID: t.teamID, PersonID: personID, Network: t.network, Closed: closed.accounts,
 	})
 }
 
@@ -450,9 +465,13 @@ func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runStat
 	}
 	var read []string
 	if t.anyone {
+		closed, err := h.closed(ctx)
+		if err != nil {
+			return "", false, err
+		}
 		// The text can answer each of these messages, not only the first one.
 		read, err = h.q.ListAnswers(ctx, db.ListAnswersParams{
-			OwnerID: h.ownerID, First: st.Source, PersonID: personID, Network: t.network,
+			OwnerID: h.ownerID, First: st.Source, PersonID: personID, Network: t.network, Closed: closed.accounts,
 		})
 		if err != nil {
 			return "", false, err
@@ -900,7 +919,19 @@ func (w *resumeWorker) Work(ctx context.Context, job *river.Job[resumeArgs]) err
 	if wait := window.Wait(time.Now()); wait > 0 {
 		return river.JobSnooze(wait)
 	}
+	plan, err := readPlan(wf)
+	if err != nil {
+		return err
+	}
+	ctx = withView(ctx, workView(wf, plan))
 	if a.MessageID != "" {
+		m, err := h.message(ctx, a.MessageID)
+		if err != nil {
+			return err
+		}
+		if closed, err := h.closed(ctx); err != nil || closed.has(m.AccountId, "") {
+			return err // The message is in a different space.
+		}
 		// A person often writes two or three messages in a row. The last one has
 		// its own job. A message of the user has none.
 		personID := ""

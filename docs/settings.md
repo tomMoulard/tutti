@@ -92,6 +92,10 @@ Tutti also has these options for people who use it all day:
 | Messages as bubbles or as lines | Bubbles |
 | Contact photo: the photo of the address book, then of the network, or only the initials | Photo, or initials |
 | Name of the network beside the time, icon only when the network changes | Off |
+| Spaces such as Work and Private: each one shows only the chats, calls, activity, and numbers of its accounts. An account can be in more than one. Each space has its own sections and pins | None, so Tutti shows all the accounts |
+| What you see of a closed space: nothing, a dot, or a number. A message that was not sent always shows | Nothing |
+| A space asks for the passkey. It opens together with the hidden chats | Off |
+| "Everything" in the menu of the spaces | On |
 | Network icons: each in the color of its network, or all in the color of the text | In their own colors |
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates | Same as the device |

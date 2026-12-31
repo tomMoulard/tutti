@@ -219,7 +219,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, found(err, "person")
 	}
-	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: personID, Network: network})
+	identity, err := h.pickIdentity(ctx, personID, network, "")
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, precondition("%s has no %s address", person.Name, core.Label(network))
 	}

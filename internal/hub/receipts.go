@@ -153,6 +153,14 @@ func (h *Hub) ingestTyping(ctx context.Context, x *link, e connector.Typing) err
 			out.TeamId = teams[0].ID
 		}
 		// All the clients get this event, also a client that is locked.
+		space, err := h.userSpace(ctx)
+		if err != nil {
+			return err
+		}
+		closed, err := h.closedIn(ctx, space, false)
+		if err != nil || closed.has(x.accountID, out.TeamId) {
+			return err
+		}
 		hidden, err := h.allHidden(ctx)
 		if err != nil || hidden[out.PersonId] || hidden[out.TeamId] {
 			return err
@@ -192,7 +200,7 @@ func (h *Hub) SetTyping(ctx context.Context, r *tuttiv1.SetTypingRequest) (*tutt
 		}
 		return res, err
 	}
-	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network})
+	identity, err := h.pickIdentity(ctx, r.PersonId, r.Network, "")
 	if err != nil {
 		return nil, found(err, "address of the person on this network")
 	}

@@ -13,15 +13,17 @@ import (
 const countMissedCalls = `-- name: CountMissedCalls :one
 SELECT count(*)::integer FROM activity a JOIN call c ON c.id = a.call_id JOIN identity i ON i.id = c.identity_id
 WHERE a.owner_id = $1 AND a.kind = 'call' AND a.unread AND NOT i.person_id = ANY ($2::text[])
+  AND NOT coalesce(c.account_id, '') = ANY ($3::text[])
 `
 
 type CountMissedCallsParams struct {
 	OwnerID string
 	Hidden  []string
+	Closed  []string
 }
 
 func (q *Queries) CountMissedCalls(ctx context.Context, arg CountMissedCallsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countMissedCalls, arg.OwnerID, arg.Hidden)
+	row := q.db.QueryRow(ctx, countMissedCalls, arg.OwnerID, arg.Hidden, arg.Closed)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -130,12 +132,14 @@ func (q *Queries) GetCall(ctx context.Context, arg GetCallParams) (GetCallRow, e
 const lastCall = `-- name: LastCall :one
 SELECT c.network, i.address FROM call c JOIN identity i ON i.id = c.identity_id
 WHERE c.owner_id = $1 AND i.person_id = $2 AND (NOT c.incoming OR c.connected_at IS NOT NULL)
+  AND NOT coalesce(c.account_id, '') = ANY ($3::text[])
 ORDER BY c.started_at DESC, c.id DESC LIMIT 1
 `
 
 type LastCallParams struct {
 	OwnerID  string
 	PersonID string
+	Closed   []string
 }
 
 type LastCallRow struct {
@@ -145,7 +149,7 @@ type LastCallRow struct {
 
 // The network and the address of the last call that the user made or answered.
 func (q *Queries) LastCall(ctx context.Context, arg LastCallParams) (LastCallRow, error) {
-	row := q.db.QueryRow(ctx, lastCall, arg.OwnerID, arg.PersonID)
+	row := q.db.QueryRow(ctx, lastCall, arg.OwnerID, arg.PersonID, arg.Closed)
 	var i LastCallRow
 	err := row.Scan(&i.Network, &i.Address)
 	return i, err
@@ -223,7 +227,7 @@ FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.pe
 LEFT JOIN activity a ON a.owner_id = c.owner_id AND a.call_id = c.id AND a.kind = 'call'
 WHERE c.owner_id = $1 AND c.state IN ('ended', 'failed')
   AND (a.id IS NOT NULL OR NOT $2::boolean)
-  AND NOT i.person_id = ANY ($3::text[])
+  AND NOT i.person_id = ANY ($3::text[]) AND NOT coalesce(c.account_id, '') = ANY ($4::text[])
 ORDER BY c.started_at DESC, c.id DESC LIMIT 200
 `
 
@@ -231,6 +235,7 @@ type ListPastCallsParams struct {
 	OwnerID    string
 	OnlyMissed bool
 	Hidden     []string
+	Closed     []string
 }
 
 type ListPastCallsRow struct {
@@ -244,7 +249,12 @@ type ListPastCallsRow struct {
 
 // Only a missed call has a line in the activity.
 func (q *Queries) ListPastCalls(ctx context.Context, arg ListPastCallsParams) ([]ListPastCallsRow, error) {
-	rows, err := q.db.Query(ctx, listPastCalls, arg.OwnerID, arg.OnlyMissed, arg.Hidden)
+	rows, err := q.db.Query(ctx, listPastCalls,
+		arg.OwnerID,
+		arg.OnlyMissed,
+		arg.Hidden,
+		arg.Closed,
+	)
 	if err != nil {
 		return nil, err
 	}

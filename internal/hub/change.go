@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -202,11 +201,11 @@ func (h *Hub) StarMessage(ctx context.Context, r *tuttiv1.StarMessageRequest) (*
 // ListStarredMessages implements the API.
 func (h *Hub) ListStarredMessages(ctx context.Context, _ *tuttiv1.ListStarredMessagesRequest) (*tuttiv1.ListStarredMessagesResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListStarredMessagesResponse, error) {
-		hidden, err := h.hiddenNow(ctx)
+		unseen, err := h.unseen(ctx)
 		if err != nil {
 			return nil, err
 		}
-		ids, err := h.q.ListStarredMessages(ctx, db.ListStarredMessagesParams{OwnerID: h.ownerID, Hidden: list(slices.Collect(maps.Keys(hidden)))})
+		ids, err := h.q.ListStarredMessages(ctx, db.ListStarredMessagesParams{OwnerID: h.ownerID, Hidden: unseen.list(), Closed: unseen.closed})
 		if err != nil {
 			return nil, err
 		}

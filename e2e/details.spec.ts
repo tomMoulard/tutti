@@ -1476,7 +1476,7 @@ test("the shortcuts and the text of the options can go back", async ({ page }) =
     await expect(call).toHaveAttribute("aria-pressed", "false");
   };
   // Each command is on the page one time.
-  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(68);
+  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(69);
   await call.click();
   await expect(call).toContainText("Press the new keys");
   await expect(call).toContainText("Cancel");

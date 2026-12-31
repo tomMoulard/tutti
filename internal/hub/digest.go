@@ -81,6 +81,9 @@ func (h *Hub) GetDigest(ctx context.Context, r *tuttiv1.GetDigestRequest) (*tutt
 	if err != nil {
 		return nil, err
 	}
+	if ctx, err = h.talkIn(ctx); err != nil {
+		return nil, err
+	}
 	loc := location(s)
 	now := time.Now().In(loc)
 	start, from := core.DigestStart(now, days)
@@ -179,7 +182,11 @@ func (h *Hub) digestChats(ctx context.Context, s *tuttiv1.Settings, since time.T
 func (h *Hub) chatsSince(
 	ctx context.Context, s *tuttiv1.Settings, hidden map[string]bool, only []string, since time.Time, ofOne int64,
 ) ([]readable, error) {
-	rows, err := h.q.ListMessagesSince(ctx, db.ListMessagesSinceParams{OwnerID: h.ownerID, Since: since, OfOne: ofOne})
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.q.ListMessagesSince(ctx, db.ListMessagesSinceParams{OwnerID: h.ownerID, Since: since, OfOne: ofOne, Closed: closed.accounts})
 	if err != nil {
 		return nil, err
 	}

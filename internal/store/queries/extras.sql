@@ -30,7 +30,8 @@ FROM message m
 JOIN attachment a ON a.message_id = m.id
 JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = @owner_id AND m.sender_identity_id IS NOT NULL AND m.sent_at > @after::timestamptz
+WHERE m.owner_id = @owner_id AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND m.sender_identity_id IS NOT NULL AND m.sent_at > @after::timestamptz
   AND m.deleted_at IS NULL AND NOT a.once
   AND a.media_type = ANY (@media_types::text[]) AND a.created_at < m.sent_at + interval '2 days'
 ORDER BY a.id;
@@ -151,6 +152,7 @@ WHERE a.owner_id = @owner_id
   AND (cardinality(@networks::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY (@networks::text[]))
   AND (@words::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower(@words)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, k.account_id, '') = ANY (@closed::text[])
   AND NOT a.kind = ANY (@without::text[]) AND NOT coalesce(m.removed, false)
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100;
 
@@ -163,16 +165,21 @@ LEFT JOIN call k ON k.id = a.call_id
 LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = @owner_id AND a.unread
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, k.account_id, '') = ANY (@closed::text[])
   AND NOT a.kind = ANY (@without::text[]) AND NOT coalesce(m.removed, false);
 
 -- name: MarkActivitySeen :exec
-UPDATE activity SET seen = true WHERE owner_id = $1 AND NOT seen;
+-- The lines of a closed account stay new.
+UPDATE activity a SET seen = true WHERE a.owner_id = @owner_id AND NOT a.seen
+  AND NOT EXISTS (SELECT 1 FROM call k WHERE k.id = a.call_id AND k.account_id = ANY (@closed::text[]))
+  AND NOT EXISTS (SELECT 1 FROM message m LEFT JOIN conversation c ON c.id = m.conversation_id
+                  WHERE m.id = a.message_id AND (m.team_id = ANY (@closed_teams::text[]) OR c.account_id = ANY (@closed::text[])));
 
 -- name: AddSilentMessage :exec
 INSERT INTO silent_message (owner_id, message_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;
 
 -- name: ListSilentMessages :many
-SELECT s.message_id, (m.unread AND m.deleted_at IS NULL)::boolean AS is_new, c.network, coalesce(m.team_id, '')::text AS team_id,
+SELECT s.message_id, (m.unread AND m.deleted_at IS NULL)::boolean AS is_new, c.network, c.account_id, coalesce(m.team_id, '')::text AS team_id,
        coalesce(peer.person_id, '')::text AS person_id, coalesce(t.name, pp.name, '')::text AS title
 FROM silent_message s
 JOIN message m ON m.id = s.message_id
@@ -187,8 +194,12 @@ ORDER BY m.sent_at, m.id;
 DELETE FROM silent_message WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[]);
 
 -- name: MarkActivityRead :exec
-UPDATE activity SET unread = @unread
-WHERE owner_id = $1 AND unread <> @unread AND (cardinality(@ids::text[]) = 0 OR id = ANY (@ids::text[]));
+-- The lines of a closed account do not change.
+UPDATE activity a SET unread = @unread
+WHERE a.owner_id = @owner_id AND a.unread <> @unread AND (cardinality(@ids::text[]) = 0 OR a.id = ANY (@ids::text[]))
+  AND NOT EXISTS (SELECT 1 FROM call k WHERE k.id = a.call_id AND k.account_id = ANY (@closed::text[]))
+  AND NOT EXISTS (SELECT 1 FROM message m LEFT JOIN conversation c ON c.id = m.conversation_id
+                  WHERE m.id = a.message_id AND (m.team_id = ANY (@closed_teams::text[]) OR c.account_id = ANY (@closed::text[])));
 
 -- name: MarkMessageActivityRead :exec
 UPDATE activity SET unread = false
@@ -208,8 +219,8 @@ WHERE a.id IN (
     LEFT JOIN identity ki ON ki.id = k.identity_id
     WHERE u.owner_id = @owner_id AND u.unread AND u.kind IN ('reaction', 'call')
       AND (m.team_id = ANY (@team_ids::text[])
-           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = ANY (@person_ids::text[]))
-           OR ki.person_id = ANY (@person_ids::text[])));
+           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = ANY (@person_ids::text[]) AND NOT c.account_id = ANY (@closed::text[]))
+           OR (ki.person_id = ANY (@person_ids::text[]) AND NOT coalesce(k.account_id, '') = ANY (@closed::text[]))));
 
 -- name: GetLinkPreview :one
 -- An old page is loaded again.
@@ -233,6 +244,7 @@ FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = @owner_id AND m.id > @after_id AND NOT coalesce(m.team_id, i.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.id LIMIT 500;
 
 -- name: SaveTranslation :exec

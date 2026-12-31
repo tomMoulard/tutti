@@ -152,13 +152,20 @@ func (h *Hub) candidate(ctx context.Context, in *tuttiv1.TeamMemberInput) (c cor
 		return c, found(err, "person")
 	}
 	c = core.Candidate{PersonID: person.ID, Name: person.Name, Network: in.Network}
-	networks := h.links.networks()
-	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: person.ID, Networks: networks})
+	networks, err := h.openNetworks(ctx)
+	if err != nil {
+		return c, err
+	}
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return c, err
+	}
+	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: person.ID, Networks: networks, Closed: closed.accounts})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return c, err
 	}
 	for _, network := range networks {
-		identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: person.ID, Network: network})
+		identity, err := h.pickIdentity(ctx, person.ID, network, "")
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -230,8 +237,15 @@ func (h *Hub) previewTeam(ctx context.Context, r *tuttiv1.PreviewTeamRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
 	slices.Sort(ids)
 	for id, t := range dir.teams {
+		if closed.has("", id) {
+			continue
+		}
 		var other []string
 		for _, m := range t.Members {
 			other = append(other, m.PersonId)

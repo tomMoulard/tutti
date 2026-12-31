@@ -555,6 +555,9 @@ func (h *Hub) pickLink(ctx context.Context, personID, network, accountID string)
 		if err == nil && x.network != network {
 			return nil, invalid("this account is not on %s", core.Label(network))
 		}
+		if err == nil {
+			err = h.guardSpace(ctx, accountID)
+		}
 		return x, err
 	}
 	if _, err := h.connector(network); err != nil {
@@ -564,18 +567,29 @@ func (h *Hub) pickLink(ctx context.Context, personID, network, accountID string)
 	if err != nil {
 		return nil, err
 	}
+	if last[network] == "" {
+		return nil, precondition("your %s account is in another space: open that space first", core.Label(network))
+	}
 	return h.linkOf(last[network], network)
 }
 
 // lastAccounts returns, for each network, the account that the latest message
 // with a person used. Without a message, it is the account for new chats.
 func (h *Hub) lastAccounts(ctx context.Context, personID string) (map[string]string, error) {
-	rows, err := h.q.ListPersonAccounts(ctx, db.ListPersonAccountsParams{OwnerID: h.ownerID, PersonID: personID, Accounts: h.links.ids()})
+	open, err := h.openLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]string, len(open))
+	for i, x := range open {
+		accounts[i] = x.accountID
+	}
+	rows, err := h.q.ListPersonAccounts(ctx, db.ListPersonAccountsParams{OwnerID: h.ownerID, PersonID: personID, Accounts: accounts})
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
-	for _, x := range h.links.list() {
+	for _, x := range open {
 		if out[x.network] == "" {
 			out[x.network] = x.accountID
 		}

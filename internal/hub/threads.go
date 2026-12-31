@@ -45,7 +45,10 @@ func (h *Hub) visibleMessage(ctx context.Context, id string) (located, error) {
 	if err != nil {
 		return m, err
 	}
-	return m, h.guard(ctx, m.personID, m.TeamId)
+	if err := h.guard(ctx, m.personID, m.TeamId); err != nil {
+		return m, err
+	}
+	return m, h.guardSpace(ctx, m.AccountId)
 }
 
 // chatTitle returns the name of the chat of a message.
@@ -154,18 +157,18 @@ func (h *Hub) targets(ctx context.Context, ids []string) (map[string]db.ListMess
 // listThreads returns the threads that this request can see, the newest
 // first, and their chats.
 func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]string, map[string]db.ListMessageTargetsRow, error) {
-	hidden, err := h.hiddenNow(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	// The queries remove the hidden chats, so their limit counts only the
 	// threads that the user sees.
-	closed := list(slices.Collect(maps.Keys(hidden)))
+	hidden := unseen.list()
 	var ids []string
 	if onlyUnread {
-		ids, err = h.q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: h.ownerID, Hidden: closed})
+		ids, err = h.q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed})
 	} else {
-		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine, Hidden: closed})
+		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine, Hidden: hidden, Closed: unseen.closed})
 	}
 	if err != nil {
 		return nil, nil, err
@@ -176,7 +179,7 @@ func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]str
 	}
 	out := ids[:0]
 	for _, id := range ids {
-		if t, ok := targets[id]; ok && !hidden[t.PersonID] && !hidden[value(t.TeamID)] {
+		if t, ok := targets[id]; ok && !unseen.chats[t.PersonID] && !unseen.chats[value(t.TeamID)] {
 			out = append(out, id)
 		}
 	}
@@ -186,6 +189,9 @@ func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]str
 // SearchMessages implements the API.
 func (h *Hub) SearchMessages(ctx context.Context, r *tuttiv1.SearchMessagesRequest) (*tuttiv1.SearchMessagesResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.SearchMessagesResponse, error) {
+		if r.AllSpaces {
+			ctx = everywhere(ctx)
+		}
 		return h.searchMessages(ctx, r)
 	})
 }
@@ -203,13 +209,16 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 	if s.Empty() {
 		return res, nil
 	}
-	find := h.hiddenNow
-	if options.HiddenNotInSearch {
-		find = h.allHidden
-	}
-	hidden, err := find(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if options.HiddenNotInSearch {
+		hidden, err := h.allHidden(ctx)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(unseen.chats, hidden)
 	}
 	limit := min(r.Limit, 1000)
 	if limit <= 0 {
@@ -217,14 +226,14 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 	}
 	params := db.SearchMessagesParams{
 		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe, FromName: s.FromPattern(),
-		HasFile: s.HasFile, Since: s.Since, Hidden: list(slices.Collect(maps.Keys(hidden))), MaxRows: limit,
+		HasFile: s.HasFile, Since: s.Since, Hidden: unseen.list(), Closed: unseen.closed, MaxRows: limit,
 	}
 	var rows []db.SearchMessagesRow
 	if word := s.IndexPattern(); word != "" {
 		var byWord []db.SearchMessagesByWordRow
 		byWord, err = h.q.SearchMessagesByWord(ctx, db.SearchMessagesByWordParams{
 			OwnerID: h.ownerID, Word: word, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe, FromName: params.FromName,
-			HasFile: params.HasFile, Since: params.Since, Hidden: params.Hidden, MaxRows: limit,
+			HasFile: params.HasFile, Since: params.Since, Hidden: params.Hidden, Closed: params.Closed, MaxRows: limit,
 		})
 		for _, row := range byWord {
 			rows = append(rows, db.SearchMessagesRow(row))
@@ -237,13 +246,13 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 	}
 	files, err := h.q.SearchFiles(ctx, db.SearchFilesParams{
 		OwnerID: h.ownerID, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe, FromName: params.FromName,
-		Since: params.Since, Hidden: params.Hidden, MaxRows: limit,
+		Since: params.Since, Hidden: params.Hidden, Closed: params.Closed, MaxRows: limit,
 	})
 	if err != nil {
 		return nil, err
 	}
 	if len(rows)+len(files) == 0 {
-		return res, h.explainNothing(ctx, options, params.Hidden, res)
+		return res, h.explainNothing(ctx, options, unseen, res)
 	}
 	var ids []string
 	for _, row := range rows {
@@ -272,12 +281,16 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 
 // explainNothing tells how far back a search without a result went, and which
 // networks still give their old messages.
-func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, hidden []string, res *tuttiv1.SearchMessagesResponse) error {
-	oldest, err := h.q.OldestMessage(ctx, db.OldestMessageParams{OwnerID: h.ownerID, Hidden: hidden})
+func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, without unseen, res *tuttiv1.SearchMessagesResponse) error {
+	oldest, err := h.q.OldestMessage(ctx, db.OldestMessageParams{OwnerID: h.ownerID, Hidden: without.list(), Closed: without.closed})
+	if err != nil {
+		return err
+	}
 	for _, at := range oldest {
 		res.Oldest = timestamppb.New(at)
 	}
-	for _, x := range h.links.list() {
+	links, err := h.openLinks(ctx)
+	for _, x := range links {
 		now := h.links.status(x)
 		imports := canImport(x) && now.state == tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED && s.NetworkRules[x.network].GetImportDays() > now.importedDays
 		if imports && !slices.Contains(res.Importing, x.network) {

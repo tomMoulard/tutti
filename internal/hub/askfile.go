@@ -30,8 +30,12 @@ func (h *Hub) ListFiles(ctx context.Context, r *tuttiv1.ListFilesRequest) (*tutt
 		if _, err := h.chatIDs(ctx, r.PersonId, ""); err != nil {
 			return nil, err
 		}
+		closed, err := h.closed(ctx)
+		if err != nil {
+			return nil, err
+		}
 		limit := page(r.Limit)
-		ids, err := h.q.ListPersonFiles(ctx, db.ListPersonFilesParams{OwnerID: h.ownerID, PersonID: r.PersonId, MaxRows: limit})
+		ids, err := h.q.ListPersonFiles(ctx, db.ListPersonFilesParams{OwnerID: h.ownerID, PersonID: r.PersonId, MaxRows: limit, Closed: closed.accounts})
 		if err != nil {
 			return nil, err
 		}

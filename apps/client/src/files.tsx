@@ -202,7 +202,7 @@ export type ViewerActions = {
 };
 
 /** The first name of a sender. A telephone number has spaces, but no first name. */
-const firstName = (name: string) => (/\p{L}/u.test(name) ? name.split(" ")[0] : name);
+export const firstName = (name: string) => (/\p{L}/u.test(name) ? name.split(" ")[0] : name);
 
 /** What the viewer tells about a message: who sent it, when, and where. */
 export const aboutMessage = (m: Message) => ({

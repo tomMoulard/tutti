@@ -41,6 +41,7 @@ import { Keys } from "./Palette";
 import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
+import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, useSpaces } from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { mix, type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
@@ -199,6 +200,8 @@ type ListProps = Nav & {
   onSelect: (c: Chat) => void;
   onFold?: () => void;
   onUnlock: () => void;
+  /** Opens the page of the spaces. */
+  onSpaces: () => void;
   onPalette: () => void;
   /** The user looks at the list now, so it must not move. */
   onLook?: (looks: boolean) => void;
@@ -214,6 +217,7 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
 export function ChatRail(props: ListProps) {
   const t = useTheme();
   const { hideFoldedChats } = useContext(PrefsContext);
+  const { notSent } = useSpaces();
   const groups = props.groups.filter((g) => g.chats.length > 0 && g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
   const item = (name: string, on: boolean, onPress: () => void, content: ReactNode, height = 52) => (
@@ -252,6 +256,10 @@ export function ChatRail(props: ListProps) {
     <View style={{ width: 72, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
       <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 4 }}>
         <IconButton label="Open the chat list" icon={Fold} onPress={() => props.onFold?.()} />
+        <View>
+          <SpaceTitle folded onSettings={props.onSpaces} />
+          <RailBadge value={0} failed={notSent.length > 0} />
+        </View>
         <LockButton {...props} />
       </View>
       <ScrollView
@@ -525,6 +533,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     },
   });
   const order = orderOf(props.sections);
+  const { open, isLocked } = useSpaces();
   // A row draws again only when its chat changes. So its functions stay the
   // same for ever, and call what the list has now.
   const now = useRef({ grabOf, onSelect: props.onSelect, onAction: props.onAction });
@@ -596,11 +605,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           paddingBottom: 6,
         }}
       >
-        <View style={{ flex: 1 }}>
-          <T bold size={props.wide ? 20 : 26} heading>
-            Tutti
-          </T>
-        </View>
+        <SpaceTitle onSettings={props.onSpaces} />
         <LockButton {...props} />
         {!props.wide && <IconButton label="Search" icon={Search} onPress={() => props.onSearch("")} />}
         <View ref={add.ref}>
@@ -741,12 +746,23 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             onPress={() => props.onNumber(text)}
           />
         )}
-        {!byNumber && (text ? found : groups).length === 0 && (
-          <T muted style={{ padding: 12 }}>
-            {text ? "No chat matches this search." : view ? "No chat matches this filter." : "No chats yet."}
-          </T>
+        {isLocked(open) ? (
+          <LockedSpace />
+        ) : (
+          !byNumber &&
+          (text ? found : groups).length === 0 && (
+            <T muted style={{ padding: 12 }}>
+              {text
+                ? "No chat matches this search."
+                : view
+                  ? "No chat matches this filter."
+                  : "No chats yet."}
+            </T>
+          )
         )}
       </ScrollView>
+      <SpaceQuestion />
+      <NotSentElsewhere />
       {!text && <MergeCard networks={props.networks} />}
       {props.lock === "open" && (
         <View

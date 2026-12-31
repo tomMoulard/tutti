@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"time"
 
@@ -79,12 +78,41 @@ func protoFlags(flags map[string]db.ChatFlag, ids ...string) *tuttiv1.ChatFlags 
 }
 
 // ListChats implements the API.
-func (h *Hub) ListChats(ctx context.Context, _ *tuttiv1.ListChatsRequest) (*tuttiv1.ListChatsResponse, error) {
-	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListChatsResponse, error) { return h.listChats(ctx) })
+func (h *Hub) ListChats(ctx context.Context, r *tuttiv1.ListChatsRequest) (*tuttiv1.ListChatsResponse, error) {
+	if r.AllSpaces {
+		return snapshot(ctx, h, h.listAllChats)
+	}
+	return snapshot(ctx, h, h.listChats)
+}
+
+// listAllChats returns the chats of all the spaces, each one with its space.
+func (h *Hub) listAllChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
+	res, err := h.listChats(everywhere(ctx))
+	if err != nil {
+		return nil, err
+	}
+	spaces, err := h.q.ListSpaces(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	spaceOf := map[string]string{}
+	for _, s := range slices.Backward(spaces) { // The first space wins.
+		in, err := h.listChats(lookIn(ctx, s.ID))
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range in.Chats {
+			spaceOf[c.GetPersonId()+c.GetTeamId()] = s.ID
+		}
+	}
+	for _, c := range res.Chats {
+		c.SpaceId = spaceOf[c.GetPersonId()+c.GetTeamId()]
+	}
+	return res, nil
 }
 
 func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
-	hidden, err := h.hiddenNow(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +120,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListPersonChats(ctx, h.ownerID)
+	rows, err := h.q.ListPersonChats(ctx, db.ListPersonChatsParams{OwnerID: h.ownerID, Closed: unseen.closed})
 	if err != nil {
 		return nil, err
 	}
@@ -104,13 +132,21 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	extras, err := h.chatExtras(ctx, flags)
+	if err := h.withoutClosed(ctx, persons, ""); err != nil {
+		return nil, err
+	}
+	extras, err := h.chatExtras(ctx, flags, unseen.closed)
 	if err != nil {
 		return nil, err
 	}
-	res := &tuttiv1.ListChatsResponse{}
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &tuttiv1.ListChatsResponse{SpaceId: space}
 	for _, r := range rows {
-		if hidden[r.ID] {
+		inOtherSpace := len(unseen.closed) > 0 && len(persons[r.ID].Identities) == 0
+		if unseen.chats[r.ID] || inOtherSpace {
 			continue
 		}
 		c := &tuttiv1.Chat{
@@ -133,7 +169,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		}
 		res.Chats = append(res.Chats, c)
 	}
-	dir, err := h.loadTeams(ctx)
+	dir, err := h.openTeams(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +178,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		return nil, err
 	}
 	for _, chat := range dir.chats {
-		if hidden[chat[0]] {
+		if unseen.chats[chat[0]] {
 			continue
 		}
 		c := &tuttiv1.Chat{
@@ -210,6 +246,11 @@ func oldestFirst(messages []*tuttiv1.Message, maxRows int32) ([]*tuttiv1.Message
 
 func (h *Hub) personMessages(ctx context.Context, p db.ListPersonMessagesParams) ([]*tuttiv1.Message, error) {
 	p.OwnerID, p.Networks, p.HiddenTeams = h.ownerID, list(p.Networks), list(p.HiddenTeams)
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.Closed = closed.accounts
 	ids, err := h.q.ListPersonMessages(ctx, p)
 	if err != nil {
 		return nil, err
@@ -239,7 +280,13 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if err != nil {
 		return nil, err
 	}
+	if err := h.withoutClosed(ctx, persons, r.PersonId); err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.GetPersonChatResponse{Person: persons[r.PersonId]}
+	if res.Elsewhere, err = h.elsewhere(ctx, r.PersonId); err != nil {
+		return nil, err
+	}
 	settings, err := h.options(ctx)
 	if err != nil {
 		return nil, err
@@ -247,12 +294,12 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if res.Options, err = h.chatOptions(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
-	hidden, err := h.hiddenNow(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, err
 	}
 	params := db.ListPersonMessagesParams{
-		Private: true, HiddenTeams: slices.Collect(maps.Keys(hidden)),
+		Private: true, HiddenTeams: unseen.list(),
 		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, NoTopic: r.WithoutTopic, MaxRows: page(r.Limit), Replies: settings.RepliesInChat,
 	}
 	messages, err := h.personMessages(ctx, params)
@@ -261,7 +308,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, params.MaxRows)
 	waiting, err := h.q.ListPersonScheduled(ctx, db.ListPersonScheduledParams{
-		OwnerID: h.ownerID, PersonID: r.PersonId, Networks: list(r.Networks), TopicID: r.TopicId, NoTopic: r.WithoutTopic, HiddenTeams: list(params.HiddenTeams), MaxRows: page(0),
+		OwnerID: h.ownerID, PersonID: r.PersonId, Networks: list(r.Networks), TopicID: r.TopicId, NoTopic: r.WithoutTopic, HiddenTeams: params.HiddenTeams, MaxRows: page(0), Closed: unseen.closed,
 	})
 	if err != nil {
 		return nil, err
@@ -279,7 +326,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if err != nil {
 		return nil, err
 	}
-	topics, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: r.PersonId})
+	topics, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: r.PersonId, Closed: unseen.closed})
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +348,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if len(limit) == 0 {
 		limit = available
 	}
-	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: r.PersonId, Networks: limit, Mine: settings.ReplyByLastUsed})
+	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: r.PersonId, Networks: limit, Mine: settings.ReplyByLastUsed, Closed: unseen.closed})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -314,7 +361,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		res.DefaultNetwork = by
 	}
 	if res.DefaultNetwork != "" {
-		to, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: res.DefaultNetwork})
+		to, err := h.pickIdentity(ctx, r.PersonId, res.DefaultNetwork, "")
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +384,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if res.CallOptions, err = h.callOptions(ctx, res.Person); err != nil {
 		return nil, err
 	}
-	used, err := h.q.ListUsedNetworks(ctx, db.ListUsedNetworksParams{OwnerID: h.ownerID, PersonID: r.PersonId})
+	used, err := h.q.ListUsedNetworks(ctx, db.ListUsedNetworksParams{OwnerID: h.ownerID, PersonID: r.PersonId, Closed: unseen.closed})
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +405,7 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if err := h.guard(ctx, r.TeamId); err != nil {
 		return nil, err
 	}
-	dir, err := h.loadTeams(ctx)
+	dir, err := h.openTeams(ctx)
 	if err != nil {
 		return nil, err
 	}

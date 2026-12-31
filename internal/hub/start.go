@@ -20,16 +20,9 @@ func (h *Hub) StartChat(ctx context.Context, r *tuttiv1.StartChatRequest) (*tutt
 	if _, err := h.connector(r.Network); err != nil {
 		return nil, err
 	}
-	account := r.AccountId
-	if account == "" {
-		account = h.links.first(r.Network).accountID
-	}
-	x, err := h.linkOf(account, r.Network)
+	x, err := h.pickLink(ctx, "", r.Network, r.AccountId)
 	if err != nil {
 		return nil, err
-	}
-	if x.network != r.Network {
-		return nil, invalid("this account is not on %s", core.Label(r.Network))
 	}
 	c, err := h.lookUp(ctx, x, r)
 	if err != nil {

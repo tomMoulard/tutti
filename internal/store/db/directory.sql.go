@@ -425,13 +425,15 @@ CROSS JOIN LATERAL (
     SELECT m.id, m.body, m.sent_at
     FROM conversation c JOIN message m ON m.conversation_id = c.id
     WHERE c.identity_id = i.id AND m.sender_identity_id = i.id AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+      AND NOT c.account_id = ANY ($1::text[])
     ORDER BY m.sent_at, m.id LIMIT 20
 ) f
-WHERE i.owner_id = $1 AND i.person_id = ANY ($2::text[])
+WHERE i.owner_id = $2 AND i.person_id = ANY ($3::text[])
 ORDER BY f.sent_at, f.id
 `
 
 type ListFirstMessagesParams struct {
+	Closed    []string
 	OwnerID   string
 	PersonIds []string
 }
@@ -444,7 +446,7 @@ type ListFirstMessagesRow struct {
 // What persons wrote in their direct chats, the oldest first. The limit is for
 // each address, so a person with many messages does not hide a new one.
 func (q *Queries) ListFirstMessages(ctx context.Context, arg ListFirstMessagesParams) ([]ListFirstMessagesRow, error) {
-	rows, err := q.db.Query(ctx, listFirstMessages, arg.OwnerID, arg.PersonIds)
+	rows, err := q.db.Query(ctx, listFirstMessages, arg.Closed, arg.OwnerID, arg.PersonIds)
 	if err != nil {
 		return nil, err
 	}
@@ -722,12 +724,16 @@ func (q *Queries) ListPersonIdentities(ctx context.Context, arg ListPersonIdenti
 
 const listPersonTopics = `-- name: ListPersonTopics :many
 SELECT t.id, t.owner_id, t.name, t.person_id FROM topic t WHERE t.owner_id = $1 AND t.id IN (
-    SELECT r.topic_id FROM topic_rule r WHERE r.person_id = $2
+    SELECT r.topic_id FROM topic_rule r WHERE r.person_id = $2 AND coalesce((
+        SELECT NOT bool_and(c.account_id = ANY ($3::text[]))
+        FROM identity i JOIN conversation c ON c.identity_id = i.id
+        WHERE i.person_id = r.person_id AND c.network = r.network
+    ), true)
     UNION
     SELECT m.topic_id FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message m ON m.conversation_id = c.id AND m.topic_id IS NOT NULL
-    WHERE peer.person_id = $2 AND m.deleted_at IS NULL AND NOT m.removed
+    WHERE peer.person_id = $2 AND NOT c.account_id = ANY ($3::text[]) AND m.deleted_at IS NULL AND NOT m.removed
       AND (m.topic_is_manual OR NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.person_id = peer.person_id AND r.network = c.network))
 )
 ORDER BY t.name, t.id
@@ -736,11 +742,13 @@ ORDER BY t.name, t.id
 type ListPersonTopicsParams struct {
 	OwnerID  string
 	PersonID string
+	Closed   []string
 }
 
-// The topics that the chat of a person uses, by a message or by a rule.
+// The topics that the chat of a person uses, by a message or by a rule. The
+// rule of a network does not count when only the closed accounts have its chat.
 func (q *Queries) ListPersonTopics(ctx context.Context, arg ListPersonTopicsParams) ([]Topic, error) {
-	rows, err := q.db.Query(ctx, listPersonTopics, arg.OwnerID, arg.PersonID)
+	rows, err := q.db.Query(ctx, listPersonTopics, arg.OwnerID, arg.PersonID, arg.Closed)
 	if err != nil {
 		return nil, err
 	}
@@ -1122,6 +1130,7 @@ const pickIdentity = `-- name: PickIdentity :one
 SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email, i.blocked FROM identity i
 WHERE i.owner_id = $1 AND i.person_id = $2 AND i.network = $3
   AND ($4::text = '' OR i.address = $4)
+  AND NOT i.id = ANY ($5::text[])
 ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversation_id = c.id
           WHERE c.identity_id = i.id) DESC NULLS LAST, i.id
 LIMIT 1
@@ -1132,16 +1141,19 @@ type PickIdentityParams struct {
 	PersonID string
 	Network  string
 	Address  string
+	Without  []string
 }
 
 // The address of a person on one network. When there are many, the one with the
-// latest message wins. An address that is not empty selects one of them.
+// latest message wins. An address that is not empty selects one of them. without
+// has the addresses that the open space does not show.
 func (q *Queries) PickIdentity(ctx context.Context, arg PickIdentityParams) (Identity, error) {
 	row := q.db.QueryRow(ctx, pickIdentity,
 		arg.OwnerID,
 		arg.PersonID,
 		arg.Network,
 		arg.Address,
+		arg.Without,
 	)
 	var i Identity
 	err := row.Scan(

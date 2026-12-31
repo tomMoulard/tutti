@@ -94,12 +94,14 @@ LEFT JOIN call k ON k.id = a.call_id
 LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = $1 AND a.unread
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($2::text[])
-  AND NOT a.kind = ANY ($3::text[]) AND NOT coalesce(m.removed, false)
+  AND NOT coalesce(c.account_id, k.account_id, '') = ANY ($3::text[])
+  AND NOT a.kind = ANY ($4::text[]) AND NOT coalesce(m.removed, false)
 `
 
 type CountUnreadActivityParams struct {
 	OwnerID string
 	Hidden  []string
+	Closed  []string
 	Without []string
 }
 
@@ -109,7 +111,12 @@ type CountUnreadActivityRow struct {
 }
 
 func (q *Queries) CountUnreadActivity(ctx context.Context, arg CountUnreadActivityParams) (CountUnreadActivityRow, error) {
-	row := q.db.QueryRow(ctx, countUnreadActivity, arg.OwnerID, arg.Hidden, arg.Without)
+	row := q.db.QueryRow(ctx, countUnreadActivity,
+		arg.OwnerID,
+		arg.Hidden,
+		arg.Closed,
+		arg.Without,
+	)
 	var i CountUnreadActivityRow
 	err := row.Scan(&i.Unread, &i.Unseen)
 	return i, err
@@ -485,7 +492,8 @@ WHERE a.owner_id = $1
   AND (cardinality($4::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY ($4::text[]))
   AND ($5::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower($5)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($6::text[])
-  AND NOT a.kind = ANY ($7::text[]) AND NOT coalesce(m.removed, false)
+  AND NOT coalesce(c.account_id, k.account_id, '') = ANY ($7::text[])
+  AND NOT a.kind = ANY ($8::text[]) AND NOT coalesce(m.removed, false)
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100
 `
 
@@ -496,6 +504,7 @@ type ListActivityParams struct {
 	Networks   []string
 	Words      string
 	Hidden     []string
+	Closed     []string
 	Without    []string
 }
 
@@ -524,6 +533,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 		arg.Networks,
 		arg.Words,
 		arg.Hidden,
+		arg.Closed,
 		arg.Without,
 	)
 	if err != nil {
@@ -610,6 +620,7 @@ FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.id > $2 AND NOT coalesce(m.team_id, i.person_id, '') = ANY ($3::text[])
+  AND NOT coalesce(c.account_id, '') = ANY ($4::text[])
 ORDER BY m.id LIMIT 500
 `
 
@@ -617,6 +628,7 @@ type ListExportMessagesParams struct {
 	OwnerID string
 	AfterID string
 	Hidden  []string
+	Closed  []string
 }
 
 type ListExportMessagesRow struct {
@@ -626,7 +638,12 @@ type ListExportMessagesRow struct {
 }
 
 func (q *Queries) ListExportMessages(ctx context.Context, arg ListExportMessagesParams) ([]ListExportMessagesRow, error) {
-	rows, err := q.db.Query(ctx, listExportMessages, arg.OwnerID, arg.AfterID, arg.Hidden)
+	rows, err := q.db.Query(ctx, listExportMessages,
+		arg.OwnerID,
+		arg.AfterID,
+		arg.Hidden,
+		arg.Closed,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -651,14 +668,16 @@ FROM message m
 JOIN attachment a ON a.message_id = m.id
 JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = $1 AND m.sender_identity_id IS NOT NULL AND m.sent_at > $2::timestamptz
+WHERE m.owner_id = $1 AND NOT coalesce(c.account_id, '') = ANY ($2::text[])
+  AND m.sender_identity_id IS NOT NULL AND m.sent_at > $3::timestamptz
   AND m.deleted_at IS NULL AND NOT a.once
-  AND a.media_type = ANY ($3::text[]) AND a.created_at < m.sent_at + interval '2 days'
+  AND a.media_type = ANY ($4::text[]) AND a.created_at < m.sent_at + interval '2 days'
 ORDER BY a.id
 `
 
 type ListNewPhotosParams struct {
 	OwnerID    string
+	Closed     []string
 	After      time.Time
 	MediaTypes []string
 }
@@ -676,7 +695,12 @@ type ListNewPhotosRow struct {
 // The photos that people sent. A photo that arrived long after its message is a
 // part of the history. A file that opens one time never leaves Tutti.
 func (q *Queries) ListNewPhotos(ctx context.Context, arg ListNewPhotosParams) ([]ListNewPhotosRow, error) {
-	rows, err := q.db.Query(ctx, listNewPhotos, arg.OwnerID, arg.After, arg.MediaTypes)
+	rows, err := q.db.Query(ctx, listNewPhotos,
+		arg.OwnerID,
+		arg.Closed,
+		arg.After,
+		arg.MediaTypes,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -748,7 +772,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 }
 
 const listSilentMessages = `-- name: ListSilentMessages :many
-SELECT s.message_id, (m.unread AND m.deleted_at IS NULL)::boolean AS is_new, c.network, coalesce(m.team_id, '')::text AS team_id,
+SELECT s.message_id, (m.unread AND m.deleted_at IS NULL)::boolean AS is_new, c.network, c.account_id, coalesce(m.team_id, '')::text AS team_id,
        coalesce(peer.person_id, '')::text AS person_id, coalesce(t.name, pp.name, '')::text AS title
 FROM silent_message s
 JOIN message m ON m.id = s.message_id
@@ -764,6 +788,7 @@ type ListSilentMessagesRow struct {
 	MessageID string
 	IsNew     bool
 	Network   string
+	AccountID string
 	TeamID    string
 	PersonID  string
 	Title     string
@@ -782,6 +807,7 @@ func (q *Queries) ListSilentMessages(ctx context.Context, ownerID string) ([]Lis
 			&i.MessageID,
 			&i.IsNew,
 			&i.Network,
+			&i.AccountID,
 			&i.TeamID,
 			&i.PersonID,
 			&i.Title,
@@ -893,27 +919,49 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 }
 
 const markActivityRead = `-- name: MarkActivityRead :exec
-UPDATE activity SET unread = $2
-WHERE owner_id = $1 AND unread <> $2 AND (cardinality($3::text[]) = 0 OR id = ANY ($3::text[]))
+UPDATE activity a SET unread = $1
+WHERE a.owner_id = $2 AND a.unread <> $1 AND (cardinality($3::text[]) = 0 OR a.id = ANY ($3::text[]))
+  AND NOT EXISTS (SELECT 1 FROM call k WHERE k.id = a.call_id AND k.account_id = ANY ($4::text[]))
+  AND NOT EXISTS (SELECT 1 FROM message m LEFT JOIN conversation c ON c.id = m.conversation_id
+                  WHERE m.id = a.message_id AND (m.team_id = ANY ($5::text[]) OR c.account_id = ANY ($4::text[])))
 `
 
 type MarkActivityReadParams struct {
-	OwnerID string
-	Unread  bool
-	Ids     []string
+	Unread      bool
+	OwnerID     string
+	Ids         []string
+	Closed      []string
+	ClosedTeams []string
 }
 
+// The lines of a closed account do not change.
 func (q *Queries) MarkActivityRead(ctx context.Context, arg MarkActivityReadParams) error {
-	_, err := q.db.Exec(ctx, markActivityRead, arg.OwnerID, arg.Unread, arg.Ids)
+	_, err := q.db.Exec(ctx, markActivityRead,
+		arg.Unread,
+		arg.OwnerID,
+		arg.Ids,
+		arg.Closed,
+		arg.ClosedTeams,
+	)
 	return err
 }
 
 const markActivitySeen = `-- name: MarkActivitySeen :exec
-UPDATE activity SET seen = true WHERE owner_id = $1 AND NOT seen
+UPDATE activity a SET seen = true WHERE a.owner_id = $1 AND NOT a.seen
+  AND NOT EXISTS (SELECT 1 FROM call k WHERE k.id = a.call_id AND k.account_id = ANY ($2::text[]))
+  AND NOT EXISTS (SELECT 1 FROM message m LEFT JOIN conversation c ON c.id = m.conversation_id
+                  WHERE m.id = a.message_id AND (m.team_id = ANY ($3::text[]) OR c.account_id = ANY ($2::text[])))
 `
 
-func (q *Queries) MarkActivitySeen(ctx context.Context, ownerID string) error {
-	_, err := q.db.Exec(ctx, markActivitySeen, ownerID)
+type MarkActivitySeenParams struct {
+	OwnerID     string
+	Closed      []string
+	ClosedTeams []string
+}
+
+// The lines of a closed account stay new.
+func (q *Queries) MarkActivitySeen(ctx context.Context, arg MarkActivitySeenParams) error {
+	_, err := q.db.Exec(ctx, markActivitySeen, arg.OwnerID, arg.Closed, arg.ClosedTeams)
 	return err
 }
 
@@ -928,21 +976,27 @@ WHERE a.id IN (
     LEFT JOIN identity ki ON ki.id = k.identity_id
     WHERE u.owner_id = $1 AND u.unread AND u.kind IN ('reaction', 'call')
       AND (m.team_id = ANY ($2::text[])
-           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = ANY ($3::text[]))
-           OR ki.person_id = ANY ($3::text[])))
+           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = ANY ($3::text[]) AND NOT c.account_id = ANY ($4::text[]))
+           OR (ki.person_id = ANY ($3::text[]) AND NOT coalesce(k.account_id, '') = ANY ($4::text[]))))
 `
 
 type MarkChatActivityReadParams struct {
 	OwnerID   string
 	TeamIds   []string
 	PersonIds []string
+	Closed    []string
 }
 
 // The reactions and the calls of a chat are visible when the user opens it. The
 // query starts from the few new lines, and reads the message or the call of
 // each one.
 func (q *Queries) MarkChatActivityRead(ctx context.Context, arg MarkChatActivityReadParams) error {
-	_, err := q.db.Exec(ctx, markChatActivityRead, arg.OwnerID, arg.TeamIds, arg.PersonIds)
+	_, err := q.db.Exec(ctx, markChatActivityRead,
+		arg.OwnerID,
+		arg.TeamIds,
+		arg.PersonIds,
+		arg.Closed,
+	)
 	return err
 }
 

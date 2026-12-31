@@ -17,9 +17,13 @@ UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3, passphrase_set_a
 SELECT * FROM chat_flags WHERE owner_id = $1;
 
 -- name: SetChatFlags :exec
-INSERT INTO chat_flags (owner_id, chat_id, pinned, archived, hidden, muted) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO chat_flags (owner_id, chat_id, archived, hidden, muted) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (owner_id, chat_id) DO UPDATE
-SET pinned = excluded.pinned, archived = excluded.archived, hidden = excluded.hidden, muted = excluded.muted;
+SET archived = excluded.archived, hidden = excluded.hidden, muted = excluded.muted;
+
+-- name: PinChat :exec
+INSERT INTO chat_flags (owner_id, chat_id, pinned) VALUES ($1, $2, $3)
+ON CONFLICT (owner_id, chat_id) DO UPDATE SET pinned = excluded.pinned;
 
 -- name: HideChat :exec
 INSERT INTO chat_flags (owner_id, chat_id, hidden) VALUES ($1, $2, true)
@@ -35,13 +39,13 @@ ON CONFLICT (owner_id, chat_id) DO UPDATE
 SET section_by_hand = excluded.section_by_hand, section_id = excluded.section_id;
 
 -- name: ListSections :many
-SELECT * FROM section WHERE owner_id = $1 ORDER BY position, id;
+SELECT * FROM section WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM sqlc.narg('space_id')::text ORDER BY position, id;
 
 -- name: SaveSection :one
-INSERT INTO section (id, owner_id, name, emoji, networks, quiet, position)
-VALUES ($1, $2, $3, $4, $5, $6, (
-    SELECT greatest(o.pinned_position, (SELECT coalesce(max(s.position), 0) FROM section s WHERE s.owner_id = $2)) + 1
-    FROM owner o WHERE o.id = $2
+INSERT INTO section (id, owner_id, name, emoji, networks, quiet, space_id, position)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.narg('space_id')::text, 1 + greatest(
+    (SELECT coalesce(x.pinned_position, o.pinned_position) FROM owner o LEFT JOIN space x ON x.id = sqlc.narg('space_id')::text WHERE o.id = $2),
+    (SELECT max(s.position) FROM section s WHERE s.owner_id = $2)
 ))
 ON CONFLICT (id) DO UPDATE
 SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks, quiet = excluded.quiet
@@ -50,7 +54,10 @@ RETURNING *;
 
 -- name: ReleaseSection :exec
 -- The chats of a deleted section go where the networks of the sections say.
-UPDATE chat_flags SET section_by_hand = false, section_id = NULL WHERE owner_id = $1 AND section_id = $2;
+WITH in_spaces AS (
+    UPDATE space_chat c SET section_by_hand = false, section_id = NULL WHERE c.owner_id = $1 AND c.section_id = $2
+)
+UPDATE chat_flags f SET section_by_hand = false, section_id = NULL WHERE f.owner_id = $1 AND f.section_id = $2;
 
 -- name: DeleteSection :execrows
 DELETE FROM section WHERE owner_id = $1 AND id = $2;
@@ -62,8 +69,9 @@ UPDATE settings SET options = options #- ARRAY['sectionOrders', @section_id::tex
 UPDATE section SET position = $3 WHERE owner_id = $1 AND id = $2;
 
 -- name: CountSectionsBeforePinned :one
-SELECT count(*)::integer FROM section s JOIN owner o ON o.id = s.owner_id
-WHERE s.owner_id = $1 AND s.position < o.pinned_position;
+SELECT count(*)::integer FROM section s JOIN owner o ON o.id = s.owner_id LEFT JOIN space x ON x.id = s.space_id
+WHERE s.owner_id = $1 AND s.space_id IS NOT DISTINCT FROM sqlc.narg('space_id')::text
+  AND s.position < coalesce(x.pinned_position, o.pinned_position);
 
 -- name: ListPasskeys :many
 SELECT * FROM passkey WHERE owner_id = $1 ORDER BY id;

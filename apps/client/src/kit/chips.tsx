@@ -60,14 +60,16 @@ const equalParts = {
   maxWidth: "100%",
 } as unknown as ViewStyle;
 
-/** Two to five choices of equal importance. Exactly one is active. */
+/** Two to five choices of equal importance. One is active, or with `values` some of them. */
 export function Segments<V>(props: {
   /**
    * The hint is for a screen reader, when the label is a sign. A network shows only its icon.
    * In a control with `fill`, a choice with a larger share is wider.
    */
   options: { label: string; hint?: string; value: V; network?: string; share?: number }[];
-  value: V;
+  value?: V;
+  /** The active choices, when more than one can be active. */
+  values?: V[];
   onChange: (v: V) => void;
   /** The choice shows a different form, and is not a value. */
   tabs?: boolean;
@@ -97,7 +99,7 @@ export function Segments<V>(props: {
       ]}
     >
       {props.options.map((o) => {
-        const on = o.value === props.value;
+        const on = props.values ? props.values.includes(o.value) : o.value === props.value;
         return (
           <Touch
             key={o.label}

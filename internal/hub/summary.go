@@ -121,12 +121,20 @@ func (h *Hub) summarize(ctx context.Context, at time.Time) error {
 	if err != nil {
 		return err
 	}
+	space, err := h.userSpace(ctx)
+	if err != nil {
+		return err
+	}
+	closed, err := h.closedIn(ctx, space, false)
+	if err != nil {
+		return err
+	}
 	var all, fresh []string
 	var titles []string
 	var chats []db.ListSilentMessagesRow
 	for _, r := range rows {
 		all = append(all, r.MessageID)
-		if r.IsNew && !hidden[r.PersonID] && !hidden[r.TeamID] {
+		if r.IsNew && !hidden[r.PersonID] && !hidden[r.TeamID] && !closed.has(r.AccountID, r.TeamID) {
 			fresh, titles, chats = append(fresh, r.MessageID), append(titles, r.Title), append(chats, r)
 		}
 	}

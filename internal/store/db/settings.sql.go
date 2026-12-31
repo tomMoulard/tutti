@@ -10,12 +10,18 @@ import (
 )
 
 const countSectionsBeforePinned = `-- name: CountSectionsBeforePinned :one
-SELECT count(*)::integer FROM section s JOIN owner o ON o.id = s.owner_id
-WHERE s.owner_id = $1 AND s.position < o.pinned_position
+SELECT count(*)::integer FROM section s JOIN owner o ON o.id = s.owner_id LEFT JOIN space x ON x.id = s.space_id
+WHERE s.owner_id = $1 AND s.space_id IS NOT DISTINCT FROM $2::text
+  AND s.position < coalesce(x.pinned_position, o.pinned_position)
 `
 
-func (q *Queries) CountSectionsBeforePinned(ctx context.Context, ownerID string) (int32, error) {
-	row := q.db.QueryRow(ctx, countSectionsBeforePinned, ownerID)
+type CountSectionsBeforePinnedParams struct {
+	OwnerID string
+	SpaceID *string
+}
+
+func (q *Queries) CountSectionsBeforePinned(ctx context.Context, arg CountSectionsBeforePinnedParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countSectionsBeforePinned, arg.OwnerID, arg.SpaceID)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -100,7 +106,7 @@ func (q *Queries) ForgetSectionOrder(ctx context.Context, arg ForgetSectionOrder
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT owner_id, options, passphrase_salt, passphrase_hash, passphrase_set_at FROM settings WHERE owner_id = $1
+SELECT owner_id, options, passphrase_salt, passphrase_hash, passphrase_set_at, open_space_id FROM settings WHERE owner_id = $1
 `
 
 func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, error) {
@@ -112,6 +118,7 @@ func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, err
 		&i.PassphraseSalt,
 		&i.PassphraseHash,
 		&i.PassphraseSetAt,
+		&i.OpenSpaceID,
 	)
 	return i, err
 }
@@ -197,11 +204,16 @@ func (q *Queries) ListPasskeys(ctx context.Context, ownerID string) ([]Passkey, 
 }
 
 const listSections = `-- name: ListSections :many
-SELECT id, owner_id, name, emoji, position, networks, quiet FROM section WHERE owner_id = $1 ORDER BY position, id
+SELECT id, owner_id, name, emoji, position, networks, quiet, space_id FROM section WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY position, id
 `
 
-func (q *Queries) ListSections(ctx context.Context, ownerID string) ([]Section, error) {
-	rows, err := q.db.Query(ctx, listSections, ownerID)
+type ListSectionsParams struct {
+	OwnerID string
+	SpaceID *string
+}
+
+func (q *Queries) ListSections(ctx context.Context, arg ListSectionsParams) ([]Section, error) {
+	rows, err := q.db.Query(ctx, listSections, arg.OwnerID, arg.SpaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +229,7 @@ func (q *Queries) ListSections(ctx context.Context, ownerID string) ([]Section, 
 			&i.Position,
 			&i.Networks,
 			&i.Quiet,
+			&i.SpaceID,
 		); err != nil {
 			return nil, err
 		}
@@ -243,8 +256,27 @@ func (q *Queries) OrderSection(ctx context.Context, arg OrderSectionParams) erro
 	return err
 }
 
+const pinChat = `-- name: PinChat :exec
+INSERT INTO chat_flags (owner_id, chat_id, pinned) VALUES ($1, $2, $3)
+ON CONFLICT (owner_id, chat_id) DO UPDATE SET pinned = excluded.pinned
+`
+
+type PinChatParams struct {
+	OwnerID string
+	ChatID  string
+	Pinned  bool
+}
+
+func (q *Queries) PinChat(ctx context.Context, arg PinChatParams) error {
+	_, err := q.db.Exec(ctx, pinChat, arg.OwnerID, arg.ChatID, arg.Pinned)
+	return err
+}
+
 const releaseSection = `-- name: ReleaseSection :exec
-UPDATE chat_flags SET section_by_hand = false, section_id = NULL WHERE owner_id = $1 AND section_id = $2
+WITH in_spaces AS (
+    UPDATE space_chat c SET section_by_hand = false, section_id = NULL WHERE c.owner_id = $1 AND c.section_id = $2
+)
+UPDATE chat_flags f SET section_by_hand = false, section_id = NULL WHERE f.owner_id = $1 AND f.section_id = $2
 `
 
 type ReleaseSectionParams struct {
@@ -259,15 +291,15 @@ func (q *Queries) ReleaseSection(ctx context.Context, arg ReleaseSectionParams) 
 }
 
 const saveSection = `-- name: SaveSection :one
-INSERT INTO section (id, owner_id, name, emoji, networks, quiet, position)
-VALUES ($1, $2, $3, $4, $5, $6, (
-    SELECT greatest(o.pinned_position, (SELECT coalesce(max(s.position), 0) FROM section s WHERE s.owner_id = $2)) + 1
-    FROM owner o WHERE o.id = $2
+INSERT INTO section (id, owner_id, name, emoji, networks, quiet, space_id, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7::text, 1 + greatest(
+    (SELECT coalesce(x.pinned_position, o.pinned_position) FROM owner o LEFT JOIN space x ON x.id = $7::text WHERE o.id = $2),
+    (SELECT max(s.position) FROM section s WHERE s.owner_id = $2)
 ))
 ON CONFLICT (id) DO UPDATE
 SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks, quiet = excluded.quiet
 WHERE section.owner_id = excluded.owner_id
-RETURNING id, owner_id, name, emoji, position, networks, quiet
+RETURNING id, owner_id, name, emoji, position, networks, quiet, space_id
 `
 
 type SaveSectionParams struct {
@@ -277,6 +309,7 @@ type SaveSectionParams struct {
 	Emoji    string
 	Networks []string
 	Quiet    bool
+	SpaceID  *string
 }
 
 func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Section, error) {
@@ -287,6 +320,7 @@ func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Secti
 		arg.Emoji,
 		arg.Networks,
 		arg.Quiet,
+		arg.SpaceID,
 	)
 	var i Section
 	err := row.Scan(
@@ -297,20 +331,20 @@ func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Secti
 		&i.Position,
 		&i.Networks,
 		&i.Quiet,
+		&i.SpaceID,
 	)
 	return i, err
 }
 
 const setChatFlags = `-- name: SetChatFlags :exec
-INSERT INTO chat_flags (owner_id, chat_id, pinned, archived, hidden, muted) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO chat_flags (owner_id, chat_id, archived, hidden, muted) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (owner_id, chat_id) DO UPDATE
-SET pinned = excluded.pinned, archived = excluded.archived, hidden = excluded.hidden, muted = excluded.muted
+SET archived = excluded.archived, hidden = excluded.hidden, muted = excluded.muted
 `
 
 type SetChatFlagsParams struct {
 	OwnerID  string
 	ChatID   string
-	Pinned   bool
 	Archived bool
 	Hidden   bool
 	Muted    bool
@@ -320,7 +354,6 @@ func (q *Queries) SetChatFlags(ctx context.Context, arg SetChatFlagsParams) erro
 	_, err := q.db.Exec(ctx, setChatFlags,
 		arg.OwnerID,
 		arg.ChatID,
-		arg.Pinned,
 		arg.Archived,
 		arg.Hidden,
 		arg.Muted,

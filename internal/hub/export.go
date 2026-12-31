@@ -21,7 +21,8 @@ import (
 // password is in the file.
 func (h *Hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithValue(r.Context(), tokenKey{}, r.Header.Get(UnlockHeader))
-	hidden, err := h.hiddenList(ctx)
+	ctx = everywhere(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		httpError(w, err)
 		return
@@ -30,7 +31,7 @@ func (h *Hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="tutti-`+time.Now().Format("2006-01-02")+`.zip"`)
 	w.Header().Set("Cache-Control", "no-store")
 	z := zip.NewWriter(w)
-	if err := h.export(ctx, z, hidden); err != nil {
+	if err := h.export(ctx, z, unseen); err != nil {
 		// The answer started already. A cut connection tells the client that
 		// the file is not complete.
 		slog.Error("export", "error", err)
@@ -38,7 +39,7 @@ func (h *Hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Hub) export(ctx context.Context, z *zip.Writer, hidden []string) error {
+func (h *Hub) export(ctx context.Context, z *zip.Writer, unseen unseen) error {
 	settings, err := h.GetSettings(ctx, &tuttiv1.GetSettingsRequest{})
 	if err != nil {
 		return err
@@ -66,7 +67,7 @@ func (h *Hub) export(ctx context.Context, z *zip.Writer, hidden []string) error 
 			return err
 		}
 	}
-	files, err := h.exportMessages(ctx, z, hidden)
+	files, err := h.exportMessages(ctx, z, unseen)
 	if err != nil {
 		return err
 	}
@@ -99,14 +100,14 @@ func writeZip(z *zip.Writer, name string, data []byte) error {
 }
 
 // exportMessages writes messages.json in parts, and returns the files.
-func (h *Hub) exportMessages(ctx context.Context, z *zip.Writer, hidden []string) (files []string, err error) {
+func (h *Hub) exportMessages(ctx context.Context, z *zip.Writer, unseen unseen) (files []string, err error) {
 	out, err := z.Create("messages.json")
 	if err != nil {
 		return nil, err
 	}
 	after, separator := "", "[\n"
 	for {
-		rows, err := h.q.ListExportMessages(ctx, db.ListExportMessagesParams{OwnerID: h.ownerID, AfterID: after, Hidden: hidden})
+		rows, err := h.q.ListExportMessages(ctx, db.ListExportMessagesParams{OwnerID: h.ownerID, AfterID: after, Hidden: unseen.list(), Closed: unseen.closed})
 		if err != nil {
 			return nil, err
 		}

@@ -13,6 +13,7 @@ import {
   ChatAction,
   ChatOrder,
   Clock,
+  ClosedSpace,
   Contrast,
   DateStyle,
   Density,
@@ -40,6 +41,7 @@ import {
   Draft,
   Fork,
   Gesture,
+  Grid,
   Group,
   Hide,
   type Icon,
@@ -61,6 +63,7 @@ import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { changeSettings, chatKey } from "./prefs";
 import { clearRules, hasRules, NetworkTable, rulesWidth } from "./Rules";
+import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
 import { time } from "./time";
 import {
@@ -108,6 +111,13 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         words:
           "login account order signature import history older composer receipts typing file save photo quality camera roll name email whatsapp signal sms imessage slack telegram teams linkedin instagram messenger facebook google voice gvoice x twitter zulip irc bluesky disconnect",
         icon: Chats,
+      },
+      {
+        id: "spaces",
+        title: "Spaces",
+        text: "Work and private, apart",
+        words: "work private account separate everything passkey lock dot number switch",
+        icon: Grid,
       },
       {
         id: "account",
@@ -287,7 +297,7 @@ export function SettingsMenu(props: {
           </T>
         )}
       </View>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
         <Field
           label="Search the settings"
           hideLabel
@@ -300,7 +310,7 @@ export function SettingsMenu(props: {
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: props.wide ? 8 : 16,
-          paddingBottom: 16,
+          paddingBottom: props.wide ? 0 : 16,
           gap: props.wide ? 0 : 14,
         }}
       >
@@ -311,7 +321,11 @@ export function SettingsMenu(props: {
                 size={13}
                 weight="medium"
                 muted
-                style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingTop: props.wide ? 2 : 12,
+                  paddingBottom: props.wide ? 2 : 4,
+                }}
               >
                 {g.title}
               </T>
@@ -330,7 +344,7 @@ export function SettingsMenu(props: {
                     gap: 14,
                     minHeight: 48,
                     paddingHorizontal: 14,
-                    paddingVertical: 6,
+                    paddingVertical: 3,
                     borderRadius: 14,
                     backgroundColor: pressed
                       ? t.pressed
@@ -401,6 +415,7 @@ export function SettingsMenu(props: {
 /** The options of a page that "Reset this page" sets to their default. */
 const defaults: Partial<Record<Tab, Change>> = {
   networks: { networkOrder: [] },
+  spaces: { closedSpace: ClosedSpace.UNSPECIFIED, hideEverything: false },
   look: {
     theme: Theme.UNSPECIFIED,
     textSize: TextSize.UNSPECIFIED,
@@ -639,6 +654,8 @@ export function SettingsPage(props: {
           />
         ) : tab === "notifications" ? (
           <NotifyPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+        ) : tab === "spaces" ? (
+          <SpacesPage settings={s} set={set} error={error} />
         ) : tab === "gestures" ? (
           <GesturesPage settings={s} set={set} error={error} />
         ) : tab === "privacy" ? (

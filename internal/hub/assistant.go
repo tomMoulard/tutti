@@ -210,8 +210,17 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	if hidden, err := h.allHidden(ctx); err != nil || hidden[m.personID] {
 		return err
 	}
+	space, err := h.spaceOf(ctx, m.AccountId)
+	if err != nil {
+		return err
+	}
+	// The passkey of a space closes its chats for the model too.
+	place := view{space, alwaysShut}
+	if closed, err := h.closed(withView(ctx, place)); err != nil || closed.has(m.AccountId, "") {
+		return err
+	}
 	_, err = h.runTask(ctx, task{
-		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s),
+		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s), place: place,
 		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
 			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
 		autoSend: level == core.LevelAlone,
@@ -278,7 +287,7 @@ func onceAt(at time.Time) river.InsertOpts {
 }
 
 // startTriggers plans the work that a new message starts.
-func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID string) error {
+func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, accountID, personID string) error {
 	now := time.Now()
 	ctx = onTx(ctx, tx)
 	if msg.TeamID == nil {
@@ -298,7 +307,7 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 			}
 		}
 		if level > core.LevelOff && !hidden[personID] && !s.Assistant.GetNoTopicSort() {
-			if err := h.planSort(ctx, tx, personID, now); err != nil {
+			if err := h.planSort(ctx, tx, personID, accountID, now); err != nil {
 				return err
 			}
 		}
@@ -386,9 +395,23 @@ func (h *Hub) answerRuns(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.C
 	return working, nil
 }
 
+// assistantMessages returns the conversation with the assistant. Each space has
+// its own, because the answers tell what its chats say.
+func (h *Hub) assistantMessages(ctx context.Context) ([]db.AssistantMessage, error) {
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	locked, err := h.lockedSpaces(ctx)
+	if err != nil || locked[space] {
+		return nil, err
+	}
+	return h.q.ListAssistantMessages(ctx, db.ListAssistantMessagesParams{OwnerID: h.ownerID, SpaceID: optional(space)})
+}
+
 // ListAssistantMessages implements the API.
 func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistantMessagesRequest) (*tuttiv1.ListAssistantMessagesResponse, error) {
-	rows, err := h.q.ListAssistantMessages(ctx, h.ownerID)
+	rows, err := h.assistantMessages(ctx)
 	res := &tuttiv1.ListAssistantMessagesResponse{}
 	for _, m := range rows {
 		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
@@ -404,7 +427,11 @@ func (h *Hub) assistantChanged() {
 
 // ClearAssistantMessages implements the API.
 func (h *Hub) ClearAssistantMessages(ctx context.Context, _ *tuttiv1.ClearAssistantMessagesRequest) (*tuttiv1.ClearAssistantMessagesResponse, error) {
-	err := h.q.ClearAssistantMessages(ctx, h.ownerID)
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.q.ClearAssistantMessages(ctx, db.ClearAssistantMessagesParams{OwnerID: h.ownerID, SpaceID: optional(space)})
 	h.assistantChanged()
 	return &tuttiv1.ClearAssistantMessagesResponse{}, err
 }
@@ -505,6 +532,9 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
+	if ctx, err = h.talkIn(ctx); err != nil {
+		return nil, err
+	}
 	known, chats, err := h.assistantView(ctx, s)
 	if err != nil {
 		return nil, err
@@ -513,13 +543,17 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
-	history, err := h.q.ListAssistantMessages(ctx, h.ownerID)
+	history, err := h.assistantMessages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	space, err := h.openSpace(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// A workflow can read a chat that the assistant cannot read.
 	history = slices.DeleteFunc(history, func(m db.AssistantMessage) bool { return m.WorkflowName != "" })
-	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body})
+	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body, SpaceID: optional(space)})
 	if err != nil {
 		return nil, err
 	}
@@ -536,7 +570,7 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	}
 	user.WriteString("User: " + r.Body)
 	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), user.String())
-	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer)}
+	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer), SpaceID: optional(space)}
 	if err != nil {
 		reply.Body = "The LLM gave an error: " + err.Error()
 	} else if text, block, ok := splitProposal(answer); ok {
@@ -574,9 +608,9 @@ type readable struct {
 
 var errNoReadable = precondition("the assistant can read no chat: turn it on in the settings")
 
-// readableChats returns the chats that the assistant can read, without the
-// hidden ones, with their messages from the list. With networks, it has only
-// their messages.
+// readableChats returns the chats of the view that the assistant can read,
+// without the hidden ones, with their messages from the list. With networks, it
+// has only their messages.
 func (h *Hub) readableChats(
 	ctx context.Context, s *tuttiv1.Settings, hidden map[string]bool, only []string, latest []db.ListLatestMessagesRow,
 ) ([]readable, error) {
@@ -584,7 +618,7 @@ func (h *Hub) readableChats(
 	if err != nil {
 		return nil, err
 	}
-	dir, err := h.loadTeams(ctx)
+	dir, err := h.openTeams(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -657,7 +691,11 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
-	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	latest, err := h.q.ListLatestMessages(ctx, db.ListLatestMessagesParams{OwnerID: h.ownerID, Closed: closed.accounts})
 	if err != nil {
 		return nil, "", err
 	}

@@ -68,7 +68,7 @@ func TestFileForOneTime(t *testing.T) {
 	export := func() string {
 		t.Helper()
 		var out bytes.Buffer
-		if err := e.Hub.Export(ctx, &out, nil); err != nil {
+		if err := e.Hub.Export(ctx, &out); err != nil {
 			t.Fatal(err)
 		}
 		all := ""

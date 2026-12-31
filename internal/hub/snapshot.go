@@ -22,6 +22,7 @@ type kept struct {
 	settings *db.Setting
 	flags    *[]db.ChatFlag
 	teams    *teamDirectory
+	closed   map[view]shut
 }
 
 // keptOf returns the memory of the snapshot of ctx, or nil without a snapshot.
@@ -43,13 +44,17 @@ func (h *Hub) settingsRow(ctx context.Context) (db.Setting, error) {
 	return s, err
 }
 
-// flagRows returns the flags of all the chats.
+// flagRows returns the flags of all the chats, with the pins and the sections
+// of the open space.
 func (h *Hub) flagRows(ctx context.Context) ([]db.ChatFlag, error) {
 	k := keptOf(ctx)
 	if k != nil && k.flags != nil {
 		return *k.flags, nil
 	}
 	rows, err := h.q.ListChatFlags(ctx, h.ownerID)
+	if err == nil {
+		rows, err = h.placeInSpace(ctx, rows)
+	}
 	if err == nil && k != nil {
 		k.flags = &rows
 	}

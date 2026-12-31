@@ -213,8 +213,15 @@ func (h *Hub) timer(s *tuttiv1.Settings, network, accountID, teamID string, now 
 }
 
 func (h *Hub) personTimers(ctx context.Context, s *tuttiv1.Settings, personID string) (out []*tuttiv1.ChatTimer, err error) {
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := h.q.ListPersonConversations(ctx, db.ListPersonConversationsParams{OwnerID: h.ownerID, PersonID: personID})
 	for _, c := range rows {
+		if closed.has(c.AccountID, "") {
+			continue
+		}
 		if t := h.timer(s, c.Network, c.AccountID, "", c.TimerSeconds); t != nil {
 			out = append(out, t)
 		}
@@ -249,6 +256,9 @@ func (h *Hub) SetTimer(ctx context.Context, r *tuttiv1.SetTimerRequest) (*tuttiv
 	}
 	x, err := h.linkOf(r.AccountId, r.Network)
 	if err != nil {
+		return nil, err
+	}
+	if err := h.guardSpace(ctx, x.accountID, r.TeamId); err != nil {
 		return nil, err
 	}
 	timer := time.Duration(r.Seconds) * time.Second

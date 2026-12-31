@@ -115,11 +115,20 @@ const Buttons = (props: { narrow?: boolean; children: ReactNode }) =>
 /** A number of minutes in words. */
 export const minutesText = (n: number) => (n === 60 ? "1 hour" : n === 1 ? "1 minute" : `${n} minutes`);
 
-export function UnlockSheet(props: { minutes: number; onClose: () => void }) {
+export function UnlockSheet(props: {
+  minutes: number;
+  title?: string;
+  /** Tells what the unlock shows. */
+  note?: string;
+  onDone?: () => void;
+  onClose: () => void;
+}) {
+  const { title = "Show hidden chats", note = "They appear in your chat list, with the other chats." } =
+    props;
   return (
-    <Sheet title="Show hidden chats" width={420} onClose={props.onClose}>
+    <Sheet title={title} width={420} onClose={props.onClose}>
       <View style={{ gap: 6 }}>
-        <T>They appear in your chat list, with the other chats.</T>
+        <T>{note}</T>
         <T size={14} muted>
           They lock again after {minutesText(props.minutes)}, or when you close Tutti.
         </T>
@@ -127,7 +136,10 @@ export function UnlockSheet(props: { minutes: number; onClose: () => void }) {
       <UnlockForm
         focus
         note="Works with Touch ID, Face ID, Windows Hello and Android. Tutti never sees your face or your fingerprint."
-        onDone={props.onClose}
+        onDone={() => {
+          props.onClose();
+          props.onDone?.();
+        }}
       />
     </Sheet>
   );

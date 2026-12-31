@@ -57,13 +57,13 @@ func (b *blocks) has(network, address string) bool {
 	return b.all[[2]string{network, address}]
 }
 
-// blockedOn asks all the accounts of a network for the blocked people. The error
-// is ErrUnsupported when the network does not tell them.
-func (h *Hub) blockedOn(ctx context.Context, network string) ([]connector.Contact, error) {
+// blockedOn asks the accounts of a network for the blocked people. The error is
+// ErrUnsupported when the network does not tell them.
+func blockedOn(ctx context.Context, accounts []*link) ([]connector.Contact, error) {
 	ctx, cancel := context.WithTimeout(ctx, askWait)
 	defer cancel()
 	var out []connector.Contact
-	for _, x := range h.links.of(network) {
+	for _, x := range accounts {
 		b, ok := x.connector.(connector.Blocker)
 		if !ok {
 			return nil, connector.ErrUnsupported
@@ -82,7 +82,7 @@ func (h *Hub) syncBlocked(ctx context.Context, x *link) {
 	if !x.connector.Capabilities().Block {
 		return
 	}
-	people, err := h.blockedOn(ctx, x.network)
+	people, err := blockedOn(ctx, h.links.of(x.network))
 	if errors.Is(err, connector.ErrUnsupported) {
 		return // Tutti knows only the blocks that it made.
 	}
@@ -137,8 +137,15 @@ func (h *Hub) SetBlocked(ctx context.Context, r *tuttiv1.SetBlockedRequest) (*tu
 	if _, err := h.connector(r.Network); err != nil {
 		return nil, err
 	}
+	accounts, err := h.openLinksOf(ctx, r.Network)
+	if err != nil {
+		return nil, err
+	}
+	if len(accounts) == 0 {
+		return nil, errOtherSpace
+	}
 	done, stranger, failed := false, error(nil), error(nil)
-	for _, x := range h.links.of(r.Network) {
+	for _, x := range accounts {
 		err := connector.ErrUnsupported
 		if b, ok := x.connector.(connector.Blocker); ok {
 			err = b.SetBlocked(ctx, r.Address, r.Blocked)
@@ -172,16 +179,23 @@ func (h *Hub) ListBlocked(ctx context.Context, _ *tuttiv1.ListBlockedRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	var networks []string
-	for _, n := range h.links.networks() {
-		if h.capabilities(n).Block {
-			networks = append(networks, n)
-		}
+	closed, err := h.closedIdentities(ctx, "")
+	if err != nil {
+		return nil, err
 	}
+	networks, err := h.openNetworks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	networks = slices.DeleteFunc(networks, func(n string) bool { return !h.capabilities(n).Block })
 	people, problems := make([][]connector.Contact, len(networks)), make([]error, len(networks))
 	var asks sync.WaitGroup
 	for i, n := range networks {
-		asks.Go(func() { people[i], problems[i] = h.blockedOn(ctx, n) })
+		accounts, err := h.openLinksOf(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		asks.Go(func() { people[i], problems[i] = blockedOn(ctx, accounts) })
 	}
 	asks.Wait()
 	res := &tuttiv1.ListBlockedResponse{}
@@ -194,7 +208,7 @@ func (h *Hub) ListBlocked(ctx context.Context, _ *tuttiv1.ListBlockedRequest) (*
 				return nil, err
 			}
 			for _, x := range rows {
-				if x.Network == n {
+				if x.Network == n && !slices.Contains(closed, x.ID) {
 					list = append(list, connector.Contact{Address: x.Address, Name: x.DisplayName})
 				}
 			}
@@ -241,8 +255,8 @@ func (h *Hub) ingestPresence(ctx context.Context, x *link, e connector.PresenceC
 	}
 	if err == nil {
 		// All the clients get this event, also a client that is locked.
-		var hidden map[string]bool
-		if hidden, err = h.allHidden(ctx); err == nil && !hidden[i.PersonID] {
+		var unseen unseen
+		if unseen, err = h.unseen(ctx); err == nil && !unseen.chats[i.PersonID] && !slices.Contains(unseen.closed, x.accountID) {
 			h.bus.publish(&tuttiv1.SubscribeResponse{
 				Kind: tuttiv1.ChangeKind_CHANGE_KIND_PRESENCE, PersonId: i.PersonID, Presence: protoPresence(x.network, e.Presence),
 			})
@@ -264,14 +278,25 @@ func (h *Hub) GetPresence(ctx context.Context, r *tuttiv1.GetPresenceRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	if err := h.withoutClosed(ctx, persons, r.PersonId); err != nil {
+		return nil, err
+	}
+	accounts, err := h.openLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, askWait)
 	defer cancel()
 	identities := persons[r.PersonId].Identities
 	found := make([]*tuttiv1.Presence, len(identities))
 	var asks sync.WaitGroup
 	for n, i := range identities {
-		x := h.links.first(i.Network)
-		if x == nil || !x.connector.Capabilities().Presence {
+		at := slices.IndexFunc(accounts, func(x *link) bool { return x.network == i.Network })
+		if at < 0 {
+			continue
+		}
+		x := accounts[at]
+		if !x.connector.Capabilities().Presence {
 			continue
 		}
 		w, ok := x.connector.(connector.Watcher)
@@ -291,9 +316,12 @@ func (h *Hub) GetPresence(ctx context.Context, r *tuttiv1.GetPresenceRequest) (*
 	return &tuttiv1.GetPresenceResponse{Presences: slices.DeleteFunc(found, func(p *tuttiv1.Presence) bool { return p == nil })}, nil
 }
 
-func (h *Hub) profiler(accountID string) (*link, connector.Profiler, error) {
+func (h *Hub) profiler(ctx context.Context, accountID string) (*link, connector.Profiler, error) {
 	x, err := h.account(accountID)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := h.guardSpace(ctx, accountID); err != nil {
 		return nil, nil, err
 	}
 	p, ok := x.connector.(connector.Profiler)
@@ -305,7 +333,7 @@ func (h *Hub) profiler(accountID string) (*link, connector.Profiler, error) {
 
 // GetProfile implements the API.
 func (h *Hub) GetProfile(ctx context.Context, r *tuttiv1.GetProfileRequest) (*tuttiv1.GetProfileResponse, error) {
-	x, c, err := h.profiler(r.AccountId)
+	x, c, err := h.profiler(ctx, r.AccountId)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +356,7 @@ func (h *Hub) GetProfile(ctx context.Context, r *tuttiv1.GetProfileRequest) (*tu
 
 // SetProfile implements the API.
 func (h *Hub) SetProfile(ctx context.Context, r *tuttiv1.SetProfileRequest) (*tuttiv1.SetProfileResponse, error) {
-	x, c, err := h.profiler(r.AccountId)
+	x, c, err := h.profiler(ctx, r.AccountId)
 	if err != nil {
 		return nil, err
 	}

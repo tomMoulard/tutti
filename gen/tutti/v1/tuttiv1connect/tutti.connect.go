@@ -347,6 +347,15 @@ const (
 	TuttiServiceSavePushProcedure = "/tutti.v1.TuttiService/SavePush"
 	// TuttiServiceRemovePushProcedure is the fully-qualified name of the TuttiService's RemovePush RPC.
 	TuttiServiceRemovePushProcedure = "/tutti.v1.TuttiService/RemovePush"
+	// TuttiServiceListSpacesProcedure is the fully-qualified name of the TuttiService's ListSpaces RPC.
+	TuttiServiceListSpacesProcedure = "/tutti.v1.TuttiService/ListSpaces"
+	// TuttiServiceSaveSpaceProcedure is the fully-qualified name of the TuttiService's SaveSpace RPC.
+	TuttiServiceSaveSpaceProcedure = "/tutti.v1.TuttiService/SaveSpace"
+	// TuttiServiceDeleteSpaceProcedure is the fully-qualified name of the TuttiService's DeleteSpace
+	// RPC.
+	TuttiServiceDeleteSpaceProcedure = "/tutti.v1.TuttiService/DeleteSpace"
+	// TuttiServiceOpenSpaceProcedure is the fully-qualified name of the TuttiService's OpenSpace RPC.
+	TuttiServiceOpenSpaceProcedure = "/tutti.v1.TuttiService/OpenSpace"
 	// TuttiServiceSetChatFlagsProcedure is the fully-qualified name of the TuttiService's SetChatFlags
 	// RPC.
 	TuttiServiceSetChatFlagsProcedure = "/tutti.v1.TuttiService/SetChatFlags"
@@ -630,6 +639,14 @@ type TuttiServiceClient interface {
 	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
 	SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error)
 	RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error)
+	// A space holds some of your accounts. While it is open, no method returns
+	// what belongs to a different account. Without a space, nothing changes.
+	ListSpaces(context.Context, *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error)
+	SaveSpace(context.Context, *v1.SaveSpaceRequest) (*v1.SaveSpaceResponse, error)
+	// DeleteSpace keeps the accounts and their chats.
+	DeleteSpace(context.Context, *v1.DeleteSpaceRequest) (*v1.DeleteSpaceResponse, error)
+	// Opens a space on all your devices.
+	OpenSpace(context.Context, *v1.OpenSpaceRequest) (*v1.OpenSpaceResponse, error)
 	SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error)
 	SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error)
 	ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error)
@@ -1388,6 +1405,30 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("RemovePush")),
 			connect.WithClientOptions(opts...),
 		),
+		listSpaces: connect.NewClient[v1.ListSpacesRequest, v1.ListSpacesResponse](
+			httpClient,
+			baseURL+TuttiServiceListSpacesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListSpaces")),
+			connect.WithClientOptions(opts...),
+		),
+		saveSpace: connect.NewClient[v1.SaveSpaceRequest, v1.SaveSpaceResponse](
+			httpClient,
+			baseURL+TuttiServiceSaveSpaceProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SaveSpace")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSpace: connect.NewClient[v1.DeleteSpaceRequest, v1.DeleteSpaceResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteSpaceProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteSpace")),
+			connect.WithClientOptions(opts...),
+		),
+		openSpace: connect.NewClient[v1.OpenSpaceRequest, v1.OpenSpaceResponse](
+			httpClient,
+			baseURL+TuttiServiceOpenSpaceProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("OpenSpace")),
+			connect.WithClientOptions(opts...),
+		),
 		setChatFlags: connect.NewClient[v1.SetChatFlagsRequest, v1.SetChatFlagsResponse](
 			httpClient,
 			baseURL+TuttiServiceSetChatFlagsProcedure,
@@ -1626,6 +1667,10 @@ type tuttiServiceClient struct {
 	getPushKey             *connect.Client[v1.GetPushKeyRequest, v1.GetPushKeyResponse]
 	savePush               *connect.Client[v1.SavePushRequest, v1.SavePushResponse]
 	removePush             *connect.Client[v1.RemovePushRequest, v1.RemovePushResponse]
+	listSpaces             *connect.Client[v1.ListSpacesRequest, v1.ListSpacesResponse]
+	saveSpace              *connect.Client[v1.SaveSpaceRequest, v1.SaveSpaceResponse]
+	deleteSpace            *connect.Client[v1.DeleteSpaceRequest, v1.DeleteSpaceResponse]
+	openSpace              *connect.Client[v1.OpenSpaceRequest, v1.OpenSpaceResponse]
 	setChatFlags           *connect.Client[v1.SetChatFlagsRequest, v1.SetChatFlagsResponse]
 	setChatOptions         *connect.Client[v1.SetChatOptionsRequest, v1.SetChatOptionsResponse]
 	listSections           *connect.Client[v1.ListSectionsRequest, v1.ListSectionsResponse]
@@ -2718,6 +2763,42 @@ func (c *tuttiServiceClient) RemovePush(ctx context.Context, req *v1.RemovePushR
 	return nil, err
 }
 
+// ListSpaces calls tutti.v1.TuttiService.ListSpaces.
+func (c *tuttiServiceClient) ListSpaces(ctx context.Context, req *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error) {
+	response, err := c.listSpaces.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SaveSpace calls tutti.v1.TuttiService.SaveSpace.
+func (c *tuttiServiceClient) SaveSpace(ctx context.Context, req *v1.SaveSpaceRequest) (*v1.SaveSpaceResponse, error) {
+	response, err := c.saveSpace.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteSpace calls tutti.v1.TuttiService.DeleteSpace.
+func (c *tuttiServiceClient) DeleteSpace(ctx context.Context, req *v1.DeleteSpaceRequest) (*v1.DeleteSpaceResponse, error) {
+	response, err := c.deleteSpace.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// OpenSpace calls tutti.v1.TuttiService.OpenSpace.
+func (c *tuttiServiceClient) OpenSpace(ctx context.Context, req *v1.OpenSpaceRequest) (*v1.OpenSpaceResponse, error) {
+	response, err := c.openSpace.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // SetChatFlags calls tutti.v1.TuttiService.SetChatFlags.
 func (c *tuttiServiceClient) SetChatFlags(ctx context.Context, req *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error) {
 	response, err := c.setChatFlags.CallUnary(ctx, connect.NewRequest(req))
@@ -3113,6 +3194,14 @@ type TuttiServiceHandler interface {
 	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
 	SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error)
 	RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error)
+	// A space holds some of your accounts. While it is open, no method returns
+	// what belongs to a different account. Without a space, nothing changes.
+	ListSpaces(context.Context, *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error)
+	SaveSpace(context.Context, *v1.SaveSpaceRequest) (*v1.SaveSpaceResponse, error)
+	// DeleteSpace keeps the accounts and their chats.
+	DeleteSpace(context.Context, *v1.DeleteSpaceRequest) (*v1.DeleteSpaceResponse, error)
+	// Opens a space on all your devices.
+	OpenSpace(context.Context, *v1.OpenSpaceRequest) (*v1.OpenSpaceResponse, error)
 	SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error)
 	SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error)
 	ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error)
@@ -3867,6 +3956,30 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("RemovePush")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceListSpacesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListSpacesProcedure,
+		svc.ListSpaces,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListSpaces")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSaveSpaceHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSaveSpaceProcedure,
+		svc.SaveSpace,
+		connect.WithSchema(tuttiServiceMethods.ByName("SaveSpace")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteSpaceHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteSpaceProcedure,
+		svc.DeleteSpace,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteSpace")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceOpenSpaceHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceOpenSpaceProcedure,
+		svc.OpenSpace,
+		connect.WithSchema(tuttiServiceMethods.ByName("OpenSpace")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceSetChatFlagsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceSetChatFlagsProcedure,
 		svc.SetChatFlags,
@@ -4221,6 +4334,14 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSavePushHandler.ServeHTTP(w, r)
 		case TuttiServiceRemovePushProcedure:
 			tuttiServiceRemovePushHandler.ServeHTTP(w, r)
+		case TuttiServiceListSpacesProcedure:
+			tuttiServiceListSpacesHandler.ServeHTTP(w, r)
+		case TuttiServiceSaveSpaceProcedure:
+			tuttiServiceSaveSpaceHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteSpaceProcedure:
+			tuttiServiceDeleteSpaceHandler.ServeHTTP(w, r)
+		case TuttiServiceOpenSpaceProcedure:
+			tuttiServiceOpenSpaceHandler.ServeHTTP(w, r)
 		case TuttiServiceSetChatFlagsProcedure:
 			tuttiServiceSetChatFlagsHandler.ServeHTTP(w, r)
 		case TuttiServiceSetChatOptionsProcedure:
@@ -4742,6 +4863,22 @@ func (UnimplementedTuttiServiceHandler) SavePush(context.Context, *v1.SavePushRe
 
 func (UnimplementedTuttiServiceHandler) RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RemovePush is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListSpaces(context.Context, *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListSpaces is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SaveSpace(context.Context, *v1.SaveSpaceRequest) (*v1.SaveSpaceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SaveSpace is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteSpace(context.Context, *v1.DeleteSpaceRequest) (*v1.DeleteSpaceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteSpace is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) OpenSpace(context.Context, *v1.OpenSpaceRequest) (*v1.OpenSpaceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.OpenSpace is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error) {

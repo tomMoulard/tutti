@@ -27,23 +27,23 @@ type chatExtras struct {
 	sections []core.Section
 }
 
-func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag) (chatExtras, error) {
+func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag, closed []string) (chatExtras, error) {
 	x := chatExtras{flags: flags, unread: map[string]int32{}, vip: map[string]bool{}, failed: map[string]bool{}}
-	unread, err := h.q.ListUnreadCounts(ctx, h.ownerID)
+	unread, err := h.q.ListUnreadCounts(ctx, db.ListUnreadCountsParams{OwnerID: h.ownerID, Closed: closed})
 	if err != nil {
 		return x, err
 	}
 	for _, r := range unread {
 		x.unread[r.ChatID], x.vip[r.ChatID] = r.Unread, r.Vip
 	}
-	failed, err := h.q.ListFailedChats(ctx, h.ownerID)
+	failed, err := h.q.ListFailedChats(ctx, db.ListFailedChatsParams{OwnerID: h.ownerID, Closed: closed})
 	if err != nil {
 		return x, err
 	}
 	for _, id := range failed {
 		x.failed[id] = true
 	}
-	sections, err := h.q.ListSections(ctx, h.ownerID)
+	sections, err := h.sections(ctx)
 	for _, s := range sections {
 		x.sections = append(x.sections, core.Section{ID: s.ID, Networks: s.Networks, Quiet: s.Quiet})
 	}
@@ -154,7 +154,7 @@ func (h *Hub) inQuietSection(ctx context.Context, s *tuttiv1.Settings, n news, f
 	if s.QuietPinned && flags[cmp.Or(n.teamID, n.personID)].Pinned {
 		return true, nil
 	}
-	sections, err := h.q.ListSections(ctx, h.ownerID)
+	sections, err := h.sections(ctx)
 	if err != nil || !slices.ContainsFunc(sections, func(s db.Section) bool { return s.Quiet }) {
 		return false, err
 	}
@@ -186,14 +186,19 @@ func (h *Hub) inQuietSection(ctx context.Context, s *tuttiv1.Settings, n news, f
 
 // ListSections implements the API.
 func (h *Hub) ListSections(ctx context.Context, _ *tuttiv1.ListSectionsRequest) (*tuttiv1.ListSectionsResponse, error) {
-	rows, err := h.q.ListSections(ctx, h.ownerID)
+	rows, err := h.sections(ctx)
 	res := &tuttiv1.ListSectionsResponse{}
 	for _, s := range rows {
 		res.Sections = append(res.Sections, protoSection(s))
 	}
-	if err == nil {
-		res.PinnedAt, err = h.q.CountSectionsBeforePinned(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
 	}
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res.PinnedAt, err = h.q.CountSectionsBeforePinned(ctx, db.CountSectionsBeforePinnedParams{OwnerID: h.ownerID, SpaceID: optional(space)})
 	return res, err
 }
 
@@ -212,8 +217,12 @@ func (h *Hub) SaveSection(ctx context.Context, r *tuttiv1.SaveSectionRequest) (*
 	if id == "" {
 		id = newID()
 	}
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
 	s, err := h.q.SaveSection(ctx, db.SaveSectionParams{
-		ID: id, OwnerID: h.ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks), Quiet: r.Section.Quiet,
+		ID: id, OwnerID: h.ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks), Quiet: r.Section.Quiet, SpaceID: optional(space),
 	})
 	if err != nil {
 		return nil, found(err, "section")
@@ -243,14 +252,21 @@ func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest
 
 // OrderSections implements the API.
 func (h *Hub) OrderSections(ctx context.Context, r *tuttiv1.OrderSectionsRequest) (*tuttiv1.OrderSectionsResponse, error) {
-	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		for i, id := range r.SectionIds {
 			at := int32(i) //nolint:gosec // A short list.
 			var err error
-			if id == pinnedID {
-				err = q.OrderPinned(ctx, db.OrderPinnedParams{ID: h.ownerID, PinnedPosition: at})
-			} else {
+			switch {
+			case id != pinnedID:
 				err = q.OrderSection(ctx, db.OrderSectionParams{OwnerID: h.ownerID, ID: id, Position: at})
+			case space == everything:
+				err = q.OrderPinned(ctx, db.OrderPinnedParams{ID: h.ownerID, PinnedPosition: at})
+			default:
+				err = q.OrderSpacePinned(ctx, db.OrderSpacePinnedParams{OwnerID: h.ownerID, ID: space, PinnedPosition: at})
 			}
 			if err != nil {
 				return err
@@ -268,9 +284,13 @@ func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionReque
 	if !r.Automatic {
 		p.SectionByHand, p.SectionID = true, optional(r.SectionId)
 	}
-	err := h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
 		p.ChatID = id
-		return q.SetChatSection(ctx, p)
+		return setSection(ctx, q, space, p)
 	})
 	return &tuttiv1.SetChatSectionResponse{}, err
 }

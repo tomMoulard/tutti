@@ -171,6 +171,7 @@ test("the viewer goes past the files that the first tab shows", async ({ page, h
     await hub.call("Receive", { ...ines, body: "", files: [{ ...notes, name: `Plan ${i}.txt` }] });
   await openSearch(page);
   await field(page).fill("plan");
+  await expect(button(page, "Files 12")).toBeVisible();
   const rows = results(page, "Files").getByRole("listitem");
   await expect(rows).toHaveCount(10);
   await rows.last().getByRole("button").click();

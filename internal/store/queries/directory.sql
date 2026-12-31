@@ -62,10 +62,12 @@ ORDER BY id;
 
 -- name: PickIdentity :one
 -- The address of a person on one network. When there are many, the one with the
--- latest message wins. An address that is not empty selects one of them.
+-- latest message wins. An address that is not empty selects one of them. without
+-- has the addresses that the open space does not show.
 SELECT i.* FROM identity i
 WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND i.network = @network
   AND (@address::text = '' OR i.address = @address)
+  AND NOT i.id = ANY (@without::text[])
 ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversation_id = c.id
           WHERE c.identity_id = i.id) DESC NULLS LAST, i.id
 LIMIT 1;
@@ -139,6 +141,7 @@ CROSS JOIN LATERAL (
     SELECT m.id, m.body, m.sent_at
     FROM conversation c JOIN message m ON m.conversation_id = c.id
     WHERE c.identity_id = i.id AND m.sender_identity_id = i.id AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+      AND NOT c.account_id = ANY (@closed::text[])
     ORDER BY m.sent_at, m.id LIMIT 20
 ) f
 WHERE i.owner_id = @owner_id AND i.person_id = ANY (@person_ids::text[])
@@ -186,14 +189,19 @@ UPDATE person_merge SET undone_at = now() WHERE owner_id = $1 AND id = $2;
 SELECT * FROM topic WHERE owner_id = $1 AND person_id IS NULL ORDER BY name;
 
 -- name: ListPersonTopics :many
--- The topics that the chat of a person uses, by a message or by a rule.
+-- The topics that the chat of a person uses, by a message or by a rule. The
+-- rule of a network does not count when only the closed accounts have its chat.
 SELECT t.* FROM topic t WHERE t.owner_id = @owner_id AND t.id IN (
-    SELECT r.topic_id FROM topic_rule r WHERE r.person_id = @person_id
+    SELECT r.topic_id FROM topic_rule r WHERE r.person_id = @person_id AND coalesce((
+        SELECT NOT bool_and(c.account_id = ANY (@closed::text[]))
+        FROM identity i JOIN conversation c ON c.identity_id = i.id
+        WHERE i.person_id = r.person_id AND c.network = r.network
+    ), true)
     UNION
     SELECT m.topic_id FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message m ON m.conversation_id = c.id AND m.topic_id IS NOT NULL
-    WHERE peer.person_id = @person_id AND m.deleted_at IS NULL AND NOT m.removed
+    WHERE peer.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[]) AND m.deleted_at IS NULL AND NOT m.removed
       AND (m.topic_is_manual OR NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.person_id = peer.person_id AND r.network = c.network))
 )
 ORDER BY t.name, t.id;

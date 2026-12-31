@@ -74,6 +74,7 @@ export function MenuRow(props: {
   hint?: string;
   detail?: string;
   left?: ReactNode;
+  right?: ReactNode;
   selected?: boolean;
   /** As high as a row of a card. */
   tall?: boolean;
@@ -109,6 +110,7 @@ export function MenuRow(props: {
           </T>
         )}
       </View>
+      {props.right}
       {props.selected && <Check color={t.ink} />}
     </Tap>
   );

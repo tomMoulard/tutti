@@ -24,6 +24,7 @@ import { mono } from "./markdown";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
 import { chatKey, usePrefs } from "./prefs";
+import { everything, useSpaces } from "./Spaces";
 import { sizes, useTheme } from "./theme";
 import { whenShort } from "./time";
 
@@ -66,13 +67,20 @@ export function SearchPage(props: {
   const [limit, setLimit] = useState(step);
   useBack(wide ? undefined : props.onClose);
   useActions([{ id: "search", run: () => field.current?.focus() }]);
-  const { found, asked, error } = useFound(query, limit);
+  const { open, spaces, go } = useSpaces();
+  // A search is in the open space, until the user asks for all of them.
+  const [everywhere, setEverywhere] = useState(false);
+  const widen = spaces.length === 2 ? "Search both spaces" : "Search all the spaces";
+  const { found, asked, error } = useFound(query, limit, everywhere);
+  const elsewhere = useOtherChats(everywhere, props.chats);
   const words = wordsOf(query);
   // A filter is about messages, so it finds no people.
   const plain = !found || found.words.length === wordsOf(asked).length;
   const people =
     query && plain
-      ? props.chats.filter((c) => hasWords(named(c), words) && (findHidden || !c.flags?.hidden))
+      ? [...props.chats, ...elsewhere].filter(
+          (c) => hasWords(named(c), words) && (findHidden || !c.flags?.hidden),
+        )
       : [];
   const messages = found?.messages ?? [];
   const files = found?.files ?? [];
@@ -82,6 +90,19 @@ export function SearchPage(props: {
     files: found?.filesTotal ?? 0,
   };
   const all = totals.people + totals.messages + totals.files;
+  const openChat = (c: Chat) => {
+    if (elsewhere.includes(c)) go(c.spaceId, () => props.onChat(c));
+    else props.onChat(c);
+  };
+  const accountOf = (m: FoundMessage) => m.message?.accountId ?? "";
+  const isHere = (m: FoundMessage) => !everywhere || !open || open.accountIds.includes(accountOf(m));
+  const openMessage = (m: FoundMessage) => {
+    if (isHere(m)) return props.onMessage(m);
+    const space = spaces.find((s) => s.accountIds.includes(accountOf(m)));
+    go(space?.id ?? everything, () => props.onMessage(m));
+  };
+  // The hub gives no file of a closed space, so the viewer cannot show it.
+  const filesHere = files.filter((f) => f.found && isHere(f.found));
   const byNumber = isNumber(query) && props.networks.some((n) => n.canFindNumbers);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const change = (to: string) => {
@@ -243,7 +264,7 @@ export function SearchPage(props: {
                   left={<ChatAvatar chat={c} size={40} selected={false} />}
                   title={<Marked text={c.title} words={words} />}
                   text={aboutChat(c, label)}
-                  onPress={() => props.onChat(c)}
+                  onPress={() => openChat(c)}
                 />
               </View>
             )),
@@ -256,16 +277,22 @@ export function SearchPage(props: {
                 key={m.message?.id}
                 found={m}
                 words={found?.words ?? []}
-                onPress={() => props.onMessage(m)}
+                onPress={() => openMessage(m)}
               />
             )),
           )}
-          <Album messages={messagesOf(files)}>
+          <Album messages={messagesOf(filesHere)}>
             {group(
               "files",
               "Files",
               cut("files", files).map((f) => (
-                <FileRow key={f.fileId} file={f} words={found?.words ?? []} onMessage={props.onMessage} />
+                <FileRow
+                  key={f.fileId}
+                  file={f}
+                  words={found?.words ?? []}
+                  viewable={filesHere.includes(f)}
+                  onMessage={openMessage}
+                />
               )),
             )}
           </Album>
@@ -283,6 +310,14 @@ export function SearchPage(props: {
               </View>
             </View>
           )}
+          {query !== "" && open && !everywhere && (
+            <Result
+              label={widen}
+              left={<Search color={t.ink} />}
+              title={widen}
+              onPress={() => setEverywhere(true)}
+            />
+          )}
         </View>
       </ScrollView>
     </View>
@@ -290,19 +325,19 @@ export function SearchPage(props: {
 }
 
 /** Asks the hub a moment after the last key. The last answer stays until the next one. */
-function useFound(query: string, limit: number) {
+function useFound(query: string, limit: number, allSpaces: boolean) {
   const [asked, setAsked] = useState(query);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
   const { data, error } = useLive(
-    `search/${limit}/${asked}`,
+    `search/${limit}/${allSpaces}/${asked}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
     async (hub) => {
       const open = isUnlocked();
       const found = asked
-        ? await hub.searchMessages({ query: asked, limit })
+        ? await hub.searchMessages({ query: asked, limit, allSpaces })
         : create(SearchMessagesResponseSchema);
       return { found, open };
     },
@@ -314,6 +349,15 @@ function useFound(query: string, limit: number) {
   if (last.current?.open && !isUnlocked()) last.current = undefined;
   const kept = query ? last.current : undefined;
   return { found: kept?.found, asked: kept?.asked ?? "", error };
+}
+
+/** The chats that the open space does not show, when the user asks for them. */
+function useOtherChats(wanted: boolean, chats: Chat[]): Chat[] {
+  const { data } = useLive(`chats-of-all/${wanted}`, [], async (hub) =>
+    wanted ? hub.listChats({ allSpaces: true }) : undefined,
+  );
+  const here = new Set(chats.map(chatKey));
+  return (data?.chats ?? []).filter((c) => !here.has(chatKey(c)));
 }
 
 /** For example "WhatsApp, SMS, email", or "4 people". */
@@ -414,7 +458,12 @@ function MessageRow(props: { found: FoundMessage; words: string[]; onPress: () =
   );
 }
 
-function FileRow(props: { file: FoundFile; words: string[]; onMessage: (m: FoundMessage) => void }) {
+function FileRow(props: {
+  file: FoundFile;
+  words: string[];
+  viewable: boolean;
+  onMessage: (m: FoundMessage) => void;
+}) {
   const t = useTheme();
   const album = useContext(AlbumContext);
   const { found, fileId } = props.file;
@@ -444,7 +493,7 @@ function FileRow(props: { file: FoundFile; words: string[]; onMessage: (m: Found
         text={about}
         when={whenShort(m.sentAt)}
         // The viewer has no sounds. Their player is in the chat.
-        onPress={() => (isSound(file) ? props.onMessage(found) : album?.open(file.id))}
+        onPress={() => (props.viewable && !isSound(file) ? album?.open(file.id) : props.onMessage(found))}
       />
     </View>
   );

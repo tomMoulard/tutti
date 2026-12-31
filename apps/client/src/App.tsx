@@ -47,6 +47,7 @@ import { SearchPage } from "./SearchPage";
 import { useGroups, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
+import { Spaces } from "./Spaces";
 import { useCameraRoll } from "./saving";
 import { useShared, useShell } from "./shell";
 import { possibleVoice } from "./speech";
@@ -118,7 +119,9 @@ function Signed() {
           <AppLock settings={settings}>
             {(target) => (
               <Photos>
-                <Main settings={settings} target={target} />
+                <Spaces unlocked={unlocked} minutes={s.autoLockMinutes}>
+                  <Main settings={settings} target={target} />
+                </Spaces>
               </Photos>
             )}
           </AppLock>
@@ -234,7 +237,7 @@ function Main(props: {
     if (!narrow || !to) setByHand(to);
   };
   const [first, setFirst] = useState(false);
-  if (networks?.networks.length === 0 && !first) setFirst(true);
+  if (networks?.networks.length === 0 && !networks.hasClosed && !first) setFirst(true);
 
   const nets = networks?.networks ?? [];
   const options = settings.settings ?? noSettings;
@@ -257,6 +260,12 @@ function Main(props: {
   const [question, setQuestion] = useState("");
   // True when the open chat came from the search, so the way back goes there.
   const [fromSearch, setFromSearch] = useState(false);
+  // A chat leaves the screen with its space.
+  const space = useRef(loaded?.spaceId);
+  useEffect(() => {
+    if (space.current !== undefined && space.current !== loaded?.spaceId && !chat) setSelected(undefined);
+    space.current = loaded?.spaceId;
+  }, [loaded?.spaceId]);
   const go = (to: Place) => {
     setPlace(to);
     setQuestion("");
@@ -421,6 +430,10 @@ function Main(props: {
     onNumber: (phone: string) => newChat(phone),
     onFold: wide ? () => setFolded(!folded) : undefined,
     onUnlock: () => setSheet("unlock"),
+    onSpaces: () => {
+      go("settings");
+      setTab("spaces");
+    },
     onPalette: () => setSheet("palette"),
     onLook: setLooks,
   };

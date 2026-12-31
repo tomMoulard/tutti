@@ -173,7 +173,7 @@ func (h *Hub) openOnce(ctx context.Context, id string) (db.GetAttachmentRow, []b
 	if err != nil {
 		return a, nil, found(err, "file")
 	}
-	if err := h.guard(ctx, a.ChatID); err != nil {
+	if err := h.guardFile(ctx, a); err != nil {
 		return a, nil, err
 	}
 	if !a.Once {
@@ -276,7 +276,7 @@ func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request) {
 		httpError(w, found(err, "file"))
 		return
 	}
-	if err := h.guard(ctx, a.ChatID); err != nil {
+	if err := h.guardFile(ctx, a); err != nil {
 		httpError(w, err)
 		return
 	}

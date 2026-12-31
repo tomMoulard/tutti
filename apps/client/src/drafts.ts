@@ -40,9 +40,14 @@ export type Saved = {
   chat?: string;
   /** Stays in memory only, because its thread can be in a hidden chat. */
   secret?: boolean;
+  /** The last space that had the chat in its list. */
+  space?: string;
 };
 
-type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken" | "small" | "names" | "chat"> & {
+type Written = Pick<
+  Saved,
+  "text" | "picked" | "clientId" | "as" | "spoken" | "small" | "names" | "chat" | "space"
+> & {
   reply?: JsonValue;
   files?: JsonValue[];
   receivers?: { team: string; list: JsonValue[] };
@@ -54,13 +59,25 @@ const watchers = new Set<() => void>();
 const others = new Set<() => void>();
 const name = () => keptName("drafts");
 let hiddenChats = new Set<string>();
-// The chats of the last list of the hub. A chat that is not there can be hidden.
-let listed: Set<string> | undefined;
+// The chats of the last list of each space, and the space of the newest list.
+const lists = new Map<string, Set<string>>();
+let listedSpace = "";
 
-function isSecret(key: string, d: { secret?: boolean; chat?: string }) {
-  const chat = key.startsWith("thread/") ? d.chat : key;
+const chatOf = (key: string, d: { chat?: string }) => (key.startsWith("thread/") ? d.chat : key);
+
+/** A chat that is not in the list of its space any more can be hidden. */
+function isSecret(key: string, d: { secret?: boolean; chat?: string; space?: string }) {
+  const chat = chatOf(key, d);
   if (d.secret || chat === undefined) return d.secret ?? false;
-  return hiddenChats.has(chat) || (listed !== undefined && !listed.has(chat));
+  return hiddenChats.has(chat) || lists.get(d.space ?? "")?.has(chat) === false;
+}
+
+/** Notes the space of the newest list in each draft whose chat it has. */
+function noteSpace(all: Iterable<[string, Saved | Written]>) {
+  const list = lists.get(listedSpace);
+  // "Everything" has all the chats, so there a missing chat is always one that left.
+  for (const [key, d] of all)
+    if (listedSpace === "" || list?.has(chatOf(key, d) ?? "")) d.space = listedSpace;
 }
 
 const toDisk = (d: Saved): Written => ({
@@ -81,6 +98,7 @@ const toDisk = (d: Saved): Written => ({
   },
   names: d.names,
   chat: d.chat,
+  space: d.space,
 });
 
 const fromDisk = (d: Written): Saved => ({
@@ -101,6 +119,7 @@ const fromDisk = (d: Written): Saved => ({
   },
   names: d.names,
   chat: d.chat,
+  space: d.space,
 });
 
 /** The drafts on the disk. All the windows of the browser share them. */
@@ -136,7 +155,10 @@ function write(keys: Iterable<string>, all = false) {
     if (d && !isSecret(key, d)) disk[key] = toDisk(d);
     else delete disk[key];
   }
-  if (all) for (const [key, d] of Object.entries(disk)) if (isSecret(key, d)) delete disk[key];
+  if (all) {
+    noteSpace(Object.entries(disk));
+    for (const [key, d] of Object.entries(disk)) if (isSecret(key, d)) delete disk[key];
+  }
   const after = JSON.stringify(disk);
   if (after === before) return;
   if (after !== "{}") localStorage.setItem(name(), after);
@@ -175,25 +197,27 @@ export const hasUnkept = () =>
   held.size > 0 || [...drafts].some(([key, d]) => isSecret(key, d) || d.files.some((p) => !p.file.id));
 
 export function keepDraft(key: string, value?: Saved) {
-  const before = drafts.has(key);
+  const old = drafts.get(key);
   // Without its chat, a thread can be in a hidden chat.
-  const secret = drafts.get(key)?.secret || (key.startsWith("thread/") && !value?.chat && isUnlocked());
-  if (value) drafts.set(key, { ...value, secret });
+  const secret = old?.secret || (key.startsWith("thread/") && !value?.chat && isUnlocked());
+  if (value) drafts.set(key, { ...value, secret, space: old?.space ?? listedSpace });
   else if (!drafts.delete(key)) return;
   write([key]);
-  if (before !== drafts.has(key)) for (const tell of watchers) tell();
+  if ((old !== undefined) !== drafts.has(key)) for (const tell of watchers) tell();
 }
 
 /**
  * Tells which chats the list of the hub has, and which of them are hidden when
  * the hidden chats are open. The draft of a hidden chat leaves the disk, and so
- * does the draft of a chat that left the list, because the user can hide a chat
- * while the hidden chats are locked. The other drafts stay as they are, because
- * a different window can have changed or sent them.
+ * does the draft of a chat that left the list of its space, because the user can
+ * hide a chat while the hidden chats are locked. The other drafts stay as they
+ * are, because a different window can have changed or sent them.
  */
-export function draftChatsAre(ids: string[], hidden?: string[]) {
+export function draftChatsAre(ids: string[], hidden?: string[], space = "") {
   const before = new Map([...drafts].map(([key, d]) => [key, isSecret(key, d)]));
-  listed = new Set(ids);
+  lists.set(space, new Set(ids));
+  listedSpace = space;
+  noteSpace(drafts);
   if (hidden) hiddenChats = new Set(hidden);
   const changed = [...drafts].filter(([key, d]) => isSecret(key, d) !== before.get(key));
   write(
