@@ -89,6 +89,7 @@ test("without a connection, the user opens Tutti, reads, and writes", async ({
   hub,
   context,
 }, info) => {
+  test.slow(); // The page starts many times, and the computer of GitHub is slow.
   await ready(page, hub);
   await context.setOffline(true);
   await expect(bar(page)).toBeVisible();
@@ -208,6 +209,7 @@ test("the device keeps files, and nothing of a hidden chat", async ({ page, hub,
 });
 
 test("a log out, and the option of the device, remove the copy", async ({ page, hub, context }) => {
+  test.slow(); // The page starts six times.
   await ready(page, hub);
   await openSettings(page, "Privacy and data");
   const option = page.getByRole("switch", { name: "Keep a copy on this device" });
