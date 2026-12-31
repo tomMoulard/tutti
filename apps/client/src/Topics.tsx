@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type PersonTopic, type Topic } from "./gen/tutti/v1/tutti_pb";
 import { More } from "./icons";
-import { Button, Card, ErrorText, Field, IconButton, ListRow, Section, Sheet } from "./ui";
+import { Button, Card, ErrorText, Field, IconButton, ListRow, Section, Sheet } from "./kit";
 
 /** The filter for the messages that have no topic. It is not the ID of a topic. */
 export const noTopic = "none";

@@ -1,6 +1,6 @@
 import { base64Encode } from "@bufbuild/protobuf/wire";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Linking, View } from "react-native";
+import { Image, Linking, View } from "react-native";
 import { api, useAction } from "./api";
 import { Contacts } from "./Contacts";
 import {
@@ -11,10 +11,10 @@ import {
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
 import { GoogleCode, GoogleWait, untilBack } from "./google";
+import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } from "./kit";
 import { NameField, stateOf, useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
-import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, T } from "./ui";
 
 /** How the user connects an account, for the list of the networks. */
 const ways: Record<string, { first: string; more?: string }> = {
@@ -128,7 +128,7 @@ export function AddAccount(props: {
             backgroundColor: t.panel,
           }}
         >
-          <ActivityIndicator size="small" color={t.ink} />
+          <Spinner />
           <View style={{ flex: 1 }}>
             <T weight="medium">Connecting to {n.id === "email" ? "your email" : n.label}</T>
             <T size={14} muted>
@@ -170,7 +170,7 @@ export function FirstAccounts() {
                 danger={state.danger}
                 right={
                   connected ? (
-                    state.busy && <ActivityIndicator size="small" />
+                    state.busy && <Spinner />
                   ) : (
                     <Button
                       // One clear way to start.

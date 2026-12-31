@@ -131,6 +131,22 @@ function SelectExample(props: { look?: "same" | "changed" | "add" | "quiet" }) {
   return <Select label="Size" look={props.look} options={sizeOptions} value={value} onChange={setValue} />;
 }
 
+/** The menu has "Bell" only because it is the value of this user. */
+function OldChoiceExample(props: { value: string }) {
+  const [value, setValue] = useState(props.value);
+  return (
+    <Select
+      label="Sound"
+      options={[
+        { label: "Short tone", value: "tone" },
+        { label: "Bell", value: "bell", old: true },
+      ]}
+      value={value}
+      onChange={setValue}
+    />
+  );
+}
+
 const modelRows = [
   { id: "llama", label: "Llama 3.2 3B", detail: "Meta, 2.0 GB" },
   { id: "phi", label: "Phi-4 mini", detail: "Microsoft, 2.5 GB" },
@@ -299,7 +315,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         const style = { padding: spaces.near };
         return (
           <>
-            {(["plain", "list", "card", "segment", "bare"] as const).map((kind) => (
+            {(["plain", "list", "tile", "card", "segment", "bare"] as const).map((kind) => (
               <Line key={kind}>
                 <Presses of={kind}>
                   <Tap kind={kind} corner="control" label={kind} style={style} onPress={nothing}>
@@ -634,6 +650,12 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <>
           <Shown name="Rest">
             <SelectExample />
+          </Shown>
+          <Shown name="A choice from before">
+            <OldChoiceExample value="bell" />
+          </Shown>
+          <Shown name="Without it">
+            <OldChoiceExample value="tone" />
           </Shown>
           {(["same", "changed", "add", "quiet"] as const).map((look) => (
             <Shown key={look} name={look}>

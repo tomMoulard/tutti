@@ -12,14 +12,6 @@ import {
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus, Tag } from "./icons";
-import { MergeSheet, split } from "./Merge";
-import { changeChat, PrefsContext } from "./prefs";
-import { BlockButton } from "./Safety";
-import { hasRollChoice, savesPhotos } from "./saving";
-import { TopicsOfPerson } from "./Topics";
-import { placeName, whoThere } from "./targets";
-import { useTheme } from "./theme";
-import { dayAt } from "./time";
 import {
   Button,
   Card,
@@ -36,7 +28,15 @@ import {
   Select,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { MergeSheet, split } from "./Merge";
+import { changeChat, PrefsContext } from "./prefs";
+import { BlockButton } from "./Safety";
+import { hasRollChoice, savesPhotos } from "./saving";
+import { TopicsOfPerson } from "./Topics";
+import { placeName, whoThere } from "./targets";
+import { useTheme } from "./theme";
+import { dayAt } from "./time";
 import { isVip, VipCard } from "./Vip";
 
 const numbers = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];

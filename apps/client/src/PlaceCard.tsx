@@ -4,11 +4,11 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 import { api, useAction } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
+import { Button, ErrorText, Sheet, T } from "./kit";
 import { useNow } from "./live";
 import { accuracyOf, directionsTo, distance, metersBetween, placeWords, timeLeft } from "./place";
 import { useTheme } from "./theme";
 import { howLong, time } from "./time";
-import { Button, ErrorText, Sheet, T } from "./ui";
 import { type Marker, WorldMap } from "./WorldMap";
 
 const quiet = 5 * 60_000;

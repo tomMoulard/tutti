@@ -3,8 +3,8 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type Call, CallState, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Mic, MicOff, Video } from "./icons";
+import { Avatar, Button, ErrorText, IconButton, T } from "./kit";
 import { useTheme } from "./theme";
-import { Avatar, Button, ErrorText, IconButton, T } from "./ui";
 
 export function CallBar(props: { networks: Network[] }) {
   const { data } = useLive("calls", [ChangeKind.CALL], (hub) => hub.listActiveCalls({}));

@@ -507,6 +507,21 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	})
 }
 
+// Some options ask the database a question of their own.
+func TestAnOptionTellsADatabaseProblem(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	setOptions(t.Context(), t, w.Env, func(s *v1.Settings) {
+		s.ReplyBy, s.ActivityDotByAnswer = v1.ReplyBy_REPLY_BY_MOST_USED, true
+	})
+	for name, call := range map[string]func(context.Context) error{
+		"GetPersonChat": run1(w.Hub.GetPersonChat, &v1.GetPersonChatRequest{PersonId: w.sam}),
+		"ListActivity":  run1(w.Hub.ListActivity, &v1.ListActivityRequest{}),
+	} {
+		t.Run(name, func(t *testing.T) { EachFault(t, func() func(context.Context) error { return call }) })
+	}
+}
+
 // ownTopic is a topic of one person only.
 func (w *world) ownTopic() string {
 	id := time.Now().Format(time.RFC3339Nano)

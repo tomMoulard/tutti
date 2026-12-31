@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { View } from "react-native";
 import { ContinueWithGoogle } from "./google";
-import { Field, T } from "./ui";
+import { Field, T } from "./kit";
 
 /**
  * Asks who is at the screen. The value is the password. A user without a

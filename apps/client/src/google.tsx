@@ -4,7 +4,7 @@ import { Linking, View } from "react-native";
 import { isUnreachable, useAction, users } from "./api";
 import { type FinishGoogleResponse, GoogleStep, type User } from "./gen/tutti/v1/users_pb";
 import * as I from "./icons";
-import { Button, ErrorText, Field, Row, T } from "./ui";
+import { Button, ErrorText, Field, Row, T } from "./kit";
 
 /**
  * Asks until the browser is back from Google. A phone can stop Tutti while the

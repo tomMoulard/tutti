@@ -1,6 +1,6 @@
 import { create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { Fragment, useEffect, useState } from "react";
-import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Account } from "./Account";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
@@ -55,6 +55,22 @@ import {
   Settings as SettingsIcon,
 } from "./icons";
 import { KeepQuestion } from "./Keep";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Field,
+  Header,
+  Input,
+  ListRow,
+  MenuRow,
+  Net,
+  Page,
+  Section,
+  T,
+  Tap,
+} from "./kit";
 import { LookPage, Sample, SampleStrip } from "./LookPage";
 import { mono } from "./markdown";
 import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
@@ -68,21 +84,6 @@ import { clearAssistant, clearRules, hasAssistant, hasRules, NetworkTable, rules
 import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
 import { time } from "./time";
-import {
-  Button,
-  Card,
-  Column,
-  ErrorText,
-  Field,
-  Header,
-  ListRow,
-  MenuRow,
-  Net,
-  Page,
-  type Press,
-  Section,
-  T,
-} from "./ui";
 import { thisVersion, useLastLook } from "./update";
 import { VersionPage } from "./Version";
 
@@ -325,6 +326,7 @@ export function SettingsMenu(props: {
                 muted
                 style={{
                   paddingHorizontal: 14,
+                  // The complete list fits in a window that is 900 pixels high.
                   paddingTop: props.wide ? 2 : 12,
                   paddingBottom: props.wide ? 2 : 4,
                 }}
@@ -334,28 +336,21 @@ export function SettingsMenu(props: {
             )}
             {props.wide ? (
               g.pages.map((p) => (
-                <Pressable
+                <Tap
                   key={p.id}
-                  role="button"
-                  aria-label={p.title}
+                  label={p.title}
+                  kind="list"
+                  corner="bar"
                   aria-current={p.id === props.tab ? "page" : undefined}
                   onPress={() => props.onTab(p.id)}
-                  style={({ pressed, hovered }: Press) => ({
+                  style={{
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 14,
                     minHeight: 48,
                     paddingHorizontal: 14,
                     paddingVertical: 3,
-                    borderRadius: 14,
-                    backgroundColor: pressed
-                      ? t.pressed
-                      : p.id === props.tab
-                        ? t.selected
-                        : hovered
-                          ? t.hover
-                          : "transparent",
-                  })}
+                  }}
                 >
                   <p.icon color={t.ink} />
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -366,7 +361,7 @@ export function SettingsMenu(props: {
                       </T>
                     )}
                   </View>
-                </Pressable>
+                </Tap>
               ))
             ) : (
               <Card>
@@ -800,14 +795,13 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetO
     const keys = keysOf(a, shortcuts);
     const waits = recording === a.id;
     return (
-      <Pressable
+      <Tap
         key={a.id}
-        role="button"
-        aria-label={`Change the keys of ${a.label}`}
-        aria-pressed={waits}
+        label={`Change the keys of ${a.label}`}
+        selected={waits}
         // A second press keeps the keys, as Escape does.
         onPress={() => setRecording(waits ? undefined : a.id)}
-        style={({ pressed, hovered }: Press) => ({
+        style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
@@ -815,8 +809,7 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetO
           paddingLeft: 16,
           paddingRight: phone ? 16 : 26,
           paddingVertical: 8,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-        })}
+        }}
       >
         {a.network && <Net network={a.network} />}
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -850,7 +843,7 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetO
             {waits ? "Cancel" : "Change"}
           </T>
         )}
-      </Pressable>
+      </Tap>
     );
   };
   const card = (title: string) => (
@@ -950,8 +943,8 @@ function AsText(props: { settings: Settings }) {
             }
           />
         </View>
-        <TextInput
-          aria-label="Configuration"
+        <Input
+          label="Configuration"
           multiline
           spellCheck={false}
           autoCapitalize="none"

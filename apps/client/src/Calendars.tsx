@@ -2,8 +2,8 @@ import { useState } from "react";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Event } from "./gen/tutti/v1/tutti_pb";
 import { Close } from "./icons";
+import { Button, Card, ErrorText, Field, IconButton, ListRow, Section, SwitchRow, T } from "./kit";
 import { when } from "./time";
-import { Button, Card, ErrorText, Field, IconButton, ListRow, Section, SwitchRow, T } from "./ui";
 
 const eventTime = (e: Event) =>
   e.allDay ? when(e.start).replace(/ \S*\d\d:\d\d.*$/, ", all day") : when(e.start);

@@ -12,10 +12,6 @@ import {
   type Network,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { useModels } from "./Models";
-import { chatKey } from "./prefs";
-import { targetOf } from "./targets";
-import { day, dayAt, dayTime } from "./time";
 import {
   Avatar,
   Button,
@@ -34,7 +30,11 @@ import {
   Select,
   Sheet,
   T,
-} from "./ui";
+} from "./kit";
+import { useModels } from "./Models";
+import { chatKey } from "./prefs";
+import { targetOf } from "./targets";
+import { day, dayAt, dayTime } from "./time";
 
 const questions = [
   { label: "Summary", text: "Write a short summary." },

@@ -2,9 +2,9 @@ import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { api, setUnlockToken, useAction } from "./api";
 import { Fingerprint } from "./icons";
+import { Button, ErrorText, Field, Row, Sheet, T } from "./kit";
 import { deviceCheck, unlockWithPasskey, useWays } from "./passkeys";
 import { confirmOnPhone, shell } from "./shell";
-import { Button, ErrorText, Field, Row, Sheet, T } from "./ui";
 
 /** Hides the chats again. The token must go even if the hub does not answer. */
 export function lockNow() {

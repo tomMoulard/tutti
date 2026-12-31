@@ -5,10 +5,10 @@ import { Preview } from "./ContactPhoto";
 import { pickFiles } from "./files";
 import { ChangeKind, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
 import { Picture } from "./icons";
+import { Button, Card, ErrorText, Field, ListRow, Net, Row, Section, Sheet, T } from "./kit";
 import { shrink } from "./pictures";
 import { readable } from "./targets";
 import { dayAt } from "./time";
-import { Button, Card, ErrorText, Field, ListRow, Net, Row, Section, Sheet, T } from "./ui";
 
 // What the networks know about people: who is blocked, who is online, and your
 // own name, text, and photo.

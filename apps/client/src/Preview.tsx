@@ -4,10 +4,10 @@ import { errorText } from "./api";
 import { aboutFile, getFile } from "./files";
 import type { Attachment } from "./gen/tutti/v1/tutti_pb";
 import { File as FileIcon } from "./icons";
+import { ErrorText, T } from "./kit";
 import { closePdf, drawPage, openPdf, type Pdf } from "./pdf";
 import { useTheme } from "./theme";
 import { whenVisible } from "./translate";
-import { ErrorText, T } from "./ui";
 
 /** A file that Tutti cannot show. */
 export function NoPreview(props: { file: Attachment; reason?: string }) {

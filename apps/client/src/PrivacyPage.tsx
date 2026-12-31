@@ -15,6 +15,21 @@ import { lockNow, minutesText, UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Field,
+  ListRow,
+  OptionRow,
+  Row,
+  Section,
+  Select,
+  Sheet,
+  SwitchRow,
+  T,
+} from "./kit";
 import { languageNames } from "./languages";
 import { readsByItself } from "./levels";
 import type { Kept } from "./onDevice";
@@ -30,21 +45,6 @@ import { removeSpeech, speechPacks } from "./speech";
 import { useTheme } from "./theme";
 import { onDay } from "./time";
 import { removeTranslation, translationPacks } from "./translateHere";
-import {
-  Button,
-  Card,
-  Column,
-  ErrorText,
-  Field,
-  ListRow,
-  OptionRow,
-  Row,
-  Section,
-  Select,
-  Sheet,
-  SwitchRow,
-  T,
-} from "./ui";
 
 /** The times before a lock. The two locks have their own numbers for the first and the last one. */
 const timesOf = (atOnce: number, never: number) => [

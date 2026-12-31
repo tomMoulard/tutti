@@ -7,12 +7,12 @@ import { summary } from "./change";
 import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
+import { Button, ErrorText, Net, Row, Sheet, T } from "./kit";
 import { useDrafts } from "./Models";
 import { chatKey, flagOf, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
 import { useTheme } from "./theme";
 import { time } from "./time";
-import { Button, ErrorText, Net, Row, Sheet, T } from "./ui";
 import { offerUndo, UndoBar } from "./undo";
 
 /** The actions of a gesture on a chat. `on` is the text when the flag is set. */

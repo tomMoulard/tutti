@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useWriters } from "./api";
+import { Net, T } from "./kit";
 import { firstName } from "./Merge";
 import { useTheme } from "./theme";
-import { Net, T } from "./ui";
 
 /** Three points that move. The styles of theme.ts move them. */
 function Dots(props: { color: string }) {

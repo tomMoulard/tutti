@@ -14,9 +14,6 @@ import {
 import { UnlockSheet } from "./Hidden";
 import { Down, Grid, Lock, Next } from "./icons";
 import { keptName } from "./kept";
-import { nameOf, useAccounts } from "./NetworksPage";
-import { PrefsContext } from "./prefs";
-import { sizes, useTheme } from "./theme";
 import {
   Badge,
   Button,
@@ -32,7 +29,10 @@ import {
   T,
   Tap,
   useAnchor,
-} from "./ui";
+} from "./kit";
+import { nameOf, useAccounts } from "./NetworksPage";
+import { PrefsContext } from "./prefs";
+import { sizes, useTheme } from "./theme";
 
 /** The view of all the accounts. */
 export const everything = "";

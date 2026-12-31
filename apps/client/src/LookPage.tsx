@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import {
   BackgroundSchema,
   Clock,
@@ -16,12 +16,12 @@ import {
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
 import { Send } from "./icons";
+import { Avatar, Card, Net, OptionRow, Section, Segments, Select, Slider, SwitchRow, T, Tap } from "./kit";
 import { BackgroundRow, ColorsSection, FontRow } from "./look";
 import { Bubble } from "./Messages";
 import type { SetOptions } from "./Settings";
 import { contrastWanted, textPx, useTheme } from "./theme";
 import { time } from "./time";
-import { Avatar, Card, Net, OptionRow, Section, Segments, Select, Slider, SwitchRow, T } from "./ui";
 
 const px = (n: number) => `${n} px`;
 const marks = [
@@ -132,6 +132,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
           />
         </Card>
       </Section>
+      <ColorsSection value={s.colors} onChange={(change) => set((now) => ({ colors: change(now.colors) }))} />
       <Section title="Size">
         <Card>
           <OptionRow title="Density">
@@ -239,7 +240,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
               ]}
             />
           </OptionRow>
-          <OptionRow title="Network icon" subtitle="Beside the messages">
+          <OptionRow title="Network icon" subtitle="Beside each message">
             <Select<NetworkIcons | "change">
               label="Network icon"
               value={s.networkIcons || (s.networkOnChange ? "change" : NetworkIcons.UNSPECIFIED)}
@@ -306,7 +307,6 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
           </OptionRow>
         </Card>
       </Section>
-      <ColorsSection value={s.colors} onChange={(change) => set((now) => ({ colors: change(now.colors) }))} />
     </>
   );
 }
@@ -314,10 +314,10 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
 function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label={`Destination color ${props.name}`}
-      aria-pressed={props.on}
+    <Tap
+      label={`Destination color ${props.name}`}
+      kind="bare"
+      selected={props.on}
       onPress={props.onPress}
       style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
     >
@@ -331,7 +331,7 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
           backgroundColor: props.hex || "#FFDD33",
         }}
       />
-    </Pressable>
+    </Tap>
   );
 }
 

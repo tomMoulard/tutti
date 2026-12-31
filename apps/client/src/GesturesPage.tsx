@@ -21,11 +21,6 @@ import {
   Tag,
   Trash,
 } from "./icons";
-import { gesturesOf } from "./prefs";
-import type { SetOptions } from "./Settings";
-import { Swipe, type SwipeSide } from "./Swipe";
-import { useTheme } from "./theme";
-import { time } from "./time";
 import {
   Avatar,
   Card,
@@ -39,7 +34,12 @@ import {
   Slider,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { gesturesOf } from "./prefs";
+import type { SetOptions } from "./Settings";
+import { Swipe, type SwipeSide } from "./Swipe";
+import { useTheme } from "./theme";
+import { time } from "./time";
 
 type Option<V> = { label: string; value: V; icon?: Icon };
 

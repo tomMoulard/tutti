@@ -1,8 +1,8 @@
 import { View } from "react-native";
 import { useOffline } from "./api";
+import { Button, T } from "./kit";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
-import { Button, T } from "./ui";
 
 /** Tells one time that there is no connection, in place of an error on each page. */
 export function OfflineBar() {

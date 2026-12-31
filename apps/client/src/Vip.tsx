@@ -1,7 +1,7 @@
 import type { Chat } from "./gen/tutti/v1/tutti_pb";
 import { StarFull } from "./icons";
+import { Card, SwitchRow } from "./kit";
 import { useTheme } from "./theme";
-import { Card, SwitchRow } from "./ui";
 
 export const isVip = (c: Chat) => c.options?.vip ?? false;
 

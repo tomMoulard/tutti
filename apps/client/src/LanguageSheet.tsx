@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { Search } from "./icons";
+import { Button, Field, MenuRow, Picker, Sheet, T } from "./kit";
 import { languages, ownName } from "./languages";
-import { Button, Field, MenuRow, Picker, Sheet, T } from "./ui";
 
 type Choice = { label: string; detail?: string; value: string };
 

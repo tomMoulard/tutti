@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
 import { Close, Down, type Icon, Up } from "./icons";
+import { Field, IconButton, Segments, T } from "./kit";
 import type { Step } from "./steps";
-import { Field, IconButton, Segments, T } from "./ui";
 
 const kinds: {
   kind: StepKind;

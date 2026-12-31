@@ -2,8 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { useState } from "react";
 import { type Chat, type ChatView, ChatViewSchema } from "./gen/tutti/v1/tutti_pb";
 import { Up } from "./icons";
+import { Button, Chip, ErrorText, Field, Row, Sheet, T } from "./kit";
 import { useSections } from "./Sections";
-import { Button, Chip, ErrorText, Field, Row, Sheet, T } from "./ui";
 import { readView, viewHelp } from "./viewRule";
 
 const examples = [

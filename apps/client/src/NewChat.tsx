@@ -5,8 +5,6 @@ import { addressesOf, contactName, faceOf } from "./ContactPage";
 import { region } from "./device";
 import { ChangeKind, type Contact, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
-import { usePrefs } from "./prefs";
-import { accountName, offered, targetId } from "./targets";
 import {
   Avatar,
   Button,
@@ -21,7 +19,9 @@ import {
   Row,
   Section,
   T,
-} from "./ui";
+} from "./kit";
+import { usePrefs } from "./prefs";
+import { accountName, offered, targetId } from "./targets";
 
 /** The text can be a phone number, with or without its country code. */
 export const isNumber = (text: string) => /^[+(\d][\d\s().-]{5,}$/.test(text.trim());

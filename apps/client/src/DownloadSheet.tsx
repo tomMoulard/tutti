@@ -3,8 +3,8 @@ import { View } from "react-native";
 import { useAction } from "./api";
 import { sizeText } from "./files";
 import type { DeviceFile } from "./gen/tutti/v1/tutti_pb";
+import { Button, ErrorText, PickList, type PickRow, Row, Sheet, T } from "./kit";
 import type { Packs } from "./onDevice";
-import { Button, ErrorText, PickList, type PickRow, Row, Sheet, T } from "./ui";
 
 /** Asks before the download of a program and the packs for some languages, and tells its size. */
 export function DownloadSheet(props: {

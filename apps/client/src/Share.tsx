@@ -3,10 +3,10 @@ import { View } from "react-native";
 import { carriers, useChatSearch } from "./Forward";
 import { sizeText } from "./files";
 import type { Chat, Network } from "./gen/tutti/v1/tutti_pb";
+import { Avatar, Card, ErrorText, ListRow, Sheet, T } from "./kit";
 import { chatKey } from "./prefs";
 import { readShared, type Shared } from "./shell";
 import { useTheme } from "./theme";
-import { Avatar, Card, ErrorText, ListRow, Sheet, T } from "./ui";
 
 /**
  * Asks for the chat of what another app of the phone shared. The chat then

@@ -2,9 +2,9 @@ import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 import { textSelect } from "./device";
 import type { Mention } from "./gen/tutti/v1/tutti_pb";
+import { T } from "./kit";
 import { type Named, ShowNames, takeNames, withNames } from "./mentions";
 import { useTheme } from "./theme";
-import { T } from "./ui";
 
 // The networks do not agree on the marks: WhatsApp and Slack write *bold*, and
 // others write **bold**. A mark counts only around complete words, so that

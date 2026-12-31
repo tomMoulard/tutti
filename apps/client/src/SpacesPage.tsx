@@ -2,9 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { useState } from "react";
 import { api } from "./api";
 import { ClosedSpace, type Settings, type Space, SpaceSchema } from "./gen/tutti/v1/tutti_pb";
-import { nameOf, useAccounts } from "./NetworksPage";
-import type { SetOptions } from "./Settings";
-import { countOf, editSpaces, SpaceChoice, useSpaces } from "./Spaces";
 import {
   Button,
   Card,
@@ -20,7 +17,10 @@ import {
   Sheet,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { nameOf, useAccounts } from "./NetworksPage";
+import type { SetOptions } from "./Settings";
+import { countOf, editSpaces, SpaceChoice, useSpaces } from "./Spaces";
 
 const marks = [
   { label: "Nothing", value: ClosedSpace.UNSPECIFIED },

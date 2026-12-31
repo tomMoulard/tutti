@@ -11,10 +11,10 @@ import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
 import { ContinueWithGoogle } from "./google";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
+import { Button, ErrorText, Field, T } from "./kit";
 import { Page } from "./look";
 import { isStrong, PasswordRule } from "./password";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
-import { Button, ErrorText, Field, T } from "./ui";
 import { startUpdates } from "./update";
 
 const UserContext = createContext<LastUser | undefined>(undefined);

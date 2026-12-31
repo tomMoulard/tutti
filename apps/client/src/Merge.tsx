@@ -11,10 +11,23 @@ import {
   type Person,
 } from "./gen/tutti/v1/tutti_pb";
 import { Person as PersonIcon, Search } from "./icons";
+import {
+  Avatar,
+  Button,
+  Card,
+  CheckBox,
+  ErrorText,
+  Field,
+  ListRow,
+  Net,
+  Row,
+  Section,
+  Sheet,
+  T,
+} from "./kit";
 import { Bubble } from "./Messages";
 import { placeName } from "./targets";
 import { useTheme } from "./theme";
-import { Avatar, Button, Card, CheckBox, ErrorText, Field, ListRow, Net, Row, Section, Sheet, T } from "./ui";
 import { offerUndo, useUndo } from "./undo";
 
 /** The first name. A number or an address has none. */

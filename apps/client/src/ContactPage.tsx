@@ -5,8 +5,6 @@ import { ContactPhoto, PhotoButton } from "./ContactPhoto";
 import { region } from "./device";
 import type { Contact, Person } from "./gen/tutti/v1/tutti_pb";
 import { Close, Plus } from "./icons";
-import type { Face } from "./photos";
-import { usePrefs } from "./prefs";
 import {
   Avatar,
   Button,
@@ -21,7 +19,9 @@ import {
   Row,
   Section,
   T,
-} from "./ui";
+} from "./kit";
+import type { Face } from "./photos";
+import { usePrefs } from "./prefs";
 
 export const contactName = (c: Contact) => `${c.firstName} ${c.lastName}`.trim();
 export const addressesOf = (c: Contact) => [...c.phones, ...c.emails];

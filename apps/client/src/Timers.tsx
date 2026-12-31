@@ -11,9 +11,9 @@ import {
   type Network,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock } from "./icons";
+import { Button, Card, ErrorText, ListRow, Net, Row, Section, Segments, Sheet, T, Tap } from "./kit";
 import { accountName, readTarget } from "./targets";
 import { useTheme } from "./theme";
-import { Button, Card, ErrorText, ListRow, Net, Row, Section, Segments, Sheet, T, Tap } from "./ui";
 
 // The messages that delete themselves: the network gives the time, and Tutti
 // deletes its copy at the end, or keeps it when the user wants that.

@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type ComponentRef, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useAction } from "./api";
 import {
   AssistantLevel,
@@ -14,15 +14,6 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Bell, Globe, Hide, type Icon, Mute, Pin } from "./icons";
 import { KeepSelect } from "./Keep";
-import { LanguageSelect } from "./LanguageSheet";
-import { languages, noTranslation, ownName } from "./languages";
-import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
-import { BackgroundRow, FontRow } from "./look";
-import { changeChat, type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
-import { undoOptions } from "./Rules";
-import { SectionRow } from "./Sections";
-import { fileChoices, hasRollChoice } from "./saving";
-import { useTheme } from "./theme";
 import {
   Button,
   Card,
@@ -32,7 +23,6 @@ import {
   OptionRow,
   Picker,
   Popover,
-  type Press,
   Row,
   Section,
   Segments,
@@ -40,8 +30,18 @@ import {
   Sheet,
   SwitchRow,
   T,
+  Tap,
   useAnchor,
-} from "./ui";
+} from "./kit";
+import { LanguageSelect } from "./LanguageSheet";
+import { languages, noTranslation, ownName } from "./languages";
+import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
+import { BackgroundRow, FontRow } from "./look";
+import { changeChat, type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
+import { undoOptions } from "./Rules";
+import { SectionRow } from "./Sections";
+import { fileChoices, hasRollChoice } from "./saving";
+import { useTheme } from "./theme";
 import { VipCard } from "./Vip";
 
 /** The options of one chat, and the ways to its other pages. */
@@ -389,25 +389,18 @@ function FlagTiles(props: { chat: Chat; run: Run }) {
   const { chat } = props;
   const f = chat.flags;
   const tile = (Icon: Icon, label: string, flag: Flag) => (
-    <Pressable
-      role="button"
-      aria-label={label}
+    <Tap
+      label={label}
+      kind="tile"
+      corner="bar"
       onPress={() => void props.run(() => toggleFlag(chat, flag))}
-      style={({ pressed, hovered }: Press) => ({
-        flex: 1,
-        minHeight: 68,
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 4,
-        borderRadius: 14,
-        backgroundColor: pressed ? t.pressed : hovered ? t.selected : t.soft,
-      })}
+      style={{ flex: 1, minHeight: 68, alignItems: "center", justifyContent: "center", gap: 4 }}
     >
       <Icon color={t.ink} />
       <T size={13} weight="medium">
         {label}
       </T>
-    </Pressable>
+    </Tap>
   );
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>

@@ -2,8 +2,8 @@ import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
 import { api, useAction } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
+import { Button, Card, ErrorText, Field, ListRow, Sheet, T } from "./kit";
 import { laterChoices, parseLocal, whenLater } from "./time";
-import { Button, Card, ErrorText, Field, ListRow, Sheet, T } from "./ui";
 
 /** Shows a message again at a later time. Nobody else sees it. */
 export function RemindSheet(props: { message: Message; onClose: () => void }) {

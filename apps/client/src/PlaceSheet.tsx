@@ -6,12 +6,12 @@ import { api, useAction } from "./api";
 import type { Target } from "./Composer";
 import { LiveWay, type Place, PlaceSchema } from "./gen/tutti/v1/tutti_pb";
 import { Check, type Icon, Locate, MapPin, Send } from "./icons";
+import { Button, ErrorText, Field, IconButton, ListRow, Segments, Sheet, T } from "./kit";
 import { useNow } from "./live";
 import { accuracyOf, distance, metersBetween, type Point, whereAmI } from "./place";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
 import { time } from "./time";
-import { Button, ErrorText, Field, IconButton, ListRow, Segments, Sheet, T } from "./ui";
 import { WorldMap } from "./WorldMap";
 
 /** A place that the user sends. With minutes, it moves for that time. */

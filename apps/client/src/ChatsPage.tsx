@@ -14,18 +14,6 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
-import { LanguageSelect } from "./LanguageSheet";
-import { deviceLanguage, languageNames, ofDevice, ownName, readLanguages, translateInto } from "./languages";
-import { isStopped, levelEverywhere, withDrafts } from "./levels";
-import { orders } from "./order";
-import { reactionsOf } from "./prefs";
-import { allGroups, SectionsSheet, useSections } from "./Sections";
-import type { SetOptions } from "./Settings";
-import { SpeechSheet } from "./SpeechSheet";
-import { fileChoices, rollNote } from "./saving";
-import { canHear, possibleVoice, speechPacks } from "./speech";
-import { TranslationSheet } from "./Translation";
-import { translationPacks, whyNotHere } from "./translateHere";
 import {
   Button,
   Card,
@@ -40,7 +28,19 @@ import {
   Slider,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { LanguageSelect } from "./LanguageSheet";
+import { deviceLanguage, languageNames, ofDevice, ownName, readLanguages, translateInto } from "./languages";
+import { isStopped, levelEverywhere, withDrafts } from "./levels";
+import { orders } from "./order";
+import { reactionsOf } from "./prefs";
+import { allGroups, SectionsSheet, useSections } from "./Sections";
+import type { SetOptions } from "./Settings";
+import { SpeechSheet } from "./SpeechSheet";
+import { fileChoices, rollNote } from "./saving";
+import { canHear, possibleVoice, speechPacks } from "./speech";
+import { TranslationSheet } from "./Translation";
+import { translationPacks, whyNotHere } from "./translateHere";
 import { useViewCount, ViewSheet } from "./Views";
 
 const quiet = [0, 14, 30, 90, 180];

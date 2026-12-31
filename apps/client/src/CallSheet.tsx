@@ -3,8 +3,8 @@ import { Linking } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type CallOption, CallState, type Network, type TeamMember } from "./gen/tutti/v1/tutti_pb";
 import { OtherApp } from "./icons";
+import { Avatar, Button, Card, ErrorText, ListRow, Net, Row, Section, Sheet, T } from "./kit";
 import { readable } from "./targets";
-import { Avatar, Button, Card, ErrorText, ListRow, Net, Row, Section, Sheet, T } from "./ui";
 
 type Run = ReturnType<typeof useAction>["run"];
 

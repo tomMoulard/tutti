@@ -5,10 +5,10 @@ import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Chat, type LiveShare } from "./gen/tutti/v1/tutti_pb";
 import { MapPin } from "./icons";
 import { keptName } from "./kept";
+import { Button, Card, ErrorText, ListRow, Sheet, T } from "./kit";
 import { type Fix, followMe, timeLeft } from "./place";
 import { useTheme } from "./theme";
 import { time } from "./time";
-import { Button, Card, ErrorText, ListRow, Sheet, T } from "./ui";
 
 /** The time of now, again after some seconds. */
 export function useNow(seconds: number, runs = true): number {

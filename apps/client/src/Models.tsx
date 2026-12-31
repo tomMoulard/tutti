@@ -3,10 +3,6 @@ import { useContext, useEffect, useState } from "react";
 import { api, errorText, useAction, useLive } from "./api";
 import { ChangeKind, type Model, ModelSchema } from "./gen/tutti/v1/tutti_pb";
 import { Check } from "./icons";
-import { LocalModelRow, useLocalModels } from "./LocalModel";
-import { isStopped } from "./levels";
-import { PrefsContext } from "./prefs";
-import { useTheme } from "./theme";
 import {
   Button,
   Card,
@@ -20,7 +16,11 @@ import {
   Sheet,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { LocalModelRow, useLocalModels } from "./LocalModel";
+import { isStopped } from "./levels";
+import { PrefsContext } from "./prefs";
+import { useTheme } from "./theme";
 
 /** The models of the user. All the screens share this list. */
 export function useModels() {

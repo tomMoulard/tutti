@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { kindNames } from "./Activity";
 import { useAction } from "./api";
 import {
@@ -18,14 +18,6 @@ import {
   WordRuleSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { Bell, Mute, Plus } from "./icons";
-import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
-import { firstOnes } from "./order";
-import { changeChat, chatKey } from "./prefs";
-import { canPush, hasPush, pushWay, setPush, startPush, usablePushes, wantsPush } from "./push";
-import { type Common, notifications, QuietSelect } from "./Rules";
-import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
-import { useTheme } from "./theme";
-import { clock, time, whenLater } from "./time";
 import {
   Avatar,
   Button,
@@ -45,7 +37,16 @@ import {
   Sheet,
   SwitchRow,
   T,
-} from "./ui";
+  Tap,
+} from "./kit";
+import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
+import { firstOnes } from "./order";
+import { changeChat, chatKey } from "./prefs";
+import { canPush, hasPush, pushWay, setPush, startPush, usablePushes, wantsPush } from "./push";
+import { type Common, notifications, QuietSelect } from "./Rules";
+import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
+import { useTheme } from "./theme";
+import { clock, time, whenLater } from "./time";
 import { isVip, VipMark } from "./Vip";
 
 /** The end of the pause, or nothing when the notifications are not paused. */
@@ -137,16 +138,17 @@ function Ways(props: {
             e.id === "workflow" && p === "badge" ? (
               <View key={p} style={cell} />
             ) : (
-              <Pressable
+              <Tap
                 key={p}
                 role="checkbox"
-                aria-label={`${e.title}: ${p}`}
+                label={`${e.title}: ${p}`}
+                kind="bare"
                 aria-checked={uses(n, e.id, p)}
                 onPress={() => change(e.id, p)}
                 style={{ ...cell, minHeight: 44 }}
               >
                 <CheckBox on={uses(n, e.id, p)} />
-              </Pressable>
+              </Tap>
             ),
           )}
         </View>

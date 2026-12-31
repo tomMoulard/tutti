@@ -4,11 +4,11 @@ import { useWindowDimensions, View } from "react-native";
 import { api } from "./api";
 import type { Chat, ChatOrder } from "./gen/tutti/v1/tutti_pb";
 import { ArrowDown, Check, Read, Rows, Send } from "./icons";
+import { type Anchor, MenuRow, Popover, Sheet, T } from "./kit";
 import { ownOrders, setSectionOrder } from "./order";
 import { PrefsContext } from "./prefs";
 import type { Group } from "./Sections";
 import { useTheme } from "./theme";
-import { type Anchor, MenuRow, Popover, Sheet, T } from "./ui";
 import { offerUndo } from "./undo";
 
 /** Marks what the list shows as read. A message that arrives now stays unread. */

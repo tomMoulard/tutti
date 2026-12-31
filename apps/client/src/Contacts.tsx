@@ -4,10 +4,10 @@ import { api, errorText, useAction, useLive } from "./api";
 import { region } from "./device";
 import { pickFiles } from "./files";
 import { ChangeKind, ContactSource, type ImportContactsResponse } from "./gen/tutti/v1/tutti_pb";
+import { Button, Card, ErrorText, Row, Section, T } from "./kit";
 import { shrink } from "./pictures";
 import { type DeviceBook, deviceBook, isOldApp, shell } from "./shell";
 import { dayAt } from "./time";
-import { Button, Card, ErrorText, Row, Section, T } from "./ui";
 import { readCards } from "./vcard";
 
 /** The contacts that Chrome on Android lets the user select. */

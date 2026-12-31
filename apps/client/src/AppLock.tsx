@@ -5,13 +5,13 @@ import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName, lastUser } from "./kept";
+import { Button, ErrorText, Row, Sheet, T } from "./kit";
 import { LiveBar } from "./live";
 import { Page } from "./look";
 import { startNotifications } from "./notify";
 import { keepPress } from "./presses";
 import { shell, useShell } from "./shell";
 import { useTheme } from "./theme";
-import { Button, ErrorText, Row, Sheet, T } from "./ui";
 
 const name = "last-touch";
 /** Set while the user wants the lock, so a new load of the page stays locked. */

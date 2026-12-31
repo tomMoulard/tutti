@@ -3,7 +3,6 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type Chat, type Network, type Team, type TeamMember, TeamMode } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
-import { NoticesSheet, PeopleSheet, type PersonChat, usePeople } from "./NewTeam";
 import {
   Avatar,
   Button,
@@ -22,7 +21,8 @@ import {
   Select,
   Sheet,
   T,
-} from "./ui";
+} from "./kit";
+import { NoticesSheet, PeopleSheet, type PersonChat, usePeople } from "./NewTeam";
 
 type Change =
   | { case: "name" | "removeIdentityId"; value: string }

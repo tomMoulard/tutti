@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useLive } from "./api";
 import { DownloadSheet } from "./DownloadSheet";
 import { sizeText } from "./files";
+import { LineLink, T } from "./kit";
 import { codeOf, languageName, languages, pairsBetween } from "./languages";
 import type { Translated } from "./translate";
 import { translationPacks } from "./translateHere";
-import { LineLink, T } from "./ui";
 
 /** Tells that a text is a translation, and brings the original back. */
 export function TranslationLine(props: { translation: Translated; shown: boolean; onPress: () => void }) {

@@ -3,10 +3,10 @@ import { useWindowDimensions, View } from "react-native";
 import { api, download, useAction } from "./api";
 import { sizeText } from "./files";
 import type { GetStorageResponse } from "./gen/tutti/v1/tutti_pb";
+import { Button, ErrorText, type PickerLook, Row, Select, Sheet, T } from "./kit";
 import { forgetSaved } from "./saved";
 import { saveFile } from "./shell";
 import { onDate } from "./time";
-import { Button, ErrorText, type PickerLook, Row, Select, Sheet, T } from "./ui";
 
 const times = [0, 365, 90];
 const names: Record<number, string> = {

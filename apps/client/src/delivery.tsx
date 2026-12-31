@@ -10,9 +10,9 @@ import {
   type Receipt,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, type Icon, More, ReadMark, Ticks } from "./icons";
+import { Button, Card, ErrorText, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
 import { useTheme } from "./theme";
 import { dayTime } from "./time";
-import { Button, Card, ErrorText, IconButton, Popover, Sheet, T, useAnchor } from "./ui";
 
 /** How far a message is that left. */
 type Step = "sent" | "received" | "read";

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { type GestureResponderEvent, Image, Linking, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { Minus, Plus } from "./icons";
+import { Avatar, IconButton, T } from "./kit";
 import { loadTile, maxZoom, type Pixel, type Point, pixelOf, pointOf, streets, tileSide } from "./place";
 import { useTheme } from "./theme";
-import { Avatar, IconButton, T } from "./ui";
 
 /** A place has a pin. A live location has a dot, or the photo of the other person. */
 export type Marker = Point & { live?: boolean; name?: string };

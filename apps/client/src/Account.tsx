@@ -4,9 +4,6 @@ import { leave, useAction, users } from "./api";
 import type { ListDevicesResponse, ListUsersResponse, User } from "./gen/tutti/v1/users_pb";
 import { ContinueWithGoogle } from "./google";
 import * as I from "./icons";
-import { useUser } from "./Login";
-import { isStrong, PasswordRule, Proof, withProof } from "./password";
-import { onDay } from "./time";
 import {
   Avatar,
   Button,
@@ -22,7 +19,10 @@ import {
   Sheet,
   SwitchRow,
   T,
-} from "./ui";
+} from "./kit";
+import { useUser } from "./Login";
+import { isStrong, PasswordRule, Proof, withProof } from "./password";
+import { onDay } from "./time";
 
 /** The account of the user. The first user also manages the other accounts. */
 export function Account() {

@@ -1,5 +1,5 @@
 import { type ComponentRef, type ReactNode, useEffect, useState } from "react";
-import { ActivityIndicator, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { useWindowDimensions, View, type ViewStyle } from "react-native";
 import { AddAccount } from "./Accounts";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
@@ -15,12 +15,6 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Down, ErrorMark, More, Next, Pencil, Person, Plus, Trash, Up } from "./icons";
-import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
-import { ProfileSheet } from "./Safety";
-import { SpaceChoice, SpaceQuestion, useSpaces } from "./Spaces";
-import { canRoll, fileChoices, rollNote } from "./saving";
-import { useTheme } from "./theme";
-import { day, dayTime, time } from "./time";
 import {
   Button,
   Card,
@@ -40,10 +34,17 @@ import {
   Section,
   Select,
   Sheet,
+  Spinner,
   SwitchRow,
   T,
   useAnchor,
-} from "./ui";
+} from "./kit";
+import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
+import { ProfileSheet } from "./Safety";
+import { SpaceChoice, SpaceQuestion, useSpaces } from "./Spaces";
+import { canRoll, fileChoices, rollNote } from "./saving";
+import { useTheme } from "./theme";
+import { day, dayTime, time } from "./time";
 
 /** What an account of a network is called. */
 const words: Record<string, [string, string]> = {
@@ -308,7 +309,7 @@ function StateRow(props: {
       subtitle={state.text}
       danger={state.danger}
       selected={props.selected}
-      right={state.busy ? <ActivityIndicator size="small" color={t.ink} /> : <Next color={t.ink} />}
+      right={state.busy ? <Spinner /> : <Next color={t.ink} />}
       onPress={props.onPress}
     />
   );

@@ -9,28 +9,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { Image, Platform, Pressable, View } from "react-native";
+import { Image, Platform, View } from "react-native";
 import { useAction } from "./api";
 import { canPickFiles, pickFiles } from "./files";
 import { fontOptions, useFont } from "./fonts";
 import { type Background, type ChatOptions, type Colors, ColorsSchema, Font } from "./gen/tutti/v1/tutti_pb";
+import { Button, Card, ErrorText, Field, OptionRow, Row, Section, Segments, Select, T, Tap } from "./kit";
 import { savePicture, usePicture } from "./pictures";
 import { PrefsContext } from "./prefs";
 import { shell } from "./shell";
 import { contrastOf, ThemeContext, useTheme } from "./theme";
-import {
-  Button,
-  Card,
-  ErrorText,
-  Field,
-  OptionRow,
-  type Press,
-  Row,
-  Section,
-  Segments,
-  Select,
-  T,
-} from "./ui";
 
 type Picture = Pick<Background, "pictureId" | "fade">;
 
@@ -355,22 +343,14 @@ function PaletteButton(props: { name: string; colors: Palette; on: boolean; onPr
     />
   );
   return (
-    <Pressable
-      role="button"
-      aria-label={`Colors ${props.name}`}
-      aria-pressed={props.on}
+    <Tap
+      label={`Colors ${props.name}`}
+      kind="card"
+      corner="bar"
+      edge="faint"
+      selected={props.on}
       onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        minHeight: 44,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingHorizontal: 12,
-        borderRadius: 14,
-        borderWidth: 1.5,
-        borderColor: props.on ? t.ink : t.line,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
-      })}
+      style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12 }}
     >
       {dot(colors.background ?? "#FFFFFF")}
       {dot(colors.myMessages ?? "#18191B")}
@@ -378,7 +358,7 @@ function PaletteButton(props: { name: string; colors: Palette; on: boolean; onPr
       <T size={14} weight="medium">
         {props.name}
       </T>
-    </Pressable>
+    </Tap>
   );
 }
 

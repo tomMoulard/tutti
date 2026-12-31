@@ -32,6 +32,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { targetOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
+import { Button, T } from "./kit";
 import { Gate, Welcome } from "./Login";
 import { LiveBar } from "./live";
 import { Page } from "./look";
@@ -55,7 +56,6 @@ import { possibleVoice } from "./speech";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
-import { Button, T } from "./ui";
 import { update } from "./update";
 import { WorkflowsPage } from "./Workflows";
 

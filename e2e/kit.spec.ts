@@ -144,6 +144,15 @@ test.describe("the gallery of the parts", () => {
     await state(page, "Select", "changed").getByRole("button", { name: "Size: Medium" }).click();
     await page.getByRole("menu", { name: "Size" }).getByRole("button", { name: "Large" }).click();
     await expect(state(page, "Select", "changed")).toContainText("Large");
+    // A choice from before stays only until the user selects another one.
+    const sound = state(page, "Select", "A choice from before").getByRole("button");
+    await sound.click();
+    const sounds = page.getByRole("menu", { name: "Sound" }).getByRole("button");
+    await expect(sounds).toHaveText(["Short tone", "Bell"]);
+    await sounds.first().click();
+    await sound.click();
+    await expect(sounds).toHaveText(["Short tone"]);
+    await page.keyboard.press("Escape");
     const models = part(page, "PickList");
     await models.getByRole("button", { name: "Phi-4 mini" }).click();
     await expect(models.getByRole("button", { name: "Phi-4 mini" })).toHaveAttribute("aria-pressed", "true");
@@ -214,7 +223,7 @@ test("a file leaves the list of the lint rule when it follows the rule", () => {
     linter.rules.style.noRestrictedImports.options.paths["react-native"].importNames;
   const waiting: string[] = overrides[1].includes;
   // The list only gets shorter. Make this number smaller with it.
-  expect(waiting.length).toBeLessThanOrEqual(21);
+  expect(waiting.length).toBeLessThanOrEqual(14);
   const follows = (file: string) => {
     const names = /import \{([^}]*)\} from "react-native"/.exec(read(resolve(root, file)))?.[1] ?? "";
     return !names.split(/[\s,]+/).some((name) => forbidden.includes(name));

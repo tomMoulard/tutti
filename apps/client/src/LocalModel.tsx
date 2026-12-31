@@ -3,7 +3,7 @@ import { Linking } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { sizeText } from "./files";
 import { ChangeKind, type ListLocalModelsResponse } from "./gen/tutti/v1/tutti_pb";
-import { Button, ErrorText, ListRow, PickList, Row, Sheet, T } from "./ui";
+import { Button, ErrorText, ListRow, PickList, Row, Sheet, T } from "./kit";
 
 /** The models that the computer of the hub can download, and the download that runs. */
 export const useLocalModels = () =>

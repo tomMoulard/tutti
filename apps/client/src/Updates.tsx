@@ -3,10 +3,10 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useAction } from "./api";
 import type { AutomaticUpdates as Updates } from "./gen/tutti/v1/tutti_pb";
+import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./kit";
 import { mono } from "./markdown";
 import { useTheme } from "./theme";
 import { day, time } from "./time";
-import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./ui";
 
 /** The same line as in deploy/README.md. */
 const setUp =

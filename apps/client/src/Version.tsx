@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useLive } from "./api";
 import { hasUnkept } from "./drafts";
+import { Button, Card, ErrorText, OptionRow, Section, T } from "./kit";
 import { day, onDay, time } from "./time";
 import { AutomaticUpdates, ByHand } from "./Updates";
-import { Button, Card, ErrorText, OptionRow, Section, T } from "./ui";
 import { loadedAt, look, thisVersion, useLastLook } from "./update";
 
 const titleOf = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
