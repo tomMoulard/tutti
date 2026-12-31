@@ -39,8 +39,12 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 			if err != nil {
 				return "", nil, err
 			}
+			answer := body
+			if !h.capabilities(x.network).Replies {
+				_, answer = core.ReadQuote(body)
+			}
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
-				Signature: signature, Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
+				Signature: signature, Body: body, Answer: answer, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
 			})
 			if err == nil && signature != "" { // The next change also finds the signature.
 				err = q.SetDeliveryBody(ctx, db.SetDeliveryBodyParams{ID: delivery, Body: e.Body})
@@ -320,8 +324,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 }
 
 // linkAnswer finds the question that a message answers, and returns its text.
-// An answer never links to a message of a different chat, because its text can
-// be private. Without its question, the answer keeps the quote of the network.
+// An answer never links to a message of a different chat, and shows no quote of
+// it, because its text can be private. When Tutti does not have the question, the
+// answer keeps the quote of the network.
 func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, team *db.Team, x *link, e connector.MessageReceived) (string, error) {
 	quote, answer := connector.Quote{}, msg.Body
 	if e.Quote != nil {
@@ -331,14 +336,14 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 		quote.Body, answer = core.ReadQuote(msg.Body)
 	}
 	question, err := h.findQuestion(ctx, q, msg, x, e, quote.Body)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && value(question.TeamID) != value(msg.TeamID)) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		// The text can be private, so it does not go to the other people of a relay.
 		if team == nil || core.Mode(team.Mode) != core.Relay {
 			msg.Body, msg.QuotedText, msg.QuotedName, msg.QuotedMine = answer, quote.Body, quote.Author, quote.Mine
 		}
 		return "", nil
 	}
-	if err != nil {
+	if err != nil || value(question.TeamID) != value(msg.TeamID) {
 		return "", err
 	}
 	threads := h.capabilities(x.network).Threads

@@ -408,14 +408,14 @@ func (q *Queries) DropMessage(ctx context.Context, id string) error {
 }
 
 const editMessage = `-- name: EditMessage :one
-UPDATE message SET body = $1, mentions = $2, edited_at = $3
-WHERE message.owner_id = $4 AND message.id = (
+UPDATE message SET body = CASE WHEN reply_to_id IS NULL AND quoted_text = '' THEN $1 ELSE $2::text END, mentions = $3, edited_at = $4
+WHERE message.owner_id = $5 AND message.id = (
     SELECT m.id FROM message m
-    WHERE m.owner_id = $4 AND m.conversation_id = $5 AND m.external_id = $6::text
+    WHERE m.owner_id = $5 AND m.conversation_id = $6 AND m.external_id = $7::text
     UNION ALL
     SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
-    WHERE d.owner_id = $4 AND d.conversation_id = $5 AND d.external_id = $6::text
-      AND m.sender_identity_id IS NULL AND (d.body = m.body || $7::text OR m.edited_at IS NOT NULL)
+    WHERE d.owner_id = $5 AND d.conversation_id = $6 AND d.external_id = $7::text
+      AND m.sender_identity_id IS NULL AND (d.body = m.body || $8::text OR m.edited_at IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
     LIMIT 1) AND message.deleted_at IS NULL
 RETURNING id, team_id
@@ -423,6 +423,7 @@ RETURNING id, team_id
 
 type EditMessageParams struct {
 	Body           string
+	Answer         string
 	Mentions       []byte
 	At             *time.Time
 	OwnerID        string
@@ -440,10 +441,12 @@ type EditMessageRow struct {
 // network applies to it only when it left in one conversation and with its own
 // text: the text of a relay, or of a quote as text, is not the text of the
 // message. After a first change, the text of the delivery is old. The signature
-// is below the text on the network only.
+// is below the text on the network only. A message below its question gets
+// answer, which is the text without the question.
 func (q *Queries) EditMessage(ctx context.Context, arg EditMessageParams) (EditMessageRow, error) {
 	row := q.db.QueryRow(ctx, editMessage,
 		arg.Body,
+		arg.Answer,
 		arg.Mentions,
 		arg.At,
 		arg.OwnerID,

@@ -40,8 +40,9 @@ SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 -- network applies to it only when it left in one conversation and with its own
 -- text: the text of a relay, or of a quote as text, is not the text of the
 -- message. After a first change, the text of the delivery is old. The signature
--- is below the text on the network only.
-UPDATE message SET body = @body, mentions = @mentions, edited_at = @at
+-- is below the text on the network only. A message below its question gets
+-- answer, which is the text without the question.
+UPDATE message SET body = CASE WHEN reply_to_id IS NULL AND quoted_text = '' THEN @body ELSE @answer::text END, mentions = @mentions, edited_at = @at
 WHERE message.owner_id = @owner_id AND message.id = (
     SELECT m.id FROM message m
     WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text

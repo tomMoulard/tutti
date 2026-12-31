@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -118,20 +120,70 @@ func TestQuoteAsText(t *testing.T) {
 	}
 }
 
-// A question of a private chat never goes to the other people of a relay.
+// A question of a private chat never goes to the other people of a relay, also
+// when Tutti does not have it.
 func TestRelayDoesNotTellAQuoteOfAPrivateChat(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
-	ctx := t.Context()
 	team, _, _ := relayTeam(t, e)
-	receive(t, e, bob("my secret"))
+	_, secret := receive(t, e, bob("my secret"))
 	before := len(e.Sent())
-	receive(t, e, bob("> my secret\n#trip hello"))
-	e.Receive("sms", "+33600000003", "Bob", "#trip at 8")
-	e.Eventually("the relay", func() bool { return len(e.Sent()) >= before+2 })
-	for _, m := range Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages {
+	for _, question := range []string{secret.ExternalId, "unknown"} {
+		answer := bob("#trip hello")
+		answer.ReplyTo, answer.QuoteBody, answer.QuoteAuthor = question, "my secret", "Bob"
+		receive(t, e, answer)
+	}
+	e.Eventually("the relay", func() bool { return len(e.Sent()) == before+4 })
+	if sent := strings.Join(e.Sent()[before:], "|"); strings.Contains(sent, "secret") {
+		t.Errorf("the relay sent %s", sent)
+	}
+	for _, m := range Must(e.GetTeamChat(t.Context(), &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages {
 		if m.ReplyTo != nil || m.ThreadId != "" {
 			t.Errorf("a private question is in the team: %v", m)
+		}
+	}
+}
+
+// The chat with the question can be hidden, so its text stays there.
+func TestQuoteOfADifferentChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	team, _, person := relayTeam(t, e)
+	before := len(e.Sent())
+	Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "at 8"}))(t)
+	e.Eventually("the relay", func() bool { return len(e.Sent()) == before+3 })
+	sent := Must(e.Fake.ListSent(t.Context(), &v1.ListSentRequest{}))(t).Messages
+	inTeam := sent[slices.IndexFunc(sent, func(m *v1.SentMessage) bool { return m.Network == "sms" && strings.Contains(m.Body, "at 8") })]
+	answer := bob("I am late")
+	answer.ReplyTo, answer.QuoteBody = inTeam.ExternalId, "at 8"
+	receive(t, e, answer)
+	if m := last(t, e, person); m.Body != "I am late" || m.ReplyTo != nil {
+		t.Errorf("message = %v", m)
+	}
+}
+
+// An edit has the question as text again.
+func TestEditOfAQuoteAsText(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	receive(t, e, bob("Lunch?"))
+	answer, at := receive(t, e, bob("> Lunch?\nor dinner"))
+	unknown, unknownAt := receive(t, e, bob("> Nobody wrote this\nor did they"))
+	plain, plainAt := receive(t, e, bob("Hello"))
+	for _, x := range []struct {
+		id, body, want string
+		at             *v1.ReceiveResponse
+	}{
+		{answer, "> Lunch?\nor dinner at 8", "or dinner at 8", at},
+		{unknown, "> Nobody wrote this\nor you", "or you", unknownAt},
+		// This message shows no question, so the edit keeps it in the text.
+		{plain, "> Bring this\nHello", "> Bring this\nHello", plainAt},
+	} {
+		if err := e.Hub.Ingest(t.Context(), "sms", connector.MessageEdited{ConversationID: x.at.ConversationId, ExternalID: x.at.ExternalId, Body: x.body, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if m := byID(t, e, x.id); m.Body != x.want || !m.Edited {
+			t.Errorf("after the edit to %q: %v", x.body, m)
 		}
 	}
 }
