@@ -998,7 +998,9 @@ export function Composer(props: {
       <SendBox ref={box} focus={focus} hidden={Boolean(onWay)}>
         {replyLine({ above: true, behind: attach })}
         {line && (
-          <View style={{ borderBottomWidth: 1, borderColor: t.line }}>{targetLine(line, attach)}</View>
+          <View aria-hidden={attach} style={{ borderBottomWidth: 1, borderColor: t.line }}>
+            {targetLine(line, attach)}
+          </View>
         )}
         {starts && (
           <SendField
