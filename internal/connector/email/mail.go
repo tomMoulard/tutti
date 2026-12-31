@@ -16,6 +16,7 @@ import (
 	"github.com/emersion/go-message/mail"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 const (
@@ -290,16 +291,12 @@ func compose(l Login, m connector.Outgoing, last thread, now time.Time) (id stri
 	to, copies, _ := envelopeOf(m)
 	h.SetAddressList("To", to)
 	h.SetAddressList("Cc", copies)
-	subject := firstWords(m.Body)
-	if subject == "" && len(m.Files) > 0 {
-		subject = m.Files[0].Name
-	}
 	if n := len(last.references); n > 0 {
 		h.SetMsgIDList("In-Reply-To", last.references[n-1:])
 		h.SetMsgIDList("References", last.references)
 		h.SetSubject(strings.TrimSpace("Re: " + last.subject))
 	} else {
-		h.SetSubject(subject)
+		h.SetSubject(newSubject(m))
 	}
 	if len(m.Files) > 0 {
 		raw, err = composeFiles(h, m)
@@ -366,19 +363,15 @@ func composeFiles(h mail.Header, m connector.Outgoing) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// firstWords is the subject of a new discussion.
-func firstWords(s string) string {
-	const limit = 60
-	line := strings.Join(strings.Fields(strings.SplitN(strings.TrimSpace(s), "\n", 2)[0]), " ")
-	r := []rune(line)
-	if len(r) <= limit {
-		return line
+// newSubject is the subject of a new discussion.
+func newSubject(m connector.Outgoing) string {
+	if m.NewThread && m.Subject != "" {
+		return m.Subject
 	}
-	cut := string(r[:limit])
-	if i := strings.LastIndex(cut, " "); i > 0 {
-		cut = cut[:i]
+	if words := core.FirstWords(m.Body); words != "" || len(m.Files) == 0 {
+		return words
 	}
-	return cut + "..."
+	return m.Files[0].Name
 }
 
 // refOf returns the ref of a mail that Tutti sent.

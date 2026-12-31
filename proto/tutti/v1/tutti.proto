@@ -610,6 +610,9 @@ message Message {
   bool author_deleted = 2191;
   // You deleted this message, and not its author.
   bool deleted_by_me = 2192;
+  // True for your email that some of the people of the discussion did not get.
+  // receivers tells who got it.
+  bool only_some = 2210;
 }
 
 // MessageCopy is one place on a network that has your message.
@@ -2121,6 +2124,15 @@ message GetPersonChatResponse {
   // The chats with this person that the open space does not show. A space that
   // asks for the passkey is not here.
   repeated ChatElsewhere elsewhere = 2020;
+  // The last discussions by email with this person only, the newest first.
+  repeated MailThread mail_threads = 2210;
+}
+message MailThread {
+  // Its first message.
+  string id = 1;
+  string subject = 2;
+  // Your account that has it.
+  string account_id = 3;
 }
 message GetChatFactsRequest {
   // One of the two.
@@ -2272,6 +2284,13 @@ message SendMessageRequest {
   // 15, 60, or 480 shares your live location for this time. The place is then
   // the first position, and MoveLive gives the next ones.
   int32 live_minutes = 521;
+  // Only for an email. The discussion that it continues, as in mail_threads of
+  // GetPersonChat. Empty means that the setting new_email decides.
+  string thread_id = 2210;
+  // Only for an email. True starts a discussion.
+  bool new_email = 2211;
+  // The subject of a new email. Empty means its first words.
+  string subject = 2212;
 }
 message SendMessageResponse {
   string message_id = 1;
@@ -3492,6 +3511,9 @@ message DraftReplyRequest {
   string change = 5;
   // Optional. The message that the draft answers. Empty means the last ones.
   string message_id = 390;
+  // Optional. A message of the thread that gets the reply. The LLM then reads
+  // this thread only.
+  string thread_id = 2210;
 }
 message DraftReplyResponse {
   string body = 1;

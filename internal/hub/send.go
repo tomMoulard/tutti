@@ -29,7 +29,10 @@ const maxLateness = time.Hour
 // maxSendTries ends the new tries long before maxLateness.
 const maxSendTries = 5
 
-const maxBody = 64 << 10
+const (
+	maxBody    = 64 << 10
+	maxSubject = 300
+)
 
 // outgoing is what the user wrote.
 type outgoing struct {
@@ -43,6 +46,10 @@ type outgoing struct {
 	// answers is a message that a workflow answers. The text goes to the same
 	// address, from the same account, and it does not quote the message.
 	answers string
+	// thread is the discussion that an email to one person continues.
+	thread string
+	// subject starts a discussion.
+	subject string
 	// forwardedFrom is the author of a copied message, when the user names it.
 	forwardedFrom string
 	copied        bool // A copy of a message gets no signature.
@@ -87,6 +94,9 @@ func checkBody(body string) error {
 	}
 	return nil
 }
+
+// continues returns the message whose discussion this one is in.
+func (o outgoing) continues() string { return cmp.Or(o.replyTo, o.thread) }
 
 func (o outgoing) count() int { return len(o.files) + len(o.moved) }
 
@@ -180,15 +190,19 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 		e.rules = s.NetworkRules
 	}
 	d.msg.ForwardedFrom, d.msg.Copied = o.forwardedFrom, o.copied
-	if o.replyTo == "" {
+	if o.continues() == "" {
 		return e, nil
 	}
-	question, err := h.visibleMessage(ctx, o.replyTo)
+	question, err := h.visibleMessage(ctx, o.continues())
 	if err != nil {
 		return e, err
 	}
 	if err := inChat(question.Message, question.personID); err != nil {
 		return e, err
+	}
+	if o.replyTo == "" {
+		d.msg.ThreadID, d.msg.AlsoInChat = threadOf(question.Id, optional(question.ThreadId)), true
+		return e, nil
 	}
 	d.msg.ReplyToID = &o.replyTo
 	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId))
@@ -227,8 +241,8 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err := o.check(); err != nil {
 		return none, err
 	}
-	if o.accountID == "" && o.replyTo != "" {
-		question, err := h.visibleMessage(ctx, o.replyTo)
+	if o.accountID == "" && o.continues() != "" {
+		question, err := h.visibleMessage(ctx, o.continues())
 		if err != nil {
 			return none, err
 		}
@@ -255,7 +269,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, found(err, "person")
 	}
-	identity, err := h.answerIdentity(ctx, personID, network, cmp.Or(o.replyTo, o.answers))
+	identity, err := h.answerIdentity(ctx, personID, network, cmp.Or(o.continues(), o.answers))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, precondition("%s has no %s address", person.Name, core.Label(network))
 	}
@@ -272,7 +286,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	d := draft{personID: personID, msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body}}
+	d := draft{personID: personID, msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body, Subject: o.subject}}
 	e, err := h.prepare(ctx, &d, o, caps.Threads, func(q *tuttiv1.Message, id string) error {
 		if q.TeamId != "" || id != personID || q.Network != network {
 			return invalid("the answer must be on the same network and in the same chat as the question")
@@ -400,7 +414,7 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 		if err != nil {
 			return "", err
 		}
-		d.msg.SentAt, d.msg.ScheduledAt = at, &at
+		d.msg.SentAt, d.msg.ScheduledAt, d.msg.PlannedAt = at, &at, new(time.Now())
 	case d.hold > 0:
 		at := time.Now().Add(d.hold).Truncate(time.Millisecond)
 		d.msg.ScheduledAt, d.msg.Held = &at, true
@@ -619,6 +633,9 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 		accountID: r.AccountId,
 		body:      r.Body, topicID: r.TopicId, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
 	}
+	if err := addDiscussion(&o, r); err != nil {
+		return nil, err
+	}
 	if err := h.addPlace(&o, r.Place, r.LiveMinutes, r.SendAt != nil); err != nil {
 		return nil, err
 	}
@@ -631,6 +648,42 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 	}
 	id, err := h.send(ctx, d, r.ClientId, r.SendAt)
 	return &tuttiv1.SendMessageResponse{MessageId: id}, err
+}
+
+// addDiscussion selects the discussion of an email to one person.
+func addDiscussion(o *outgoing, r *tuttiv1.SendMessageRequest) error {
+	if r.ThreadId == "" && !r.NewEmail {
+		return nil
+	}
+	if !core.IsMail(r.Network) {
+		return invalid("only an email has a subject and a discussion")
+	}
+	if o.thread = r.ThreadId; !r.NewEmail {
+		return nil
+	}
+	if o.continues() != "" {
+		return invalid("a new email answers no message")
+	}
+	o.subject = cmp.Or(strings.Join(strings.Fields(r.Subject), " "), core.FirstWords(r.Body))
+	switch {
+	case o.subject == "":
+		return invalid("write the subject of the email")
+	case len(o.subject) > maxSubject:
+		return invalid("the subject is too long")
+	}
+	return nil
+}
+
+// startsThread tells if a message starts a new conversation. In a team, the
+// subject is only the name of the team.
+func startsThread(s *tuttiv1.Settings, d db.GetDeliveryRow) bool {
+	if d.ReplyToID != nil {
+		return false
+	}
+	if d.TeamID != nil {
+		return s.NewEmail
+	}
+	return d.ThreadID == nil && (s.NewEmail || d.Subject != "")
 }
 
 // SendTeamMessage implements the API.
@@ -1010,7 +1063,7 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 	if err != nil {
 		return err
 	}
-	out.NewThread = s.NewEmail && d.ReplyToID == nil
+	out.NewThread = startsThread(s, d)
 	if caps.Files {
 		files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
 		if err != nil {
@@ -1039,7 +1092,7 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 			})
 		}
 	}
-	if d.TeamID != nil && core.IsMail(d.Network) {
+	if core.IsMail(d.Network) {
 		if err := h.addMail(ctx, out, d); err != nil {
 			return err
 		}
@@ -1099,7 +1152,7 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 // releaseDue sends a message, if its time did not change. The second call for
 // the same message has no effect.
 func (h *Hub) releaseDue(ctx context.Context, id string, at time.Time) error {
-	released, late := false, tooLate(at)
+	released, problem := false, ""
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		m, err := q.LockScheduled(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !m.ScheduledAt.Equal(at)) {
@@ -1108,27 +1161,50 @@ func (h *Hub) releaseDue(ctx context.Context, id string, at time.Time) error {
 		if err != nil {
 			return err
 		}
+		if problem, err = h.staysHere(ctx, q, m); err != nil {
+			return err
+		}
 		released = true
-		return h.release(ctx, tx, q, m, late)
+		return h.release(ctx, tx, q, m, problem)
 	})
 	if err != nil || !released {
 		return err
 	}
 	h.messageChanged(ctx, id)
-	if late {
+	if problem != "" {
 		h.noteFailed(ctx, id)
 	}
 	return nil
 }
 
-func (h *Hub) release(ctx context.Context, tx pgx.Tx, q *db.Queries, m db.Message, tooLate bool) error {
+// staysHere tells why a message does not leave at its time. The user then
+// decides. It is empty for a message that can leave.
+func (h *Hub) staysHere(ctx context.Context, q *db.Queries, m db.Message) (string, error) {
+	if tooLate(*m.ScheduledAt) {
+		return "Not sent: Tutti was off at the scheduled time.", nil
+	}
+	if m.PlannedAt == nil {
+		return "", nil // The undo time of a message that the user sent.
+	}
+	target, err := q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: h.ownerID, ID: m.ID})
+	if err != nil {
+		return "", err
+	}
+	wrote, err := q.WroteSince(ctx, db.WroteSinceParams{OwnerID: h.ownerID, ChatID: cmp.Or(value(target.TeamID), target.PersonID), Since: *m.PlannedAt})
+	if err != nil || !wrote {
+		return "", err
+	}
+	return "Not sent: you wrote in this chat after you planned this message. Do you still want to send it?", nil
+}
+
+// release gives a message that waited to the send queues, or marks it as
+// failed when there is a problem.
+func (h *Hub) release(ctx context.Context, tx pgx.Tx, q *db.Queries, m db.Message, problem string) error {
 	if err := q.ReleaseScheduled(ctx, db.ReleaseScheduledParams{ID: m.ID, SentAt: time.Now()}); err != nil {
 		return err
 	}
-	if tooLate {
-		return q.FailMessageDeliveries(ctx, db.FailMessageDeliveriesParams{
-			MessageID: m.ID, Error: "Not sent: Tutti was off at the scheduled time.", WaitsSince: *m.ScheduledAt,
-		})
+	if problem != "" {
+		return q.FailMessageDeliveries(ctx, db.FailMessageDeliveriesParams{MessageID: m.ID, Error: problem, WaitsSince: *m.ScheduledAt})
 	}
 	return h.leave(ctx, tx, q, m.ID)
 }
@@ -1172,11 +1248,15 @@ func (h *Hub) UpdateScheduled(ctx context.Context, r *tuttiv1.UpdateScheduledReq
 				return err
 			}
 		}
-		if err := q.UpdateScheduled(ctx, db.UpdateScheduledParams{ID: m.ID, Body: m.Body, Mentions: m.Mentions, SendAt: at}); err != nil {
+		var planned *time.Time
+		if !m.Held {
+			planned = new(time.Now())
+		}
+		if err := q.UpdateScheduled(ctx, db.UpdateScheduledParams{ID: m.ID, Body: m.Body, Mentions: m.Mentions, PlannedAt: planned, SendAt: at}); err != nil {
 			return err
 		}
 		if r.SendNow {
-			return h.release(ctx, tx, q, m, false)
+			return h.release(ctx, tx, q, m, "")
 		}
 		if at.Equal(*m.ScheduledAt) {
 			return nil

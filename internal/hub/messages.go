@@ -42,7 +42,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			TopicId: r.Topic, TopicIsManual: r.TopicIsManual, SentAt: timestamppb.New(r.SentAt), Notice: r.Notice,
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
-			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress, SenderPersonId: r.SenderPersonID,
+			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, OnlySome: r.OnlySome, SenderAddress: r.SenderAddress, SenderPersonId: r.SenderPersonID,
 			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
 			Place: protoPlace(storedPlace(r.Place)), AuthorDeleted: r.AuthorDeletedAt != nil && r.DeletedAt == nil,
 		}

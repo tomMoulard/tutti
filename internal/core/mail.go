@@ -35,6 +35,21 @@ func JoinNames(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+// FirstWords is the subject of a new discussion.
+func FirstWords(s string) string {
+	const limit = 60
+	line := strings.Join(strings.Fields(strings.SplitN(strings.TrimSpace(s), "\n", 2)[0]), " ")
+	r := []rune(line)
+	if len(r) <= limit {
+		return line
+	}
+	cut := string(r[:limit])
+	if i := strings.LastIndex(cut, " "); i > 0 {
+		cut = cut[:i]
+	}
+	return cut + "..."
+}
+
 // The providers that give an address to everybody.
 var publicMail = []string{
 	"gmail", "googlemail", "outlook", "hotmail", "live", "msn", "yahoo", "ymail", "icloud", "me", "mac", "aol", "gmx", "web", "mail",

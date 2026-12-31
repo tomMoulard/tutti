@@ -111,7 +111,7 @@ SELECT x.external_id::text AS external_id FROM (
     JOIN message m ON m.id = d.message_id
     JOIN conversation c ON c.id = d.conversation_id
     WHERE d.owner_id = $1 AND m.team_id = $2::text AND d.external_id IS NOT NULL
-      AND m.only_identity_id IS NULL AND c.account_id = $3
+      AND m.only_identity_id IS NULL AND NOT m.only_some AND c.account_id = $3
 ) x ORDER BY x.sent_at DESC, x.id DESC LIMIT 1
 `
 
@@ -121,9 +121,33 @@ type LastMailParams struct {
 	AccountID string
 }
 
-// The email that the next one answers. An answer to one person is not for the others.
+// The email that the next one answers. An answer to some of the people is not for the others.
 func (q *Queries) LastMail(ctx context.Context, arg LastMailParams) (string, error) {
 	row := q.db.QueryRow(ctx, lastMail, arg.OwnerID, arg.TeamID, arg.AccountID)
+	var external_id string
+	err := row.Scan(&external_id)
+	return external_id, err
+}
+
+const lastMailOfThread = `-- name: LastMailOfThread :one
+SELECT x.external_id::text AS external_id FROM (
+    SELECT m.external_id, m.sent_at, m.id FROM message m
+    WHERE m.owner_id = $1 AND (m.id = $2::text OR m.thread_id = $2::text) AND m.external_id IS NOT NULL
+    UNION ALL
+    SELECT d.external_id, m.sent_at, m.id FROM delivery d
+    JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = $1 AND (m.id = $2::text OR m.thread_id = $2::text) AND d.external_id IS NOT NULL
+) x ORDER BY x.sent_at DESC, x.id DESC LIMIT 1
+`
+
+type LastMailOfThreadParams struct {
+	OwnerID  string
+	ThreadID string
+}
+
+// The email that the next one of a discussion with one person answers.
+func (q *Queries) LastMailOfThread(ctx context.Context, arg LastMailOfThreadParams) (string, error) {
+	row := q.db.QueryRow(ctx, lastMailOfThread, arg.OwnerID, arg.ThreadID)
 	var external_id string
 	err := row.Scan(&external_id)
 	return external_id, err
@@ -193,6 +217,55 @@ func (q *Queries) ListMailTeams(ctx context.Context, ownerID string) ([]ListMail
 			&i.SenderName,
 			&i.SenderAddress,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailThreads = `-- name: ListMailThreads :many
+SELECT x.id, x.account_id, x.subject FROM (
+    SELECT coalesce(m.thread_id, m.id) AS id, min(c.account_id)::text AS account_id, max(m.sent_at) AS last_at,
+           coalesce((array_agg(m.subject ORDER BY m.thread_id IS NOT NULL, m.sent_at) FILTER (WHERE m.subject <> ''))[1], '')::text AS subject
+    FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = 'email' AND m.team_id IS NULL
+      AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice AND NOT c.account_id = ANY ($3::text[])
+    GROUP BY coalesce(m.thread_id, m.id)
+) x
+WHERE x.subject <> ''
+ORDER BY x.last_at DESC, x.id DESC LIMIT 5
+`
+
+type ListMailThreadsParams struct {
+	OwnerID  string
+	PersonID string
+	Closed   []string
+}
+
+type ListMailThreadsRow struct {
+	ID        string
+	AccountID string
+	Subject   string
+}
+
+// The last discussions by email with one person only, the newest first. An
+// answer has the subject too, for a discussion that started without one.
+func (q *Queries) ListMailThreads(ctx context.Context, arg ListMailThreadsParams) ([]ListMailThreadsRow, error) {
+	rows, err := q.db.Query(ctx, listMailThreads, arg.OwnerID, arg.PersonID, arg.Closed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMailThreadsRow{}
+	for rows.Next() {
+		var i ListMailThreadsRow
+		if err := rows.Scan(&i.ID, &i.AccountID, &i.Subject); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

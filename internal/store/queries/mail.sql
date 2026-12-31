@@ -24,8 +24,35 @@ JOIN conversation c ON c.id = d.conversation_id
 WHERE d.owner_id = @owner_id AND d.external_id = @external_id::text AND c.account_id = @account_id
 LIMIT 1;
 
+-- name: ListMailThreads :many
+-- The last discussions by email with one person only, the newest first. An
+-- answer has the subject too, for a discussion that started without one.
+SELECT x.id, x.account_id, x.subject FROM (
+    SELECT coalesce(m.thread_id, m.id) AS id, min(c.account_id)::text AS account_id, max(m.sent_at) AS last_at,
+           coalesce((array_agg(m.subject ORDER BY m.thread_id IS NOT NULL, m.sent_at) FILTER (WHERE m.subject <> ''))[1], '')::text AS subject
+    FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = @owner_id AND i.person_id = @person_id AND c.network = 'email' AND m.team_id IS NULL
+      AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice AND NOT c.account_id = ANY (@closed::text[])
+    GROUP BY coalesce(m.thread_id, m.id)
+) x
+WHERE x.subject <> ''
+ORDER BY x.last_at DESC, x.id DESC LIMIT 5;
+
+-- name: LastMailOfThread :one
+-- The email that the next one of a discussion with one person answers.
+SELECT x.external_id::text AS external_id FROM (
+    SELECT m.external_id, m.sent_at, m.id FROM message m
+    WHERE m.owner_id = @owner_id AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND m.external_id IS NOT NULL
+    UNION ALL
+    SELECT d.external_id, m.sent_at, m.id FROM delivery d
+    JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = @owner_id AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND d.external_id IS NOT NULL
+) x ORDER BY x.sent_at DESC, x.id DESC LIMIT 1;
+
 -- name: LastMail :one
--- The email that the next one answers. An answer to one person is not for the others.
+-- The email that the next one answers. An answer to some of the people is not for the others.
 SELECT x.external_id::text AS external_id FROM (
     SELECT m.external_id, m.sent_at, m.id FROM message m
     JOIN conversation c ON c.id = m.conversation_id
@@ -35,7 +62,7 @@ SELECT x.external_id::text AS external_id FROM (
     JOIN message m ON m.id = d.message_id
     JOIN conversation c ON c.id = d.conversation_id
     WHERE d.owner_id = @owner_id AND m.team_id = @team_id::text AND d.external_id IS NOT NULL
-      AND m.only_identity_id IS NULL AND c.account_id = @account_id
+      AND m.only_identity_id IS NULL AND NOT m.only_some AND c.account_id = @account_id
 ) x ORDER BY x.sent_at DESC, x.id DESC LIMIT 1;
 
 -- name: LastMailThread :one

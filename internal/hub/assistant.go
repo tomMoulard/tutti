@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,7 +116,7 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	messages, err := h.taskMessages(ctx, task{personID: personID, teamID: r.GetTeamId(), network: r.Network})
+	messages, err := h.messagesToAnswer(ctx, task{personID: personID, teamID: r.GetTeamId(), network: r.Network}, r.ThreadId)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +141,28 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return &tuttiv1.DraftReplyResponse{Body: strings.TrimSpace(body)}, nil
+}
+
+// messagesToAnswer returns what the LLM reads for a draft: the chat, or only the
+// thread that gets the reply. Oldest first.
+func (h *Hub) messagesToAnswer(ctx context.Context, t task, threadID string) ([]*tuttiv1.Message, error) {
+	if threadID == "" {
+		return h.taskMessages(ctx, t)
+	}
+	m, err := h.visibleMessage(ctx, threadID)
+	if err != nil {
+		return nil, err
+	}
+	if m.personID != t.personID || m.TeamId != t.teamID || (t.teamID == "" && m.Network != t.network) {
+		return nil, invalid("the thread must be in the same chat and on the same network")
+	}
+	ids, err := h.q.ListThreadMessages(ctx, db.ListThreadMessagesParams{OwnerID: h.ownerID, ThreadID: cmp.Or(m.ThreadId, m.Id)})
+	if err != nil {
+		return nil, err
+	}
+	messages, err := h.loadMessages(ctx, ids[max(0, len(ids)-llmMessages):])
+	// Everybody can get the draft, so it uses no answer to only some of the people.
+	return slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return m.OnlyPersonId != "" || m.OnlySome }), err
 }
 
 // draftOptions returns the options of the chat that gets the draft.

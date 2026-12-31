@@ -220,6 +220,7 @@ func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, chos
 		d.receivers = append(d.receivers, connector.Receiver{Contact: &connector.Contact{Address: address}, Copy: r.Copy})
 	}
 	d.private = len(d.receivers) == 1 && len(of.Everyone) > 1
+	d.msg.OnlySome = !d.private && slices.ContainsFunc(of.Everyone, func(r *tuttiv1.Receiver) bool { return !seen[strings.ToLower(r.Address)] })
 	return h.continueMail(ctx, d)
 }
 
@@ -238,6 +239,16 @@ func (h *Hub) continueMail(ctx context.Context, d *draft) error {
 	return err
 }
 
+// mailThreads returns the discussions that an email to one person can continue.
+func (h *Hub) mailThreads(ctx context.Context, personID string, closed []string) ([]*tuttiv1.MailThread, error) {
+	rows, err := h.q.ListMailThreads(ctx, db.ListMailThreadsParams{OwnerID: h.ownerID, PersonID: personID, Closed: closed})
+	var out []*tuttiv1.MailThread
+	for _, r := range rows {
+		out = append(out, &tuttiv1.MailThread{Id: r.ID, Subject: r.Subject, AccountId: r.AccountID})
+	}
+	return out, err
+}
+
 // receiverIdentities finds the people of an email, and adds the new ones.
 func (h *Hub) receiverIdentities(ctx context.Context, q *db.Queries, d *draft) ([]*string, error) {
 	out := make([]*string, len(d.receivers))
@@ -254,10 +265,27 @@ func (h *Hub) receiverIdentities(ctx context.Context, q *db.Queries, d *draft) (
 	return out, nil
 }
 
-// addMail adds the people of an email, and the mail that it answers. Each
+// addMail adds the discussion of an email, and its people.
+func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow) error {
+	if d.TeamID != nil {
+		return h.addTeamMail(ctx, out, d)
+	}
+	out.Subject = d.Subject
+	if d.ThreadID == nil {
+		return nil // The account knows the last discussion with this person.
+	}
+	last, err := h.q.LastMailOfThread(ctx, db.LastMailOfThreadParams{OwnerID: h.ownerID, ThreadID: *d.ThreadID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	out.ReplyTo = last
+	return err
+}
+
+// addTeamMail adds the people of an email, and the mail that it answers. Each
 // receiver sees the names, so they are the names of the network, and not the
 // private names of the contacts.
-func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow) error {
+func (h *Hub) addTeamMail(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow) error {
 	all, err := h.q.ListReceivers(ctx, db.ListReceiversParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
 	if err != nil {
 		return err
@@ -265,13 +293,13 @@ func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeli
 	if len(all) == 0 {
 		return nil // A relay team, or a mail from before the update.
 	}
-	out.Subject = d.Subject
 	for _, r := range all {
 		out.Receivers = append(out.Receivers, connector.Receiver{Contact: &connector.Contact{Address: r.Address, Name: r.DisplayName}, Copy: r.Copy})
 	}
 	if out.NewThread {
 		return nil
 	}
+	out.Subject = d.Subject
 	last, err := h.q.LastMail(ctx, db.LastMailParams{OwnerID: h.ownerID, TeamID: *d.TeamID, AccountID: d.AccountID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

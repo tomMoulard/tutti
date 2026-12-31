@@ -179,7 +179,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		return "", err
 	}
 	if len(last.references) == 0 {
-		last.subject = firstWords(m.Body)
+		last.subject = newSubject(m)
 	}
 	chain := append(slices.Clone(last.references), id)
 	place := m.ConversationID

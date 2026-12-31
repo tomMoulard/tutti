@@ -126,6 +126,11 @@ func TestNewThreadAnswersNoMail(t *testing.T) {
 	if raw := s.Sent()[0].Raw; strings.Contains(raw, "In-Reply-To") || !strings.Contains(raw, "Subject: The invoice") {
 		t.Errorf("the mail is an answer:\n%s", raw)
 	}
+	_, err = c.Send(t.Context(), connector.Outgoing{Ref: "r2", ConversationID: "direct:sam@example.com", Body: "Here it is", NewThread: true, Subject: "Invoice 114"})
+	must(t, err)
+	if raw := s.Sent()[1].Raw; !strings.Contains(raw, "Subject: Invoice 114") {
+		t.Errorf("the mail has a different subject:\n%s", raw)
+	}
 }
 
 func TestRefusedMailFails(t *testing.T) {

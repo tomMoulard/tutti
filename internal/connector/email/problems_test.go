@@ -16,6 +16,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 var literal = regexp.MustCompile(`\{(\d+)\}\r\n$`)
@@ -239,7 +240,7 @@ func TestMailWithoutTheUsualParts(t *testing.T) {
 	if s := body(envelope{}, "", "", false); s != "[Empty mail]" {
 		t.Errorf("an empty mail = %q", s)
 	}
-	if s := firstWords(strings.Repeat("word ", 50)); !strings.HasSuffix(s, "...") || len(s) > 90 {
+	if s := core.FirstWords(strings.Repeat("word ", 50)); !strings.HasSuffix(s, "...") || len(s) > 90 {
 		t.Errorf("the subject = %q", s)
 	}
 	if s := refOf("x@y"); s != "" {

@@ -397,6 +397,9 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 			return nil, err
 		}
 	}
+	if res.MailThreads, err = h.mailThreads(ctx, r.PersonId, unseen.closed); err != nil {
+		return nil, err
+	}
 	if res.Timers, err = h.personTimers(ctx, settings, r.PersonId); err != nil {
 		return nil, err
 	}

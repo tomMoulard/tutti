@@ -1,0 +1,169 @@
+package hub_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+func TestLaterMessageAsksAgain(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	sam := mergedFriend(t, e)
+	send := func(network, body string, in time.Duration) string {
+		r := &v1.SendMessageRequest{PersonId: sam, Network: network, Body: body}
+		if in > 0 {
+			r.SendAt = timestamppb.New(time.Now().Add(in))
+		}
+		return Must(e.SendMessage(ctx, r))(t).MessageId
+	}
+	stays := send("whatsapp", "Happy birthday!", 2*time.Second)
+	seen := send("whatsapp", "See you there", 2*time.Second)
+	send("sms", "Happy birthday, I could not wait", 0)
+	// A change after the new message is an answer to the question.
+	Must(e.UpdateScheduled(ctx, &v1.UpdateScheduledRequest{MessageId: seen, Body: "See you tonight"}))(t)
+
+	var failed *v1.Delivery
+	e.Eventually("the message stays here", func() bool {
+		m := chat(t, e, sam).Messages
+		i := slices.IndexFunc(m, func(m *v1.Message) bool { return m.Id == stays })
+		if i < 0 {
+			return false
+		}
+		failed = m[i].Deliveries[0]
+		return failed.Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
+	})
+	if !strings.Contains(failed.Error, "you wrote in this chat after you planned this message") {
+		t.Errorf("error = %q", failed.Error)
+	}
+	e.Eventually("the message that the user changed", func() bool { return slices.Contains(e.Sent(), "whatsapp:See you tonight") })
+	if slices.Contains(e.Sent(), "whatsapp:Happy birthday!") {
+		t.Errorf("sent = %v", e.Sent())
+	}
+	Must(e.RetryDelivery(ctx, &v1.RetryDeliveryRequest{DeliveryId: failed.Id}))(t)
+	e.Eventually("the message after the answer of the user", func() bool { return slices.Contains(e.Sent(), "whatsapp:Happy birthday!") })
+}
+
+func TestMailContinuesTheSelectedDiscussion(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	plans := mail(t, e, &v1.ReceiveRequest{Subject: "Floor plans", Body: "Here they are."}, ines)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Moving day", Body: "Friday?"}, ines)
+	person := personOf(t, e, ines.Name)
+	threads := func() []*v1.MailThread { return chat(t, e, person).MailThreads }
+	subjects := func() string {
+		var out []string
+		for _, x := range threads() {
+			out = append(out, x.Subject)
+		}
+		return strings.Join(out, "|")
+	}
+	if got := subjects(); got != "Moving day|Floor plans" {
+		t.Fatalf("discussions = %s", got)
+	}
+	request := func(change func(*v1.SendMessageRequest)) *v1.SendMessageRequest {
+		r := &v1.SendMessageRequest{PersonId: person, Network: "email", Body: "The second one"}
+		change(r)
+		return r
+	}
+	older := threads()[1]
+	id := Must(e.SendMessage(ctx, request(func(r *v1.SendMessageRequest) { r.ThreadId = older.Id })))(t).MessageId
+	if s := lastSent(t, e, 1); s.ReplyTo != plans || s.NewThread {
+		t.Errorf("sent = %v", s)
+	}
+	if m := byID(t, e, id); m.ThreadId != older.Id || m.ReplyTo != nil || !strings.Contains(bodies(chat(t, e, person).Messages), m.Body) {
+		t.Errorf("message = %v", m)
+	}
+	if got := subjects(); got != "Floor plans|Moving day" {
+		t.Errorf("discussions after the answer = %s", got)
+	}
+
+	Must(e.SendMessage(ctx, request(func(r *v1.SendMessageRequest) { r.NewEmail, r.Subject = true, " The \n keys " })))(t)
+	if s := lastSent(t, e, 2); s.ReplyTo != "" || !s.NewThread || s.Subject != "The keys" || s.Body != "The second one" {
+		t.Errorf("sent = %v", s)
+	}
+	Must(e.SendMessage(ctx, request(func(r *v1.SendMessageRequest) { r.NewEmail = true })))(t)
+	if s := lastSent(t, e, 3); s.Subject != "The second one" {
+		t.Errorf("sent = %v", s)
+	}
+	if got := subjects(); got != "The second one|The keys|Floor plans|Moving day" {
+		t.Errorf("discussions after the new emails = %s", got)
+	}
+
+	for name, change := range map[string]func(*v1.SendMessageRequest){
+		"a subject on a different network": func(r *v1.SendMessageRequest) { r.Network, r.NewEmail = "sms", true },
+		"a new email that answers":         func(r *v1.SendMessageRequest) { r.NewEmail, r.ThreadId = true, older.Id },
+		"no subject":                       func(r *v1.SendMessageRequest) { r.NewEmail, r.Body = true, " " },
+		"a long subject":                   func(r *v1.SendMessageRequest) { r.NewEmail, r.Subject = true, strings.Repeat("a", 301) },
+	} {
+		if _, err := e.SendMessage(ctx, request(change)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	e.Receive("slack", "U0CAROL", "Carol", "c")
+	_, err := e.SendMessage(ctx, request(func(r *v1.SendMessageRequest) { r.ThreadId = "nothing" }))
+	wantCode(t, err, connect.CodeNotFound)
+}
+
+func TestMailToSomeOfThePeople(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	lease := mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille, paul}}, ines)
+	team := mailChats(t, e)[0].GetTeamId()
+	send := func(body string, to ...*v1.Receiver) *v1.Message {
+		id := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: body, Receivers: to}))(t).MessageId
+		return byID(t, e, id)
+	}
+	two := []*v1.Receiver{{Address: ines.Address}, {Address: paul.Address}}
+	if m := send("Camille asks too much", two...); !m.OnlySome || m.OnlyPersonId != "" || len(m.Receivers) != 2 {
+		t.Errorf("the answer to two people = %v", m)
+	}
+	lastSent(t, e, 1)
+	if m := send("Thank you"); m.OnlySome {
+		t.Errorf("the answer to everyone = %v", m)
+	}
+	if s := lastSent(t, e, 2); s.ReplyTo != lease {
+		t.Errorf("the answer to everyone names the one to two people: %v", s)
+	}
+
+	// The assistant writes for everyone, so it does not read it.
+	permitDrafts(t, e)
+	prompt, _ := digestServer(t, e, "Yes.")
+	target := &v1.DraftReplyRequest_TeamId{TeamId: team}
+	root := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages[0].Id
+	for _, thread := range []string{"", root} {
+		Must(e.DraftReply(ctx, &v1.DraftReplyRequest{Target: target, ThreadId: thread}))(t)
+		if p := prompt(); !strings.Contains(p, "Thank you") || strings.Contains(p, "too much") {
+			t.Errorf("prompt = %s", p)
+		}
+	}
+}
+
+func TestDraftReplyReadsOneThread(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	plans := mail(t, e, &v1.ReceiveRequest{Subject: "Floor plans", Body: "Here they are."}, ines)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Moving day", Body: "Friday?"}, ines)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Floor plans", Body: "Which one?", ReplyTo: plans}, ines)
+	person := personOf(t, e, ines.Name)
+	permitDrafts(t, e)
+	prompt, _ := digestServer(t, e, "The second one.")
+	r := &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: person}, Network: "email", ThreadId: chat(t, e, person).MailThreads[0].Id}
+	Must(e.DraftReply(ctx, r))(t)
+	if p := prompt(); !strings.Contains(p, "Here they are.") || !strings.Contains(p, "Which one?") || strings.Contains(p, "Friday?") {
+		t.Errorf("prompt = %s", p)
+	}
+	r.ThreadId = "nothing"
+	_, err := e.DraftReply(ctx, r)
+	wantCode(t, err, connect.CodeNotFound)
+	r.ThreadId, _ = receive(t, e, carol("On a different network"))
+	_, err = e.DraftReply(ctx, r)
+	wantCode(t, err, connect.CodeInvalidArgument)
+}

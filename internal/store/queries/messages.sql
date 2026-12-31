@@ -12,8 +12,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
                      unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place,
-                     from_quote, quoted_text, quoted_name, quoted_mine)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
+                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, only_some)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -243,12 +243,12 @@ SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thre
 FROM said;
 
 -- name: ListTeamMessages :many
--- private adds the answers to only one person of an email. A removed message
+-- private adds the answers to only some people of an email. A removed message
 -- takes no place of the page, see GetMessages.
 SELECT m.id
 FROM message m
 WHERE m.owner_id = @owner_id AND m.team_id = ANY (@team_ids::text[])
-  AND (@private::boolean OR m.only_identity_id IS NULL)
+  AND (@private::boolean OR (m.only_identity_id IS NULL AND NOT m.only_some))
   AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
   AND (@replies::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND (@quotes::boolean OR NOT m.from_quote)))
   AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed))
@@ -761,7 +761,7 @@ WHERE d.owner_id = $1 AND d.message_id = ANY (@message_ids::text[])
 ORDER BY d.id;
 
 -- name: GetDelivery :one
-SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
+SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.thread_id, m.subject,
        m.body AS message_body, m.mentions, m.place, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
@@ -867,8 +867,20 @@ WHERE m.owner_id = $1 AND m.id = $2 AND m.team_id IS NULL;
 SELECT * FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE;
 
 -- name: UpdateScheduled :exec
-UPDATE message SET body = $2, mentions = $3, scheduled_at = @send_at::timestamptz, sent_at = @send_at::timestamptz
+UPDATE message SET body = $2, mentions = $3, planned_at = $4, scheduled_at = @send_at::timestamptz, sent_at = @send_at::timestamptz
 WHERE id = $1;
+
+-- name: WroteSince :one
+-- True when the owner wrote in the chat of a message after a time, on any of its
+-- networks. A message that the owner planned does not count.
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    LEFT JOIN conversation c ON c.id = m.conversation_id
+    LEFT JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = @owner_id AND m.sender_identity_id IS NULL AND m.sent_at > @since::timestamptz
+      AND m.scheduled_at IS NULL AND m.planned_at IS NULL AND NOT m.notice AND NOT m.automated
+      AND coalesce(m.team_id, i.person_id, '') = @chat_id::text
+);
 
 -- name: ReleaseScheduled :exec
 UPDATE message SET scheduled_at = NULL, held = false, sent_at = $2 WHERE id = $1;
@@ -890,9 +902,9 @@ SELECT * FROM message WHERE owner_id = $1 AND id = $2;
 -- name: CopyText :exec
 -- A second message with the text of the first one, right after it.
 INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied)
+                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied, planned_at, only_some)
 SELECT @copy_id, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
-       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied, m.planned_at, m.only_some
 FROM message m WHERE m.owner_id = @owner_id AND m.id = @id;
 
 -- name: ClearText :exec
