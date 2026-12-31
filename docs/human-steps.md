@@ -12,6 +12,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". If the phone is your only device, enter its number in Tutti. Then select "Link with phone number instead" in WhatsApp, and enter the code of Tutti. WhatsApp can block an account that uses an unofficial app. |
 | 2 | Signal: install Java 25 or newer (`brew install openjdk`), and start Tutti with `make run`, which downloads signal-cli. Then scan the QR code with the phone, in "Settings", "Linked devices". If you disconnect Signal in Tutti, also remove the device "Tutti" on the phone. |
 | 2 | SMS with Android: in the Android, Mac, or iPhone app of Tutti, select "Log in to Google". In a browser, copy one request, as the form tells. Then select the emoji in Google Messages on the phone. The login opens your complete Google account. If the phone removes Tutti later, select "Sign in again". Tutti then needs only the emoji, while Google accepts the session. |
+| 2 | SMS from the Android phone itself: see "SMS from the Android phone" below. |
 | 2 | SMS and iMessage with an iPhone: log in to Messages on the Mac, and turn on Text Message Forwarding on the iPhone. Then give Full Disk Access to the program that starts Tutti. |
 | 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |
@@ -71,6 +72,43 @@ If a login fails, send back:
 4. The last thing that the page showed, for example a code, a puzzle, or "This browser may not be secure".
 
 Do not send a picture with your password or a code. A network can refuse a window in an app, or a server in a different country than the phone. Then paste a request.
+
+## SMS from the Android phone
+
+The app of Tutti can read and send the SMS of its own phone. No test on a computer has a real phone, so you try this one time. An SMS costs what your phone plan says.
+
+1. Install the newest app from `/tutti.apk` of your server. An older app shows only the way with Google Messages.
+2. In the app, open Settings, Networks, select "Add an account", then SMS. On the first screen, select "Connect" beside SMS.
+3. Select "Continue", and permit SMS when Android asks.
+4. If Android shows "Restricted setting", open the Android settings, Apps, Tutti. Open the menu with three dots, and select "Allow restricted settings". Then open Permissions, SMS, and select "Allow". Android 15 and newer versions do this for an app that does not come from a store.
+5. Look for "SMS works on this phone". The messages of the last month arrive.
+
+Then try these things:
+
+| Try | What to look at |
+|---|---|
+| Get an SMS while Tutti is closed | It arrives in Tutti on a different device. |
+| Send an SMS from the computer to your own second number | It arrives one time, and the Messages app of the phone also shows it. |
+| Send a text of more than 160 letters | It arrives as one message. |
+| Turn on the airplane mode, then send an SMS from the computer | The message waits. It leaves after you turn the mode off. |
+| Turn off only the mobile network, and keep the Wi-Fi | The message fails with "The phone has no mobile network." |
+| Restart the phone and do not open Tutti | After some minutes, an SMS from the computer leaves. |
+| Leave the phone on the table for one hour | An SMS arrives with a delay of some minutes at most. If it does not, let Tutti run in the background: Android settings, Apps, Tutti, Battery, "Unrestricted". |
+
+To stop it, disconnect the account in Tutti, or take the permission back in the Android settings.
+
+### The limits of Google Play
+
+Tutti is not on Google Play, and the app from your server needs no approval. These rules are for the day when you publish it there. Their text is at https://support.google.com/googleplay/android-developer/answer/10208820.
+
+- Google Play permits `READ_SMS` and `SEND_SMS` only to the app for SMS that the user selected, or to an app with an exception. Tutti is not the app for SMS.
+- The exception that fits is "Cross-device synchronization or transfer of SMS or calls". Google decides, and can take the exception back.
+- Declare the two permissions in the Permissions Declaration Form of the Play Console. Do this again after each change of their use.
+- The app must tell the user why it needs the SMS before Android asks. The page "SMS on this phone" does this. The privacy policy must tell it too.
+- Google forbids a sale of this data and its use for advertisements.
+- If Google refuses, publish an app without these two permissions. Then SMS works with Google Messages or with a Mac.
+
+Google Play Protect can also stop the installation of an app that asks for SMS and does not come from a store. Google does this in some countries. If the installation stops for this reason, use the way with Google Messages and tell the developer, because the app then needs a version without these permissions.
 
 ## Sign in with Google
 
