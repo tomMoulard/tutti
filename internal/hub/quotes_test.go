@@ -57,7 +57,17 @@ func TestThreadFromQuotes(t *testing.T) {
 		t.Errorf("activity = %v", a)
 	}
 
+	facts := func() *v1.GetChatFactsResponse {
+		return Must(e.GetChatFacts(ctx, &v1.GetChatFactsRequest{PersonId: person}))(t)
+	}
+	if x := facts(); x.Messages != 2 || x.Threads != 1 {
+		t.Errorf("facts = %v", x)
+	}
+
 	changeSettings(t, e, func(s *v1.Settings) { s.QuotesInChat = true })
+	if x := facts(); x.Messages != 5 || x.Threads != 0 {
+		t.Errorf("facts with the quotes in the chat = %v", x)
+	}
 	if got := bodies(chat(t, e, person).Messages); got != "Is the flat free?|Good morning|Yes|Great|When?" {
 		t.Errorf("chat with the quotes = %s", got)
 	}

@@ -167,4 +167,6 @@ test("the threads of a chat are only its threads, and the way back is the page a
   await openAbout(page, "Carol Diaz");
   await button(page, "Threads in this chat").click();
   await expect(page.getByText("I pushed the new mockups.")).toBeVisible();
+  await button(page, "Open the chat Carol Diaz").click();
+  await expect(messages(page)).toBeVisible();
 });
