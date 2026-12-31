@@ -240,8 +240,8 @@ export type Network = Message$1<"tutti.v1.Network"> & {
   eventWay: EventWay;
 
   /**
-   * Set when the network cannot carry a file, but a link to it can leave. The
-   * link opens the file for this number of days.
+   * A file can leave as a link to this server. The link opens it for this number
+   * of days. It is 0 when the server has no public address.
    *
    * @generated from field: int32 file_link_days = 2292;
    */

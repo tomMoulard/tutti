@@ -10,7 +10,8 @@ import {
 } from "react";
 import { type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
 import { AddSheet } from "./AddSheet";
-import { AttachSheet } from "./AttachSheet";
+import { AddToChat, type Extra } from "./AddToChat";
+import { AttachSheet, useExtras } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, errorText, useAction } from "./api";
 import { summary } from "./change";
@@ -34,7 +35,17 @@ import {
   uploadedId,
   useUploads,
 } from "./files";
-import type { Attachment, LiveWay, Message, Network, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
+import type {
+  Attachment,
+  LiveWay,
+  Message,
+  Network,
+  Place,
+  Receiver,
+  Card as RichMessage,
+  Team,
+} from "./gen/tutti/v1/tutti_pb";
+import { HasGifs } from "./gifs";
 import { useOffline } from "./hubState";
 import {
   Attach,
@@ -93,7 +104,7 @@ import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useVoiceText, wordsOf } from "./speech";
 import { TimerStrip } from "./Timers";
-import { findTarget, lostDiscussion, readMail } from "./targets";
+import { findTarget, linkNote, lostDiscussion, readMail, sendsLink } from "./targets";
 import { useTheme } from "./theme";
 import { laterChoices, whenFull, whenLater } from "./time";
 import type { Stopped } from "./Waiting";
@@ -115,6 +126,8 @@ export type Target = {
   signature?: string;
   /** True when the network carries files. */
   files?: boolean;
+  /** All the networks that a message leaves on. */
+  networks: Network[];
   /** The networks that do not keep the clear background of a PNG. */
   fillsClear?: Network[];
   /** True when a place goes as a link to a map. */
@@ -175,10 +188,30 @@ export type Outgoing = {
   /** A place leaves alone, without a text. */
   place?: Place;
   liveMinutes?: number;
+  /** A poll or an event leaves alone too. */
+  card?: RichMessage;
 };
 
-/** What leaves after an answer of the user: the text of the field, or a place. */
-type Waiting = { date?: Date; spot?: Spot };
+/** What leaves without the text and the files of the field: a place, a GIF, a poll, or an event. */
+export type Alone = {
+  /** After an error, the same thing keeps its ID, so the hub does not send it a second time. */
+  key: string;
+  /** The subject of a new email. */
+  subject: string;
+  parts: () => Promise<Partial<Outgoing>>;
+  /** Runs after the send, with the ID of the message. */
+  after?: (id: string) => void;
+};
+
+const placeAlone = ({ place, minutes }: Spot): Alone => ({
+  key: `${minutes || `${place.latitude},${place.longitude}`}`,
+  subject: "Location",
+  parts: async () => ({ place, liveMinutes: minutes }),
+  after: minutes ? giveMyPosition : undefined,
+});
+
+/** What leaves after an answer of the user: the text of the field, or a thing that leaves alone. */
+type Waiting = { date?: Date; alone?: Alone };
 
 const noDraft: Saved = { text: "", files: [] };
 
@@ -315,6 +348,7 @@ export function Composer(props: {
   const [emojis, setEmojis] = useState(false);
   const [attach, setAttach] = useState(false);
   const [locates, setLocates] = useState<"place" | "live">();
+  const [extra, setExtra] = useState<{ start: Extra; card?: RichMessage }>();
   // The user pressed the button before the end of an upload.
   const onWay = useOnWay(props.draftKey);
   const [failed, setFailed] = useState(start.error ?? "");
@@ -486,7 +520,9 @@ export function Composer(props: {
   const [warns, setWarns] = useState<Waiting>();
   // The user writes the subject of a new email. An answer has the one of its question.
   const starts = target?.discussion === "" && !reply && !noNetwork;
-  const noFiles = leaves.length > 0 && target !== undefined && !target.files;
+  // The networks that get a link in place of the files.
+  const linked = leaves.length > 0 && target && !noNetwork ? target.networks.filter(sendsLink) : [];
+  const noFiles = leaves.length > 0 && target !== undefined && !target.files && linked.length === 0;
   const canLeave =
     defaultTarget !== undefined && target !== undefined && (!mail || mail.ready) && !onWay && !busy;
   const ready =
@@ -503,28 +539,29 @@ export function Composer(props: {
     if (id !== target?.id) setReply(undefined);
   };
 
-  const send = async (date?: Date, sure = false, spot?: Spot) => {
-    if (!(spot ? canLeave : ready) || !target) return;
+  const send = async (date?: Date, sure = false, alone?: Alone) => {
+    if (!(alone ? canLeave : ready) || !target) return;
     if (noNetwork) {
       setLater(false);
       return void menu.open();
     }
     setAttach(false);
     setLocates(undefined);
+    setExtra(undefined);
     if (askFirst && target.first && !sure) {
       setLater(false);
-      setAsks({ date, spot });
+      setAsks({ date, alone });
       return;
     }
     setAsks(undefined);
     if (mail?.warning && !sure) {
       setLater(false);
-      setWarns({ date, spot });
+      setWarns({ date, alone });
       return;
     }
     setWarns(undefined);
     setFailed("");
-    if (spot) return sendSpot(target.id, spot);
+    if (alone) return sendAlone(target.id, alone);
     const said = how === "voice" ? "" : text.trim();
     const body = textEmoji ? withEmoji(said) : said;
     // The places and the people are the ones that the user sees now.
@@ -556,30 +593,27 @@ export function Composer(props: {
     if (ok) left(target.id, id, rest, text);
   };
 
-  const spotId = useRef({ of: "", id: "" });
-  /** Sends a place. The text and the files of the field stay there. */
-  const sendSpot = async (to: string, { place, minutes }: Spot) => {
-    // After an error, the same place keeps its ID, so the hub does not send it a second time.
-    const of = [to, minutes || `${place.latitude},${place.longitude}`].join();
-    if (spotId.current.of !== of) spotId.current = { of, id: newClientId() };
+  const aloneId = useRef({ of: "", id: "" });
+  /** The text and the files of the field stay there. */
+  const sendAlone = async (to: string, alone: Alone) => {
+    const of = `${to} ${alone.key}`;
+    if (aloneId.current.of !== of) aloneId.current = { of, id: newClientId() };
     let id = "";
     const ok = await run(async () => {
       const message = { target: to, body: "", mentions: [], attachmentIds: [], files: [], alsoInChat: also };
       const answers = { replyTo: reply?.id ?? "", receivers: mail?.list ?? [] };
-      const newSubject = starts ? subject.trim() || "Location" : undefined;
       const sent = {
         ...message,
         ...answers,
-        clientId: spotId.current.id,
-        place,
-        liveMinutes: minutes,
-        subject: newSubject,
+        clientId: aloneId.current.id,
+        subject: starts ? subject.trim() || alone.subject : undefined,
+        ...(await alone.parts()),
       };
       id = (await props.onSend(sent)).messageId;
     });
     if (!ok) return;
-    spotId.current = { of: "", id: "" };
-    if (minutes) giveMyPosition(id);
+    aloneId.current = { of: "", id: "" };
+    alone.after?.(id);
     setReply(undefined);
     if (!hasDraft) {
       setPicked(undefined);
@@ -696,6 +730,7 @@ export function Composer(props: {
       if (m.attachments.some((a) => a.voice)) setAs(m.body ? "both" : "voice");
       setPicked(from);
       if (m.place) setLocates(m.live ? "live" : "place");
+      if (m.card) setExtra({ start: m.card.event ? "event" : "poll", card: m.card });
     }
     if (put.live) {
       setPicked(put.live);
@@ -748,6 +783,7 @@ export function Composer(props: {
     });
   };
 
+  const onGif = useContext(HasGifs) ? () => setExtra({ start: "gif" }) : undefined;
   const addEmoji = (emoji: string) => {
     // A browser keeps the cursor in the field. A phone reports it.
     const field = input.current as { selectionEnd?: number } | null;
@@ -760,7 +796,8 @@ export function Composer(props: {
   const offer = useRef(() => {});
   offer.current = () => {
     // What the user put in the field stays, and its text is no longer the one of the assistant.
-    const free = (text === "" || isOffered) && !hasFiles && !reply && !records && !locates && !chose;
+    const free =
+      (text === "" || isOffered) && !hasFiles && !reply && !records && !locates && !extra && !chose;
     setOffered(free ? waiting : undefined);
     if (!free || (!waiting && !isOffered)) return;
     setText(waiting?.text ?? "");
@@ -775,6 +812,7 @@ export function Composer(props: {
     setOffered(undefined);
   };
 
+  const extras = useExtras();
   const nextTarget = (by: number) => {
     const at = props.targets.findIndex((x) => x.id === target?.id);
     const to = props.targets[(at + by + props.targets.length) % props.targets.length];
@@ -786,7 +824,12 @@ export function Composer(props: {
     ...(ready && !onWay ? [{ id: "send", run: () => void send() }] : []),
     ...(target && !onWay ? [{ id: "send-later", run: () => setLater(true) }] : []),
     ...(target && canPickFiles && !voice && !onWay ? [{ id: "attach", run: () => setAttach(true) }] : []),
-    ...(target && !onWay ? [{ id: "location", run: () => setLocates("place") }] : []),
+    ...(target && !onWay
+      ? [
+          { id: "location", run: () => setLocates("place") },
+          ...extras.map((x) => ({ id: x.id, run: () => setExtra({ start: x.id }) })),
+        ]
+      : []),
     ...(target && onDraft && !voice && !onWay
       ? [
           { id: "draft", run: (messageId?: string) => draft("", messageId) },
@@ -807,10 +850,15 @@ export function Composer(props: {
   const to = shortName(props.to);
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
+  // It tells before the send that a link leaves, and when it ends.
+  const linkText = linked.map((n) => `${linkNote(n)}.`).join(" ");
   const usualLine = (x: Target): Line | undefined => {
     if (noNetwork) return { title: selectPlace };
     if (noFiles) return { title: x.label, note: `${x.label} cannot carry files`, danger: true };
-    return props.thread ? { title: threadTitle(x), note: route(x) } : lineOf(x, props.targets, to, phone);
+    const known = props.thread
+      ? { title: threadTitle(x), note: route(x) }
+      : lineOf(x, props.targets, to, phone);
+    return known && linkText ? { ...known, note: linkText } : known;
   };
   const line = shownTarget && !mail ? usualLine(shownTarget) : undefined;
   const placeLabel = !shownTarget
@@ -819,7 +867,7 @@ export function Composer(props: {
       ? `${selectPlace}. Change`
       : [
           sendLabel(shownTarget, props.thread && "Reply"),
-          noFiles ? line?.note : whereOf(shownTarget, to),
+          noFiles ? line?.note : linkText.replace(/\.$/, "") || whereOf(shownTarget, to),
           "Change",
         ]
           .filter(Boolean)
@@ -851,12 +899,17 @@ export function Composer(props: {
             alignItems: "center",
             justifyContent: complete ? "flex-start" : "center",
             gap: 10,
-            paddingHorizontal: complete ? 8 : 0,
+            paddingHorizontal: complete || linkText ? 8 : 0,
             paddingVertical: 2,
           }}
         >
           {/* The people of an email are above the text, with the icon of the next message. */}
           {targetMark(target, !mail && !noNetwork)}
+          {!complete && linkText !== "" && (
+            <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
+              Sends a link for {linked[0]?.fileLinkDays} days
+            </T>
+          )}
           {complete && (
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -865,14 +918,27 @@ export function Composer(props: {
                 </T>
                 <Down size={16} color={t.ink} />
               </View>
-              <T size={13} muted lines={target.from ? 2 : 1}>
-                {route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
+              <T size={13} muted lines={target.from || linkText ? 2 : 1}>
+                {linkText || route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
               </T>
             </View>
           )}
         </Tap>
       </Swipe>
     );
+  /** The same icon, for a thing that leaves alone. */
+  const networkMark = (x: Target) => (
+    <Tap
+      ref={menu.ref}
+      corner="control"
+      aria-haspopup="menu"
+      label={noNetwork ? selectPlace : `Goes by ${x.label}. Change`}
+      onPress={menu.open}
+      style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+    >
+      {targetMark(x, !noNetwork)}
+    </Tap>
+  );
   /** The place where the message goes, above the text. It opens the same list. */
   const targetLine = (shown: Line, behind = false) =>
     target && (
@@ -929,6 +995,8 @@ export function Composer(props: {
     />
   );
 
+  // Something beside the chat, or above it, sends the next message.
+  const aside = attach || extra !== undefined;
   const pad = phone ? 10 : 14;
   // The buttons of the row are higher than wide, so that all of them fit on a phone.
   const width = phone ? 44 : 38;
@@ -1006,10 +1074,10 @@ export function Composer(props: {
         />
       )}
       <SendBox ref={box} focus={focus} hidden={Boolean(onWay)}>
-        {replyLine({ above: true, behind: attach })}
+        {replyLine({ above: true, behind: aside })}
         {line && (
-          <View aria-hidden={attach} style={{ borderBottomWidth: 1, borderColor: t.line }}>
-            {targetLine(line, attach)}
+          <View aria-hidden={aside} style={{ borderBottomWidth: 1, borderColor: t.line }}>
+            {targetLine(line, aside)}
           </View>
         )}
         {starts && (
@@ -1174,7 +1242,7 @@ export function Composer(props: {
           >
             {!line && (
               <View style={{ flex: 1, minWidth: mail && !many ? 0 : 44, alignItems: "flex-start" }}>
-                {attach
+                {aside
                   ? target && !mail && <Behind>{targetMark(target, false)}</Behind>
                   : !locates && targetButton(false)}
               </View>
@@ -1236,7 +1304,7 @@ export function Composer(props: {
               {!phone && canPickFiles && !voice && (
                 <IconButton label="Attach" icon={Attach} width={width} onPress={() => setAttach(true)} />
               )}
-              {!phone && !voice && <EmojiMenu action="emoji" width={width} onPick={addEmoji} />}
+              {!phone && !voice && <EmojiMenu action="emoji" width={width} onPick={addEmoji} onGif={onGif} />}
               {canRecord() && !voice && !(phone && written) && target && (target.files || voiceText) && (
                 <IconButton
                   label="Record a voice message"
@@ -1246,7 +1314,7 @@ export function Composer(props: {
                 />
               )}
               <View style={{ paddingLeft: 4 }}>
-                {attach ? (
+                {aside ? (
                   <Behind round>
                     <SendIcon color={t.ink} />
                   </Behind>
@@ -1269,6 +1337,7 @@ export function Composer(props: {
               : undefined
           }
           onEmoji={() => setEmojis(true)}
+          onExtra={(start) => setExtra({ start })}
           onLocation={() => setLocates("place")}
           onLater={() => setLater(true)}
           onDraft={onDraft && !offline ? () => draft("") : undefined}
@@ -1281,6 +1350,13 @@ export function Composer(props: {
             setEmojis(false);
             addEmoji(emoji);
           }}
+          onGif={
+            onGif &&
+            (() => {
+              setEmojis(false);
+              onGif();
+            })
+          }
           onClose={() => setEmojis(false)}
         />
       )}
@@ -1293,6 +1369,10 @@ export function Composer(props: {
           onLocation={() => {
             setAttach(false);
             setLocates("place");
+          }}
+          onExtra={(start) => {
+            setAttach(false);
+            setExtra({ start });
           }}
           onClose={() => setAttach(false)}
           footer={
@@ -1336,20 +1416,20 @@ export function Composer(props: {
           to={props.to}
           target={target}
           live={locates === "live"}
-          network={
-            <Tap
-              ref={menu.ref}
-              corner="control"
-              aria-haspopup="menu"
-              label={noNetwork ? selectPlace : `Goes by ${target.label}. Change`}
-              onPress={menu.open}
-              style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
-            >
-              {targetMark(target, !noNetwork)}
-            </Tap>
-          }
-          onSend={(spot) => void send(undefined, false, spot)}
+          network={networkMark(target)}
+          onSend={(spot) => void send(undefined, false, placeAlone(spot))}
           onClose={() => setLocates(undefined)}
+        />
+      )}
+      {extra && target && (
+        <AddToChat
+          {...extra}
+          to={props.to}
+          target={target}
+          needsNetwork={noNetwork ? selectPlace : undefined}
+          network={networkMark(target)}
+          onSend={(x) => void send(undefined, false, x)}
+          onClose={() => setExtra(undefined)}
         />
       )}
       {menu.anchor && target && (
@@ -1402,7 +1482,7 @@ export function Composer(props: {
       {warns && mail && (
         <MailWarning
           reply={mail}
-          onSend={() => void send(warns.date, true, warns.spot)}
+          onSend={() => void send(warns.date, true, warns.alone)}
           onClose={() => setWarns(undefined)}
         />
       )}
@@ -1420,7 +1500,7 @@ export function Composer(props: {
               network={target.network}
               label={`Send by ${target.label}`}
               hint="Send the first message"
-              onPress={() => void send(asks.date, true, asks.spot)}
+              onPress={() => void send(asks.date, true, asks.alone)}
             />
           </Row>
         </Sheet>

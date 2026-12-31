@@ -120,6 +120,15 @@ TUTTI_TEAMS_ID=...
 TUTTI_TEAMS_TENANT=... # Only for an app of one company.
 ```
 
+## A search of GIFs
+
+This is optional. The person who operates the hub does these steps one time. Without them, Tutti shows no search of GIFs.
+
+1. Open `https://developers.giphy.com`, create an account, and create an app. Select "API", not "SDK".
+2. Copy the API key. It is a secret. A new key permits a small number of searches for each hour.
+
+On the server, add `TUTTI_GIPHY_KEY=...` to `.env`, then run `docker compose up -d tutti`. For `make run`, put it in `.tutti/giphy.env`.
+
 ## Sign in with Apple
 
 The person who operates the hub does these steps one time. Then each person can log in to Tutti with the button "Continue with Apple". You need a paid account of the Apple Developer Program, and a server with a domain and HTTPS. Apple refuses `localhost` and an address of numbers, so `make run` does not show this button.

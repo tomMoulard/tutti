@@ -80,6 +80,7 @@ import {
   Page,
   Picker,
   PickList,
+  PictureChoice,
   PlaceRow,
   PlayButton,
   Popover,
@@ -110,6 +111,7 @@ import {
   Toolbar,
   TopDialog,
   useAnchor,
+  VoteRow,
 } from ".";
 import { ShownState } from "./press";
 
@@ -660,6 +662,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       MomentField: () => (
         <Shown name="A date and a time" wide>
           <MomentField label="Date and time" value="2027-01-31T09:30" onChange={nothing} />
+          <MomentField only="date" label="Date" value="2027-01-31" onChange={nothing} />
         </Shown>
       ),
       Input: () => (
@@ -988,6 +991,35 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <CheckExample />
           </MediaTile>
         </Presses>
+      ),
+      PictureChoice: () => (
+        <>
+          <Shown name="Off">
+            <View style={{ width: 150 }}>
+              <PictureChoice label="A train" on={false} onPress={nothing}>
+                <CheckExample />
+              </PictureChoice>
+            </View>
+          </Shown>
+          <Shown name="Selected">
+            <View style={{ width: 150 }}>
+              <PictureChoice label="A train" on onPress={nothing}>
+                <CheckExample />
+              </PictureChoice>
+            </View>
+          </Shown>
+        </>
+      ),
+      VoteRow: () => (
+        <>
+          <Shown name="One answer" wide>
+            <VoteRow label="08:46" who="Inès, Noor" part={0.66} on={false} onPress={nothing} />
+            <VoteRow label="10:12" who="You" part={0.33} on onPress={nothing} />
+          </Shown>
+          <Shown name="Several answers" wide>
+            <VoteRow several label="10:12" who="You" part={1} on onPress={nothing} />
+          </Shown>
+        </>
       ),
       Thumb: () => (
         <>

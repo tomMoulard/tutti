@@ -2,12 +2,12 @@ import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { type ReactNode, useMemo, useState } from "react";
 import { View } from "react-native";
 import { api, useAction } from "./api";
-import type { Message } from "./gen/tutti/v1/tutti_pb";
+import { saveCalendar, saveEvent, startOf } from "./cards";
+import type { Message, PlannedEvent } from "./gen/tutti/v1/tutti_pb";
 import { AddToCalendar, Alarm, Check, Close, type Icon, MapPin } from "./icons";
 import { keptName } from "./kept";
 import { Button, ErrorText, IconButton, LineLink, T } from "./kit";
 import { searchMap } from "./place";
-import { saveFile } from "./shell";
 import { calendarFile, type Suggestion, suggestionsOf } from "./suggest";
 import { useTheme } from "./theme";
 import { whenLater } from "./time";
@@ -30,19 +30,28 @@ function keepAnswer(id: string, answer: Answer) {
 }
 
 async function addToCalendar(m: Message, { at, allDay }: Extract<Suggestion, { kind: "event" }>) {
-  const file = new Blob([calendarFile(m.id, m.body, at, allDay)], { type: "text/calendar" });
-  const url = URL.createObjectURL(file);
-  await saveFile(url, "event.ics");
-  URL.revokeObjectURL(url);
+  if (m.card?.event) await saveEvent(m.id, m.card.event);
+  else await saveCalendar(calendarFile(m.id, m.body, at, allDay));
 }
 
 /** For example "18:00", "Tue 18:00", or "12 Jan". */
 const dayOnly = (at: Date) => whenLater(at).replace(/,? \S*\d[:.]\d\d.*$/, "");
 
+/** An event that somebody planned, while it is not over. */
+function comingEvent(e: PlannedEvent): Suggestion[] {
+  const at = startOf(e);
+  const end = at.getTime() + (e.allDay ? 24 * 3600_000 : 0);
+  return end > Date.now() ? [{ kind: "event", at, allDay: e.allDay }] : [];
+}
+
 /** What the user can do with a date or an address in a message, below its text. */
 export function Suggestions({ message: m }: { message: Message }) {
   const sent = m.sentAt;
-  const found = useMemo(() => (sent ? suggestionsOf(m.body, timestampDate(sent)) : []), [m.body, sent]);
+  const event = m.card?.event;
+  const found = useMemo(
+    () => (event ? comingEvent(event) : sent ? suggestionsOf(m.body, timestampDate(sent)) : []),
+    [m.body, event, sent],
+  );
   if (found.length === 0) return null;
   return (
     <>

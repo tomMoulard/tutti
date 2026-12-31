@@ -142,6 +142,34 @@ export function MediaTile(props: {
   );
 }
 
+/** One of many pictures that the user selects from. */
+export function PictureChoice(props: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <Touch
+      role="button"
+      aria-label={props.label}
+      aria-pressed={props.on}
+      onPress={props.onPress}
+      style={() => ({
+        height: 96,
+        borderRadius: corners.bar,
+        borderWidth: 2,
+        borderColor: props.on ? t.ink : "transparent",
+        overflow: "hidden",
+        backgroundColor: t.soft,
+      })}
+    >
+      {props.children}
+    </Touch>
+  );
+}
+
 /** One file of the row below the open file. */
 export function Thumb(props: {
   ref?: Ref<ComponentRef<typeof View>>;

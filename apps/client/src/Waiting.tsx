@@ -1,10 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 import { View } from "react-native";
+import { cardWords } from "./cards";
 import { thisDevice } from "./device";
 import { type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
 import { useOffline } from "./hubState";
 import { Beside, BubbleText, Button, Card, ErrorText, fullSentence, Net, Row, T } from "./kit";
-import { filesOf, type Kept, remove, sendKept, subjectOf, useLeaving, waitedLong } from "./outbox";
+import { cardOf, filesOf, type Kept, remove, sendKept, subjectOf, useLeaving, waitedLong } from "./outbox";
 import { plural } from "./Topics";
 
 /** For example "3 hours". */
@@ -59,7 +60,8 @@ export function LateCard(props: {
 /** What the message field gets back. */
 export type Stopped = { message: Message; target: string; clientId?: string };
 
-const withFiles = (x: Kept) => [x.body, ...filesOf(x).map((f) => f.name)].filter(Boolean).join(", ");
+const wordsOf = (x: Kept) =>
+  [x.body, cardWords(cardOf(x)), ...filesOf(x).map((f) => f.name)].filter(Boolean).join(", ");
 
 function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
   const { message: x } = props;
@@ -71,6 +73,7 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
       body: x.body,
       subject: subjectOf(x),
       attachments: filesOf(x),
+      card: cardOf(x),
     });
     props.onStop({ message, target: x.target, clientId: x.clientId });
   };
@@ -78,7 +81,7 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
   if (late && !x.error)
     return (
       <LateCard
-        text={withFiles(x)}
+        text={wordsOf(x)}
         why={`It waited ${longTime(x.since)}.`}
         goes={[x.to && `to ${x.to}`, x.way].filter(Boolean).join(" ")}
         onSend={() => sendKept(x)}
@@ -90,7 +93,7 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
     <View role="article" aria-label={`You, waiting, ${x.way}`}>
       <Beside right icon={<Net network={x.network} />}>
         <BubbleText kind={x.error ? "failed" : "later"} selectable>
-          {withFiles(x)}
+          {wordsOf(x)}
         </BubbleText>
         {x.error ? (
           <ErrorText text={`Not sent. ${fullSentence(x.error)}`} />

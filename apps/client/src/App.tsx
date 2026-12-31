@@ -43,6 +43,7 @@ import {
   type Workflow,
 } from "./gen/tutti/v1/tutti_pb";
 import { targetOfWindow, useChatGestures } from "./gestures";
+import { HasGifs } from "./gifs";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { ImportPage, useImports } from "./Import";
 import { Gate, Welcome } from "./Login";
@@ -139,7 +140,9 @@ function Signed() {
               {(target) => (
                 <Photos>
                   <Spaces unlocked={unlocked} minutes={s.autoLockMinutes}>
-                    <Main settings={settings} target={target} />
+                    <HasGifs value={settings.hasGifs}>
+                      <Main settings={settings} target={target} />
+                    </HasGifs>
                   </Spaces>
                 </Photos>
               )}

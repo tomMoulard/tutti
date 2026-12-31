@@ -5,6 +5,7 @@ import { Album } from "./Album";
 import { api, type ChatId, idOf, useAction, useLive } from "./api";
 import { useBack } from "./back";
 import { Composer, type Put, route, sendLabel, shortName, type Target, targetMark } from "./Composer";
+import { wordsWithoutText } from "./cards";
 import { hasDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
 import {
@@ -41,7 +42,6 @@ import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
 import { firstName, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
-import { placeWords } from "./place";
 import { PlaceContext, usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { sharedFirstNames } from "./Sender";
@@ -52,7 +52,7 @@ import { Outbox, type Stopped } from "./Waiting";
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
-const firstLine = (m: Message) => (placeWords(m) ?? m.body).trim().split("\n")[0] ?? "";
+const firstLine = (m: Message) => (wordsWithoutText(m) ?? m.body).trim().split("\n")[0] ?? "";
 const draftKey = (root: Message) => `thread/${root.id}`;
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 

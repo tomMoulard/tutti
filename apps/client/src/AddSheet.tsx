@@ -1,4 +1,6 @@
 import { View } from "react-native";
+import type { Extra } from "./AddToChat";
+import { useExtras } from "./AttachSheet";
 import { pickFiles } from "./files";
 import { Camera, Clock, Draft, Emoji, File as FileIcon, type Icon, MapPin, Picture } from "./icons";
 import { Sheet, T, TileButton } from "./kit";
@@ -12,6 +14,8 @@ export function AddSheet(props: {
   /** Undefined when the message cannot have files. */
   onFiles?: (files: FileList | null) => void;
   onEmoji: () => void;
+  /** A GIF, a poll, or an event. */
+  onExtra: (x: Extra) => void;
   onLocation: () => void;
   onLater: () => void;
   /** Undefined when the user stopped the assistant. */
@@ -19,6 +23,7 @@ export function AddSheet(props: {
   onClose: () => void;
 }) {
   const { onFiles, onDraft } = props;
+  const extras = useExtras();
   const tiles: Tile[] = [
     ...(onFiles
       ? [
@@ -32,6 +37,7 @@ export function AddSheet(props: {
         ]
       : []),
     { label: "Emoji", icon: Emoji, run: props.onEmoji },
+    ...extras.map((x) => ({ ...x, run: () => props.onExtra(x.id) })),
     { label: "Location", icon: MapPin, run: props.onLocation },
     { label: "Later", icon: Clock, run: props.onLater },
     ...(onDraft ? [{ label: "Draft", icon: Draft, run: onDraft }] : []),

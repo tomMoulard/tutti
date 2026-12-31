@@ -156,7 +156,7 @@ func TestFileInATeamAsALink(t *testing.T) {
 		}
 	}
 	for _, n := range Must(e.ListNetworks(ctx, &v1.ListNetworksRequest{}))(t).Networks {
-		if want := map[string]int32{"sms": 7, "irc": 7, "bluesky": 7}[n.Id]; n.FileLinkDays != want {
+		if n.FileLinkDays != 7 {
 			t.Errorf("%s = %d days", n.Id, n.FileLinkDays)
 		}
 	}

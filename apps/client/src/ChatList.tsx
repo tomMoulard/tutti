@@ -66,6 +66,7 @@ import { MergeSheet, SamePerson } from "./Merge";
 import { PeopleAvatar } from "./mail";
 import { folded } from "./match";
 import { isNumber } from "./NewChat";
+import { firstName } from "./names";
 import { atOnce, Near, NearList } from "./near";
 import { Keys } from "./Palette";
 import { chatKey, flagOf, isMuted, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
@@ -952,6 +953,12 @@ const sameRow = (a: RowProps, b: RowProps) =>
   !a.below === !b.below &&
   (a.chat === b.chat || equals(ChatSchema, a.chat, b.chat));
 
+/** For example "Inès: See you there", or "Inès sent a GIF". */
+function lastOf(c: Chat): string {
+  if (c.lastIsGif) return `${c.lastSender || firstName(c.title)} sent a GIF`;
+  return `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
+}
+
 const ChatRow = memo(function ChatRow(props: RowProps) {
   const t = useTheme();
   const { chat: c } = props;
@@ -964,7 +971,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
   const corner = compact ? "inner" : "bar";
   const acts = over && hoverActions && !props.lifted;
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
-  const preview = hidePreviews ? "" : c.subject || `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
+  const preview = hidePreviews ? "" : c.subject || lastOf(c);
   // A message to many people has no network of its own.
   const network = c.subject ? "email" : c.lastNetwork;
   const nameOf = (action: ChatAction) => {

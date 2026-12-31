@@ -99,6 +99,14 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 
 `TUTTI_TELEGRAM_ID` and `TUTTI_TELEGRAM_HASH` in `.env` are the app of this server at Telegram. With them, a user enters only the phone number and the code. `TUTTI_TEAMS_ID` is its app at Microsoft. With it, a user enters only a code on the page of Microsoft. `docs/human-steps.md` in the repository explains how to get them. Without them, each user enters an own app. An account keeps the app that it was made with.
 
+## GIFs
+
+`TUTTI_GIPHY_KEY` in `.env` is the key of this server at GIPHY, for the search of GIFs. `docs/human-steps.md` in the repository explains how to get it. The server asks GIPHY, so GIPHY gets the words of the search, but not the address of the device. Without the key, Tutti shows no search.
+
+## Files as links
+
+A network without files, for example SMS, gets a link to `https://app.tutti.SITE/shared/`, with a long secret. The link opens one file for 7 days. The temporary password also closes this page. So this link works for other people only after `./gate.sh open`.
+
 ## Sign in with Apple
 
 `TUTTI_APPLE_TEAM`, `TUTTI_APPLE_LOGIN_ID`, `TUTTI_APPLE_LOGIN_KEY_ID`, and `TUTTI_APPLE_LOGIN_KEY` in `.env` are the registration of this server at Apple, for the login to Tutti. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button.

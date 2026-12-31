@@ -3,7 +3,7 @@ import { useWindowDimensions, View } from "react-native";
 import { useActions } from "./actions";
 import { onlyTouch } from "./device";
 import { Emoji, Search } from "./icons";
-import { EmojiButton, Field, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
+import { EmojiButton, Field, IconButton, Popover, Segments, Sheet, T, useAnchor } from "./kit";
 import { useKept } from "./prefs";
 
 // The first ones are in the order of the design. A search finds all the others.
@@ -41,10 +41,14 @@ export function findEmoji(names: Record<string, string[]>, text: string): string
 }
 
 /** The emoji in a sheet, for a phone. */
-export function EmojiPickerSheet(props: { onPick: (emoji: string) => void; onClose: () => void }) {
+export function EmojiPickerSheet(props: {
+  onPick: (emoji: string) => void;
+  onGif?: () => void;
+  onClose: () => void;
+}) {
   return (
     <Sheet title="Emoji" onClose={props.onClose}>
-      <Picker columns={7} onPick={props.onPick} />
+      <Picker columns={7} onPick={props.onPick} onGif={props.onGif} />
     </Sheet>
   );
 }
@@ -52,6 +56,8 @@ export function EmojiPickerSheet(props: { onPick: (emoji: string) => void; onClo
 /** Opens a window with a search, the emoji that the user picks often, and the common ones. */
 export function EmojiMenu(props: {
   onPick: (emoji: string) => void;
+  /** Opens the search of the GIFs. */
+  onGif?: () => void;
   label?: string;
   size?: number;
   width?: number;
@@ -67,6 +73,12 @@ export function EmojiMenu(props: {
     props.onPick(emoji);
   };
   useActions(props.action ? [{ id: props.action, run: open }] : []);
+  const gif =
+    props.onGif &&
+    (() => {
+      close();
+      props.onGif?.();
+    });
   return (
     <>
       <View ref={ref}>
@@ -80,11 +92,11 @@ export function EmojiMenu(props: {
           />
         )}
       </View>
-      {anchor && phone && <EmojiPickerSheet onPick={pick} onClose={close} />}
+      {anchor && phone && <EmojiPickerSheet onPick={pick} onGif={gif} onClose={close} />}
       {anchor && !phone && (
         <Popover anchor={anchor} label="Emoji" width={440} height={420} radius={20} onClose={close}>
           <View style={{ padding: 8 }}>
-            <Picker columns={9} onPick={pick} />
+            <Picker columns={9} onPick={pick} onGif={gif} />
           </View>
         </Popover>
       )}
@@ -92,7 +104,7 @@ export function EmojiMenu(props: {
   );
 }
 
-function Picker(props: { columns: number; onPick: (emoji: string) => void }) {
+function Picker(props: { columns: number; onPick: (emoji: string) => void; onGif?: () => void }) {
   const { columns } = props;
   const [text, setText] = useState("");
   const [names, setNames] = useState<Record<string, string[]>>();
@@ -130,6 +142,19 @@ function Picker(props: { columns: number; onPick: (emoji: string) => void }) {
   );
   return (
     <View>
+      {props.onGif && (
+        <View role="group" aria-label="Emoji or GIF" style={{ paddingBottom: 16 }}>
+          <Segments
+            fill
+            options={[
+              { label: "Emoji", value: "emoji" },
+              { label: "GIF", value: "gif" },
+            ]}
+            value="emoji"
+            onChange={(to) => to === "gif" && props.onGif?.()}
+          />
+        </View>
+      )}
       <Field
         label="Search emojis"
         hideLabel

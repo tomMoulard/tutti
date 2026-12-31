@@ -33,6 +33,7 @@ services:
       TUTTI_TELEGRAM_HASH: '${TUTTI_TELEGRAM_HASH:-}'
       TUTTI_TEAMS_ID: '${TUTTI_TEAMS_ID:-}'
       TUTTI_TEAMS_TENANT: '${TUTTI_TEAMS_TENANT:-}'
+      TUTTI_GIPHY_KEY: '${TUTTI_GIPHY_KEY:-}'
       TUTTI_FIREBASE_ACCOUNT: '${TUTTI_FIREBASE_ACCOUNT:-}'
       # The key for the notifications of the iPhone app.
       TUTTI_APPLE_TEAM: '${TUTTI_APPLE_TEAM:-}'

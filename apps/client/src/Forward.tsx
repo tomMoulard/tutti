@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { shortName } from "./Composer";
+import { wordsWithoutText } from "./cards";
 import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network, type OtherSpace } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
@@ -23,15 +24,14 @@ import {
   SwitchRow,
   T,
 } from "./kit";
-import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
-import { accountName, placeName, readable } from "./targets";
+import { accountName, linkNote, placeName, readable, sendsLink, takesFiles } from "./targets";
 import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
 export const carriers = (c: Chat, networks: Network[], files: boolean) =>
-  c.networks.filter((id) => networks.some((n) => n.id === id && (!files || n.canSendFiles)));
+  c.networks.filter((id) => networks.some((n) => n.id === id && (!files || takesFiles(n))));
 
 /** The search of a sheet that asks for a chat. Without a search, it offers the last chats. */
 export function useChatSearch(chats: Chat[]) {
@@ -314,7 +314,7 @@ export function ForwardSheet(props: {
               And {m.attachments.length - 3} more files
             </T>
           )}
-          {placeWords(m) && <T>{placeWords(m)}</T>}
+          {wordsWithoutText(m) && <T>{wordsWithoutText(m)}</T>}
           {m.body !== "" && <T lines={all.length > 1 ? 2 : 4}>{m.body}</T>}
         </View>
       ))}
@@ -344,6 +344,7 @@ export function ForwardSheet(props: {
           const person = c.target.case === "personId";
           const can = usable(c);
           const off = person && can.length === 0;
+          const network = networks.find((n) => n.id === to[key]);
           return (
             <CheckRow
               key={key}
@@ -351,13 +352,11 @@ export function ForwardSheet(props: {
               subtitle={
                 off
                   ? `${c.networks.map(label).join(" and ")} cannot carry files`
-                  : person
-                    ? placeOf(
-                        c,
-                        networks.find((n) => n.id === to[key]),
-                        accountOf(c),
-                      )
-                    : `${c.members} people`
+                  : files && network && sendsLink(network)
+                    ? `${linkNote(network)}.`
+                    : person
+                      ? placeOf(c, network, accountOf(c))
+                      : `${c.members} people`
               }
               hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}
               left={<Avatar name={c.title} of={c.target} group={!person} size={40} />}

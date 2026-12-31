@@ -2,11 +2,12 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import { SendFooter } from "./AttachSheet";
 import { api, useAction } from "./api";
 import type { Target } from "./Composer";
 import { LiveWay, type Place, PlaceSchema } from "./gen/tutti/v1/tutti_pb";
-import { Check, type Icon, Locate, MapPin, Send } from "./icons";
-import { Button, ErrorText, Field, IconButton, ListRow, Segments, Sheet, T } from "./kit";
+import { Check, type Icon, Locate, MapPin } from "./icons";
+import { Button, ErrorText, Field, ListRow, Segments, Sheet, T } from "./kit";
 import { useNow } from "./live";
 import { accuracyOf, distance, metersBetween, type Point, whereAmI } from "./place";
 import { shell } from "./shell";
@@ -104,26 +105,20 @@ export function PlaceSheet(props: {
       width={440}
       onClose={props.onClose}
       footer={
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          {props.network}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T weight="medium" lines={1}>
-              {live ? `Live for ${timeName(minutes)}` : place ? titleOf(place, me) : "No place yet"}
-            </T>
-            <T size={13} muted lines={1}>
-              To {target.people ? `${target.people} people` : to} by {by}
-              {live ? target.live === LiveWay.LINK && ", as a link" : target.placeLink && ", as a map link"}
-            </T>
-          </View>
-          <IconButton
-            solid
-            round
-            icon={Send}
-            label={live ? `Share your live location by ${by}` : `Send the place by ${by}`}
-            disabled={!place || cannot}
-            onPress={() => place && props.onSend({ place, minutes: live ? minutes : 0 })}
-          />
-        </View>
+        <SendFooter
+          network={props.network}
+          label={live ? `Share your live location by ${by}` : `Send the place by ${by}`}
+          disabled={!place || cannot}
+          onSend={() => place && props.onSend({ place, minutes: live ? minutes : 0 })}
+        >
+          <T weight="medium" lines={1}>
+            {live ? `Live for ${timeName(minutes)}` : place ? titleOf(place, me) : "No place yet"}
+          </T>
+          <T size={13} muted lines={1}>
+            To {target.people ? `${target.people} people` : to} by {by}
+            {live ? target.live === LiveWay.LINK && ", as a link" : target.placeLink && ", as a map link"}
+          </T>
+        </SendFooter>
       }
     >
       <Segments

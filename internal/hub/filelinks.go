@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
@@ -49,10 +48,10 @@ func (h *Hub) addresses(links []fileLink) []string {
 	return out
 }
 
-// linkDays tells how long the link of a file works that a network cannot
-// carry. It is 0 when no link leaves.
-func (h *Hub) linkDays(caps connector.Capabilities) int32 {
-	if caps.Files || h.fileURL == "" {
+// linkDays tells how long the link of a file works. It is 0 when no link can
+// leave.
+func (h *Hub) linkDays() int32 {
+	if h.fileURL == "" {
 		return 0
 	}
 	return fileLinkDays

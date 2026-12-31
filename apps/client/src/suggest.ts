@@ -150,7 +150,7 @@ const escaped = (text: string) => text.replace(/[\\;,]/g, "\\$&").replace(/\r?\n
 const folded = (line: string) => line.replace(/.{18}(?=.)/gu, "$&\r\n ");
 
 /** A file that each calendar can read. The event has one hour, or the complete day. */
-export function calendarFile(id: string, text: string, at: Date, allDay: boolean): string {
+export function calendarFile(id: string, text: string, at: Date, allDay: boolean, place = ""): string {
   const end = new Date(at.getTime() + (allDay ? day + hour : hour)); // A day can have 25 hours.
   const [title = ""] = text.trim().split("\n");
   return [
@@ -165,6 +165,7 @@ export function calendarFile(id: string, text: string, at: Date, allDay: boolean
       : [`DTSTART:${utc(at)}`, `DTEND:${utc(end)}`]),
     `SUMMARY:${escaped(title.length > 80 ? `${title.slice(0, 79)}…` : title)}`,
     `DESCRIPTION:${escaped(text)}`,
+    ...(place ? [`LOCATION:${escaped(place)}`] : []),
     "END:VEVENT",
     "END:VCALENDAR",
     "",

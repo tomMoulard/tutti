@@ -15,6 +15,7 @@ import { Image, Platform, View, type ViewStyle } from "react-native";
 import { errorText, files, isUnlocked, onLock, upload, useAction } from "./api";
 import { openChooser } from "./device";
 import { type Attachment, AttachmentSchema, Clear, type Message } from "./gen/tutti/v1/tutti_pb";
+import { MovingPicture } from "./gifs";
 import { Close, Download, File as FileIcon, Mic, Play, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
 import { Button, ErrorText, IconButton, LineLink, MediaCard, MediaFrame, PlayButton, T } from "./kit";
@@ -248,8 +249,8 @@ export function Attachments(props: {
   const t = useTheme();
   const once = props.list.filter((a) => a.once);
   const list = props.list.filter((a) => !a.once);
-  const clear = list.filter((a) => isPhoto(a) && isClear(a));
-  const photos = list.filter((a) => isPhoto(a) && !isClear(a));
+  const clear = list.filter((a) => isPhoto(a) && isClear(a) && !a.gif);
+  const photos = list.filter((a) => isPhoto(a) && !isClear(a) && !a.gif);
   const many = photos.length > 1;
   return (
     <>
@@ -277,7 +278,9 @@ export function Attachments(props: {
         </View>
       )}
       {list.map((a) =>
-        isPhoto(a) ? null : isSound(a) ? (
+        a.gif ? (
+          <GifFrame key={a.id} file={a} />
+        ) : isPhoto(a) ? null : isSound(a) ? (
           <Sound key={a.id} file={a} said={props.said} into={props.translateInto} />
         ) : isVideo(a) && Platform.OS === "web" ? (
           <Video key={a.id} file={a} onPress={() => album?.open(a.id)} />
@@ -353,6 +356,42 @@ function Picture(props: { url: string; file: Attachment }) {
         style={full}
       />
     </View>
+  );
+}
+
+/** A GIF stands still until the user plays it. */
+function GifFrame(props: { file: Attachment }) {
+  const t = useTheme();
+  const place = useRef<ComponentRef<typeof View>>(null);
+  const { url, error } = useFileUrl(props.file.id, place);
+  const { autoplay } = usePrefs();
+  const [plays, setPlays] = useState(autoplay);
+  return (
+    <MediaFrame
+      ref={place}
+      round
+      label={plays ? "Stop the GIF" : "Play the GIF"}
+      size={{ width: 240, height: 150 }}
+      error={error}
+      onPress={() => setPlays(!plays)}
+    >
+      {url && <MovingPicture url={url} video={isVideo(props.file)} plays={plays} />}
+      <View
+        style={{
+          position: "absolute",
+          left: 8,
+          bottom: 8,
+          paddingVertical: 3,
+          paddingHorizontal: 8,
+          borderRadius: 8,
+          backgroundColor: t.ink,
+        }}
+      >
+        <T size={12} weight="semibold" color={t.onInk}>
+          {plays ? "Stop" : "Play GIF"}
+        </T>
+      </View>
+    </MediaFrame>
   );
 }
 

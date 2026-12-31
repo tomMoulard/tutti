@@ -125,6 +125,8 @@ export const Chats = path(
 export const Calendar = path("M4 5h12v11H4zM4 9h12M7 3v3M13 3v3");
 export const NoSignal = path("M3 7.5a10 10 0 0 1 14 0M5.5 10.5a6.5 6.5 0 0 1 9 0M10 14.5h.01M3 3l14 14");
 export const NoServer = path("M3 4.5h14v8.5H3zM7 16.5h6M10 13v3.5M8 7l4 4M12 7l-4 4");
+export const Gif = path("M3 5h14v10H3zM8 8.5H6.5a1.5 1.5 0 0 0 0 3H8V10M10.5 8.5v3M13 11.5v-3h2M13 10h1.5");
+export const Poll = path("M4 16V9M10 16V4M16 16v-5");
 export const AddToCalendar = icon(
   <>
     <Rect x={3.5} y={4.5} width={13} height={12} rx={2} />

@@ -2781,8 +2781,8 @@ type Network struct {
 	// a poll then leaves as a numbered list.
 	PollAnswers int32    `protobuf:"varint,2290,opt,name=poll_answers,json=pollAnswers,proto3" json:"poll_answers,omitempty"`
 	EventWay    EventWay `protobuf:"varint,2291,opt,name=event_way,json=eventWay,proto3,enum=tutti.v1.EventWay" json:"event_way,omitempty"`
-	// Set when the network cannot carry a file, but a link to it can leave. The
-	// link opens the file for this number of days.
+	// A file can leave as a link to this server. The link opens it for this number
+	// of days. It is 0 when the server has no public address.
 	FileLinkDays  int32 `protobuf:"varint,2292,opt,name=file_link_days,json=fileLinkDays,proto3" json:"file_link_days,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

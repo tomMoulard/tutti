@@ -99,6 +99,7 @@ import type { Kept } from "./outbox";
 import { PlaceCard, runs } from "./PlaceCard";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
+import { RichCard } from "./RichCard";
 import type { Selection } from "./Selection";
 import {
   Mark,
@@ -114,7 +115,7 @@ import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
 import { useTheme } from "./theme";
-import { day, dayKey, dayTime, pastTime, time, whenLater } from "./time";
+import { day, dayKey, dayTime, onDate, pastTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
 import { LateCard, Outbox, type Stopped } from "./Waiting";
@@ -278,10 +279,14 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
   );
 }
 
+/** True when a file can go to this network as a link too. */
+const canLink = (networks: Network[], id: string) =>
+  networks.some((n) => n.id === id && n.canSendFiles && n.fileLinkDays > 0);
+
 /** About the height of a message that is not drawn yet. */
 function heightOf(m: Message): number {
   const lines = m.body.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 60)), 0);
-  return 24 + 22 * Math.min(lines, 40) + 240 * (m.attachments.length + (m.place ? 1 : 0));
+  return 24 + 22 * Math.min(lines, 40) + 240 * (m.attachments.length + (m.place || m.card ? 1 : 0));
 }
 
 const state = (m: Message) => m.deliveries.find((d) => d.status !== DeliveryStatus.SENT)?.status;
@@ -846,6 +851,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // With lines, the time is beside the name.
   const timeAbove = lines && named;
   const by = m.workflowName && `by the workflow ${m.workflowName}`;
+  const linkEnd = m.attachments[0]?.linkEndsAt;
   const about = (when: string) =>
     [
       props.placeOf?.(m) ?? "",
@@ -855,6 +861,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       m.loginCode?.validUntil && oldCode ? "code expired" : "",
       topics?.find((x) => x.id === m.topicId)?.name ?? "",
       m.automated && !m.workflowName ? "by a workflow" : "",
+      linkEnd ? `link works until ${onDate(timestampDate(linkEnd))}` : "",
     ].filter(Boolean);
   const context = about(at);
   const things = thingsOf(m, run);
@@ -982,9 +989,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const bare = lines && (kind === "mine" || kind === "theirs");
   const { color, back } = bare ? { color: t.ink, back: t.surface } : colors;
   const map = !m.deleted && Boolean(m.place || m.live);
-  const resend = (deliveryId: string, network: string) =>
+  const card = !m.deleted && m.card !== undefined;
+  const resend = (deliveryId: string, network: string, asLink = false) =>
     void run(async () => {
-      const { messageId } = await api.resendDelivery({ deliveryId, network });
+      const { messageId } = await api.resendDelivery({ deliveryId, network, asLink });
       if (m.live) giveMyPosition(messageId);
     });
   const title = named && (
@@ -1088,7 +1096,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             {(m.body !== "" || m.deleted || m.attachments.length === 0) && (
               <MessageBox
                 kind={kind}
-                look={map ? "frame" : bare ? "bare" : undefined}
+                look={map || card ? "frame" : bare ? "bare" : undefined}
                 onPress={explain ?? onTap}
                 delayLongPress={times.hold}
                 onLongPress={() => {
@@ -1131,6 +1139,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     onShare={props.onShareLive && (() => props.onShareLive?.(m))}
                   />
                 )}
+                {card && <RichCard message={m} />}
                 <Written email={m.network === "email"}>
                   <View aria-busy={translates || automatic.busy || undefined}>
                     {m.deleted || plainText ? (
@@ -1332,6 +1341,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     hint={to ? `Retry for ${to} by ${by}` : `Retry by ${by}`}
                     onPress={() => void run(() => api.retryDelivery({ deliveryId: d.id }))}
                   />
+                  {!m.teamId && m.attachments.length > 0 && canLink(props.networks, d.network) && (
+                    <Button
+                      network={d.network}
+                      label="Send as a link"
+                      hint={`Send as a link by ${by}`}
+                      onPress={() => resend(d.id, d.network, true)}
+                    />
+                  )}
                   {props.others?.(m).map((n) => (
                     <Button
                       key={n.id}

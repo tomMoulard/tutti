@@ -312,6 +312,7 @@ export const test = base.extend<
           "SetPeerTimer",
           "BlockElsewhere",
           "SetPresence",
+          "AnswerReceived",
         ].includes(method)
           ? "FakeService"
           : ["SetUp", "LogIn", "GetSession"].includes(method)

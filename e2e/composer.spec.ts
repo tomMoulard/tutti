@@ -181,7 +181,7 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: /^Dan Okafor/ }).click();
     await button(page, "Add").click();
     const sheet = dialog(page);
-    const tiles = ["Photo", "Camera", "File", "Emoji", "Location", "Later", "Draft"];
+    const tiles = ["Photo", "Camera", "File", "Emoji", "GIF", "Poll", "Event", "Location", "Later", "Draft"];
     const boxes = await Promise.all(tiles.map((name) => sheet.getByRole("button", { name }).boundingBox()));
     expect(boxes.map((b) => b?.height)).toEqual(tiles.map(() => 76));
     expect(new Set(boxes.map((b) => Math.round(b?.width ?? 0))).size).toBe(1);

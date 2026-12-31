@@ -1,10 +1,22 @@
-import { type ComponentProps, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { type ComponentProps, type ReactNode, useContext, useEffect, useSyncExternalStore } from "react";
 import { useWindowDimensions, View } from "react-native";
+import type { Extra } from "./AddToChat";
 import { onlyTouch } from "./device";
 import { canShrink, PendingFiles, pickFiles, type useUploads } from "./files";
-import { Camera, File as FileIcon, MapPin, Picture } from "./icons";
-import { Button, Card, Field, Sheet, SidePane, SwitchRow } from "./kit";
+import { HasGifs } from "./gifs";
+import { Calendar, Camera, File as FileIcon, Gif, type Icon, MapPin, Picture, Poll, Send } from "./icons";
+import { Button, Card, Field, IconButton, Sheet, SidePane, SwitchRow } from "./kit";
 import { usePrefs } from "./prefs";
+
+/** What leaves alone. The hub finds a GIF only with a key of its operator. */
+export function useExtras(): { id: Extra; label: string; icon: Icon }[] {
+  const hasGifs = useContext(HasGifs);
+  return [
+    ...(hasGifs ? [{ id: "gif" as const, label: "GIF", icon: Gif }] : []),
+    { id: "poll", label: "Poll", icon: Poll },
+    { id: "event", label: "Event", icon: Calendar },
+  ];
+}
 
 export const paneWidth = 440;
 /** On a wide screen, the files are beside the chat, as a thread is. */
@@ -35,6 +47,37 @@ function Pane(props: Omit<ComponentProps<typeof SidePane>, "width">) {
   return <SidePane width={paneWidth} {...props} />;
 }
 
+/** A dialog beside the chat on a wide screen, and above it on a small one. */
+export function AsideOrSheet(props: Omit<ComponentProps<typeof Pane>, "width">) {
+  const phone = useWindowDimensions().width < 600;
+  return usePane() ? <Pane {...props} /> : <Sheet openFooter={phone} {...props} />;
+}
+
+/** The place where a message goes, some words about it, and the button that sends it. */
+export function SendFooter(props: {
+  network: ReactNode;
+  children: ReactNode;
+  label: string;
+  disabled: boolean;
+  onSend: () => void;
+}) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      {props.network}
+      <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
+      <IconButton
+        solid
+        strong
+        round
+        icon={Send}
+        label={props.label}
+        disabled={props.disabled}
+        onPress={props.onSend}
+      />
+    </View>
+  );
+}
+
 /** Selects the files of a message, before they leave. */
 export function AttachSheet(props: {
   to: string;
@@ -43,6 +86,8 @@ export function AttachSheet(props: {
   onText: (text: string) => void;
   /** Sends a place in place of files. */
   onLocation: () => void;
+  /** Sends a GIF, a poll, or an event in place of files. */
+  onExtra: (x: Extra) => void;
   onClose: () => void;
   /** The place where the message goes, and the button that sends it. */
   footer: ReactNode;
@@ -50,12 +95,11 @@ export function AttachSheet(props: {
   const { uploads } = props;
   const { list, addFiles } = uploads;
   const { spelling } = usePrefs();
-  const pane = usePane();
-  const phone = useWindowDimensions().width < 600;
+  const extras = useExtras();
   const files = list.length === 0 ? "files" : list.length === 1 ? "1 file" : `${list.length} files`;
   const title = `Send ${files} to ${props.to}`;
-  const content = (
-    <>
+  return (
+    <AsideOrSheet title={title} onClose={props.onClose} footer={props.footer}>
       <PendingFiles large list={list} onRemove={uploads.remove} onRetry={uploads.retry} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button
@@ -71,6 +115,10 @@ export function AttachSheet(props: {
             onPress={() => pickFiles(addFiles, { only: "image/*", camera: true })}
           />
         )}
+        {list.length === 0 &&
+          extras.map((x) => (
+            <Button key={x.id} label={x.label} icon={x.icon} onPress={() => props.onExtra(x.id)} />
+          ))}
         {list.length === 0 && <Button label="Location" icon={MapPin} onPress={props.onLocation} />}
       </View>
       <Field
@@ -91,18 +139,6 @@ export function AttachSheet(props: {
           />
         </Card>
       )}
-    </>
-  );
-  if (pane) {
-    return (
-      <Pane title={title} onClose={props.onClose} footer={props.footer}>
-        {content}
-      </Pane>
-    );
-  }
-  return (
-    <Sheet title={title} onClose={props.onClose} footer={props.footer} openFooter={phone}>
-      {content}
-    </Sheet>
+    </AsideOrSheet>
   );
 }

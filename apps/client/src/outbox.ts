@@ -234,5 +234,10 @@ export const remove = (x: Kept) => change((all) => all.filter((y) => y.clientId 
 
 /** The subject of a new email, or nothing. */
 export const subjectOf = (x: Kept) => (x.person ? fromJson(SendMessageRequestSchema, x.person).subject : "");
+/** The poll or the event of a message. */
+export const cardOf = (x: Kept) =>
+  x.person
+    ? fromJson(SendMessageRequestSchema, x.person).card
+    : fromJson(SendTeamMessageRequestSchema, x.team ?? {}).card;
 /** The files of a message, for the message field. */
 export const filesOf = (x: Kept) => x.files.map((f) => fromJson(AttachmentSchema, f));

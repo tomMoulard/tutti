@@ -3,16 +3,17 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { wordsWithoutText } from "./cards";
 import { newClientId } from "./drafts";
 import { ChangeKind, type FoundMessage, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Close, Copy } from "./icons";
 import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./kit";
 import { names } from "./names";
-import { placeWords } from "./place";
 import { day, time } from "./time";
 
 /** A message without a text is a place, or it has the names of its files. */
-export const summary = (m: Message) => m.body || placeWords(m) || m.attachments.map((a) => a.name).join(", ");
+export const summary = (m: Message) =>
+  m.body || wordsWithoutText(m) || m.attachments.map((a) => a.name).join(", ");
 
 /** Changes the text of a message on its networks, and then in Tutti. */
 export function EditSheet(props: { message: Message; onClose: () => void }) {

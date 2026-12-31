@@ -87,9 +87,16 @@ export function findTarget(targets: Target[], id = ""): Target | undefined {
 export const networksOf = (networks: Network[], person?: Person) =>
   networks.filter((n) => person?.identities.some((i) => i.network === n.id));
 
+/** True when a file leaves as a link, because the network cannot carry it. */
+export const sendsLink = (n: Network) => !n.canSendFiles && n.fileLinkDays > 0;
+export const takesFiles = (n: Network) => n.canSendFiles || sendsLink(n);
+/** Tells before the message leaves that a file is a link there, and when it ends. */
+export const linkNote = (n: Network) =>
+  `${n.label} cannot carry files. It sends a link for ${n.fileLinkDays} days`;
+
 /** The ones of these networks that can send a failed message in place of its own. */
 export const othersFor = (networks: Network[], m: Message) =>
-  networks.filter((n) => n.id !== m.network && (n.canSendFiles || !m.attachments.length));
+  networks.filter((n) => n.id !== m.network && (takesFiles(n) || !m.attachments.length));
 
 /**
  * The networks that the composer shows. A hidden one stays when it is in keep,
@@ -100,8 +107,9 @@ export function offered(networks: Network[], keep: string[] = []): Network[] {
   return visible.length > 0 ? visible : networks;
 }
 
-/** How a clear picture, a place, and a live location go to these networks. */
+/** What a message becomes on these networks. */
 export const wayOf = (networks: Network[], relay = false) => ({
+  networks,
   fillsClear: networks.filter((n) => n.fillsClear),
   ...wayOfPlaces(networks, relay),
 });

@@ -7,6 +7,7 @@ import { useActions } from "./actions";
 import { type ChatId, idOf, isUnlocked, useLive } from "./api";
 import { useBack } from "./back";
 import { ChatAvatar, named } from "./ChatList";
+import { wordsWithoutText } from "./cards";
 import { AlbumContext, isSound, sizeText } from "./files";
 import {
   ChangeKind,
@@ -22,7 +23,6 @@ import { Back, Close, File, More, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
-import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
 import { everything, useSpaces } from "./Spaces";
 import { sizes, useTheme } from "./theme";
@@ -519,7 +519,9 @@ function MessageRow(props: { found: FoundMessage; words: string[]; onPress: () =
   if (!m) return null;
   // A message with only files has no text.
   const text =
-    m.body || placeWords(m) || m.attachments.map((a) => (a.voice ? "Voice message" : a.name)).join(", ");
+    m.body ||
+    wordsWithoutText(m) ||
+    m.attachments.map((a) => (a.voice ? "Voice message" : a.name)).join(", ");
   return (
     <View role="listitem">
       <Result

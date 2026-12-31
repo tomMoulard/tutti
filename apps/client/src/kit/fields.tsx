@@ -129,22 +129,24 @@ export function Range(props: {
   });
 }
 
-/** A date and a time in the time zone of the device. The browser shows its own calendar and clock. */
+/** A date, a time, or both, in the time zone of the device. The browser shows its own calendar and clock. */
 export function MomentField(props: {
   label: string;
-  /** As "2027-01-31T09:30". Empty until the date and the time are complete. */
+  /** The parts that it asks for. Without this, it is both. */
+  only?: "date" | "time";
+  /** As "2027-01-31T09:30", or one part of it. Empty until all of it is complete. */
   value: string;
   onChange: (value: string) => void;
 }) {
   const t = useTheme();
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
       <T size={sizes.text.second} weight="medium">
         {props.label}
       </T>
       {Platform.OS === "web" &&
         createElement("input", {
-          type: "datetime-local",
+          type: props.only ?? "datetime-local",
           "aria-label": props.label,
           value: props.value,
           onChange: (e: { target: { value: string } }) => props.onChange(e.target.value),

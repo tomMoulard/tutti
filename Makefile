@@ -137,7 +137,7 @@ run: node_modules web bin bridges contacts-app android
 	-docker compose -f compose.live.yaml up -d --quiet-pull translate
 	-./scripts/get-whisper.sh .tutti/whisper.bin
 	-./scripts/get-signal-cli.sh bin/bridges/signal-cli
-	set -a; for f in google firebase apple telegram teams; do [ ! -f .tutti/$$f.env ] || . ./.tutti/$$f.env; done; set +a; \
+	set -a; for f in google firebase apple telegram teams giphy; do [ ! -f .tutti/$$f.env ] || . ./.tutti/$$f.env; done; set +a; \
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
 		TUTTI_TRANSLATE_URL=http://127.0.0.1:55435 TUTTI_WHISPER_MODEL=.tutti/whisper.bin \
 		./bin/hub -addr 0.0.0.0:7801 -key-file .tutti/live.key

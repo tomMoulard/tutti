@@ -95,6 +95,9 @@ const rare: Partial<Record<Group, Line[]>> = {
   ],
   "Write and send": [
     ["write", "Write a message", "alt+m"],
+    ["gif", "Send a GIF", "alt+v"],
+    ["poll", "Send a poll", "alt+shift+p"],
+    ["event", "Send an event", "alt+shift+d"],
     ["location", "Send a location", "alt+shift+g"],
   ],
   Assistant: [
