@@ -50,7 +50,7 @@ func NewLogin(r Registration) (*Login, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Login{
+	return &Login{ //nolint:gosec // The addresses are public.
 		Registration: r, AuthURL: "https://appleid.apple.com/auth/authorize", TokenURL: "https://appleid.apple.com/auth/token",
 		key: key, client: &http.Client{Timeout: limit},
 	}, nil

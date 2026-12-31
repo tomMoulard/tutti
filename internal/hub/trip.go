@@ -35,10 +35,11 @@ var (
 
 // trip is one visit of the page of Google or Apple. This service sends the
 // browser back to the hub, and this browser is possibly not the one with Tutti:
-// an app opens the page outside. A stranger can also send the page to a person, to get what
-// this person permits. So the trip ends alone only in a browser that proves who
-// it is. Each other browser shows a code for Tutti. The stranger can send the
-// same person again and again, with new tries each time, so the code is long.
+// an app opens the page outside. A stranger can also send the page to a person,
+// to get what this person permits. So the trip ends alone only in a browser that
+// proves who it is. Each other browser shows a code for Tutti. The stranger can
+// send the same person again and again, with new tries each time, so the code is
+// long.
 type trip struct {
 	state string
 	ends  time.Time
@@ -169,6 +170,7 @@ func writeTrip(w http.ResponseWriter, body string) {
 	header.Set("Cache-Control", "no-store")
 	header.Set("Referrer-Policy", "same-origin") // The address has the code of the service.
 	header.Set("X-Frame-Options", "DENY")
+	//nolint:gosec // Each value in the body is escaped.
 	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Tutti</title>` +
 		`<style>body{font:17px/1.5 system-ui;max-width:26rem;margin:20vh auto;padding:0 1.5rem;color-scheme:light dark}h1{font-size:1.8rem}</style>` + body))
 }

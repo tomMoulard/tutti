@@ -63,7 +63,10 @@ func (d appleDevice) send(path string, form url.Values, headers ...string) strin
 	for i := 0; i < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
-	res := Must(d.web.Do(r))(d.t)
+	res, err := d.web.Do(r)
+	if err != nil {
+		d.t.Fatal(err)
+	}
 	defer func() { _ = res.Body.Close() }()
 	return string(Must(io.ReadAll(res.Body))(d.t))
 }
