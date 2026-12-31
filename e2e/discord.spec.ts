@@ -11,6 +11,7 @@ test.describe("with the program of Discord", () => {
     await expect(form).toContainText("only the messages that Discord notifies you about");
     await expect(form).toContainText("Discord does not permit this. It can close your account");
     await expect(form).toContainText("The copied text opens your complete Discord account");
+    await expect(form).toContainText('Click the request with the name "messages"');
     await expect(form.getByRole("button", { name: "Open Discord" })).toBeVisible();
     const request = form.getByLabel("The copied request");
     const connect = form.getByRole("button", { name: "Connect Discord" });

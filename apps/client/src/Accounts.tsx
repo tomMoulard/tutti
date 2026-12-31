@@ -45,7 +45,9 @@ const ways: Record<string, { first: string; more?: string }> = {
 export const wayOf = (network: string, more: boolean) => {
   const way = ways[network];
   const text = (more && way?.more) || way?.first;
-  return text === copied && loginWindow() ? "Log in on its own page" : text;
+  // The page of Discord keeps its session where no window of an app can read it.
+  const hasLoginPage = text === copied && network !== "discord";
+  return hasLoginPage && loginWindow() ? "Log in on its own page" : text;
 };
 
 const titles: Record<string, string> = {

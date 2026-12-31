@@ -55,6 +55,9 @@ test.describe("in the apps", () => {
     await expect(page.getByRole("region", { name: "X", exact: true })).toContainText(
       "Log in on its own page",
     );
+    await expect(page.getByRole("region", { name: "Discord", exact: true })).toContainText(
+      "Copy a request from your browser",
+    );
     await button(page, "Connect X").click();
     const form = dialog(page);
     await expect(form).toContainText("X does not permit this. It can lock or close your account.");
