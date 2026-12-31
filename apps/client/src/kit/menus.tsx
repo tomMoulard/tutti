@@ -1,8 +1,9 @@
-import { type ComponentRef, type ReactNode, type Ref, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, type Ref, useContext, useRef, useState } from "react";
 import { Modal, ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
 import { Check, Down, type Icon, Plus } from "../icons";
 import { corners, sizes, spaces, useTheme } from "../theme";
 import { Switch } from "./fields";
+import { Low } from "./low";
 import { Net } from "./networks";
 import { Backdrop, Tap, Touch } from "./press";
 import { T } from "./text";
@@ -31,6 +32,8 @@ export function Popover(props: {
   /** The largest height. The rest comes with a scroll. */
   height?: number;
   radius?: number;
+  /** Its rows are less high, for a menu with many short commands. */
+  low?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -64,7 +67,9 @@ export function Popover(props: {
           boxShadow: `0 12px 32px ${t.shadow}`,
         }}
       >
-        <ScrollView keyboardShouldPersistTaps="handled">{props.children}</ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <Low value={Boolean(props.low)}>{props.children}</Low>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -79,8 +84,6 @@ export function MenuRow(props: {
   left?: ReactNode;
   right?: ReactNode;
   selected?: boolean;
-  /** Less high, for a menu with many short commands. */
-  low?: boolean;
   /** On a page. A selected row looks like the open chat of the list. */
   onPage?: boolean;
   /** As selected, but the row shows it with what is at its left. */
@@ -91,6 +94,7 @@ export function MenuRow(props: {
 }) {
   const t = useTheme();
   const { onPage } = props;
+  const low = useContext(Low);
   const phone = useWindowDimensions().width < 600;
   return (
     <Tap
@@ -101,7 +105,7 @@ export function MenuRow(props: {
       aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{
-        minHeight: props.low ? 40 : props.detail || onPage ? (phone ? 60 : 56) : 48,
+        minHeight: low ? 40 : props.detail || onPage ? (phone ? 60 : 56) : 48,
         flexDirection: "row",
         alignItems: "center",
         gap: onPage ? spaces.near : 10,
@@ -112,8 +116,8 @@ export function MenuRow(props: {
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T
-          size={props.labelStyle ? 19 : props.low ? sizes.text.second : sizes.text.normal}
-          weight={props.low ? "regular" : "medium"}
+          size={props.labelStyle ? 19 : low ? sizes.text.second : sizes.text.normal}
+          weight={low ? "regular" : "medium"}
           danger={props.danger}
           lines={1}
           style={props.labelStyle}
@@ -151,24 +155,23 @@ export function MenuLine() {
 export function MenuSwitch(props: {
   label: string;
   detail?: string;
-  /** Beside rows that are less high. */
-  low?: boolean;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
+  const low = useContext(Low);
   return (
     <View
       style={{
-        minHeight: props.low ? 40 : 48,
+        minHeight: low ? 40 : 48,
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
         paddingHorizontal: 12,
-        paddingVertical: props.low ? 4 : 6,
+        paddingVertical: low ? 4 : 6,
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={props.low ? sizes.text.second : sizes.text.normal} weight={props.low ? "regular" : "medium"}>
+        <T size={low ? sizes.text.second : sizes.text.normal} weight={low ? "regular" : "medium"}>
           {props.label}
         </T>
         {props.detail && (

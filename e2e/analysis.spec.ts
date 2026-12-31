@@ -153,11 +153,17 @@ test("a promise opens its message", async ({ page, hub }) => {
   const { chats } = await hub.call("ListChats");
   const id = (title: string) => chats.find((c: { title: string }) => c.title === title).personId;
   const [bob, carol] = [id("Bob Chen"), id("Carol Diaz")];
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const dayFromNow = (days: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const [today, late] = [dayFromNow(0), dayFromNow(-2)];
   const send = (body: string) => hub.call("SendMessage", { personId: bob, network: "sms", body });
   const { messageId } = await send(`I will bring the tape ${today} 18:00`);
   await send(`I will wash the car ${today}`);
+  await send(`I will water the plants ${late}`);
+  await send(`I will return the key ${late} 18:00`);
   await send("I will pay 2031-01-02");
   await send("I will think");
   const { messages: list } = await hub.call("GetPersonChat", { personId: carol });
@@ -181,6 +187,13 @@ test("a promise opens its message", async ({ page, hub }) => {
     /To Bob, today at (18:00|06:00 PM)/,
   );
   await expect(button(page, "Open the message: wash the car")).toContainText(/To Bob, today$/);
+  // The name of the day alone looks like the next one, and this promise is late.
+  await expect(button(page, "Open the message: water the plants")).toContainText(
+    /To Bob, [A-Z]\w+day, [A-Z]\w+ \d+/,
+  );
+  await expect(button(page, "Open the message: return the key")).toContainText(
+    /To Bob, [A-Z]\w+day, [A-Z]\w+ \d+.* at (18:00|06:00 PM)/,
+  );
   await expect(button(page, "Open the message: pay")).toContainText(/To Bob, .*2031$/);
   await expect(button(page, "Open the message: think")).toContainText("To Bob, no date");
   await expect(page.getByText(/ in Work$/)).toBeVisible();

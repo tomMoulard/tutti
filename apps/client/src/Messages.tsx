@@ -93,7 +93,7 @@ import { Backdrop, Written } from "./look";
 import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
-import { firstName, names } from "./names";
+import { firstName, names, senderOf } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
 import type { Kept } from "./outbox";
@@ -1130,7 +1130,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               >
                 {m.replyTo && !m.deleted && !props.inThread && (
                   <QuoteBox
-                    name={m.replyTo.fromMe ? "You" : m.replyTo.senderName}
+                    name={senderOf(m.replyTo)}
                     body={
                       m.replyTo.deleted
                         ? "Deleted message"

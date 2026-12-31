@@ -240,6 +240,26 @@ test("a reply that did not leave says so in the list, and a different network ca
   await expect.poll(hub.sent).toEqual(["sms:At 17:30."]);
 });
 
+test("only the thread beside a chat has the black send button, until the chat has a message", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
+  const [black, soft] = ["rgb(24, 25, 27)", "rgb(239, 239, 237)"];
+  const send = button(page, "Send by Slack");
+  await expect(send).toHaveCSS("background-color", black);
+  await messages(page)
+    .getByRole("button", { name: /^2 replies/ })
+    .click();
+  await expect(thread(page).getByRole("button", { name: "Reply by Slack", exact: true })).toHaveCSS(
+    "background-color",
+    black,
+  );
+  await expect(send).toHaveCSS("background-color", soft);
+  await page.getByLabel("Message", { exact: true }).fill("Hello");
+  await expect(send).toHaveCSS("background-color", black);
+});
+
 test("the assistant drafts a reply in a thread from this thread only", async ({ page, hub }) => {
   await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
   await askAndQuote(hub);

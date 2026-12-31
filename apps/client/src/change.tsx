@@ -8,7 +8,8 @@ import { newClientId } from "./drafts";
 import { ChangeKind, type FoundMessage, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Close, Copy } from "./icons";
 import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./kit";
-import { names } from "./names";
+import { names, senderOf } from "./names";
+import { spaced } from "./phone";
 import { day, time } from "./time";
 
 /** A message without a text is a place, or it has the names of its files. */
@@ -146,12 +147,13 @@ export function StarredSheet(props: { onOpen: (m: FoundMessage) => void; onClose
           {data.messages.map((f) => {
             const m = f.message;
             if (!m) return null;
-            const who = m.fromMe ? "You" : m.senderName;
+            const place = spaced(f.title);
+            const who = senderOf(m);
             return (
               <ListRow
                 key={m.id}
                 title={summary(m)}
-                subtitle={`${who === f.title ? who : `${who} in ${f.title}`}, ${day(m.sentAt)} ${time(m.sentAt)}`}
+                subtitle={`${who === place ? who : `${who} in ${place}`}, ${day(m.sentAt)} ${time(m.sentAt)}`}
                 beside={
                   <IconButton
                     label={`Remove the star of ${summary(m)}`}

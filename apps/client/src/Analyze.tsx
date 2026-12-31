@@ -35,7 +35,7 @@ import { useModels } from "./Models";
 import { firstName } from "./names";
 import { chatKey } from "./prefs";
 import { targetOf } from "./targets";
-import { dayAt, dayInside, dayTime } from "./time";
+import { dayTime, dueDay, time } from "./time";
 
 const questions = [
   { label: "Summary", text: "Write a short summary." },
@@ -120,7 +120,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** For example "today at 18:00", "Friday 2 January", or "no date". */
 function dueText(x: DigestItem): string {
   if (!x.due) return "no date";
-  return x.dueAllDay ? dayInside(x.due) : dayAt(x.due);
+  return x.dueAllDay ? dueDay(x.due) : `${dueDay(x.due)} at ${time(x.due)}`;
 }
 
 type Opens = {

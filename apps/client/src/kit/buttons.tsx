@@ -213,7 +213,7 @@ export function IconButton(props: {
             ? t.soft
             : strong && pressed
               ? t.mainPressed
-              : (hovered || pressed) && !disabled !== Boolean(raised)
+              : ((hovered || pressed) && !disabled) !== Boolean(raised)
                 ? t.mainHover
                 : t.main
           : pressed

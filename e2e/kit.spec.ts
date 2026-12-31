@@ -94,7 +94,8 @@ test.describe("the gallery of the parts", () => {
     expect(await height(state(page, "Button", "solid, rest").getByRole("button"))).toBe(44);
     expect(await height(state(page, "IconButton", "Rest").getByRole("button", { name: "Call" }))).toBe(44);
     expect(await height(state(page, "Chip", "Rest").getByRole("button", { name: "Unread" }))).toBe(44);
-    expect(await height(state(page, "MenuRow", "Rest").getByRole("button", { name: "SMS" }))).toBe(56);
+    expect(await height(state(page, "MenuRow", "Rest").getByRole("button", { name: "SMS" }))).toBe(48);
+    expect(await height(state(page, "MenuRow", "With a second line").getByRole("button"))).toBe(56);
     expect(await height(state(page, "MenuRow", "Low").getByRole("button"))).toBe(40);
     expect(await height(state(page, "Segments", "Rest").getByRole("button").first())).toBe(38);
     const parts = await state(page, "Segments", "High, with equal parts").getByRole("button").all();
@@ -107,6 +108,11 @@ test.describe("the gallery of the parts", () => {
         "background-color",
         "rgb(24, 25, 27)",
       );
+    // On a bar with the color of a solid button, it has a color of its own.
+    await expect(state(page, "IconButton", "Raised").getByRole("button")).toHaveCSS(
+      "background-color",
+      "rgb(54, 56, 60)",
+    );
     expect(await height(state(page, "CheckBox", "On").locator("> :first-child"))).toBe(20);
     expect(await height(state(page, "Switch", "On").getByRole("switch"))).toBe(28);
     await expect(state(page, "Chip", "Selected").getByRole("button")).toHaveAttribute("aria-pressed", "true");

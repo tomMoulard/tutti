@@ -5,6 +5,7 @@ import { summary as text } from "./change";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Next, Pin } from "./icons";
 import { Card, Count, ErrorText, IconButton, ListRow, Sheet, T, Tap } from "./kit";
+import { senderOf } from "./names";
 import { useTheme } from "./theme";
 import { day, time } from "./time";
 
@@ -51,7 +52,7 @@ export function PinnedBar(props: { messages: Message[]; onOpen: (m: Message) => 
               <ListRow
                 key={m.id}
                 title={text(m)}
-                subtitle={`${m.fromMe ? "You" : m.senderName}, ${day(m.sentAt)} ${time(m.sentAt)}`}
+                subtitle={`${senderOf(m)}, ${day(m.sentAt)} ${time(m.sentAt)}`}
                 beside={
                   <IconButton
                     label={`Unpin ${text(m)}`}

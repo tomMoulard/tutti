@@ -23,6 +23,7 @@ import { Back, Close, File, More, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
+import { senderOf } from "./names";
 import { chatKey, usePrefs } from "./prefs";
 import { everything, useSpaces } from "./Spaces";
 import { sizes, useTheme } from "./theme";
@@ -449,7 +450,7 @@ function aboutChat(c: Chat, label: (network: string) => string): string {
 
 /** The place of a message: a person, or a person in a team. */
 function placeOf(title: string, m: Message): string {
-  const who = m.fromMe ? "You" : m.senderName;
+  const who = senderOf(m);
   if (m.subject) return `${m.teamId ? who : title}, ${m.subject}`;
   return m.teamId ? `${who} in ${title}` : title;
 }

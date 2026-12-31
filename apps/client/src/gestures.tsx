@@ -10,6 +10,7 @@ import { ChangeKind, type Chat, ChatAction, type Message, MessageAction } from "
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
 import { Button, ErrorText, Net, Sheet, SheetButtons, T } from "./kit";
 import { useDrafts } from "./Models";
+import { senderOf } from "./names";
 import { chatKey, flagOf, isMuted, restoreFlags, toggleFlag, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
 import { markChatsRead } from "./read";
@@ -251,7 +252,7 @@ function PeekSheet(props: { chat: Chat; onClose: () => void; onOpen: () => void 
             <Net network={m.network} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={13} muted>
-                {m.fromMe ? "You" : m.senderName}, {time(m.sentAt)}
+                {senderOf(m)}, {time(m.sentAt)}
               </T>
               <T lines={4} color={m.deleted ? t.muted : t.ink}>
                 {m.deleted ? goneText(m) : summary(m)}

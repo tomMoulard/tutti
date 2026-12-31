@@ -20,7 +20,7 @@ import { Close, Download, File as FileIcon, Mic, Play, Redo, Stop } from "./icon
 import { keptName } from "./kept";
 import { Button, ErrorText, IconButton, LineLink, MediaCard, MediaFrame, PlayButton, T } from "./kit";
 import { languageName } from "./languages";
-import { firstName } from "./names";
+import { firstName, senderOf } from "./names";
 import { OnceCard } from "./Once";
 import { MissingLanguage } from "./onDevice";
 import { closePdf, drawPage, openPdf } from "./pdf";
@@ -221,7 +221,7 @@ export type ViewerActions = {
 
 /** What the viewer tells about a message: who sent it, when, and where. */
 export const aboutMessage = (m: Message) => ({
-  from: `${m.fromMe ? "You" : m.senderName}, ${dayAt(m.sentAt)}`,
+  from: `${senderOf(m)}, ${dayAt(m.sentAt)}`,
   network: m.network,
   to: m.fromMe || m.teamId ? undefined : firstName(m.senderName),
 });

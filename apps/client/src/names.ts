@@ -1,8 +1,13 @@
+import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { spaced } from "./phone";
 
 /** The first name of a person. A phone number, or a name without letters, stays complete. */
 export const firstName = (name: string) =>
   /\p{L}/u.test(name) ? name.trim().split(/\s+/)[0] || name : spaced(name);
+
+/** The complete name of the person who sent a message. */
+export const senderOf = (m: Pick<Message, "fromMe" | "senderName">) =>
+  m.fromMe ? "You" : spaced(m.senderName);
 
 /** The first name of each person. A person can be in the list more than once. */
 export const firstNames = (all: string[]) => [...new Set(all)].map(firstName);

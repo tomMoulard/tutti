@@ -114,6 +114,7 @@ import {
   useAnchor,
   VoteRow,
 } from ".";
+import { Low } from "./low";
 import { ShownState } from "./press";
 
 // Each part of the kit in each of its states. e2e/kit.spec.ts opens this page.
@@ -482,6 +483,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Strong, disabled">
             <IconButton icon={Forward} label="Send" solid strong round disabled onPress={nothing} />
+          </Shown>
+          <Shown name="Raised">
+            <IconButton icon={Phone} label="Mute" raised onPress={nothing} />
           </Shown>
           <Shown name="Quiet">
             <IconButton icon={Pencil} label="Edit" quiet onPress={nothing} />
@@ -1114,7 +1118,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       MenuRow: () => (
         <>
           <Presses wide>
-            <MenuRow left={<Net network="sms" />} label="SMS" detail="+33 6 55 50 41 18" onPress={nothing} />
+            <MenuRow left={<Net network="sms" />} label="SMS" onPress={nothing} />
           </Presses>
           <Shown name="Selected" wide>
             <MenuRow left={<Net network="whatsapp" next />} label="WhatsApp" selected onPress={nothing} />
@@ -1123,7 +1127,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <MenuRow label="Gemma 3 4B" detail="3 GB" onPress={nothing} />
           </Shown>
           <Shown name="Low" wide>
-            <MenuRow low left={<CheckExample />} label="Oldest first" onPress={nothing} />
+            <Low value={true}>
+              <MenuRow left={<CheckExample />} label="Oldest first" onPress={nothing} />
+            </Low>
           </Shown>
           <Shown name="On a page, selected" wide>
             <MenuRow label="Agence Roy" detail="3 rue Oberkampf, 350 m" onPage selected onPress={nothing} />

@@ -100,12 +100,19 @@ function dateOf(d: Date): Intl.DateTimeFormatOptions {
 const nearDay = (d: Date) =>
   isOn(d, 0) ? "Today" : isOn(d, -1) ? "Yesterday" : isOn(d, 1) ? "Tomorrow" : undefined;
 
+const longDate = (d: Date) => dateText(d, { ...dateOf(d), weekday: "long", month: "long" });
+
 /** "Today", "Sunday", or a date for a day that is not in the last week. */
 export function day(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  const name = nearDay(d) ?? (isLately(d) ? weekday(d) : undefined);
-  return name ?? dateText(d, { ...dateOf(d), weekday: "long", month: "long" });
+  return nearDay(d) ?? (isLately(d) ? weekday(d) : longDate(d));
+}
+
+/** For a day before or after now, where "Sunday" alone is not clear: "today", or "Sunday 3 May". */
+export function dueDay(ts: Timestamp): string {
+  const d = timestampDate(ts);
+  return nearDay(d)?.toLowerCase() ?? longDate(d);
 }
 
 /** The time between two events: "20 seconds", "4 min", or "1 h 5 min". */

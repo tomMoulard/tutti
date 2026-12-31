@@ -97,6 +97,7 @@ import { giveMyPosition } from "./live";
 import { Written } from "./look";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
+import { senderOf } from "./names";
 import { MissingLanguage } from "./onDevice";
 import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
 import { PlaceSheet, type Spot } from "./PlaceSheet";
@@ -277,6 +278,8 @@ export function Composer(props: {
   /** Fills the card around it, which gives the space at the sides and below. */
   inCard?: boolean;
   draftKey: string;
+  /** The thread beside this chat has the black button, until this field has a message. */
+  besideThread?: boolean;
   /** The first name of the person, "the team", or "the group". */
   to: string;
   targets: Target[];
@@ -977,7 +980,7 @@ export function Composer(props: {
   const sendButton = (label: string) => (
     <IconButton
       solid
-      strong
+      strong={!props.besideThread}
       round
       label={label}
       icon={SendIcon}
@@ -1114,7 +1117,7 @@ export function Composer(props: {
             }}
           >
             <View role="group" aria-label="Answers" style={{ flex: 1, minWidth: 0 }}>
-              <QuoteBox name={reply.fromMe ? "You" : reply.senderName} body={summary(reply)} color={t.ink} />
+              <QuoteBox name={senderOf(reply)} body={summary(reply)} color={t.ink} />
             </View>
             <IconButton
               label="Do not answer this message"

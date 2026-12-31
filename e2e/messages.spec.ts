@@ -385,6 +385,20 @@ test("a star keeps a message in one list", async ({ page }, info) => {
   await expect(list).toContainText("Give a message a star");
 });
 
+test("a list of messages shows the number of a person without a name with its spaces", async ({
+  page,
+  hub,
+}) => {
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000901", body: "Who am I?" });
+  await page.getByRole("button", { name: /^\+33 ?6 ?00 ?00 ?09 ?01/ }).click();
+  await (await actions(page, "Who am I?")).getByRole("button", { name: "Star", exact: true }).click();
+  await expect(bubble(page, "Who am I?")).toContainText("starred");
+  await page.keyboard.press("Alt+Shift+S");
+  await expect(page.getByRole("dialog", { name: "Starred messages" })).toContainText(
+    "+33 6 00 00 09 01, Today",
+  );
+});
+
 test("an emoji on a network without reactions asks first", async ({ page, hub }) => {
   await open(page, "Bob Chen");
   await bubble(page, "I am in the train").hover();

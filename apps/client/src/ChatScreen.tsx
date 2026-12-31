@@ -663,6 +663,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         hidden={Boolean(selection) || silent}
         onTyping={(target) => tellTyping({ personId, ...readTarget(target) })}
         draftKey={personId}
+        besideThread={Boolean(thread)}
         to={shortName}
         targets={targetsOf(
           offered(
@@ -1097,6 +1098,7 @@ function TeamView(props: Common & { teamId: string }) {
           hidden={Boolean(selection)}
           onTyping={(id) => tellTyping({ teamId: id })}
           draftKey={teamId}
+          besideThread={Boolean(thread)}
           to={teams.some((x) => x.mode === TeamMode.RELAY) ? "the team" : "the group"}
           targets={targets.map((x) => ({
             ...x,
