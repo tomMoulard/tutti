@@ -41,7 +41,6 @@ type google struct {
 	refusal  string         // The body of a refusal.
 	break_   bool           // The next message arrives, and its answer does not.
 	sends    []*gvproto.ReqSendSMS
-	read     []string
 	requests []string
 	news     chan string
 }
@@ -175,9 +174,6 @@ func (g *google) answer(r *http.Request) (*http.Response, error) {
 		m := g.keep(q)
 		g.signal("[1]")
 		return reply(&gvproto.RespSendSMS{ThreadID: g.threads[0].GetID(), ThreadItemID: m.GetID()})
-	case libgv.EndpointUpdateAttributes:
-		g.read = append(g.read, read[*gvproto.ReqUpdateAttributes](r).GetAttributes().GetThreadID())
-		return reply(&gvproto.RespUpdateAttributes{})
 	case libgv.EndpointLookupContacts:
 		found := &gvproto.RespLookupContacts_Match{ID: &gvproto.ContactID{Phone: alice}, Autocompletion: &gvproto.PersonWrapper{Person: &gvproto.Person{ContactMethods: []*gvproto.ContactMethod{
 			{DisplayInfo: &gvproto.ContactDisplayInfo{Photo: &gvproto.ContactDisplayInfo_Photo{URL: "https://lh3.googleusercontent.com/letter", Type: gvproto.ContactDisplayInfo_Photo_MONOGRAM}}},
@@ -365,13 +361,6 @@ func TestCallsAreInTheChatOfThePerson(t *testing.T) {
 	if m := message(t, events); m.Conversation.ID != "Unknown" || m.Sender.Address != "Unknown" {
 		t.Errorf("a hidden number = %+v", m)
 	}
-	// One read in Tutti is for all the calls and the texts of the person.
-	if err := c.MarkRead(t.Context(), alice, ""); err != nil || len(g.read) != 5 {
-		t.Errorf("read = %v, %v", g.read, err)
-	}
-	if err := c.MarkRead(t.Context(), alice, ""); err != nil || len(g.read) != 5 {
-		t.Errorf("read again = %v, %v", g.read, err)
-	}
 }
 
 func TestReadsMoreAfterAPause(t *testing.T) {
@@ -530,13 +519,18 @@ func TestGroup(t *testing.T) {
 
 func TestOnlyNorthAmerica(t *testing.T) {
 	t.Parallel()
-	_, c := start(t)
+	g, c := start(t)
 	for number, good := range map[string]bool{alice: true, "22000": true, "+33600000001": false} {
 		_, open := c.OpenDirect(t.Context(), number)
 		_, find := c.FindNumber(t.Context(), number)
-		if (open == nil) != good || (find == nil) != good {
-			t.Errorf("%s = %v, %v", number, open, find)
+		_, send := c.Send(t.Context(), connector.Outgoing{ConversationID: number, Body: "hello"})
+		if (open == nil) != good || (find == nil) != good || (send == nil) != good {
+			t.Errorf("%s = %v, %v, %v", number, open, find, send)
 		}
+	}
+	g.requests = nil
+	if _, err := c.Send(t.Context(), connector.Outgoing{ConversationID: alice + ",+33600000001", Body: "hello"}); err == nil || len(g.requests) > 0 {
+		t.Errorf("a group with a French number = %v, %v", err, g.requests)
 	}
 }
 
@@ -602,20 +596,6 @@ func TestSavesTheCookies(t *testing.T) {
 	}
 	if got := <-saved; !strings.Contains(got, `"__Secure-1PSIDTS":"new"`) {
 		t.Errorf("saved = %s", got)
-	}
-}
-
-func TestReadStateThatGoogleRefuses(t *testing.T) {
-	t.Parallel()
-	g, c := start(t)
-	g.threads = []*gvproto.Thread{texts(incoming("1", alice, "one", 0))}
-	run(t, c)
-	g.set(func() { g.fail["updateattributes"] = http.StatusUnauthorized })
-	c.mu.Lock()
-	c.threads["t."+alice] = thread{conversation: alice, unread: true}
-	c.mu.Unlock()
-	if err := c.MarkRead(t.Context(), alice, "1"); !errors.Is(err, connector.ErrLogin) {
-		t.Errorf("no session = %v", err)
 	}
 }
 

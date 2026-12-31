@@ -89,6 +89,7 @@ func (d driver) client(jar map[string]string) *twittermeow.Client {
 
 var (
 	errLost      = errors.New("no answer tells if the message left: look at X before you send it again")
+	errUnknown   = errors.New("X does not tell if this chat is encrypted, so Tutti did not send this")                                                   //nolint:staticcheck // X is a name.
 	errEncrypted = errors.New("X encrypts this chat, and its keys need your passcode. Tutti does not ask for it, so write this message in the app of X") //nolint:staticcheck // X is a name.
 )
 

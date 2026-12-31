@@ -136,6 +136,7 @@ var all = []Driver{
 		Name: "gvoice",
 		Login: connector.Form{
 			Help: "For a Google account that has a Google Voice number. This is a number of the United States, and it reaches only numbers of the United States and Canada. " +
+				"A message can have one picture of 2 MB at most, and Tutti sends no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice. " +
 				"On a computer, open the page below in a private window of Firefox, and log in to Google there. In Chrome, Google can bind the session to that computer, and it then ends soon. " +
 				"Open the developer tools (F12), then \"Network\", select \"All\", and load the page again. " +
 				"Click the first request to voice.google.com with the right button, and select \"Copy as cURL\". " +
@@ -147,7 +148,7 @@ var all = []Driver{
 			},
 			Action: "Connect Google Voice",
 		},
-		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, MediaOnly: true, Receipts: true, Numbers: true},
+		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, MediaOnly: true, Numbers: true},
 	},
 	{
 		Name: "x",
@@ -155,6 +156,7 @@ var all = []Driver{
 			Help: "Tutti reads and answers the direct messages that X does not encrypt. These are the message requests, the chats with a person who has no X Chat, and the older messages. " +
 				"X encrypts the other chats from January 2027, and their keys need your passcode. Tutti never asks for it. It shows that a new encrypted message is there, and you read it in the app of X. " +
 				"A new message can arrive two minutes late. " +
+				"A message can have one JPEG, PNG, or WebP picture of 5 MB at most. Tutti sends no GIF, no video, and no voice message to X, and it cannot create a group there. " +
 				"Tutti uses the session of your browser. Open X in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". Copy the values of the cookies.",
 			Warning: "X does not permit this. It can lock or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open X", URL: "https://x.com/messages"}},

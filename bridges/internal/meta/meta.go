@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -23,6 +22,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 
+	"github.com/tomMoulard/tutti/bridges/internal/web"
 	"github.com/tomMoulard/tutti/internal/connector"
 )
 
@@ -117,19 +117,7 @@ func (f Files) Download(ctx context.Context, address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := f.plain.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %d", res.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxFile+1))
-	if err == nil && len(data) > maxFile {
-		err = errors.New("the file is too large")
-	}
-	return data, err
+	return web.Get(f.plain, r, maxFile)
 }
 
 // Download gets a file from a safe address.

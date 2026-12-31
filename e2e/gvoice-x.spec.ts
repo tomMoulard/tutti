@@ -8,6 +8,7 @@ test.describe("with the programs of Google Voice and X", () => {
     const form = dialog(page);
     await expect(form).toContainText("it reaches only numbers of the United States and Canada");
     await expect(form).toContainText("The copied text opens your complete Google account");
+    await expect(form).toContainText("Tutti sends no video and no voice message");
     await expect(form.getByRole("button", { name: "Open Google Voice" })).toBeVisible();
     const request = form.getByLabel("The copied request");
     const connect = form.getByRole("button", { name: "Connect Google Voice" });
@@ -38,6 +39,7 @@ test.describe("with the programs of Google Voice and X", () => {
     const form = dialog(page);
     await expect(form).toContainText("X does not permit this. It can lock or close your account.");
     await expect(form).toContainText("their keys need your passcode. Tutti never asks for it.");
+    await expect(form).toContainText("Tutti sends no GIF, no video, and no voice message to X");
     await expect(form.getByRole("button", { name: "Open X" })).toBeVisible();
     const connect = form.getByRole("button", { name: "Connect X" });
     await form.getByLabel("Cookie auth_token").fill("old");

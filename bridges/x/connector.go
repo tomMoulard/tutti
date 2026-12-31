@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -22,6 +21,7 @@ import (
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/methods"
 	"go.mau.fi/util/variationselector"
 
+	"github.com/tomMoulard/tutti/bridges/internal/web"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 )
@@ -44,8 +44,6 @@ type xcom struct {
 	me     string
 	save   func(json.RawMessage) error
 	wait   func() time.Duration
-	ready  chan struct{} // Closed after the first read, which tells the encrypted chats.
-	first  sync.Once
 	saved  string // The cookies that the hub has.
 
 	cursor string           // The place in the list of the changes.
@@ -67,7 +65,7 @@ var (
 
 func newConnector(client *twittermeow.Client, save func(json.RawMessage) error) *xcom {
 	return &xcom{
-		client: client, me: client.GetCurrentUserID(), save: save, wait: wait, ready: make(chan struct{}),
+		client: client, me: client.GetCurrentUserID(), save: save, wait: wait,
 		people: map[string]person{}, chats: map[string]connector.Conversation{}, encrypted: map[string]bool{}, sent: map[string]string{},
 	}
 }
@@ -119,20 +117,38 @@ func (x *xcom) find(ctx context.Context, name string) (string, error) {
 	return "", fmt.Errorf("X has no person with the name @%s", name) //nolint:staticcheck // X is a name.
 }
 
-// writable refuses an encrypted chat, because the other person does not expect
-// a message without encryption there.
-func (x *xcom) writable(ctx context.Context, conversation string) error {
-	select {
-	case <-x.ready:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+// refuseEncrypted stops a change of a chat that Tutti knows as encrypted.
+func (x *xcom) refuseEncrypted(conversation string) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.encrypted[conversation] {
 		return errEncrypted
 	}
 	return nil
+}
+
+// writable refuses an encrypted chat, because the other person does not expect
+// a message without encryption there. It asks X each time, because Tutti reads
+// only the newest chats, and a chat can become encrypted at any moment.
+func (x *xcom) writable(ctx context.Context, conversation string) error {
+	if err := x.refuseEncrypted(conversation); err != nil {
+		return err
+	}
+	res, err := x.client.GetConversationData(ctx, payload.NewInboxPageConversationDataQueryVariables(serviceID(conversation), false))
+	if err != nil {
+		return explain(err)
+	}
+	items := res.Data.GetInboxPageConversationData.Items
+	if items == nil { // An empty list tells that the encrypted service does not have this chat.
+		return errUnknown
+	}
+	for _, item := range items {
+		if item.ConversationUnavailable {
+			return errUnknown
+		}
+		x.learn(conversation, item)
+	}
+	return x.refuseEncrypted(conversation)
 }
 
 func (x *xcom) Send(ctx context.Context, m connector.Outgoing) (string, error) {
@@ -211,14 +227,14 @@ func (x *xcom) React(ctx context.Context, r connector.Reaction) error {
 }
 
 func (x *xcom) MarkRead(ctx context.Context, conversationID, externalID string) error {
-	if err := x.writable(ctx, conversationID); err != nil {
+	if err := x.refuseEncrypted(conversationID); err != nil {
 		return err
 	}
 	return explain(x.client.MarkConversationRead(ctx, &payload.MarkConversationReadQuery{ConversationID: conversationID, LastReadEventID: externalID}))
 }
 
 func (x *xcom) Typing(ctx context.Context, conversationID string) error {
-	if err := x.writable(ctx, conversationID); err != nil {
+	if err := x.refuseEncrypted(conversationID); err != nil {
 		return err
 	}
 	return explain(x.client.SendTypingNotification(ctx, conversationID))
@@ -238,15 +254,7 @@ func (x *xcom) Download(ctx context.Context, remote string) ([]byte, error) {
 		r.Header = x.client.GetBaseHeaders()
 		r.Header.Set("Cookie", x.client.GetCookieString())
 	}
-	res, err := x.client.HTTP.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("no file from X: status %d", res.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(res.Body, maxFile))
+	return web.Get(x.client.HTTP, r, maxFile)
 }
 
 // Photo implements connector.Photographer. The address of a photo is its version.
@@ -292,7 +300,6 @@ func (x *xcom) Run(ctx context.Context, sink connector.Sink) error {
 		if err := x.read(ctx, inbox, sink); err != nil {
 			return explain(err)
 		}
-		x.first.Do(func() { close(x.ready) })
 		if err := x.keepCookies(); err != nil {
 			return err
 		}

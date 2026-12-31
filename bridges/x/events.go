@@ -27,6 +27,14 @@ func chatID(id string) string {
 	return strings.ReplaceAll(strings.TrimPrefix(id, "g"), ":", "-")
 }
 
+// serviceID returns the ID of the same chat in the encrypted service.
+func serviceID(id string) string {
+	if strings.Contains(id, "-") {
+		return strings.ReplaceAll(id, "-", ":")
+	}
+	return "g" + id
+}
+
 // entry is an event with its place in the order of X.
 type entry struct {
 	event types.TwitterEvent
@@ -243,12 +251,36 @@ const unreadable = "[Encrypted by X. Only the app of X can show this.]"
 // service returns the new messages of a chat from the encrypted service, the
 // oldest first. For all the encrypted ones, it returns only the last one.
 func (x *xcom) service(item response.XChatInboxItem) []connector.MessageReceived {
-	d := item.ConversationDetail
-	if d.ConversationID == "" {
+	if item.ConversationDetail.ConversationID == "" {
 		return nil
 	}
+	id := chatID(item.ConversationDetail.ConversationID)
+	x.learn(id, item)
+	fresh := x.fresh(id, item.LatestMessageEvents)
+	var newest *payload.MessageEvent // The last encrypted one.
+	for _, e := range fresh {
+		if hasKey(e) {
+			newest = e
+		}
+	}
+	read := x.readUntil(item)
+	var out []connector.MessageReceived
+	for _, e := range fresh {
+		if hasKey(e) && e != newest {
+			continue
+		}
+		if m, ok := x.decode(id, e); ok {
+			m.Seen = orderOf(e) <= read
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// learn stores what the encrypted service tells about a chat.
+func (x *xcom) learn(id string, item response.XChatInboxItem) {
 	var members []string
-	for _, u := range slices.Concat(d.ParticipantsResults, d.GroupMembersResults) {
+	for _, u := range slices.Concat(item.ConversationDetail.ParticipantsResults, item.ConversationDetail.GroupMembersResults) {
 		if r := u.Result; r != nil && r.Core != nil {
 			photo := ""
 			if r.Avatar != nil {
@@ -258,53 +290,61 @@ func (x *xcom) service(item response.XChatInboxItem) []connector.MessageReceived
 		}
 		members = append(members, u.RestID)
 	}
-	id := chatID(d.ConversationID)
 	x.mu.Lock()
 	_, known := x.chats[id]
-	if len(item.LatestConversationKeyChangeEvents) > 0 { // X never goes back from this.
+	if isEncrypted(item) { // X never goes back from this.
 		x.encrypted[id] = true
 	}
 	x.mu.Unlock()
 	if !known {
 		x.keep(id, "", members) // X encrypts the title of a group.
 	}
+}
 
-	read := x.readUntil(item)
-	var out []connector.MessageReceived
-	for _, text := range item.LatestMessageEvents {
-		event, err := twittermeow.DecodeMessageEvent(text)
-		if err != nil || event.Detail == nil || event.Detail.MessageCreateEvent == nil {
-			continue
+func isEncrypted(item response.XChatInboxItem) bool {
+	return len(item.LatestConversationKeyChangeEvents) > 0 || slices.ContainsFunc(slices.Concat(item.LatestMessageEvents, item.EncodedMessageEvents), func(text string) bool {
+		e, err := twittermeow.DecodeMessageEvent(text)
+		return err == nil && e.Detail != nil && (e.Detail.ConversationKeyChangeEvent != nil || hasKey(e))
+	})
+}
+
+// hasKey tells if a message needs a key of the chat.
+func hasKey(e *payload.MessageEvent) bool {
+	m := e.Detail.MessageCreateEvent
+	return m != nil && ptr.Val(m.ConversationKeyVersion) != ""
+}
+
+func orderOf(e *payload.MessageEvent) int64 { return methods.ParseInt64(ptr.Val(e.SequenceId)) }
+
+// decoded returns the events about a new message, or about its reactions.
+func decoded(texts []string) []*payload.MessageEvent {
+	var out []*payload.MessageEvent
+	for _, text := range texts {
+		if e, err := twittermeow.DecodeMessageEvent(text); err == nil && e.Detail != nil && e.Detail.MessageCreateEvent != nil {
+			out = append(out, e)
 		}
-		order := methods.ParseInt64(ptr.Val(event.SequenceId))
+	}
+	return out
+}
+
+// fresh returns the events that Tutti did not read before, the oldest first.
+func (x *xcom) fresh(id string, texts []string) []*payload.MessageEvent {
+	out := slices.DeleteFunc(decoded(texts), func(e *payload.MessageEvent) bool {
 		// A message can be younger than the changes. The next read gets it from
 		// there, with its files.
-		if order <= x.last[id] || timeOf(ptr.Val(event.CreatedAtMsec)).After(x.asked) {
-			continue
-		}
-		if m, ok := x.decode(id, event); ok {
-			m.Seen = order <= read
-			out = append(out, m)
-		}
+		return orderOf(e) <= x.last[id] || timeOf(ptr.Val(e.CreatedAtMsec)).After(x.asked)
+	})
+	slices.SortFunc(out, func(a, b *payload.MessageEvent) int { return cmp.Compare(orderOf(a), orderOf(b)) })
+	if len(out) > 0 {
+		x.last[id] = orderOf(out[len(out)-1])
 	}
-	slices.SortFunc(out, func(a, b connector.MessageReceived) int { return methods.CompareSnowflake(a.ExternalID, b.ExternalID) })
-	newest := ""
-	for _, m := range out {
-		if m.Body == unreadable {
-			newest = m.ExternalID
-		}
-		x.last[id] = methods.ParseInt64(m.ExternalID)
-	}
-	return slices.DeleteFunc(out, func(m connector.MessageReceived) bool { return m.Body == unreadable && m.ExternalID != newest })
+	return out
 }
 
 // decode returns a message of the encrypted service. ok is false for an event
 // that is not a message.
 func (x *xcom) decode(id string, event *payload.MessageEvent) (m connector.MessageReceived, ok bool) {
-	if ptr.Val(event.Detail.MessageCreateEvent.ConversationKeyVersion) != "" {
-		x.mu.Lock()
-		x.encrypted[id] = true
-		x.mu.Unlock()
+	if hasKey(event) {
 		return connector.MessageReceived{
 			Conversation: x.chat(id), Sender: x.sender(ptr.Val(event.SenderId)), ExternalID: ptr.Val(event.SequenceId), At: timeOf(ptr.Val(event.CreatedAtMsec)), Body: unreadable,
 		}, true

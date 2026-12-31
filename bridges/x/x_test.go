@@ -36,7 +36,8 @@ type site struct {
 	next     int64
 	inbox    object // The first answer.
 	changes  []object
-	items    []object // The chats of the encrypted service.
+	items    []object            // The chats of the encrypted service.
+	answers  map[string][]object // The answer about one chat of the encrypted service. The others are not there.
 	history  object
 	fail     map[string]int // The status for the end of a path.
 	refusal  string         // The body of a refusal.
@@ -132,6 +133,16 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 			s.items = []object{}
 		}
 		return reply(object{"data": object{"get_initial_chat_page": object{"__typename": "XChatGetInboxPageResponse", "items": s.items}}})
+	case method == "GetInboxPageConversationDataQuery":
+		var q payload.GetInboxPageConversationDataQueryVariables
+		if err := json.Unmarshal([]byte(r.URL.Query().Get("variables")), &q); err != nil {
+			return nil, err
+		}
+		items, ok := s.answers[q.ConversationIDs[0]]
+		if !ok {
+			items = []object{}
+		}
+		return reply(object{"data": object{"get_inbox_page_conversation_data": object{"items": items}}})
 	case method == "useDMReactionMutationAddMutation":
 		if body.Variables.EmojiReactions[0] == "❌" {
 			return reply(object{"data": object{"create_dm_reaction": object{"__typename": "CreateDMReactionFailure"}}})
@@ -369,6 +380,15 @@ func TestTellsWhatIsEncrypted(t *testing.T) {
 	if c.chat("700").Title != "Alice, Bob" {
 		t.Errorf("title = %q", c.chat("700").Title)
 	}
+	// A person can write the text of this line.
+	s.set(func() {
+		s.items = []object{{"conversation_detail": object{"conversation_id": "100:200"}, "latest_message_events": []string{created(t, "41", alice, unreadable, ""), created(t, "42", alice, "x", "k1")}}}
+	})
+	for _, id := range []string{"41", "42"} {
+		if m := next[connector.MessageReceived](t, events); m.ExternalID != id || m.Body != unreadable {
+			t.Errorf("message = %+v, want %s", m, id)
+		}
+	}
 	// A message is not repeated.
 	s.set(func() {
 		s.items = []object{{"conversation_detail": object{"conversation_id": "100:200"}, "latest_message_events": []string{created(t, "40", alice, "x", "k1"), created(t, "50", me, "x", "k1")}}}
@@ -433,13 +453,52 @@ func TestSendsOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestWaitsForTheFirstRead(t *testing.T) {
+// TestAsksBeforeItWrites has chats that are not in the first page of the
+// encrypted service, which has only the newest ones.
+func TestAsksBeforeItWrites(t *testing.T) {
 	t.Parallel()
-	s := newSite()
-	ctx, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer stop()
-	if _, err := open(t, s).Send(ctx, connector.Outgoing{ConversationID: chat, Body: "hello"}); !errors.Is(err, context.DeadlineExceeded) || len(s.requests) > 0 {
-		t.Errorf("Send = %v, %v", err, s.requests)
+	item := func(id string) object { return object{"conversation_detail": object{"conversation_id": id}} }
+	with := func(o object, key string, value any) object {
+		o[key] = value
+		return o
+	}
+	keyChange := encoded(t, payload.MessageEvent{Detail: &payload.MessageEventDetail{ConversationKeyChangeEvent: &payload.ConversationKeyChangeEvent{}}})
+	unavailable := object{"__typename": "XChatGetInboxPageConversationData", "latest_message_events": []string{}, "conversation_detail": object{"__typename": "XChatDirectConversationDetail"}}
+	for name, x := range map[string]struct {
+		id      string
+		answer  []object
+		refusal string
+		want    error
+	}{
+		"a key":                     {id: chat, answer: []object{with(item("100:200"), "latest_conversation_key_change_events", []string{"k"})}, want: errEncrypted},
+		"a key in the events":       {id: chat, answer: []object{with(item("100:200"), "encoded_message_events", []string{keyChange})}, want: errEncrypted},
+		"an encrypted message":      {id: chat, answer: []object{with(item("100:200"), "latest_message_events", []string{created(t, "40", alice, "x", "k1")})}, want: errEncrypted},
+		"an encrypted group":        {id: "700", answer: []object{with(item("g700"), "latest_conversation_key_change_events", []string{"k"})}, want: errEncrypted},
+		"no list":                   {id: chat, answer: nil, want: errUnknown},
+		"a chat without its ID":     {id: chat, answer: []object{unavailable}, want: errUnknown},
+		"no session":                {id: chat, refusal: `{"errors":[{"code":32}]}`, want: connector.ErrLogin},
+		"a chat without a key":      {id: chat, answer: []object{with(item("100:200"), "latest_message_events", []string{created(t, "30", alice, "before", "")})}},
+		"a chat of the old service": {id: "500", answer: []object{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite()
+			s.answers = map[string][]object{serviceID(x.id): x.answer}
+			if x.refusal != "" {
+				s.fail["/GetInboxPageConversationDataQuery"], s.refusal = http.StatusUnauthorized, x.refusal
+			}
+			c := open(t, s)
+			run(t, c)
+			_, err := c.Send(t.Context(), connector.Outgoing{ConversationID: x.id, Body: "hello"})
+			for _, err := range []error{err, c.React(t.Context(), connector.Reaction{ConversationID: x.id, Emoji: "👍"})} {
+				if !errors.Is(err, x.want) {
+					t.Errorf("the change = %v, not %v", err, x.want)
+				}
+			}
+			if n := s.messages(); (n == 1) != (x.want == nil) {
+				t.Errorf("X got %d messages", n)
+			}
+		})
 	}
 }
 

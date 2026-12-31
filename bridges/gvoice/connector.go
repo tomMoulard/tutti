@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"go.mau.fi/mautrix-gvoice/pkg/libgv/gvproto"
 	"golang.org/x/time/rate"
 
+	"github.com/tomMoulard/tutti/bridges/internal/web"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 )
@@ -87,6 +87,7 @@ func (*gvoice) Network() string { return "gvoice" }
 func (*gvoice) Capabilities() connector.Capabilities { return bridge.Capabilities("gvoice") }
 
 func (*gvoice) React(context.Context, connector.Reaction) error { return connector.ErrUnsupported }
+func (*gvoice) MarkRead(context.Context, string, string) error  { return connector.ErrUnsupported }
 func (*gvoice) Typing(context.Context, string) error            { return connector.ErrUnsupported }
 func (*gvoice) PlaceCall(context.Context, string, string) error { return connector.ErrUnsupported }
 func (*gvoice) AnswerCall(context.Context, string) error        { return connector.ErrUnsupported }
@@ -97,6 +98,15 @@ func (*gvoice) EndCall(context.Context, string) error           { return connect
 func checkNumber(number string) error {
 	if strings.HasPrefix(number, "+") && !strings.HasPrefix(number, "+1") {
 		return errors.New("Google Voice sends messages only to the numbers of the United States and Canada, which start with +1") //nolint:staticcheck // Google is a name.
+	}
+	return nil
+}
+
+func checkNumbers(numbers []string) error {
+	for _, n := range numbers {
+		if err := checkNumber(n); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -124,12 +134,7 @@ func (*gvoice) CreateGroup(_ context.Context, _ string, addresses []string) (str
 	if len(addresses) > maxGroup {
 		return "", fmt.Errorf("a group on Google Voice has %d other people at most", maxGroup)
 	}
-	for _, a := range addresses {
-		if err := checkNumber(a); err != nil {
-			return "", err
-		}
-	}
-	return conversationOf(addresses), nil
+	return conversationOf(addresses), checkNumbers(addresses)
 }
 
 // textThread returns the thread that has the texts of a conversation, or an
@@ -174,6 +179,10 @@ var pictures = map[string]gvproto.ReqSendSMS_Media_Type{
 }
 
 func (g *gvoice) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	numbers := strings.Split(m.ConversationID, ",")
+	if err := checkNumbers(numbers); err != nil {
+		return "", err
+	}
 	if len([]rune(m.Body)) > maxText {
 		return "", fmt.Errorf("a message on Google Voice has %d characters at most", maxText)
 	}
@@ -196,7 +205,7 @@ func (g *gvoice) Send(ctx context.Context, m connector.Outgoing) (string, error)
 		return "", explain(err)
 	}
 	if r.ThreadID == "" {
-		r.Recipients = strings.Split(m.ConversationID, ",")
+		r.Recipients = numbers
 	}
 	g.mu.Lock()
 	g.sent[r.GetTransactionID().GetID()] = m.Ref // The echo can arrive before the answer.
@@ -213,30 +222,6 @@ func (g *gvoice) Send(ctx context.Context, m connector.Outgoing) (string, error)
 	g.texts[m.ConversationID] = res.GetThreadID()
 	g.mu.Unlock()
 	return res.GetThreadItemID(), nil
-}
-
-// MarkRead changes only the website and the apps of the owner. Google Voice
-// tells nothing to the other person.
-func (g *gvoice) MarkRead(ctx context.Context, conversationID, _ string) error {
-	var unread []string
-	g.mu.Lock()
-	for id, t := range g.threads {
-		if t.conversation == conversationID && t.unread {
-			unread = append(unread, id)
-			t.unread = false
-			g.threads[id] = t
-		}
-	}
-	g.mu.Unlock()
-	for _, id := range unread {
-		_, err := g.client.UpdateThreadAttributes(ctx, &gvproto.ReqUpdateAttributes{
-			Attributes: &gvproto.ThreadAttributes{ThreadID: id, Read: true}, OtherAttributes: &gvproto.ThreadAttributes{Read: true}, UnknownInt: 1,
-		})
-		if err != nil {
-			return explain(err)
-		}
-	}
-	return nil
 }
 
 // Download gets a file of a message, or the sound of a voicemail.
@@ -292,15 +277,7 @@ func (g *gvoice) picture(ctx context.Context, address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.client.HTTP.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("no photo from Google: status %d", res.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(res.Body, maxPhoto))
+	return web.Get(g.client.HTTP, r, maxPhoto)
 }
 
 // handle gets the events of the library. The library must not wait for the hub.
