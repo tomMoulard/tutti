@@ -605,34 +605,33 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	if !r.Remove {
-		if err := h.takeBackReactions(ctx, r, places); err != nil {
-			return nil, err
-		}
+	last, err := h.q.ListOwnReactions(ctx, db.ListOwnReactionsParams{OwnerID: h.ownerID, MessageID: r.MessageId})
+	if err != nil {
+		return nil, err
 	}
 	if err := h.react(ctx, r, places); err != nil {
 		return nil, err
 	}
+	if !r.Remove {
+		last = slices.DeleteFunc(last, func(emoji string) bool { return emoji == r.Emoji })
+		err = h.takeBackReactions(ctx, r.MessageId, last, places)
+	}
 	h.bus.chat(m.personID, m.TeamId)
-	return &tuttiv1.SetReactionResponse{}, nil
+	return &tuttiv1.SetReactionResponse{}, err
 }
 
-// takeBackReactions removes the other reactions of the user, because a new one
-// replaces them. Some networks do this without a request.
-func (h *Hub) takeBackReactions(ctx context.Context, r *tuttiv1.SetReactionRequest, places []db.ListExternalIDsRow) error {
-	places = slices.DeleteFunc(slices.Clone(places), func(p db.ListExternalIDsRow) bool { return h.capabilities(p.Network).OneReaction })
+// takeBackReactions removes the last reactions of the user after a new one, in
+// the places that keep many. The other networks replaced them already.
+func (h *Hub) takeBackReactions(ctx context.Context, messageID string, last []string, places []db.ListExternalIDsRow) error {
+	places = slices.DeleteFunc(slices.Clone(places), func(p db.ListExternalIDsRow) bool {
+		x, err := h.linkOf(p.AccountID, p.Network)
+		return err != nil || !x.connector.Capabilities().Reactions || x.connector.Capabilities().OneReaction
+	})
 	if len(places) == 0 {
 		return nil
 	}
-	own, err := h.q.ListOwnReactions(ctx, db.ListOwnReactionsParams{OwnerID: h.ownerID, MessageID: r.MessageId})
-	if err != nil {
-		return err
-	}
-	for _, emoji := range own {
-		if emoji == r.Emoji {
-			continue
-		}
-		if err := h.react(ctx, &tuttiv1.SetReactionRequest{MessageId: r.MessageId, Emoji: emoji, Remove: true}, places); err != nil {
+	for _, emoji := range last {
+		if err := h.react(ctx, &tuttiv1.SetReactionRequest{MessageId: messageID, Emoji: emoji, Remove: true}, places); err != nil {
 			return err
 		}
 	}

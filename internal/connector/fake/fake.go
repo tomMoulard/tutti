@@ -420,6 +420,9 @@ func (n *Network) Download(_ context.Context, remote string) ([]byte, error) {
 	return data, nil
 }
 
+// RefusedEmoji is a reaction that no simulated network accepts.
+const RefusedEmoji = "🚱"
+
 // React implements connector.Connector.
 func (n *Network) React(_ context.Context, r connector.Reaction) error {
 	if !n.caps.Reactions {
@@ -427,6 +430,9 @@ func (n *Network) React(_ context.Context, r connector.Reaction) error {
 	}
 	if err := n.problem(); err != nil {
 		return err
+	}
+	if r.Emoji == RefusedEmoji {
+		return errors.New("this emoji is unknown")
 	}
 	n.events <- connector.ReactionChanged{
 		ConversationID: r.ConversationID, ExternalID: r.ExternalID, Emoji: r.Emoji, Removed: r.Remove, At: time.Now(),

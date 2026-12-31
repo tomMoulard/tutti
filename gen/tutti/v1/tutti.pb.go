@@ -14935,7 +14935,7 @@ func (x *OtherSpace) GetToSpaceId() string {
 }
 
 // You have one reaction on a message, so a new one replaces it. On a network
-// that permits many, the hub removes the old ones first.
+// that permits many, the hub then removes the old ones.
 type SetReactionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`

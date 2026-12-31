@@ -49,7 +49,7 @@ var all = []Driver{
 			Fields:  []connector.Field{{Key: "phone", Label: "Phone number", Placeholder: "+33 6 12 34 56 78", Optional: true}},
 			Action:  "Show the code",
 		},
-		Capabilities: connector.Capabilities{Places: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, NoVoiceCaption: true, Reactions: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
+		Capabilities: connector.Capabilities{Places: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, NoVoiceCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
 	},
 	{
 		Name: "sms",
@@ -71,7 +71,7 @@ var all = []Driver{
 			Action: "Connect the phone",
 			Renew:  "Tutti uses your last Google session, if Google still accepts it. Open Google Messages on the phone. Tutti then shows an emoji, and you select the same one on the phone.",
 		},
-		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, TellsReceived: true, Receipts: true, Typing: true, Numbers: true},
+		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, TellsReceived: true, Receipts: true, Typing: true, Numbers: true},
 	},
 	{
 		Name: "signal",

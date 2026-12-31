@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,6 +45,7 @@ type fakePhone struct {
 	answer    gmproto.SendMessageResponse_Status
 	refuse    bool
 	read      string
+	reactions []gmproto.SendReactionRequest_Action
 	err, link error
 }
 
@@ -209,12 +211,13 @@ func (p *fakePhone) SendReaction(_ context.Context, r *gmproto.SendReactionReque
 	}
 	p.mu.Lock()
 	m := p.messages[r.GetMessageID()]
+	p.reactions = append(p.reactions, r.GetAction())
 	p.mu.Unlock()
 	changed := &gmproto.Message{
 		MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: "1", Timestamp: m.Timestamp, MessageInfo: m.MessageInfo,
 		MessageStatus: status(gmproto.MessageStatusType_OUTGOING_COMPLETE),
 	}
-	if r.GetAction() == gmproto.SendReactionRequest_ADD {
+	if r.GetAction() != gmproto.SendReactionRequest_REMOVE {
 		changed.Reactions = []*gmproto.ReactionEntry{{Data: r.GetReactionData(), ParticipantIDs: []string{"1"}}}
 	}
 	go p.emit(&libgm.WrappedMessage{Message: changed})
@@ -787,6 +790,34 @@ func TestOldReaction(t *testing.T) {
 	})
 	if !at.Equal(time.UnixMicro(m.GetTimestamp())) {
 		t.Errorf("the reaction is from %s", at)
+	}
+}
+
+// A person has one reaction, so a new one replaces the last one.
+func TestNewReaction(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	s := newConnector(p)
+	m := incoming("1", "x")
+	p.messages["1"] = m
+	read := func(emoji string) string {
+		m.Reactions = []*gmproto.ReactionEntry{{Data: gmproto.MakeReactionData(emoji), ParticipantIDs: []string{"1", "3"}}}
+		return get(t, s, m)
+	}
+	react := func() {
+		if err := s.React(t.Context(), connector.Reaction{ConversationID: "g", ExternalID: "1", Emoji: "🎉"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	react()
+	read("👍")
+	react()
+	if want := []gmproto.SendReactionRequest_Action{gmproto.SendReactionRequest_ADD, gmproto.SendReactionRequest_SWITCH}; !slices.Equal(p.reactions, want) {
+		t.Errorf("actions = %v", p.reactions)
+	}
+	got := strings.Split(read("🎉"), " | ")
+	if len(got) != 4 || !strings.HasSuffix(got[0], "👍 false") || !strings.HasSuffix(got[1], "👍 false") {
+		t.Errorf("the last reactions do not end first: %q", got)
 	}
 }
 

@@ -6700,7 +6700,7 @@ export const OtherSpaceSchema: GenMessage<OtherSpace> = /*@__PURE__*/
 
 /**
  * You have one reaction on a message, so a new one replaces it. On a network
- * that permits many, the hub removes the old ones first.
+ * that permits many, the hub then removes the old ones.
  *
  * @generated from message tutti.v1.SetReactionRequest
  */

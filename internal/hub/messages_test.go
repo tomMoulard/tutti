@@ -17,6 +17,7 @@ import (
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/fake"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -222,11 +223,11 @@ func TestReactions(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition)
 }
 
-// reactIn simulates a person who puts or removes an emoji.
-func reactIn(t *testing.T, e *Env, network string, to *v1.ReceiveResponse, from connector.Contact, emoji string, removed bool) {
+// reactIn simulates a person who puts or removes 👍.
+func reactIn(t *testing.T, e *Env, network string, to *v1.ReceiveResponse, from connector.Contact, removed bool) {
 	t.Helper()
 	err := e.Hub.Ingest(t.Context(), network, connector.ReactionChanged{
-		ConversationID: to.ConversationId, ExternalID: to.ExternalId, From: &from, Emoji: emoji, Removed: removed, At: time.Now(),
+		ConversationID: to.ConversationId, ExternalID: to.ExternalId, From: &from, Emoji: "👍", Removed: removed, At: time.Now(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -239,8 +240,8 @@ func TestReactionsOfAMergedPerson(t *testing.T) {
 	e, ctx := Start(t), t.Context()
 	_, message := receive(t, e, carol("The van is booked"))
 	carol := personOf(t, e, "Carol")
-	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL2", Name: "Carol at work"}, "👍", false)
-	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL3", Name: "Carol at home"}, "👍", false)
+	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL2", Name: "Carol at work"}, false)
+	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL3", Name: "Carol at home"}, false)
 	people := last(t, e, carol).Reactions[0].People
 	if len(people) != 2 {
 		t.Fatalf("people = %v", people)
@@ -258,7 +259,7 @@ func TestOneReactionOfTheUser(t *testing.T) {
 	e, ctx := Start(t), t.Context()
 	id, message := receive(t, e, carol("The van is booked"))
 	person := personOf(t, e, "Carol")
-	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL", Name: "Carol"}, "👍", false)
+	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL", Name: "Carol"}, false)
 	for _, emoji := range []string{"👍", "👀", "🎉", "🎉"} {
 		Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: emoji}))(t)
 	}
@@ -268,11 +269,39 @@ func TestOneReactionOfTheUser(t *testing.T) {
 	}
 	e.Eventually("only the last reaction of the user", good)
 
-	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "slack", SendError: "no"}))(t)
-	_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"})
+	_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: fake.RefusedEmoji})
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	if !good() {
 		t.Error("a refused reaction changed the last one")
+	}
+}
+
+// A message of a relay is on networks with one reaction, with many, and with
+// none.
+func TestOneReactionOfTheUserInARelay(t *testing.T) {
+	t.Parallel()
+	for _, second := range []*v1.ReceiveRequest{
+		{Network: "sms", FromAddress: "+33600000003", FromName: "Bob", Body: "b"},
+		carol("c"),
+	} {
+		t.Run(second.Network, func(t *testing.T) {
+			t.Parallel()
+			e, ctx := Start(t), t.Context()
+			members := []*v1.TeamMemberInput{
+				{PersonId: e.Receive("whatsapp", "+33600000002", "Alice", "a")},
+				{PersonId: e.Receive(second.Network, second.FromAddress, second.FromName, second.Body)},
+			}
+			team := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Trip", Members: members, AcceptRelay: true}))(t).Team
+			e.Eventually("notices", func() bool { return len(e.Sent()) == 2 })
+			m := left(t, e, Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "at nine"}))(t).MessageId)
+			for _, emoji := range []string{"👍", "🎉"} {
+				Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: m.Id, Emoji: emoji}))(t)
+			}
+			e.Eventually("only the last reaction", func() bool {
+				r := byID(t, e, m.Id).Reactions
+				return len(r) == 1 && r[0].Emoji == "🎉" && r[0].Mine
+			})
+		})
 	}
 }
 
@@ -287,7 +316,7 @@ func TestReactionsWithoutNames(t *testing.T) {
 		Must(e.Fake.ReactReceived(ctx, &v1.ReactReceivedRequest{Network: "whatsapp", ConversationId: message.ConversationId, ExternalId: message.ExternalId, Emoji: emoji, Count: n}))(t)
 	}
 	react := func(removed bool) {
-		reactIn(t, e, "whatsapp", message, connector.Contact{Address: "+33600000002", Name: "Alice"}, "👍", removed)
+		reactIn(t, e, "whatsapp", message, connector.Contact{Address: "+33600000002", Name: "Alice"}, removed)
 	}
 	wait := func(name string, want ...int32) {
 		t.Helper()

@@ -47,6 +47,16 @@ func (example) Start(_ context.Context, values map[string]string) (*connector.Pe
 	}), nil
 }
 
+// These networks replace the reaction of a person without a word about the last one.
+func TestOneReaction(t *testing.T) {
+	t.Parallel()
+	for _, network := range []string{"whatsapp", "sms", "signal", "instagram", "messenger"} {
+		if c := Capabilities(network); !c.Reactions || !c.OneReaction {
+			t.Errorf("%s keeps many reactions of one person", network)
+		}
+	}
+}
+
 func (x example) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
 	n := fake.New("whatsapp", caps, &fake.Log{}, time.Millisecond)
 	for i := range 4 {

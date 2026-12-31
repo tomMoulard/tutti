@@ -264,8 +264,11 @@ func (s *sms) React(ctx context.Context, r connector.Reaction) error {
 		return err
 	}
 	action := gmproto.SendReactionRequest_ADD
-	if r.Remove {
+	switch {
+	case r.Remove:
 		action = gmproto.SendReactionRequest_REMOVE
+	case s.reacted(c, r.ExternalID):
+		action = gmproto.SendReactionRequest_SWITCH
 	}
 	res, err := s.phone.SendReaction(ctx, &gmproto.SendReactionRequest{
 		MessageID: r.ExternalID, ReactionData: gmproto.MakeReactionData(r.Emoji), Action: action, SIMPayload: sim(c),
@@ -274,6 +277,27 @@ func (s *sms) React(ctx context.Context, r connector.Reaction) error {
 		return errors.New("the phone refused the reaction")
 	}
 	return err
+}
+
+// reacted tells if the owner has a reaction on a message.
+func (s *sms) reacted(c *gmproto.Conversation, messageID string) bool {
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	s.mu.Lock()
+	k := s.messages[messageID]
+	s.mu.Unlock()
+	if k == nil {
+		return false
+	}
+	for key := range k.reactions {
+		who, _, _ := strings.Cut(key, " ")
+		if slices.ContainsFunc(c.GetParticipants(), func(p *gmproto.Participant) bool {
+			return p.GetIsMe() && p.GetID().GetParticipantID() == who
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *sms) MarkRead(ctx context.Context, conversationID, externalID string) error {
@@ -656,6 +680,7 @@ func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participa
 		out = append(out, e)
 	}
 	counts, unnamed := map[string]int{}, false
+	var added []string
 	for _, r := range m.GetReactions() {
 		emoji := cmp.Or(r.GetData().GetUnicode(), r.GetData().GetType().Unicode())
 		if emoji == "" {
@@ -666,14 +691,18 @@ func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participa
 			unnamed = unnamed || people[who] == nil // For example a person who left the group.
 			key := who + " " + emoji
 			if now[key] = true; !k.reactions[key] || f.again {
-				give(key, false)
+				added = append(added, key)
 			}
 		}
 	}
+	// The end of the last reaction of a person comes before the new one.
 	for key := range k.reactions {
 		if !now[key] {
 			give(key, true)
 		}
+	}
+	for _, key := range added {
+		give(key, false)
 	}
 	if unnamed || k.unnamed {
 		out = append(out, connector.ReactionsCounted{ConversationID: m.GetConversationID(), ExternalID: m.GetMessageID(), Counts: counts})
