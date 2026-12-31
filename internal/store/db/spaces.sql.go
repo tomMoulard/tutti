@@ -182,44 +182,39 @@ func (q *Queries) ListChatAccounts(ctx context.Context, arg ListChatAccountsPara
 	return items, nil
 }
 
-const listChatSpaces = `-- name: ListChatSpaces :many
-SELECT DISTINCT c.network, s.name FROM conversation c
-JOIN space s ON s.owner_id = c.owner_id AND c.account_id = ANY (s.accounts)
+const listChatNetworks = `-- name: ListChatNetworks :many
+SELECT DISTINCT c.network, coalesce(s.name, '')::text AS space_name FROM conversation c
+LEFT JOIN space s ON s.owner_id = c.owner_id AND c.account_id = ANY (s.accounts)
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN team_leg l ON l.conversation_id = c.id
-WHERE c.owner_id = $1 AND (peer.person_id = $2 OR l.team_id = ANY ($3::text[]))
-  AND NOT c.account_id = ANY ($4::text[])
-ORDER BY s.name, c.network
+WHERE c.owner_id = $1 AND (peer.person_id = ANY ($2::text[]) OR l.team_id = ANY ($2::text[]))
+  AND NOT c.account_id = ANY ($3::text[])
+ORDER BY space_name, c.network
 `
 
-type ListChatSpacesParams struct {
-	OwnerID  string
-	PersonID string
-	TeamIds  []string
-	Closed   []string
+type ListChatNetworksParams struct {
+	OwnerID string
+	Chats   []string
+	Closed  []string
 }
 
-type ListChatSpacesRow struct {
-	Network string
-	Name    string
+type ListChatNetworksRow struct {
+	Network   string
+	SpaceName string
 }
 
-// The spaces of the accounts that a person or the teams of a chat use.
-func (q *Queries) ListChatSpaces(ctx context.Context, arg ListChatSpacesParams) ([]ListChatSpacesRow, error) {
-	rows, err := q.db.Query(ctx, listChatSpaces,
-		arg.OwnerID,
-		arg.PersonID,
-		arg.TeamIds,
-		arg.Closed,
-	)
+// The networks of a chat, with the spaces of its accounts. The name is empty for
+// an account in no space.
+func (q *Queries) ListChatNetworks(ctx context.Context, arg ListChatNetworksParams) ([]ListChatNetworksRow, error) {
+	rows, err := q.db.Query(ctx, listChatNetworks, arg.OwnerID, arg.Chats, arg.Closed)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListChatSpacesRow{}
+	items := []ListChatNetworksRow{}
 	for rows.Next() {
-		var i ListChatSpacesRow
-		if err := rows.Scan(&i.Network, &i.Name); err != nil {
+		var i ListChatNetworksRow
+		if err := rows.Scan(&i.Network, &i.SpaceName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

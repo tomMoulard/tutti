@@ -115,7 +115,9 @@ function Facts(props: Common & { first: Fact[] }) {
     ...props.first,
     ...countFacts(
       data,
-      "personId" in id ? `by ${label(data.firstNetwork)}` : `from ${data.firstSender || "you"}`,
+      "personId" in id && data.firstNetwork
+        ? `by ${label(data.firstNetwork)}`
+        : `from ${data.firstSender || "you"}`,
     ),
     ...spaceFact(data, label),
     ...(chat
@@ -156,14 +158,17 @@ function perNetwork(all: OnNetwork[], say: (value: string, networks: string[]) =
   const values = [...new Set(all.map((x) => x.value))];
   if (values.length === 1) return values[0] ?? "";
   const having = (value: string) => all.filter((x) => x.value === value).map((x) => x.network);
-  return values.map((value) => say(value, having(value))).join(", ");
+  return values
+    .filter(Boolean)
+    .map((value) => say(value, having(value)))
+    .join(", ");
 }
 
-/** For example "Private", or "Telegram in Private, Slack in Work". */
+/** For example "Private", or "Telegram in Private, Slack in Work". A network in no space has no name here. */
 function spaceFact({ spaces }: GetChatFactsResponse, label: (network: string) => string): Fact[] {
-  if (spaces.length === 0) return [];
   const all = spaces.map((s) => ({ network: s.network, value: s.spaceName }));
-  return [{ name: "Space", value: perNetwork(all, (space, on) => `${names(on.map(label))} in ${space}`) }];
+  const value = perNetwork(all, (space, on) => `${names(on.map(label))} in ${space}`);
+  return value ? [{ name: "Space", value }] : [];
 }
 
 /** For example "Always", or "1 year for Slack, Always for SMS". The rule of a chat wins over a network. */

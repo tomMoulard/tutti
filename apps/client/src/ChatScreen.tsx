@@ -1,5 +1,6 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
+import type { Ways } from "./AboutChat";
 import { AnalyzeSheet } from "./Analyze";
 import { useWorkflows } from "./Approval";
 import { paneWidth, usePaneOpen } from "./AttachSheet";
@@ -212,6 +213,35 @@ function useOlder(
   return { has: has ?? false, busy, error, load };
 }
 
+/** Where the user is in a chat: at a message, in a thread, or on a page in the place of the messages. */
+function usePlaces(focus: Focus | undefined, shown: Message[] | undefined) {
+  const [page, setPage] = useState<ChatPage>();
+  const [thread, setThread] = useState(focus?.threadId);
+  const [jump, setJump] = useState(() => (focus?.messageId ? { id: focus.messageId } : undefined));
+  const openThread = (id: string) => {
+    setPage(undefined);
+    setThread(id);
+  };
+  const showMessage = (m: Message) => {
+    const id = threadOf(m, shown);
+    if (id) return openThread(id);
+    setPage(undefined);
+    setJump({ id: m.id });
+  };
+  /** The ways out of the page about the chat. */
+  const waysOut = (reply: Ways["onReply"], onOptions: () => void): Ways => ({
+    onReply: (m, text) => {
+      setPage(undefined);
+      reply(m, text);
+    },
+    onSearch: () => setPage("search"),
+    onThreads: () => setPage("threads"),
+    onOptions,
+    onBack: () => setPage(undefined),
+  });
+  return { page, setPage, thread, setThread, jump, openThread, showMessage, waysOut };
+}
+
 /** Changes the font and the background for one chat. */
 export function PersonChat(props: ComponentProps<typeof PersonView>) {
   return (
@@ -235,7 +265,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [topicId, setTopicId] = useState("");
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
-  const [page, setPage] = useState<ChatPage>();
   const [timing, setTiming] = useState(false);
   const { asksNetwork } = usePrefs();
   const filterKey = `${networks.join()}/${topicId}`;
@@ -247,6 +276,10 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     changesPerson(personId),
   );
   useLimit(limit, reload);
+  const { page, setPage, thread, setThread, jump, openThread, showMessage, waysOut } = usePlaces(
+    props.focus,
+    data?.messages,
+  );
   const { run, error: callError } = useAction();
   const canDraft = useDrafts();
   const waiting = useWorkflows().data?.waiting.find((r) => r.target.value === personId);
@@ -267,11 +300,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     setPut({ text, target: targetId(network(id), data?.defaultAccounts[id]) }),
   );
   const [forward, setForward] = useState<Message[]>();
-  const [jump, setJump] = useState(() =>
-    props.focus?.messageId ? { id: props.focus.messageId } : undefined,
-  );
   const [newFrom, setNewFrom] = useState<string>();
-  const [thread, setThread] = useState(props.focus?.threadId);
   const [threadPut, setThreadPut] = useState<Put>();
   const network = (id: string) => props.networks.find((n) => n.id === id);
   /** A bank can send an SMS with a name in place of a number, and it reads no answer. */
@@ -295,16 +324,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const clear = () => {
     setNetworks([]);
     setTopicId("");
-  };
-  const openThread = (id: string) => {
-    setPage(undefined);
-    setThread(id);
-  };
-  const showMessage = (m: Message) => {
-    setPage(undefined);
-    const id = threadOf(m, data?.messages);
-    if (id) setThread(id);
-    else setJump({ id: m.id });
   };
   const openPage = (to: typeof page) => {
     setSheet(undefined);
@@ -446,20 +465,13 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           chat={props.chat}
           networks={props.networks}
           topics={topics}
-          onReply={(m, text) => {
-            setPage(undefined);
-            reply(m, text);
-          }}
+          {...waysOut(reply, () => setSheet("more"))}
           onTopic={(id) => {
             setPage(undefined);
             setNetworks([]);
             setTopicId(id);
           }}
           onMerge={() => setSheet("merge")}
-          onSearch={() => setPage("search")}
-          onThreads={() => setPage("threads")}
-          onOptions={() => setSheet("more")}
-          onBack={() => setPage(undefined)}
         />
         {sheets}
       </>
@@ -682,7 +694,6 @@ function TeamView(props: Common & { teamId: string }) {
   const [only, setOnly] = useState<string[]>([]);
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
-  const [page, setPage] = useState<ChatPage>();
   const [timing, setTiming] = useState(false);
   const filterKey = only.join();
   const { data, error, old, reload } = useLive(
@@ -691,16 +702,16 @@ function TeamView(props: Common & { teamId: string }) {
     (hub) => hub.getTeamChat({ teamId, onlyTeamIds: only, limit }),
   );
   useLimit(limit, reload);
+  const { page, setPage, thread, setThread, jump, openThread, showMessage, waysOut } = usePlaces(
+    props.focus,
+    data?.messages,
+  );
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
   const [put, setPut] = useState(() => putOf(props.focus));
   useWorkflowDraft(data && { case: "teamId", value: teamId }, (text) => setPut({ text, target: teamId }));
   const [forward, setForward] = useState<Message[]>();
-  const [jump, setJump] = useState(() =>
-    props.focus?.messageId ? { id: props.focus.messageId } : undefined,
-  );
   const [newFrom, setNewFrom] = useState<string>();
-  const [thread, setThread] = useState(props.focus?.threadId);
   const [threadPut, setThreadPut] = useState<Put>();
   const canDraft = useDrafts();
   const { run, error: flagError } = useAction();
@@ -712,16 +723,6 @@ function TeamView(props: Common & { teamId: string }) {
     reading.stop();
     setNewFrom(m.id);
     void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
-  };
-  const openThread = (id: string) => {
-    setPage(undefined);
-    setThread(id);
-  };
-  const showMessage = (m: Message) => {
-    setPage(undefined);
-    const id = threadOf(m, data?.messages);
-    if (id) setThread(id);
-    else setJump({ id: m.id });
   };
   const openPage = (to: ChatPage) => {
     setSheet(undefined);
@@ -882,14 +883,7 @@ function TeamView(props: Common & { teamId: string }) {
           avatar={avatar(sizes.avatar.page)}
           nameOf={placeName}
           onChat={props.onChat}
-          onReply={(m, text) => {
-            setPage(undefined);
-            reply(m, text);
-          }}
-          onSearch={() => setPage("search")}
-          onThreads={() => setPage("threads")}
-          onOptions={() => setSheet("more")}
-          onBack={() => setPage(undefined)}
+          {...waysOut(reply, () => setSheet("more"))}
         />
         {sheets}
       </>

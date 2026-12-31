@@ -22,7 +22,7 @@ import { useTheme } from "./theme";
 import { lastSaid } from "./time";
 
 const numbers = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const count = (n: number) => `${numbers[n] ?? n} ${n === 1 ? "address" : "addresses"}`;
+const addressNote = (n: number) => (n === 1 ? "One address." : `One person, ${numbers[n] ?? n} addresses.`);
 
 /** Tells which address gets the next message, also without the color. */
 function NextMark() {
@@ -125,7 +125,7 @@ function Addresses(props: OfPerson & { onMerge: () => void; onAdd?: () => void }
   const network = (id: string) => props.networks.find((n) => n.id === id);
   const label = (id: string) => network(id)?.label ?? id;
   return (
-    <Section title="Networks" note={`One person, ${count(person.identities.length)}.`}>
+    <Section title="Networks" note={addressNote(person.identities.length)}>
       <ErrorText text={error} />
       <Card>
         {person.identities.map((i) => (

@@ -13195,7 +13195,7 @@ type GetChatFactsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The first message that Tutti has. Empty for a chat without a message.
 	FirstAt *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=first_at,json=firstAt,proto3" json:"first_at,omitempty"`
-	// Empty for a message of yours in a relay team.
+	// Empty for a message of yours in a team.
 	FirstNetwork string `protobuf:"bytes,2,opt,name=first_network,json=firstNetwork,proto3" json:"first_network,omitempty"`
 	// Empty when you wrote it.
 	FirstSender string `protobuf:"bytes,3,opt,name=first_sender,json=firstSender,proto3" json:"first_sender,omitempty"`
@@ -13289,9 +13289,10 @@ func (x *GetChatFactsResponse) GetSpaces() []*ChatSpace {
 }
 
 type ChatSpace struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Network       string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
-	SpaceName     string                 `protobuf:"bytes,2,opt,name=space_name,json=spaceName,proto3" json:"space_name,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
+	// Empty for an account in no space.
+	SpaceName     string `protobuf:"bytes,2,opt,name=space_name,json=spaceName,proto3" json:"space_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

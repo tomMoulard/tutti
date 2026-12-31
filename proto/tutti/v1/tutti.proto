@@ -2039,7 +2039,7 @@ message GetChatFactsRequest {
 message GetChatFactsResponse {
   // The first message that Tutti has. Empty for a chat without a message.
   google.protobuf.Timestamp first_at = 1;
-  // Empty for a message of yours in a relay team.
+  // Empty for a message of yours in a team.
   string first_network = 2;
   // Empty when you wrote it.
   string first_sender = 3;
@@ -2052,6 +2052,7 @@ message GetChatFactsResponse {
 }
 message ChatSpace {
   string network = 1;
+  // Empty for an account in no space.
   string space_name = 2;
 }
 

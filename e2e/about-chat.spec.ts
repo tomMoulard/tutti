@@ -57,6 +57,17 @@ test("the page about a person tells what is different on each network", async ({
   await expect(fact(page, "Kept")).toContainText(/Always for WhatsApp.*, on your server$/);
 });
 
+test("the page about a person names the networks when one is in no space", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const idOf = (title: string) => chats.find((c: Json) => c.title === title).personId;
+  await hub.call("MergePersons", { keepPersonId: idOf("Carol Diaz"), mergePersonId: idOf("Bob Chen") });
+  const { accounts } = await hub.call("ListAccounts");
+  const slack = accounts.filter((a: Json) => a.network === "slack").map((a: Json) => a.id);
+  await hub.call("SaveSpace", { space: { name: "Work", accountIds: slack } });
+  await openAbout(page, "Carol Diaz");
+  await expect(fact(page, "Space")).toHaveText("SpaceSlack in Work");
+});
+
 test("the page about a sender tells that it reads no answer", async ({ page, hub }) => {
   await hub.call("Receive", { network: "sms", fromAddress: "MYBANK", body: "Your code is on its way." });
   await openAbout(page, "MYBANK");

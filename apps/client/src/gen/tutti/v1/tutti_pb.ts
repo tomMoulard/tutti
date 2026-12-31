@@ -5869,7 +5869,7 @@ export type GetChatFactsResponse = Message$1<"tutti.v1.GetChatFactsResponse"> & 
   firstAt?: Timestamp | undefined;
 
   /**
-   * Empty for a message of yours in a relay team.
+   * Empty for a message of yours in a team.
    *
    * @generated from field: string first_network = 2;
    */
@@ -5924,6 +5924,8 @@ export type ChatSpace = Message$1<"tutti.v1.ChatSpace"> & {
   network: string;
 
   /**
+   * Empty for an account in no space.
+   *
    * @generated from field: string space_name = 2;
    */
   spaceName: string;

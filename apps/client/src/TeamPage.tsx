@@ -56,7 +56,7 @@ export function TeamPage(
       chat={chat}
       networks={networks}
       name={name}
-      line={lineOf(teams, networks)}
+      line={lineOf(first, teams, networks)}
       avatar={avatar}
       facts={factsOf(team, chat)}
     >
@@ -81,20 +81,17 @@ export function TeamPage(
 const labelIn = (networks: Network[]) => (id: string) => networks.find((n) => n.id === id)?.label ?? id;
 
 /** For example "A Slack group, 3 people and you". The teams of a chat have the same people. */
-function lineOf(teams: Team[], networks: Network[]): string {
-  const [team] = teams;
-  const count = new Set(team?.members.map((m) => m.personId)).size;
+function lineOf(first: Team, teams: Team[], networks: Network[]): string {
+  const count = new Set(first.members.map((m) => m.personId)).size;
   const people = count === 1 ? "1 person" : `${count} people`;
-  const network = labelIn(networks)(team?.members[0]?.network ?? "");
-  const kind =
-    teams.length > 1
-      ? `${teams.length} groups`
-      : team?.mode === TeamMode.RELAY
-        ? "A team in Tutti"
-        : team?.mail
-          ? "An email"
-          : `${withArticle(network)} group`;
-  return `${kind}, ${people} and you`;
+  const kind = teams.length > 1 ? `${teams.length} groups` : kindOf(first, networks);
+  return `${kind}, ${people}${teams.every((x) => x.left) ? "" : " and you"}`;
+}
+
+function kindOf(team: Team, networks: Network[]): string {
+  if (team.mode === TeamMode.RELAY) return "A team in Tutti";
+  if (team.mail) return "An email";
+  return `${withArticle(labelIn(networks)(team.members[0]?.network ?? ""))} group`;
 }
 
 function factsOf(team: Team, chat?: Chat): Fact[] {
@@ -288,7 +285,7 @@ function TeamName(props: { team: Team }) {
 function JoinSheet(props: { team: Team; person: PersonChat; networks: Network[]; onClose: () => void }) {
   const { person } = props;
   const [network, setNetwork] = useState(person.lastNetwork || person.networks[0] || "");
-  const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
+  const label = labelIn(props.networks);
   return (
     <ConsentSheet
       {...props}

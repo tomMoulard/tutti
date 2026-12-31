@@ -7,21 +7,6 @@ import (
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
-// oneChat is a person, or all the teams of a chat.
-type oneChat struct {
-	personID string
-	teamIDs  []string
-}
-
-// aboutChat finds a chat that this request can see.
-func (h *Hub) aboutChat(ctx context.Context, personID, teamID string) (oneChat, error) {
-	ids, err := h.chatIDs(ctx, personID, teamID)
-	if teamID == "" {
-		return oneChat{personID: personID, teamIDs: []string{}}, err
-	}
-	return oneChat{teamIDs: ids}, err
-}
-
 // onlyChats returns the IDs that a list or a search keeps. No ID keeps all the
 // chats.
 func (h *Hub) onlyChats(ctx context.Context, personID, teamID string) ([]string, error) {
@@ -34,25 +19,25 @@ func (h *Hub) onlyChats(ctx context.Context, personID, teamID string) ([]string,
 // GetChatFacts implements the API.
 func (h *Hub) GetChatFacts(ctx context.Context, r *tuttiv1.GetChatFactsRequest) (*tuttiv1.GetChatFactsResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetChatFactsResponse, error) {
-		chat, err := h.aboutChat(ctx, r.PersonId, r.TeamId)
+		chats, err := h.chatIDs(ctx, r.PersonId, r.TeamId)
 		if err != nil {
 			return nil, err
 		}
-		return h.chatFacts(ctx, chat)
+		return h.chatFacts(ctx, chats)
 	})
 }
 
-func (h *Hub) chatFacts(ctx context.Context, chat oneChat) (*tuttiv1.GetChatFactsResponse, error) {
+func (h *Hub) chatFacts(ctx context.Context, chats []string) (*tuttiv1.GetChatFactsResponse, error) {
 	settings, err := h.options(ctx)
 	if err != nil {
 		return nil, err
 	}
-	closed, err := h.closed(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, err
 	}
 	n, err := h.q.CountChat(ctx, db.CountChatParams{
-		OwnerID: h.ownerID, PersonID: chat.personID, TeamIds: chat.teamIDs, Replies: settings.RepliesInChat, Closed: closed.accounts,
+		OwnerID: h.ownerID, Chats: chats, Replies: settings.RepliesInChat, HiddenTeams: unseen.list(), Closed: unseen.closed,
 	})
 	if err != nil {
 		return nil, err
@@ -65,11 +50,9 @@ func (h *Hub) chatFacts(ctx context.Context, chat oneChat) (*tuttiv1.GetChatFact
 	for _, m := range first {
 		res.FirstAt, res.FirstNetwork, res.FirstSender = m.SentAt, m.Network, m.SenderName
 	}
-	spaces, err := h.q.ListChatSpaces(ctx, db.ListChatSpacesParams{
-		OwnerID: h.ownerID, PersonID: chat.personID, TeamIds: chat.teamIDs, Closed: closed.accounts,
-	})
-	for _, s := range spaces {
-		res.Spaces = append(res.Spaces, &tuttiv1.ChatSpace{Network: s.Network, SpaceName: s.Name})
+	networks, err := h.q.ListChatNetworks(ctx, db.ListChatNetworksParams{OwnerID: h.ownerID, Chats: chats, Closed: unseen.closed})
+	for _, n := range networks {
+		res.Spaces = append(res.Spaces, &tuttiv1.ChatSpace{Network: n.Network, SpaceName: n.SpaceName})
 	}
 	return res, err
 }

@@ -27,16 +27,16 @@ const (
 // ListFiles implements the API.
 func (h *Hub) ListFiles(ctx context.Context, r *tuttiv1.ListFilesRequest) (*tuttiv1.ListFilesResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListFilesResponse, error) {
-		chat, err := h.aboutChat(ctx, r.PersonId, r.TeamId)
+		chats, err := h.chatIDs(ctx, r.PersonId, r.TeamId)
 		if err != nil {
 			return nil, err
 		}
-		closed, err := h.closed(ctx)
+		unseen, err := h.unseen(ctx)
 		if err != nil {
 			return nil, err
 		}
 		limit := page(r.Limit)
-		ids, err := h.q.ListChatFiles(ctx, db.ListChatFilesParams{OwnerID: h.ownerID, PersonID: chat.personID, TeamIds: chat.teamIDs, MaxRows: limit, Closed: closed.accounts})
+		ids, err := h.q.ListChatFiles(ctx, db.ListChatFilesParams{OwnerID: h.ownerID, Chats: chats, HiddenTeams: unseen.list(), Closed: unseen.closed, MaxRows: limit})
 		if err != nil {
 			return nil, err
 		}

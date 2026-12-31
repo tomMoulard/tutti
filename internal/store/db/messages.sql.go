@@ -86,12 +86,15 @@ WITH said AS (
     FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
-    WHERE peer.owner_id = $2 AND peer.person_id = $3 AND NOT c.account_id = ANY ($4::text[])
+    WHERE peer.owner_id = $2 AND peer.person_id = ANY ($3::text[]) AND NOT c.account_id = ANY ($4::text[])
       AND d.scheduled_at IS NULL AND d.deleted_at IS NULL AND NOT d.removed AND NOT d.notice
     UNION ALL
     SELECT g.id, g.sent_at, g.thread_id, ($1::boolean OR g.thread_id IS NULL OR g.also_in_chat)
     FROM message g
-    WHERE g.owner_id = $2 AND g.team_id = ANY ($5::text[])
+    WHERE g.owner_id = $2
+      AND (g.team_id = ANY ($3::text[])
+           OR g.only_identity_id = ANY (ARRAY(SELECT id FROM identity WHERE person_id = ANY ($3::text[]))))
+      AND NOT g.team_id = ANY ($5::text[])
       AND g.scheduled_at IS NULL AND g.deleted_at IS NULL AND NOT g.removed AND NOT g.notice
 )
 SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thread_id)::integer AS threads,
@@ -101,11 +104,11 @@ FROM said
 `
 
 type CountChatParams struct {
-	Replies  bool
-	OwnerID  string
-	PersonID string
-	Closed   []string
-	TeamIds  []string
+	Replies     bool
+	OwnerID     string
+	Chats       []string
+	Closed      []string
+	HiddenTeams []string
 }
 
 type CountChatRow struct {
@@ -115,15 +118,15 @@ type CountChatRow struct {
 	FirstID  string
 }
 
-// What Tutti has of a person or of the teams of a chat. The messages count as in
-// CountPersonTopics, the files as in ListChatFiles, and each thread one time.
+// What Tutti has of a chat, see ListChatFiles. A reply counts only where the chat
+// shows it, and each thread one time.
 func (q *Queries) CountChat(ctx context.Context, arg CountChatParams) (CountChatRow, error) {
 	row := q.db.QueryRow(ctx, countChat,
 		arg.Replies,
 		arg.OwnerID,
-		arg.PersonID,
+		arg.Chats,
 		arg.Closed,
-		arg.TeamIds,
+		arg.HiddenTeams,
 	)
 	var i CountChatRow
 	err := row.Scan(
@@ -1286,11 +1289,13 @@ FROM (
     SELECT d.id, d.owner_id, d.conversation_id, d.team_id, d.sender_identity_id, d.external_id, d.client_id, d.body, d.notice, d.topic_is_manual, d.topic_id, d.sent_at, d.edited_at, d.deleted_at, d.automated, d.scheduled_at, d.unread, d.reply_to_id, d.thread_id, d.also_in_chat, d.forwarded_from, d.held, d.read_at, d.remind_at, d.pinned_at, d.subject, d.only_identity_id, d.mentions, d.starred_at, d.removed, d.workflow_name, d.copied, d.topic_sorted, d.timer_seconds, d.expires_at, d.kept, d.place, d.received_at, c.network FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
-    WHERE peer.owner_id = $1 AND peer.person_id = $2 AND NOT c.account_id = ANY ($3::text[])
+    WHERE peer.owner_id = $1 AND peer.person_id = ANY ($2::text[]) AND NOT c.account_id = ANY ($3::text[])
     UNION ALL
     SELECT g.id, g.owner_id, g.conversation_id, g.team_id, g.sender_identity_id, g.external_id, g.client_id, g.body, g.notice, g.topic_is_manual, g.topic_id, g.sent_at, g.edited_at, g.deleted_at, g.automated, g.scheduled_at, g.unread, g.reply_to_id, g.thread_id, g.also_in_chat, g.forwarded_from, g.held, g.read_at, g.remind_at, g.pinned_at, g.subject, g.only_identity_id, g.mentions, g.starred_at, g.removed, g.workflow_name, g.copied, g.topic_sorted, g.timer_seconds, g.expires_at, g.kept, g.place, g.received_at, coalesce(c.network, '') FROM message g
     LEFT JOIN conversation c ON c.id = g.conversation_id
-    WHERE g.team_id = ANY ($4::text[])
+    WHERE (g.team_id = ANY ($2::text[])
+           OR g.only_identity_id = ANY (ARRAY(SELECT id FROM identity WHERE person_id = ANY ($2::text[]))))
+      AND NOT g.team_id = ANY ($4::text[])
 ) m
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
   AND (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND NOT a.voice)
@@ -1300,22 +1305,23 @@ LIMIT $5
 `
 
 type ListChatFilesParams struct {
-	OwnerID  string
-	PersonID string
-	Closed   []string
-	TeamIds  []string
-	MaxRows  int32
+	OwnerID     string
+	Chats       []string
+	Closed      []string
+	HiddenTeams []string
+	MaxRows     int32
 }
 
-// The messages of a person or of the teams of a chat with a file or a link. A
-// voice message is not a file. An email has too many links that nobody wants to
-// see.
+// The messages of a chat with a file or a link. A chat is a person or some
+// teams. The answers to only this person of an email are also in the chat of the
+// person, but not from the hidden teams. A voice message is not a file. An email
+// has too many links that nobody wants to see.
 func (q *Queries) ListChatFiles(ctx context.Context, arg ListChatFilesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listChatFiles,
 		arg.OwnerID,
-		arg.PersonID,
+		arg.Chats,
 		arg.Closed,
-		arg.TeamIds,
+		arg.HiddenTeams,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -3063,18 +3069,26 @@ LEFT JOIN identity peer ON peer.id = c.identity_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($2::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($3::text[])
+  AND (cardinality($4::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($4::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($4::text[])))
 ORDER BY m.sent_at, m.id LIMIT 1
 `
 
 type OldestMessageParams struct {
-	OwnerID string
-	Hidden  []string
-	Closed  []string
+	OwnerID   string
+	Hidden    []string
+	Closed    []string
+	OnlyChats []string
 }
 
 // The time of the first message that a search can find.
 func (q *Queries) OldestMessage(ctx context.Context, arg OldestMessageParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, oldestMessage, arg.OwnerID, arg.Hidden, arg.Closed)
+	rows, err := q.db.Query(ctx, oldestMessage,
+		arg.OwnerID,
+		arg.Hidden,
+		arg.Closed,
+		arg.OnlyChats,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3168,7 +3182,8 @@ WHERE a.owner_id = $1 AND NOT a.voice AND NOT a.once AND m.scheduled_at IS NULL 
   AND m.sent_at >= $6::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($7::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($8::text[])
-  AND (cardinality($9::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[]))
+  AND (cardinality($9::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($9::text[])))
 ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT $10
 `
 
@@ -3238,7 +3253,8 @@ WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NO
   AND m.sent_at >= $7::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($9::text[])
-  AND (cardinality($10::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($10::text[]))
+  AND (cardinality($10::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($10::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($10::text[])))
 ORDER BY m.sent_at DESC, m.id DESC LIMIT $11
 `
 
@@ -3308,7 +3324,8 @@ WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NO
   AND m.sent_at >= $8::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($10::text[])
-  AND (cardinality($11::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($11::text[]))
+  AND (cardinality($11::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($11::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($11::text[])))
 ORDER BY m.sent_at DESC, m.id DESC LIMIT $12
 `
 

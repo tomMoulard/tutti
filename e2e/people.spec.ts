@@ -119,7 +119,7 @@ test("a chat merges from its options, and one network gets its own chat again", 
   await expect(button(page, "Split Slack, U0CAROL")).toHaveCount(0);
   await button(page, "Split SMS, +33600000003").click();
   await expect(page.getByRole("status")).toContainText("SMS has its own chat now.");
-  await expect(page.getByText("One person, one address.")).toBeVisible();
+  await expect(page.getByText("One address.")).toBeVisible();
   // Each of the two old chats is there again.
   await expect(chat(page, "Carol Diaz")).toHaveCount(1);
   await button(page, "Undo the split").click();
@@ -292,6 +292,7 @@ test("the group of a network changes its name and its members", async ({ page, h
   await button(page, "Leave the group").click();
   await button(page, "Leave").click();
   await expect(page.getByText("You are not in this team now.")).toBeVisible();
+  await expect(page.getByText(/^A Slack group, \d (person|people)$/)).toBeVisible();
   await button(page, "Back").click();
   await expect(messages(page)).toContainText("Lunch?");
   await expect(page.getByLabel("Message", { exact: true })).toHaveCount(0);

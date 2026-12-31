@@ -214,16 +214,16 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 	if err != nil {
 		return nil, err
 	}
-	if options.HiddenNotInSearch {
+	chats, err := h.onlyChats(ctx, r.PersonId, r.TeamId)
+	if err != nil {
+		return nil, err
+	}
+	if options.HiddenNotInSearch && len(chats) == 0 {
 		hidden, err := h.allHidden(ctx)
 		if err != nil {
 			return nil, err
 		}
 		maps.Copy(unseen.chats, hidden)
-	}
-	chats, err := h.onlyChats(ctx, r.PersonId, r.TeamId)
-	if err != nil {
-		return nil, err
 	}
 	limit := min(r.Limit, 1000)
 	if limit <= 0 {
@@ -257,7 +257,7 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 		return nil, err
 	}
 	if len(rows)+len(files) == 0 {
-		return res, h.explainNothing(ctx, options, unseen, res)
+		return res, h.explainNothing(ctx, options, chats, unseen, res)
 	}
 	var ids []string
 	for _, row := range rows {
@@ -286,15 +286,15 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 
 // explainNothing tells how far back a search without a result went, and which
 // networks still give their old messages.
-func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, without unseen, res *tuttiv1.SearchMessagesResponse) error {
-	oldest, err := h.q.OldestMessage(ctx, db.OldestMessageParams{OwnerID: h.ownerID, Hidden: without.list(), Closed: without.closed})
+func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, chats []string, without unseen, res *tuttiv1.SearchMessagesResponse) error {
+	oldest, err := h.q.OldestMessage(ctx, db.OldestMessageParams{OwnerID: h.ownerID, OnlyChats: chats, Hidden: without.list(), Closed: without.closed})
 	if err != nil {
 		return err
 	}
 	for _, at := range oldest {
 		res.Oldest = timestamppb.New(at)
 	}
-	links, err := h.openLinks(ctx)
+	links, err := h.linksOf(ctx, chats)
 	for _, x := range links {
 		running := h.importState(s, x) == tuttiv1.ImportState_IMPORT_STATE_RUNNING
 		if running && !slices.Contains(res.Importing, x.network) {
@@ -302,6 +302,19 @@ func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, without u
 		}
 	}
 	return err
+}
+
+// linksOf returns the accounts of openLinks on the networks of these chats. No
+// chat keeps all of them.
+func (h *Hub) linksOf(ctx context.Context, chats []string) ([]*link, error) {
+	links, err := h.openLinks(ctx)
+	if err != nil || len(chats) == 0 {
+		return links, err
+	}
+	networks, err := h.q.ListChatNetworks(ctx, db.ListChatNetworksParams{OwnerID: h.ownerID, Chats: chats, Closed: []string{}})
+	return slices.DeleteFunc(links, func(x *link) bool {
+		return !slices.ContainsFunc(networks, func(n db.ListChatNetworksRow) bool { return n.Network == x.network })
+	}), err
 }
 
 // locate returns messages of different chats, with the name of each chat. One

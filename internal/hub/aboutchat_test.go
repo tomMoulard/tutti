@@ -3,6 +3,7 @@ package hub_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
@@ -49,7 +50,7 @@ func TestFactsOfAPerson(t *testing.T) {
 	if !after.FirstAt.AsTime().Equal(first.SentAt.AsTime()) || after.FirstNetwork != first.Network || after.FirstSender != "Sam" {
 		t.Errorf("the first message = %v, want %v", after, first)
 	}
-	if got := spacesOf(after); len(got) != 0 {
+	if got := spacesOf(after); !slices.Equal(got, []string{": sms", ": whatsapp"}) {
 		t.Errorf("spaces = %q", got)
 	}
 }
@@ -125,4 +126,78 @@ func TestAChatHasItsOwnThreadsFilesAndSearch(t *testing.T) {
 	if closed.FirstAt != nil || closed.Messages != 0 || closed.Threads != 0 || len(closed.Spaces) != 0 {
 		t.Errorf("facts of a closed space = %v", closed)
 	}
+}
+
+// The option is for a search in all the chats.
+func TestSearchInAHiddenChatThatIsOpen(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	receive(t, e, carol("plum"))
+	person := personOf(t, e, "Carol")
+	Must(e.SetPassphrase(t.Context(), &v1.SetPassphraseRequest{New: passphrase}))(t)
+	open := unlock(t, e)
+	hideChat(t, e, open, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}})
+	setOptions(open, t, e, func(s *v1.Settings) { s.HiddenNotInSearch = true })
+	if n := Must(e.SearchMessages(open, &v1.SearchMessagesRequest{Query: "plum", PersonId: person}))(t).MessagesTotal; n != 1 {
+		t.Errorf("%d messages in the open chat", n)
+	}
+}
+
+func TestEmptySearchTellsOnlyAboutItsChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	old, _ := receive(t, e, alice("an old plum"))
+	ago(t, e, old, 100)
+	receive(t, e, carol("a new plum"))
+	nothing := func(person string) *v1.SearchMessagesResponse {
+		t.Helper()
+		return Must(e.SearchMessages(t.Context(), &v1.SearchMessagesRequest{Query: "zebra", PersonId: person}))(t)
+	}
+	person := personOf(t, e, "Carol")
+	if at := nothing(person).Oldest.AsTime(); time.Since(at) > time.Hour {
+		t.Errorf("the search tells the time of a message in a different chat: %v", at)
+	}
+
+	// An import is short here, so each try asks for a longer period.
+	period := int32(365)
+	e.Eventually("the import", func() bool {
+		rules(t.Context(), t, e, "sms", &v1.NetworkRules{ImportDays: period})
+		period *= 2
+		if len(nothing(person).Importing) != 0 {
+			t.Error("the search tells about the import of a network without this chat")
+		}
+		return slices.Equal(nothing("").Importing, []string{"sms"})
+	})
+}
+
+func TestAnAnswerToOnePersonIsInTheChatOfThisPerson(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	ctx := t.Context()
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille}}, ines)
+	team := mailChats(t, e)[0].GetTeamId()
+	file, _ := upload(t, e, "plum.pdf", "a")
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{
+		TeamId: team, Body: "private plum", Receivers: []*v1.Receiver{{Address: ines.Address}},
+		AttachmentIds: []string{file},
+	}))(t)
+	want := func(person string, n int) {
+		t.Helper()
+		facts := Must(e.GetChatFacts(ctx, &v1.GetChatFactsRequest{PersonId: person}))(t)
+		files := Must(e.ListFiles(ctx, &v1.ListFilesRequest{PersonId: person}))(t).Messages
+		if int(facts.Messages) != n || int(facts.Files) != n || len(files) != n {
+			t.Errorf("facts = %v, files = %v, want %d", facts, files, n)
+		}
+		for _, query := range []string{"plum", "pl"} {
+			found := Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: query, PersonId: person}))(t)
+			if int(found.MessagesTotal) != n || int(found.FilesTotal) != n {
+				t.Errorf("%q = %v, want %d", query, found, n)
+			}
+		}
+	}
+	person, other := personOf(t, e, ines.Name), personOf(t, e, camille.Name)
+	want(person, 1)
+	want(other, 0)
+	hide(t, e, team)
+	want(person, 0)
 }
