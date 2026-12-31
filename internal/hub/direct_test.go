@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -263,8 +265,10 @@ func TestReadMessagesDoNotArriveLater(t *testing.T) {
 	read, _ := write("+33600000001", "read here")
 	_, seen := write("+33600000002", "read there")
 	write("+33600000003", "answered there")
+	write("+33600000005", "read in the list")
 	write("+33600000004", "not read")
 	Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: personOf(t, e, "read here")}, LastMessageId: read}))(t)
+	Must(e.MarkChatsRead(ctx, &v1.MarkChatsReadRequest{PersonIds: []string{personOf(t, e, "read in the list")}, Until: timestamppb.Now()}))(t)
 	ingest(connector.MessagesRead{ConversationID: seen.ConversationId, ExternalID: seen.ExternalId, ByOwner: true})
 	ingest(connector.MessageReceived{
 		Conversation: connector.Conversation{ID: "direct:+33600000003", Peer: &connector.Contact{Address: "+33600000003"}}, ExternalID: "answer", Body: "yes", At: time.Now(),

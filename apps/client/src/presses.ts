@@ -1,8 +1,9 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { api, isUnreachable } from "./api";
-import { BannerButton, type Chat, type ChatFlags, type Message } from "./gen/tutti/v1/tutti_pb";
+import { BannerButton, type Chat, type ChatFlags } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
 import { readTarget } from "./notify";
+import { markChatsRead } from "./read";
 
 // The buttons of a notification that do not open Tutti: "Archive" and "Mark as
 // read". A press can be hours old, and the hub can be away. So the device keeps
@@ -38,29 +39,17 @@ export type Archived = {
   before: Pick<ChatFlags, "pinned" | "archived" | "hidden" | "muted">;
 };
 
-/** The newest message that the notification could tell about. */
-async function lastUntil(target: Target, at = Number.POSITIVE_INFINITY): Promise<Message | undefined> {
-  for (let limit = at === Number.POSITIVE_INFINITY ? 1 : 50; ; limit *= 4) {
-    const { messages, hasMore } =
-      target.case === "teamId"
-        ? await api.getTeamChat({ teamId: target.value, limit })
-        : await api.getPersonChat({ personId: target.value, limit });
-    const last = messages.findLast((m) => m.sentAt && timestampMs(m.sentAt) <= at);
-    if (last || !hasMore || limit > 5000) return last;
-  }
-}
-
 async function doPress(text: string, chats: Chat[]): Promise<Archived | undefined> {
   const { kind, value, button, at } = readTarget(text);
   // A hidden chat, or a chat of a different user of this phone, is not here.
   const chat = chats.find((c) => c.target.case === kind && c.target.value === value);
   if (!chat) return undefined;
-  const target = chat.target as Target;
   if (button === BannerButton.READ) {
-    const last = await lastUntil(target, at);
-    if (last) await api.markRead({ target, lastMessageId: last.id });
+    // The time of the notification has no parts of a millisecond, and the message has them.
+    await markChatsRead([chat], at ? timestampFromMs(at + 1) : undefined);
     return undefined;
   }
+  const target = chat.target as Target;
   const { pinned = false, archived = false, hidden = false, muted = false } = chat.flags ?? {};
   if (archived) return undefined;
   const before = { pinned, archived, hidden, muted };

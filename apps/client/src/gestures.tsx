@@ -11,6 +11,7 @@ import { Button, ErrorText, Net, Row, Sheet, T } from "./kit";
 import { useDrafts } from "./Models";
 import { chatKey, flagOf, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
+import { markChatsRead } from "./read";
 import { useTheme } from "./theme";
 import { time } from "./time";
 import { offerUndo, UndoBar } from "./undo";
@@ -101,13 +102,7 @@ export function useChatGestures(props: {
         if (ok && gestureUndo > 0) offerUndo({ text, label: "Undo the gesture", run: back });
       });
     }
-    if (action === ChatAction.READ) {
-      void run(async () => {
-        const last = (await lastMessages(chat.target, 1)).at(-1);
-        const target = chat.target as { case: "personId"; value: string };
-        if (last) await api.markRead({ target, lastMessageId: last.id });
-      });
-    }
+    if (action === ChatAction.READ) void run(() => markChatsRead([chat]));
     if (action === ChatAction.PREVIEW) setPeek(chat);
     if (action === ChatAction.OPEN) props.onOpen(chat.target);
     if (action === ChatAction.CALL) {

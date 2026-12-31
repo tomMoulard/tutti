@@ -426,11 +426,17 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 	if err == nil && len(ids) > 0 {
 		h.bus.chat(personID, teamID)
 		h.bus.activity()
-		h.lines.read(ids)
-		h.timersChanged()
-		h.sendReceipts(ctx, ids)
+		h.ownerRead(ctx, ids)
 	}
 	return &tuttiv1.MarkReadResponse{}, err
+}
+
+// ownerRead tells the phones, the timers, and the networks that the owner read
+// these messages.
+func (h *Hub) ownerRead(ctx context.Context, ids []string) {
+	h.lines.read(ids)
+	h.timersChanged()
+	h.sendReceipts(ctx, ids)
 }
 
 // MarkChatsRead implements the API.
@@ -470,7 +476,7 @@ func (h *Hub) MarkChatsRead(ctx context.Context, r *tuttiv1.MarkChatsReadRequest
 		h.bus.chat("", id)
 	}
 	h.bus.activity()
-	h.sendReceipts(ctx, ids)
+	h.ownerRead(ctx, ids)
 	return &tuttiv1.MarkChatsReadResponse{}, nil
 }
 

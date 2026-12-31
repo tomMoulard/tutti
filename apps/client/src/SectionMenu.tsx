@@ -1,22 +1,18 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useContext } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { api } from "./api";
 import type { Chat, ChatOrder } from "./gen/tutti/v1/tutti_pb";
 import { ArrowDown, Check, Read, Rows, Send } from "./icons";
 import { type Anchor, MenuRow, Popover, Sheet, T } from "./kit";
 import { ownOrders, setSectionOrder } from "./order";
 import { PrefsContext } from "./prefs";
+import { markChatsRead } from "./read";
 import type { Group } from "./Sections";
 import { useTheme } from "./theme";
 import { offerUndo } from "./undo";
 
-/** Marks what the list shows as read. A message that arrives now stays unread. */
+/** Marks what the list shows as read. */
 async function markAllRead(title: string, unread: Chat[]) {
-  const ids = (kind: "personId" | "teamId") =>
-    unread.flatMap(({ target }) => (target.case === kind ? [target.value] : []));
-  const until = unread.flatMap((c) => c.lastAt ?? []).toSorted((a, b) => timestampMs(b) - timestampMs(a))[0];
-  await api.markChatsRead({ personIds: ids("personId"), teamIds: ids("teamId"), until });
+  await markChatsRead(unread);
   const count = unread.reduce((n, c) => n + c.unread, 0);
   offerUndo({
     text: `${title}: ${count} ${count === 1 ? "message" : "messages"} marked as read`,

@@ -1,12 +1,23 @@
+import { type Timestamp, timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useRef } from "react";
 import { api } from "./api";
-import type { Message } from "./gen/tutti/v1/tutti_pb";
+import type { Chat, Message } from "./gen/tutti/v1/tutti_pb";
 
 type Target = { case: "personId" | "teamId" | "threadId"; value: string };
 
 /** A failure has no effect for the user. The messages stay unread. */
 const mark = (target: Target, lastMessageId: string) =>
   api.markRead({ target: target as { case: "personId"; value: string }, lastMessageId });
+
+const newest = (chats: Chat[]) =>
+  chats.flatMap((c) => c.lastAt ?? []).toSorted((a, b) => timestampMs(b) - timestampMs(a))[0];
+
+/** Marks these chats and their threads as read. A message that arrives now stays unread. */
+export function markChatsRead(chats: Chat[], until: Timestamp | undefined = newest(chats)) {
+  const ids = (kind: "personId" | "teamId") =>
+    chats.flatMap(({ target }) => (target.case === kind ? [target.value] : []));
+  return api.markChatsRead({ personIds: ids("personId"), teamIds: ids("teamId"), until });
+}
 
 /** Does this now if the user looks at the page, and each time the user comes back to it. */
 export function whenLooking(act: () => void): (() => void) | undefined {
