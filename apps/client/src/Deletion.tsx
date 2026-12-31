@@ -245,12 +245,15 @@ export function Refused(props: { message: Message; right: boolean }) {
   );
 }
 
+/** The user deleted the message, and only some of its people lost it. */
+export const someHaveIt = (m: Message) =>
+  m.fromMe && m.deletedByMe && m.copies.some((c) => c.deleted) && m.copies.some((c) => !c.deleted);
+
 /** Opens the list of the people who still have a message of a team. */
 export function StillThere(props: { message: Message; networks: Network[] }) {
   const { message: m } = props;
   const [open, setOpen] = useState(false);
   const stays = m.copies.filter((c) => !c.deleted);
-  if (!m.copies.some((c) => c.deleted) || stays.length === 0) return null;
   return (
     <>
       <LineLink

@@ -17,7 +17,7 @@ import { api, useAction } from "./api";
 import { goBack } from "./back";
 import { cardNotes } from "./cards";
 import { CodeButton, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
-import { DeleteSheet, goneText, Refused, refusals, StillThere } from "./Deletion";
+import { DeleteSheet, goneText, Refused, refusals, StillThere, someHaveIt } from "./Deletion";
 import { moves, nobody, progress, StatusLine, stepOf, type Thing, waitsFor, waitWords } from "./delivery";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
@@ -907,7 +907,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   ).filter(Boolean);
   // The reason of the failure takes the place of the time.
   const onlyTime = (refused || (failed.length > 0 && nobody(m))) && details.every((x) => x === at);
-  const untold = details.length === 0 && !step && !many && !m.expiresAt && !m.authorDeleted && !m.deletedByMe;
+  const untold = details.length === 0 && !step && !many && !m.expiresAt && !m.authorDeleted && !someHaveIt(m);
   const noLine = (onlyTime || untold) && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
   const places = placesOf(m);
@@ -1297,7 +1297,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {automatic.offer && !translation && (
                 <TranslationOffer language={automatic.offer} into={m.translateInto} />
               )}
-              {m.deletedByMe && mine && <StillThere message={m} networks={props.networks} />}
+              {someHaveIt(m) && <StillThere message={m} networks={props.networks} />}
               {m.expiresAt && !over && !m.deleted && <TimeLeft message={m} networks={props.networks} />}
             </StatusLine>
           )}

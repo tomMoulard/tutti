@@ -205,6 +205,32 @@ test("a team tells who still has a message", async ({ page, hub }, info) => {
   await shot(page, info, "team");
 });
 
+test("in the style with lines, a deleted message has no empty line below it", async ({ page, hub }) => {
+  await toInes(page, hub, "18:00 works.");
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, messageLines: true } });
+  await startDelete(page, "18:00 works.");
+  await ask(page).getByRole("button", { name: "Delete" }).click();
+  const gone = bubble(page, "You deleted this message");
+  await expect(gone).toContainText(/^You.*\d\d:\d\d/);
+  await expect(gone.locator('[dir="auto"]').filter({ hasText: /^$/ })).toHaveCount(0);
+});
+
+test("an answer to a deleted message opens its thread, without the name of the author", async ({
+  page,
+  hub,
+}) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, repliesInChat: true } });
+  const ferry = await hub.call("Receive", { ...ines, body: "Take the ferry." });
+  await hub.call("Receive", { ...ines, body: "It leaves at nine.", replyTo: ferry.externalId });
+  await open(page, "Inès Carrel");
+  await expect(button(page, "Open the thread of Inès Carrel: Take the ferry.")).toBeVisible();
+  await hub.call("DeleteReceived", { network: "whatsapp", ...ferry });
+  await button(page, "Open the thread of Deleted message").click();
+  await expect(page.getByRole("region", { name: "Thread", exact: true })).toContainText("It leaves at nine.");
+});
+
 test("a line tells who deleted a message", async ({ page, hub }, info) => {
   await takeBack(hub, { body: "Actually, take the ferry." });
   await open(page, "Inès Carrel");

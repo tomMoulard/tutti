@@ -277,6 +277,7 @@ export function QuoteBox(props: {
 }) {
   const t = useTheme();
   const body = props.body || "File";
+  const words = props.name ? `${props.name}: ${body}` : body;
   const { color = t.ink, on = t.surface } = props;
   const softer = mix(on, color, 0.8);
   // The colors of the user can be near each other, and then the text keeps its own one.
@@ -284,7 +285,7 @@ export function QuoteBox(props: {
   return (
     <Touch
       role={props.onPress && "button"}
-      aria-label={props.onPress && `Open the thread of ${props.name}: ${body}`}
+      aria-label={props.onPress && `Open the thread of ${words}`}
       tabIndex={props.onPress ? undefined : -1}
       disabled={!props.onPress}
       onPress={props.onPress}
@@ -296,7 +297,7 @@ export function QuoteBox(props: {
         </T>
       )}
       <T size={14} color={text} lines={2}>
-        {props.short && props.name ? `${props.name}: ${body}` : body}
+        {props.short ? words : body}
       </T>
     </Touch>
   );

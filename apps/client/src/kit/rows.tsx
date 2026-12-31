@@ -281,7 +281,6 @@ export function ChoiceCards<V>(props: Choices<V>) {
 
 /** The same answers as the rows of one card, for a sheet that asks more than this. */
 export function ChoiceRows<V>(props: Choices<V>) {
-  const t = useTheme();
   return (
     <View role="radiogroup" aria-label={props.label}>
       <Card>
@@ -303,16 +302,7 @@ export function ChoiceRows<V>(props: Choices<V>) {
                 paddingHorizontal: spaces.side,
               }}
             >
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  borderWidth: on ? 7 : 1.5,
-                  borderColor: on ? t.ink : t.strong,
-                  backgroundColor: t.surface,
-                }}
-              />
+              <Radio on={on} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T weight="medium">{o.title}</T>
                 <T size={sizes.text.second} muted>
@@ -332,18 +322,14 @@ function Radio(props: { on: boolean }) {
   return (
     <View
       style={{
-        width: 20,
-        height: 20,
-        marginTop: 1,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 10,
-        borderWidth: 1.5,
-        borderColor: props.on ? t.ink : t.edge,
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        borderWidth: props.on ? 7 : 1.5,
+        borderColor: props.on ? t.ink : t.strong,
+        backgroundColor: t.surface,
       }}
-    >
-      {props.on && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.ink }} />}
-    </View>
+    />
   );
 }
 

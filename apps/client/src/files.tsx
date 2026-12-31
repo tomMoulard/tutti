@@ -729,57 +729,69 @@ export function SpeechOffer(props: { language: string; onDone?: () => void }) {
   );
 }
 
-/**
- * Plays a recording. The address comes at the first play. Some networks do not
- * tell the length, and then the file tells it when the user sees the `place`.
- */
-function usePlayer(
-  address: () => Promise<string>,
-  ms: number,
-  speed: number,
-  place?: RefObject<ComponentRef<typeof View> | null>,
-) {
+/** The length of a recording in milliseconds, or 0 when the file does not tell it. */
+async function readLength(id: string): Promise<number> {
+  const free = hold(id);
+  try {
+    const sound = new Audio();
+    sound.preload = "metadata";
+    const known = new Promise((resolve, reject) => {
+      sound.onloadedmetadata = resolve;
+      sound.onerror = reject;
+    });
+    sound.src = await fileUrl(id);
+    await known;
+    return Number.isFinite(sound.duration) ? sound.duration * 1000 : 0;
+  } finally {
+    free();
+  }
+}
+
+/** Some networks do not tell the length. Then the file tells it when the user sees the place. */
+function useLength(file: Attachment, place: RefObject<ComponentRef<typeof View> | null>): number {
+  const [length, setLength] = useState(file.durationMs);
+  useEffect(() => {
+    if (length > 0) return;
+    // The play button tells the problem of a file that does not load.
+    const read = () => void readLength(file.id).then(setLength, () => undefined);
+    return whenStays(place.current, read, () => undefined);
+  }, [file.id, length, place]);
+  return length;
+}
+
+/** Plays a recording. The address comes at the first play. */
+function usePlayer(address: () => Promise<string>, ms: number, speed: number) {
   const player = useRef<HTMLAudioElement>(null);
   const [at, setAt] = useState(0);
-  const [total, setTotal] = useState(ms);
+  const [exact, setExact] = useState(0);
   const [plays, setPlays] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => () => player.current?.pause(), []);
   useEffect(() => {
     if (player.current) player.current.playbackRate = speed;
   }, [speed]);
-  const open = async () => {
-    if (player.current) return player.current;
-    const url = await address();
-    player.current ??= new Audio(url);
-    const p = player.current;
-    p.ontimeupdate = () => setAt(p.currentTime * 1000);
-    p.onloadedmetadata = () => {
-      if (Number.isFinite(p.duration)) setTotal(p.duration * 1000);
-    };
-    p.onpause = () => setPlays(false);
-    p.onplay = () => setPlays(true);
-    p.onended = () => setAt(0);
-    return p;
-  };
-  useEffect(() => {
-    if (ms > 0 || !place) return;
-    // The play button tells the problem of a file that does not load.
-    const load = () => void open().catch(() => undefined);
-    return whenStays(place.current, load, () => undefined);
-  }, [ms, place]);
   const toggle = async () => {
     setError("");
     try {
-      const p = await open();
-      p.playbackRate = speed;
-      if (p.paused) await p.play();
-      else p.pause();
+      if (!player.current) {
+        const p = new Audio(await address());
+        p.ontimeupdate = () => setAt(p.currentTime * 1000);
+        p.onloadedmetadata = () => {
+          if (Number.isFinite(p.duration)) setExact(p.duration * 1000);
+        };
+        p.onpause = () => setPlays(false);
+        p.onplay = () => setPlays(true);
+        p.onended = () => setAt(0);
+        player.current = p;
+      }
+      player.current.playbackRate = speed;
+      if (player.current.paused) await player.current.play();
+      else player.current.pause();
     } catch (e) {
       setError(errorText(e));
     }
   };
-  return { at, total, plays, error, toggle };
+  return { at, total: exact || ms, plays, error, toggle };
 }
 
 /** The play button, the bars, and the time. */
@@ -843,7 +855,7 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
   const { file: a } = props;
   const [speed, setSpeed] = useVoiceSpeed();
   const words = useTranscript(a, props.said);
-  const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed, words.view);
+  const player = usePlayer(() => keptUrl(a.id), useLength(a, words.view), speed);
   const { run, error: problem } = useAction();
   const { translation, busy, error, offer } = useTranslation(
     { id: a.id, into: props.into, text: words.text ?? "" },

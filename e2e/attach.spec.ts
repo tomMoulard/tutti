@@ -368,9 +368,29 @@ test("a voice message tells its length also when the network does not", async ({
     { name: "broken.wav", mediaType: "audio/x-wav", data: "YQ==" },
   ];
   await hub.call("Receive", { network: "telegram", fromAddress: "@dan", fromName: "Dan Okafor", files });
+  // The files that the page holds in memory now.
+  const held = await page.evaluateHandle(() => {
+    const held = new Set<string>();
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = (file) => {
+      const url = createObjectURL(file);
+      held.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      held.delete(url);
+      revokeObjectURL(url);
+    };
+    return held;
+  });
   await open(page, "Dan Okafor");
-  await expect(page.getByRole("group", { name: "hello.wav" })).toContainText(/0:0[1-9]/);
+  const hello = page.getByRole("group", { name: "hello.wav" });
+  await expect(hello).toContainText(/0:0[1-9]/);
   await expect(page.getByRole("group", { name: "broken.wav" })).toHaveText("1x");
+  // A recording that nobody plays leaves the memory, and it can still play.
+  await expect.poll(() => held.evaluate((h) => h.size), { timeout: 10_000 }).toBe(0);
+  await hello.getByRole("button", { name: "Play" }).click();
+  await expect.poll(() => held.evaluate((h) => h.size)).toBe(1);
 });
 
 test("without the programs for text, a recording leaves with a text of the user", async ({ page, hub }) => {
