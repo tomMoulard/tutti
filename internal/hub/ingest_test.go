@@ -128,26 +128,31 @@ func TestChangeOfASentMessage(t *testing.T) {
 	}
 }
 
-// The other conversations of a relay still have the message.
+// The other conversations of a relay still have the message, until each network
+// deleted it.
 func TestChangeInOneLegOfARelay(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	team, _, _ := relayTeam(t, e)
 	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "at 8"}))(t)
 	e.Eventually("the relay left", func() bool { return len(e.Sent()) == 6 })
-	for _, s := range Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages[3:] {
-		for _, event := range []connector.Event{
-			connector.MessageEdited{ConversationID: s.ConversationId, ExternalID: s.ExternalId, Body: "other", At: time.Now()},
-			connector.MessageDeleted{ConversationID: s.ConversationId, ExternalID: s.ExternalId, At: time.Now()},
-		} {
-			if err := e.Hub.Ingest(ctx, s.Network, event); err != nil {
-				t.Fatal(err)
-			}
+	ingest := func(network string, event connector.Event) *v1.Message {
+		if err := e.Hub.Ingest(ctx, network, event); err != nil {
+			t.Fatal(err)
 		}
+		m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages
+		return m[len(m)-1]
 	}
-	m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages
-	if got := m[len(m)-1]; got.Body != "at 8" || got.Edited || got.Deleted {
-		t.Errorf("message = %v", got)
+	legs := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages[3:]
+	for i, s := range legs {
+		edited := ingest(s.Network, connector.MessageEdited{ConversationID: s.ConversationId, ExternalID: s.ExternalId, Body: "other", At: time.Now()})
+		if edited.Body != "at 8" || edited.Edited || edited.Deleted {
+			t.Errorf("after the edit on %s: %v", s.Network, edited)
+		}
+		deleted := ingest(s.Network, connector.MessageDeleted{ConversationID: s.ConversationId, ExternalID: s.ExternalId, At: time.Now()})
+		if isLast := i == len(legs)-1; deleted.Deleted != isLast || (deleted.Body == "") != isLast {
+			t.Errorf("after the deletion on %s, %d of %d: %v", s.Network, i+1, len(legs), deleted)
+		}
 	}
 }
 
