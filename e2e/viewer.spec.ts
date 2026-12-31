@@ -277,7 +277,10 @@ test("a page that the browser cannot draw tells it", async ({ page, hub }) => {
   await page.evaluate(() => {
     HTMLCanvasElement.prototype.toBlob = (done) => done(null);
   });
-  await page.getByRole("button", { name: /Plan A\.pdf/ }).first().click();
+  await page
+    .getByRole("button", { name: /Plan A\.pdf/ })
+    .first()
+    .click();
   await expect(viewer(page, "Plan A.pdf")).toContainText("The browser cannot draw this file.");
 });
 
