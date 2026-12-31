@@ -755,14 +755,20 @@ final class Shell {
         person.getJSONArray(Phone.CONTENT_ITEM_TYPE.equals(c.getString(2)) ? "phones" : "emails").put(address);
       }
     } catch (RuntimeException e) {
-      return new JSONObject().put("error", "The phone cannot read the contacts.");
+      return new JSONObject().put("error", "The phone cannot read the contacts: " + e);
     }
-    // The country completes the numbers that have no country code.
-    String country = main.getSystemService(TelephonyManager.class).getSimCountryIso();
-    if (country == null || country.isEmpty()) country = Locale.getDefault().getCountry();
     return new JSONObject()
-        .put("region", country.toUpperCase(Locale.ROOT))
+        .put("region", country().toUpperCase(Locale.ROOT))
         .put("contacts", new JSONArray(people.values()));
+  }
+
+  /** The country completes the numbers that have no country code. */
+  private String country() {
+    if (main.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+      String country = main.getSystemService(TelephonyManager.class).getSimCountryIso();
+      if (country != null && !country.isEmpty()) return country;
+    }
+    return Locale.getDefault().getCountry();
   }
 
   /** The small photo of a contact as base64, or null. */
