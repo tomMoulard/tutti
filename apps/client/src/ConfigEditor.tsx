@@ -81,7 +81,8 @@ export function ConfigEditor(props: { settings: Settings; chats: Chat[] }) {
   const shown = text ?? saved;
   const changed = shown !== saved;
   const result = parsed(shown, settings, chats);
-  const problem = "problem" in result ? result.problem : shown === refused ? error : "";
+  const isWrong = "problem" in result;
+  const problem = isWrong ? result.problem : shown === refused ? error : "";
   const start = configFile(startSettings);
   const different =
     "config" in result
@@ -117,7 +118,7 @@ export function ConfigEditor(props: { settings: Settings; chats: Chat[] }) {
             kind="solid"
             small
             label="Save"
-            disabled={busy || !changed || !("config" in result)}
+            disabled={busy || !changed || isWrong}
             onPress={() => "config" in result && void check(result)}
           />
         </>
@@ -154,14 +155,24 @@ export function ConfigEditor(props: { settings: Settings; chats: Chat[] }) {
         {phone && <Button label="Edit" onPress={() => setFull(true)} />}
         {importButton}
         {exportButton}
-        {!phone && <Button label="Compare with default" onPress={() => setSheet("compare")} />}
+        {!phone && (
+          <Button label="Compare with default" disabled={isWrong} onPress={() => setSheet("compare")} />
+        )}
         {!phone && <Button label="History" icon={Clock} onPress={() => setSheet("history")} />}
       </View>
       <ErrorText text={leaving.error} />
       {full && (
         <FullScreen title="Config file" onClose={() => setFull(false)}>
           <Header title="Config file" onBack={() => setFull(false)}>
-            {phone && <Button kind="quiet" small label="Compare" onPress={() => setSheet("compare")} />}
+            {phone && (
+              <Button
+                kind="quiet"
+                small
+                label="Compare"
+                disabled={isWrong}
+                onPress={() => setSheet("compare")}
+              />
+            )}
             {phone && <Button kind="quiet" small label="History" onPress={() => setSheet("history")} />}
           </Header>
           <View style={{ flex: 1, padding: phone ? 16 : 24 }}>{editor}</View>

@@ -64,6 +64,25 @@ test("the config file has each option, and changes them", async ({ page, hub }) 
   expect((await settings(hub)).groupMinutes).toBeUndefined();
 });
 
+test("the config file shows each value as it is", async ({ page, hub }) => {
+  await hub.call("UpdateSettings", {
+    settings: {
+      ...(await settings(hub)),
+      colorSet: "COLOR_SET_OCEAN",
+      notifications: { ways: { person: { banner: true } }, wordRules: [{ words: ["urgent"] }] },
+    },
+  });
+  await openSettings(page, "Advanced");
+  await expect(file(page)).toHaveValue(/\[look\]\n(.+\n)*color_set += "ocean"/);
+  await expect(file(page)).toHaveValue(/\[notifications\]\n(.+\n)*sound += "device"/);
+  await expect(file(page)).toHaveValue(/\[notifications\.ways\.person\]\nbanner += true\nsound += false/);
+  // A rule without an end is always on.
+  await expect(file(page)).toHaveValue(/word_rules += \[\{ words = \["urgent"\], networks = \[\] \}\]/);
+  await change(page, "color_set", '"tutti"');
+  await saveFile(page);
+  expect((await settings(hub)).colorSet).toBeUndefined();
+});
+
 test("the config file tells what is wrong in it", async ({ page }) => {
   await openSettings(page, "Advanced");
   const start = await file(page).inputValue();
@@ -90,6 +109,7 @@ test("the config file tells what is wrong in it", async ({ page }) => {
     await file(page).fill(text);
     await expect(page.getByRole("alert")).toContainText(problem);
     await expect(save(page)).toBeDisabled();
+    await expect(button(page, "Compare with default")).toBeDisabled();
   }
   await button(page, "Cancel").click();
   await expect(file(page)).toHaveValue(start);
@@ -268,6 +288,7 @@ test.describe("on a phone", () => {
     await button(page, "Edit").click();
     await change(page, "clock", '"24"');
     await button(page, "Compare").click();
+    await expect(dialog(page).last()).toContainText('look.clock"24". The default is "device".');
     await button(page, "Close").last().click();
     await expect(button(page, "History")).toBeVisible();
     await page.screenshot({ path: info.outputPath("editor-phone.png") });

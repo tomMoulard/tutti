@@ -47,9 +47,11 @@ func keepCommon(now, profile *tuttiv1.Settings) {
 	profile.Notifications.PausedUntil = now.Notifications.GetPausedUntil()
 	rules := map[string]*tuttiv1.NetworkRules{}
 	maps.Copy(rules, profile.NetworkRules)
-	for id, mine := range now.NetworkRules {
+	for id := range now.NetworkRules {
 		rules[id] = cmp.Or(rules[id], &tuttiv1.NetworkRules{})
-		copyFields(sameInNetworks, mine.ProtoReflect(), rules[id].ProtoReflect())
+	}
+	for id, rule := range rules {
+		copyFields(sameInNetworks, now.NetworkRules[id].ProtoReflect(), rule.ProtoReflect())
 	}
 	profile.NetworkRules = rules
 }

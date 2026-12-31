@@ -139,6 +139,37 @@ func TestProfileKeepsWhatIsDangerous(t *testing.T) {
 	}
 }
 
+// A rule that the user removed after the start of the profile must not come back.
+func TestProfileBringsNoOldTimeToKeep(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	work, private := newSpaces(t, e)
+	month, always := int32(30), true
+	keepAMonth := func(s *v1.Settings) {
+		s.NetworkRules = map[string]*v1.NetworkRules{"sms": {KeepDays: &month, KeepTimed: &always, ImportDays: 365, Signature: "Tom"}}
+	}
+	keepAll := func(s *v1.Settings) { s.NetworkRules = nil }
+	expectAll := func(when string) {
+		t.Helper()
+		rule := settingsOf(t, e).NetworkRules["sms"]
+		if rule.GetSignature() != "Tom" || rule.KeepDays != nil || rule.GetKeepTimed() || rule.GetImportDays() != 0 {
+			t.Errorf("%s: the rule is %v", when, rule)
+		}
+	}
+	changeSettings(t, e, keepAMonth)
+	saveProfile(t, e, "Work", work.Id)
+	changeSettings(t, e, keepAll)
+	openSpace(ctx, t, e, work.Id)
+	expectAll("the profile is on")
+
+	openSpace(ctx, t, e, private.Id)
+	changeSettings(t, e, keepAMonth)
+	openSpace(ctx, t, e, work.Id)
+	changeSettings(t, e, keepAll)
+	openSpace(ctx, t, e, private.Id)
+	expectAll("the profile is off")
+}
+
 func TestMaximumOfProfiles(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

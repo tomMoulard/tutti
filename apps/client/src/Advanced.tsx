@@ -90,16 +90,22 @@ function Scripts(props: Common) {
   return (
     <Section title="For your scripts">
       <Card>
-        <ApiRow {...props} />
-        <CommandRow {...props} />
-        <WebhooksRow />
-        <McpRow {...props} />
-        {props.settings.mcp && <AgentsRow />}
-        <CssRow {...props} />
+        <ScriptRows {...props} />
       </Card>
     </Section>
   );
 }
+
+const ScriptRows = (props: Common) => (
+  <>
+    <ApiRow {...props} />
+    <CommandRow {...props} />
+    <WebhooksRow />
+    <McpRow {...props} />
+    {props.settings.mcp && <AgentsRow />}
+    <CssRow {...props} />
+  </>
+);
 
 function UnderTheHood() {
   const { admin } = useUser() ?? {};
@@ -113,18 +119,13 @@ function UnderTheHood() {
   );
 }
 
-/** The other rows of a phone, in one card. */
+/** The rows for the scripts and the logs, in one card of a phone. */
 function More(props: Common) {
   const { admin } = useUser() ?? {};
   return (
     <Section title="More">
       <Card>
-        <WebhooksRow />
-        <ApiRow {...props} />
-        <CommandRow {...props} />
-        <McpRow {...props} />
-        {props.settings.mcp && <AgentsRow />}
-        <CssRow {...props} />
+        <ScriptRows {...props} />
         {admin && <LogsRow />}
       </Card>
     </Section>

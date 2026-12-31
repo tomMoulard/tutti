@@ -385,7 +385,16 @@ type accounts struct{ s *Server }
 var _ tuttiv1connect.UserServiceHandler = accounts{}
 
 func (a accounts) user(ctx context.Context) (*tuttiv1.User, error) {
-	return a.s.session(ctx, visitorOf(ctx).token)
+	v := visitorOf(ctx)
+	user, err := a.s.session(ctx, v.token)
+	if err != nil || !v.bearer {
+		return user, err
+	}
+	u, err := a.s.user(ctx, user.Id)
+	if err != nil {
+		return nil, err
+	}
+	return user, u.hub.permits(ctx, v)
 }
 
 func (a accounts) needAdmin(ctx context.Context) error {

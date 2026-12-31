@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -194,6 +195,11 @@ func TestAPIHasASwitch(t *testing.T) {
 	if got := status(t, e.HTTP, e.URL+"/export", ""); got != http.StatusForbidden {
 		t.Errorf("the export of a program = %d", got)
 	}
+	users := tuttiv1connect.NewUserServiceClient(e.HTTP, e.URL)
+	_, err = users.ListUsers(t.Context(), &v1.ListUsersRequest{})
+	wantCode(t, err, connect.CodePermissionDenied)
+	_, err = users.ListDevices(t.Context(), &v1.ListDevicesRequest{})
+	wantCode(t, err, connect.CodePermissionDenied)
 	r := Must(http.NewRequestWithContext(t.Context(), http.MethodPost, e.URL+"/tutti.v1.TuttiService/ListChats", strings.NewReader("{}")))(t)
 	r.Header.Set("Content-Type", "application/json")
 	r.AddCookie(&http.Cookie{Name: "tutti_" + r.URL.Port(), Value: e.Token})

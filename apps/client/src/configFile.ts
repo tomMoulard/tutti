@@ -50,6 +50,7 @@ const places: Record<string, string> = {
   keep_photo_place: "composer.",
   quick_reactions: "composer.",
   theme: "look.",
+  color_set: "look.",
   clock: "look.",
   dates: "look.",
   density: "look.",
@@ -185,12 +186,13 @@ const names: Record<string, string> = {
 };
 
 const { chat, message } = gesturesOf(startSettings);
-/** What the start value of an option means. */
+/** What the start value of an option means. A field inside an option has its full name here. */
 const starts: Record<string, string | number> = {
   theme: "device",
   clock: "device",
   dates: "device",
   contrast: "device",
+  color_set: "tutti",
   density: "standard",
   font: "geist",
   reply_by: "last_network",
@@ -199,7 +201,7 @@ const starts: Record<string, string | number> = {
   pull_down: "search",
   text_size: "standard",
   network_icons: "always",
-  sound: "device",
+  "NotificationSettings.sound": "device",
   hidden_forward: "ask",
   closed_space: "nothing",
   save_files: "never",
@@ -234,6 +236,8 @@ const starts: Record<string, string | number> = {
 const enumWords: Record<string, string> = {
   CHAT_ACTION_DRAFT: "draft_reply",
   ASSISTANT_LEVEL_ALONE: "reply",
+  CLOCK_24: "24",
+  CLOCK_12: "12",
 };
 /** The words for "on" and "off". */
 const switchWords: Record<string, [on: string, off: string]> = {
@@ -245,6 +249,7 @@ const units = { _seconds: "s", _minutes: "m", _days: "d" };
 const fullName = (f: DescField) => `${f.parent.name}.${f.name}`;
 const isInFile = (f: DescField) => !outside.has(fullName(f));
 const isTime = (f: DescField) => names[fullName(f)] === "summary_times";
+const isMoment = (m?: DescMessage) => m?.typeName === TimestampSchema.typeName;
 const isTable = (v: Value | undefined): v is Table => typeof v === "object" && !Array.isArray(v);
 /** The file has no line for an empty section. */
 const isEmpty = (v: Value) => isTable(v) && Object.keys(v).length === 0;
@@ -285,7 +290,7 @@ function toValue(f: DescField, value: unknown): Value {
 }
 
 function messageValue(desc: DescMessage, m: Message): Value {
-  if (desc.typeName === TimestampSchema.typeName) return timestampDate(m as Timestamp).toISOString();
+  if (isMoment(desc)) return timestampDate(m as Timestamp).toISOString();
   if (desc.typeName !== QuietHoursSchema.typeName) return toTable(desc, m);
   const { startMinute, endMinute } = m as QuietHours;
   return startMinute === endMinute ? "never" : `${clock(startMinute)}-${clock(endMinute)}`;
@@ -294,10 +299,11 @@ function messageValue(desc: DescMessage, m: Message): Value {
 /** What the file shows for an option that nobody set, or nothing when a different option decides. */
 function startOf(f: DescField): Value | undefined {
   if (sparse.has(f.parent.name)) return undefined;
-  const start = starts[f.name];
+  const start = starts[f.parent.name === "Settings" ? f.name : fullName(f)];
   if (f.enum && f.fieldKind === "enum")
     return typeof start === "number" ? wordOf(f.enum, start) : (start ?? "default");
   if (start !== undefined) return start;
+  if (isMoment(f.message)) return undefined;
   if (f.fieldKind === "message") return toValue(f, create(f.message));
   const value = unset(f);
   return value === undefined ? undefined : fieldValue(f, value);
@@ -437,7 +443,7 @@ function fromValue(f: DescField, value: Value, path: string): unknown {
     return words.get(String(value)) ?? refuse(path, value, `Use ${[...all].join(", ")}.`);
   }
   if (f.message?.typeName === QuietHoursSchema.typeName) return quietHours(value, path);
-  if (f.message?.typeName === TimestampSchema.typeName) return moment(value, path);
+  if (isMoment(f.message)) return moment(value, path);
   if (f.message) return fromTable(f.message, tableOf(value, path), path);
   if (isTime(f)) return minutesOfDay(String(value)) ?? refuse(path, value, 'Write a time such as "08:00".');
   const unit = unitOf(f)?.[1];
