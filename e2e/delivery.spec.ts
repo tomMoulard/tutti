@@ -69,12 +69,34 @@ test("in a team, each person has one line", async ({ page, hub }) => {
   const line = (name: string) => dialog(page).getByText(`${name}, WhatsApp`).locator("..");
   await expect(line("Alice Martin")).toContainText(/Sent .*\d\d:\d\d/);
   await reach({ fromAddress: "+33600000002" });
-  await reach({ fromAddress: "+33600000004", onlyReceived: true });
   await expect(line("Alice Martin")).toContainText(/Read .*\d\d:\d\d/);
+  await expect(line("Dan Okafor")).toContainText(/Sent .*\d\d:\d\d/);
+  await reach({ fromAddress: "+33600000004", onlyReceived: true });
   await expect(line("Dan Okafor")).toContainText(/Received .*\d\d:\d\d/);
   await expect(bubble(page, "I come")).toHaveAccessibleName(/, received$/);
   await reach({ fromAddress: "+33600000004" });
   await expect(bubble(page, "I come")).toHaveAccessibleName(/, read$/);
+});
+
+test("a team tells why a mark stops, and nothing that it does not know", async ({ page, hub, context }) => {
+  const members = await Promise.all(
+    [
+      ["Bob Chen", "sms"],
+      ["Alice Martin", "whatsapp"],
+    ].map(async ([title = "", network]) => ({ ...(await chatOf(hub, title)), network })),
+  );
+  const { team } = await hub.call("CreateTeam", { name: "Climbers", acceptRelay: true, members });
+  await hub.call("SendTeamMessage", { teamId: team.id, body: "I bring the van." });
+  await row(page, "Climbers").click();
+  const mark = bubble(page, "the van").getByRole("button", { name: "Sent. Show when" });
+  await mark.click();
+  await expect(dialog(page)).toContainText(/Bob Chen, SMSSent .*SMS does not say when it is read$/);
+  await expect(dialog(page)).not.toContainText("WhatsApp does not say");
+  await page.keyboard.press("Escape");
+  await context.setOffline(true);
+  await mark.click();
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  await expect(dialog(page)).not.toContainText("Not yet");
 });
 
 /** Pins and stars the last message of a chat, and sets a reminder on it. */

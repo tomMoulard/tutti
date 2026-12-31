@@ -141,30 +141,46 @@ func (h *Hub) ingestReceipt(ctx context.Context, x *link, e receipt) error {
 			since = m.SentAt.Add(-oldAge)
 		}
 		ids, err := q.ListReached(ctx, db.ListReachedParams{ConversationID: conv.ID, LastMessageID: m.ID, Only: e.only, IsRead: e.read, Since: since})
-		if err == nil && ofMember {
-			ids, err = h.reachedByAll(ctx, q, x.network, conv.ID, ids, e)
-		}
 		if err != nil || len(ids) == 0 {
 			return false, err
 		}
-		if err := q.MarkDeliveriesReached(ctx, db.MarkDeliveriesReachedParams{ConversationID: conv.ID, MessageIds: ids, IsRead: e.read, At: e.at}); err != nil {
-			return false, err
+		if ofMember {
+			return h.ingestMemberReceipt(ctx, q, x.network, conv.ID, ids, e)
 		}
-		return true, q.MarkNativeReached(ctx, db.MarkNativeReachedParams{ConversationID: &conv.ID, MessageIds: ids, IsRead: e.read, At: e.at})
+		return true, markReached(ctx, q, conv.ID, ids, e.read, e.at)
 	})
 }
 
-// reachedByAll stores the receipt of one member of a group, and returns the
-// messages that wait for no other member.
-func (h *Hub) reachedByAll(ctx context.Context, q *db.Queries, network, conversationID string, ids []string, e receipt) ([]string, error) {
+// ingestMemberReceipt stores the receipt of one member of a group, and marks
+// the messages that wait for no other member. One receipt can complete both
+// steps, because a person who read a message also received it.
+func (h *Hub) ingestMemberReceipt(ctx context.Context, q *db.Queries, network, conversationID string, ids []string, e receipt) (bool, error) {
 	member, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: e.from.Address})
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	if err := q.StoreReceipts(ctx, db.StoreReceiptsParams{OwnerID: h.ownerID, IdentityID: member.ID, MessageIds: list(ids), IsRead: e.read, At: e.at}); err != nil {
-		return nil, err
+	stored, err := q.StoreReceipts(ctx, db.StoreReceiptsParams{OwnerID: h.ownerID, IdentityID: member.ID, MessageIds: ids, IsRead: e.read, At: e.at})
+	if err != nil || stored == 0 {
+		return false, err
 	}
-	return q.ListReachedByAll(ctx, db.ListReachedByAllParams{ConversationID: conversationID, MessageIds: list(ids), IsRead: e.read})
+	for _, read := range []bool{false, true} {
+		complete, err := q.ListReachedByAll(ctx, db.ListReachedByAllParams{ConversationID: conversationID, MessageIds: ids, IsRead: read})
+		if err != nil {
+			return false, err
+		}
+		if err := markReached(ctx, q, conversationID, list(complete), read, e.at); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// markReached stores when these messages were received, or read.
+func markReached(ctx context.Context, q *db.Queries, conversationID string, ids []string, read bool, at time.Time) error {
+	if err := q.MarkDeliveriesReached(ctx, db.MarkDeliveriesReachedParams{ConversationID: conversationID, MessageIds: ids, IsRead: read, At: at}); err != nil {
+		return err
+	}
+	return q.MarkNativeReached(ctx, db.MarkNativeReachedParams{ConversationID: &conversationID, MessageIds: ids, IsRead: read, At: at})
 }
 
 // ListReceipts implements the API.
@@ -176,7 +192,7 @@ func (h *Hub) ListReceipts(ctx context.Context, r *tuttiv1.ListReceiptsRequest) 
 	res := &tuttiv1.ListReceiptsResponse{}
 	for _, x := range rows {
 		res.Receipts = append(res.Receipts, &tuttiv1.Receipt{
-			Name: x.Name, Network: x.Network, Status: deliveryStatus[x.Status],
+			IdentityId: x.IdentityID, Name: x.Name, Network: x.Network, Status: deliveryStatus[x.Status],
 			SentAt: timestamppb.New(x.SentAt), ReceivedAt: timestamp(x.ReceivedAt), ReadAt: timestamp(x.ReadAt),
 		})
 	}

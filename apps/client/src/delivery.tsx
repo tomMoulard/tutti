@@ -12,7 +12,7 @@ import {
 import { Check, type Icon, More, ReadMark, Ticks } from "./icons";
 import { useTheme } from "./theme";
 import { dayTime } from "./time";
-import { Button, Card, IconButton, Popover, Sheet, T, useAnchor } from "./ui";
+import { Button, Card, ErrorText, IconButton, Popover, Sheet, T, useAnchor } from "./ui";
 
 /** How far a message is that left. */
 type Step = "sent" | "received" | "read";
@@ -26,11 +26,13 @@ export const moves = (m: Message) =>
   m.held ||
   m.deliveries.some((d) => d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.SENDING);
 
-/** The step that each person reached. A message of a different app has no delivery, and its own times. */
+/**
+ * The step that each person reached. A message that one person missed has none.
+ * A message of a different app has no delivery, and its own times.
+ */
 export function stepOf(m: Message): Step | undefined {
-  if (!m.fromMe || m.deleted || moves(m) || nobody(m)) return undefined;
-  const sent = m.deliveries.filter((d) => d.status === DeliveryStatus.SENT);
-  const copies = sent.length > 0 ? sent : [m];
+  if (!m.fromMe || m.held || m.deliveries.some((d) => d.status !== DeliveryStatus.SENT)) return undefined;
+  const copies = m.deliveries.length > 0 ? m.deliveries : [m];
   if (copies.every((c) => c.readAt)) return "read";
   return copies.every((c) => c.readAt || c.receivedAt) ? "received" : "sent";
 }
@@ -43,6 +45,9 @@ export function progress(m: Message): string {
   const sent = deliveries.filter((d) => d.status === DeliveryStatus.SENT).length;
   return sent > 0 && sent < deliveries.length ? `${sent} of ${deliveries.length} people` : "";
 }
+
+/** What the user loses with the option for the read receipts. */
+export const receiptsNote = "When this is off, some networks also hide what other people read.";
 
 /** What happened to a message, and the way back. `word` tells it beside the time. */
 export type Thing = {
@@ -87,7 +92,6 @@ export function StatusLine(props: {
   const close = () => setOpen(false);
   const steps = step && <Steps message={m} networks={props.networks} large={phone && many} />;
   const things = many && props.things.map((x) => <Line key={x.title} {...x} large={phone} onUndo={close} />);
-  const width = 310;
   return (
     <View style={{ maxWidth: "100%", gap: 5, alignItems: right ? "flex-end" : "flex-start" }}>
       <View
@@ -103,60 +107,77 @@ export function StatusLine(props: {
       >
         {props.children}
         {step && (
-          <View style={{ marginVertical: -6, marginHorizontal: -8 }}>
-            <IconButton
-              quiet
-              size={32}
-              icon={marks[step].icon}
-              label={`${marks[step].label}. Show when`}
-              expanded={open}
-              onPress={flip}
-            />
-          </View>
+          <LineButton
+            icon={marks[step].icon}
+            label={`${marks[step].label}. Show when`}
+            open={open}
+            onPress={flip}
+          />
         )}
-        {many && (
-          <View style={{ marginVertical: -6, marginHorizontal: -8 }}>
-            <IconButton
-              quiet
-              size={32}
-              icon={More}
-              label="More about this message"
-              expanded={open}
-              onPress={flip}
-            />
-          </View>
-        )}
+        {many && <LineButton icon={More} label="More about this message" open={open} onPress={flip} />}
       </View>
-      {open && phone && !many && (
-        <Card padded style={{ minWidth: 210, gap: 0, paddingVertical: 8, paddingHorizontal: 14 }}>
+      {open && (
+        <Details phone={phone} many={many} right={right} anchor={place.anchor} onClose={close}>
           {steps}
-        </Card>
-      )}
-      {open && phone && many && (
-        <Sheet title="This message" onClose={close}>
-          <View>
-            {steps}
-            {steps && <Rule />}
-            {things}
-          </View>
-        </Sheet>
-      )}
-      {open && !phone && place.anchor && (
-        <Popover
-          dialog
-          label="This message"
-          radius={16}
-          width={width}
-          anchor={right ? { ...place.anchor, x: place.anchor.x + place.anchor.width - width } : place.anchor}
-          onClose={close}
-        >
-          <View style={{ paddingVertical: 2, paddingHorizontal: 8 }}>
-            {steps}
-            {things}
-          </View>
-        </Popover>
+          {phone && steps && things && <Rule />}
+          {things}
+        </Details>
       )}
     </View>
+  );
+}
+
+/** A button that does not make the line higher. */
+function LineButton(props: { icon: Icon; label: string; open: boolean; onPress: () => void }) {
+  return (
+    <View style={{ marginVertical: -6, marginHorizontal: -8 }}>
+      <IconButton
+        quiet
+        size={32}
+        icon={props.icon}
+        label={props.label}
+        expanded={props.open}
+        onPress={props.onPress}
+      />
+    </View>
+  );
+}
+
+/** The place of the details: beside the line, or on a phone below it, and in a sheet when they are many. */
+function Details(props: {
+  phone: boolean;
+  many: boolean;
+  right: boolean;
+  anchor: ReturnType<typeof useAnchor>["anchor"];
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { anchor, onClose, children } = props;
+  if (props.phone && props.many)
+    return (
+      <Sheet title="This message" onClose={onClose}>
+        <View>{children}</View>
+      </Sheet>
+    );
+  if (props.phone)
+    return (
+      <Card padded style={{ minWidth: 210, gap: 0, paddingVertical: 8, paddingHorizontal: 14 }}>
+        {children}
+      </Card>
+    );
+  if (!anchor) return null;
+  const width = 310;
+  return (
+    <Popover
+      dialog
+      label="This message"
+      radius={16}
+      width={width}
+      anchor={props.right ? { ...anchor, x: anchor.x + anchor.width - width } : anchor}
+      onClose={onClose}
+    >
+      <View style={{ paddingVertical: 2, paddingHorizontal: 8 }}>{children}</View>
+    </Popover>
   );
 }
 
@@ -216,28 +237,38 @@ const Steps = (props: StepsProps) =>
 /** The last step of each person in a team. */
 function StepOfEach(props: StepsProps) {
   const { message: m, networks, large } = props;
-  const { data } = useLive(`receipts/${m.id}`, [ChangeKind.CHAT], (hub) =>
+  const { data, error } = useLive(`receipts/${m.id}`, [ChangeKind.CHAT], (hub) =>
     hub.listReceipts({ messageId: m.id }),
   );
+  if (!data) return <ErrorText text={error} />;
   // The network can tell that the group read the message, but not who.
-  if (!data || data.receipts.length === 0) return <StepsOfOne {...props} />;
+  if (data.receipts.length === 0) return <StepsOfOne {...props} />;
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
-  return data.receipts.map((r) => (
-    <Line
-      key={`${r.network}/${r.name}`}
-      title={`${r.name}, ${label(r.network)}`}
-      value={last(r)}
-      large={large}
-    />
-  ));
+  const silent = networks.filter(
+    (n) => !n.tellsRead && data.receipts.some((r) => r.network === n.id && !r.readAt),
+  );
+  return (
+    <>
+      {data.receipts.map((r) => (
+        <Line key={r.identityId} title={`${r.name}, ${label(r.network)}`} value={last(r)} large={large} />
+      ))}
+      {silent.map((n) => (
+        <Silent key={n.id} network={n} large={large} />
+      ))}
+    </>
+  );
 }
 
 function last(r: Receipt): string {
-  if (r.status === DeliveryStatus.FAILED) return "Not sent";
   if (r.readAt) return `Read ${dayTime(r.readAt)}`;
   if (r.receivedAt) return `Received ${dayTime(r.receivedAt)}`;
-  return r.status === DeliveryStatus.SENT ? `Sent ${dayTime(r.sentAt)}` : "Sending";
+  return `Sent ${dayTime(r.sentAt)}`;
 }
+
+/** Why the mark stops before "read". */
+const Silent = (props: { network: Network; large: boolean }) => (
+  <Line title={`${props.network.label} does not say when it is read`} large={props.large} />
+);
 
 /** The time of each step for one person. Tutti tells what the network does not say. */
 function StepsOfOne(props: StepsProps) {
@@ -255,7 +286,7 @@ function StepsOfOne(props: StepsProps) {
       {readAt || network?.tellsRead ? (
         <Line title="Read" value={when(readAt)} large={large} />
       ) : (
-        network && <Line title={`${network.label} does not say when it is read`} large={large} />
+        network && <Silent network={network} large={large} />
       )}
     </>
   );

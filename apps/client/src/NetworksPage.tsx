@@ -3,6 +3,7 @@ import { ActivityIndicator, useWindowDimensions, View, type ViewStyle } from "re
 import { AddAccount } from "./Accounts";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
+import { receiptsNote } from "./delivery";
 import { idBelow, useGrab } from "./drag";
 import {
   type Account,
@@ -398,6 +399,7 @@ function OnePage(
             {known?.hasReceipts && (
               <SwitchRow
                 title="Tell people you read their message"
+                subtitle={receiptsNote}
                 on={rule?.readReceipts ?? s.readReceipts}
                 onChange={(readReceipts) => change({ readReceipts })}
               />

@@ -230,6 +230,7 @@ test("the import period and the signals are options of one network", async ({ pa
     "Keep it here and ask me",
   );
   await button(page, /^WhatsApp\. /).click();
+  await expect(page.getByText("some networks also hide what other people read")).toBeVisible();
   for (const name of ["Tell people you read their message", "Show when you are typing"]) {
     const one = page.getByRole("switch", { name });
     await expect(one).toHaveAttribute("aria-checked", "false");

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { receiptsNote } from "./delivery";
 import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import {
@@ -339,7 +340,7 @@ export function ChatsPage(props: {
           <Card>
             <SwitchRow
               title="Tell people that you read their message"
-              subtitle="When this is off, some networks also hide what other people read."
+              subtitle={receiptsNote}
               on={s.readReceipts}
               onChange={(readReceipts) => set({ readReceipts })}
             />

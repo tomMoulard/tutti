@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,31 @@ func TestReceivedIsNotRead(t *testing.T) {
 	}
 }
 
+// A network that tells the arrival "up to a message" does not know the time of
+// the older ones.
+func TestReadMessageGetsNoLaterArrival(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	sam := mergedFriend(t, e)
+	for _, body := range []string{"one", "two"} {
+		Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "whatsapp", Body: body}))(t)
+		conversation, id := externalID(t, e, body)
+		var event connector.Event = connector.MessagesRead{ConversationID: conversation, ExternalID: id, From: &connector.Contact{}, At: time.Now()}
+		if body == "two" {
+			event = connector.MessagesArrived{ConversationID: conversation, ExternalID: id, At: time.Now()}
+		}
+		if err := e.Hub.Ingest(ctx, "whatsapp", event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	messages := chat(t, e, sam).Messages
+	one, two := messages[len(messages)-2].Deliveries[0], messages[len(messages)-1].Deliveries[0]
+	if one.ReadAt == nil || one.ReceivedAt != nil || two.ReceivedAt == nil {
+		t.Errorf("one = %v, two = %v", one, two)
+	}
+}
+
 func TestGroupIsReadWhenEachMemberReadIt(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -85,11 +111,25 @@ func TestGroupIsReadWhenEachMemberReadIt(t *testing.T) {
 	reads := func(address string) {
 		ingest(connector.MessagesRead{ConversationID: conversation, ExternalID: id, From: &connector.Contact{Address: address}, At: time.Now()})
 	}
+	events := listen(t, e)
+	told := func() bool {
+		return slices.ContainsFunc(events.take(), func(x *v1.SubscribeResponse) bool {
+			return x.Kind == v1.ChangeKind_CHANGE_KIND_CHAT && x.TeamId == team
+		})
+	}
 	if got := states(); got != "Ines false false, Theo false false" {
 		t.Errorf("at the start: %s", got)
 	}
 	arrives(0)
+	events.take()
 	reads(members[0].Address)
+	if !told() {
+		t.Error("the clients do not hear that one member read it")
+	}
+	reads(members[0].Address)
+	if told() {
+		t.Error("a receipt that changes nothing makes the clients load the chat")
+	}
 	reads("+33600000099") // Tutti does not know this person.
 	if m := mine(); states() != "Ines true true, Theo false false" || m.Deliveries[0].ReceivedAt != nil || m.ReadAt != nil {
 		t.Errorf("one member read it: %s, %v", states(), m)
@@ -101,6 +141,19 @@ func TestGroupIsReadWhenEachMemberReadIt(t *testing.T) {
 	reads(members[1].Address)
 	if m := mine(); states() != "Ines true true, Theo true true" || m.ReadAt == nil {
 		t.Errorf("both members read it: %s, %v", states(), m)
+	}
+
+	// The order of the receipts does not matter, and some networks tell no arrival before "read".
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "At nine"}))(t)
+	_, id = externalID(t, e, "At nine")
+	arrives(1)
+	reads(members[0].Address)
+	if m := mine(); m.Deliveries[0].ReceivedAt == nil || m.ReadAt != nil {
+		t.Errorf("one member received it, and the other one read it: %v", m)
+	}
+	arrives(0)
+	if got := states(); got != "Ines false true, Theo true false" {
+		t.Errorf("an arrival after the read: %s", got)
 	}
 }
 

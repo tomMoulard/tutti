@@ -376,7 +376,7 @@ RETURNING id;
 
 -- name: ListReached :many
 -- The messages of the owner that a new receipt is about: one, or all of them
--- until this one.
+-- until this one. A message that is read has no arrival that is still to come.
 SELECT own.id FROM (
     SELECT m.id, m.sent_at, d.received_at, d.read_at FROM delivery d JOIN message m ON m.id = d.message_id
     WHERE d.conversation_id = @conversation_id AND d.status = 'sent'
@@ -385,16 +385,17 @@ SELECT own.id FROM (
     WHERE m.conversation_id = @conversation_id AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL
 ) own JOIN message l ON l.id = @last_message_id
 WHERE (own.id = l.id OR (NOT @only::boolean AND own.sent_at <= l.sent_at)) AND own.sent_at >= @since::timestamptz
-  AND CASE WHEN @is_read::boolean THEN own.read_at ELSE own.received_at END IS NULL;
+  AND own.read_at IS NULL AND (@is_read::boolean OR own.received_at IS NULL);
 
--- name: StoreReceipts :exec
--- The receipts of one member of a group. The first time stays.
+-- name: StoreReceipts :execrows
+-- The receipts of one member of a group. The first time stays, and a person who
+-- read a message gets no later arrival.
 INSERT INTO message_receipt AS old (owner_id, message_id, identity_id, received_at, read_at)
 SELECT @owner_id, id, @identity_id, CASE WHEN NOT @is_read::boolean THEN @at::timestamptz END, CASE WHEN @is_read::boolean THEN @at::timestamptz END
 FROM unnest(@message_ids::text[]) id
 ON CONFLICT (message_id, identity_id) DO UPDATE
-SET received_at = coalesce(old.received_at, excluded.received_at), read_at = coalesce(old.read_at, excluded.read_at)
-WHERE (old.received_at IS NULL AND excluded.received_at IS NOT NULL) OR (old.read_at IS NULL AND excluded.read_at IS NOT NULL);
+SET received_at = coalesce(old.received_at, excluded.received_at), read_at = excluded.read_at
+WHERE old.read_at IS NULL AND (excluded.read_at IS NOT NULL OR old.received_at IS NULL);
 
 -- name: ListReachedByAll :many
 -- The messages that each member of the group received, or read. A person who
@@ -439,7 +440,7 @@ WITH copy AS (
     SELECT c.identity_id, c.network, copy.received_at, copy.read_at
     FROM copy JOIN conversation c ON c.id = copy.conversation_id WHERE c.identity_id IS NOT NULL
 )
-SELECT i.display_name AS name, c.network, copy.status, copy.sent_at, told.received_at, told.read_at
+SELECT i.id AS identity_id, i.display_name AS name, c.network, copy.status, copy.sent_at, told.received_at, told.read_at
 FROM copy
 JOIN conversation c ON c.id = copy.conversation_id
 LEFT JOIN team_leg l ON l.conversation_id = c.id AND c.identity_id IS NULL
