@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { AboutPage, type Ways } from "./AboutChat";
 import { api, useAction, useLive } from "./api";
@@ -8,15 +8,30 @@ import {
   ChangeKind,
   type Chat,
   type GetPersonChatResponse,
+  type Identity,
+  type Merge,
   type Network,
   type Person,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Pencil, Plus, Tag } from "./icons";
-import { Button, Card, ErrorText, Field, ListRow, Net, OptionRow, Row, Section, Select, T } from "./kit";
+import { Pencil, Plus } from "./icons";
+import {
+  Button,
+  Card,
+  ErrorText,
+  ListRow,
+  MenuRow,
+  Net,
+  Popover,
+  Row,
+  Section,
+  Sheet,
+  T,
+  useAnchor,
+} from "./kit";
 import { split } from "./Merge";
-import { BlockButton } from "./Safety";
-import { TopicsOfPerson } from "./Topics";
+import { BlockRow, BlockSheet, canChangeBlock } from "./Safety";
+import { TopicsOfPerson, TopicsSheet } from "./Topics";
 import { placeName, withArticle } from "./targets";
 import { useTheme } from "./theme";
 import { lastSaid } from "./time";
@@ -35,8 +50,6 @@ function NextMark() {
     </View>
   );
 }
-
-type OfPerson = { person: Person; data: GetPersonChatResponse; networks: Network[] };
 
 /** The page about the chat with one person: the addresses, the merges, and the topics. */
 export function PersonPage(
@@ -58,7 +71,8 @@ export function PersonPage(
     hub.listContacts({ personId: person?.id }),
   );
   const [edits, setEdits] = useState(false);
-  const [photo, setPhoto] = useState(false);
+  const { data: allMerges } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
+  const [sheet, setSheet] = useState<"photo" | "topics" | "merges">();
   if (!person) return null;
   // The contact that the user made comes before the one of an address book. Two
   // persons can share a number, and the first person is the one of the contact.
@@ -69,7 +83,8 @@ export function PersonPage(
     const close = () => setEdits(false);
     return <ContactPage contact={contact} person={person} onBack={close} onSaved={close} />;
   }
-  const about = { person, data, networks };
+  const merges = allMerges?.merges.filter((m) => m.keptPersonId === person.id) ?? [];
+  const closeSheet = () => setSheet(undefined);
   return (
     <AboutPage
       {...ways}
@@ -78,7 +93,7 @@ export function PersonPage(
       networks={networks}
       name={person.name}
       line={lineOf(person, chat, networks)}
-      avatar={<PhotoButton plain name={person.name} personId={person.id} onPress={() => setPhoto(true)} />}
+      avatar={<PhotoButton plain name={person.name} personId={person.id} onPress={() => setSheet("photo")} />}
       buttons={
         contacts && (
           <Button
@@ -90,14 +105,31 @@ export function PersonPage(
           />
         )
       }
-      topics={
-        <>
-          <TopicsOfPerson personId={person.id} all={topics} onOpen={onTopic} />
-          <TopicRules {...about} topics={topics} />
-        </>
-      }
+      topics={<TopicsOfPerson personId={person.id} onOpen={onTopic} />}
+      moreWays={[
+        <ListRow
+          key="topics"
+          opens
+          height={52}
+          title="Change the topics"
+          onPress={() => setSheet("topics")}
+        />,
+        merges.length > 0 && (
+          <ListRow key="merges" opens height={52} title="Merged chats" onPress={() => setSheet("merges")} />
+        ),
+      ]}
     >
-      {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
+      {sheet === "photo" && <ContactPhoto person={person} onClose={closeSheet} />}
+      {sheet === "topics" && (
+        <TopicsSheet
+          person={person}
+          rules={data.topicRules}
+          networks={networks}
+          all={topics}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet === "merges" && merges.length > 0 && <MergedChatsSheet merges={merges} onClose={closeSheet} />}
       {contact?.note && (
         <Section title="Note" note="Only you see it.">
           <Card padded>
@@ -105,13 +137,7 @@ export function PersonPage(
           </Card>
         </Section>
       )}
-      <Addresses
-        {...about}
-        onNetwork={onNetwork}
-        onMerge={onMerge}
-        onAdd={contacts && (() => setEdits(true))}
-      />
-      <MergedChats personId={person.id} />
+      <Addresses person={person} data={data} networks={networks} onNetwork={onNetwork} onMerge={onMerge} />
     </AboutPage>
   );
 }
@@ -126,65 +152,114 @@ function lineOf(person: Person, chat: Chat | undefined, networks: Network[]): st
   return chat?.lastAt ? `Last message ${lastSaid(chat.lastAt)}` : "No messages yet";
 }
 
-function Addresses(
-  props: OfPerson & { onNetwork: (network: string) => void; onMerge: () => void; onAdd?: () => void },
-) {
-  const { person, data, onAdd } = props;
+function Addresses(props: {
+  person: Person;
+  data: GetPersonChatResponse;
+  networks: Network[];
+  onNetwork: (network: string) => void;
+  onMerge: () => void;
+}) {
+  const { person, data } = props;
   const { run, error, busy } = useAction();
-  const network = (id: string) => props.networks.find((n) => n.id === id);
-  const label = (id: string) => network(id)?.label ?? id;
-  const many = new Set(person.identities.map((i) => i.network)).size > 1;
+  const next = data.defaultIdentityId;
+  // The address that gets the next message is the first one.
+  const identities = person.identities.toSorted((a, b) => Number(b.id === next) - Number(a.id === next));
+  const many = new Set(identities.map((i) => i.network)).size > 1;
   return (
-    <Section title="Networks" note={addressNote(person.identities.length)}>
+    <Section title="Networks" note={addressNote(identities.length)}>
       <ErrorText text={error} />
       <Card>
-        {person.identities.map((i) => (
-          <ListRow
-            key={i.id}
-            left={<Net network={i.network} />}
-            title={label(i.network)}
-            subtitle={(i.blocked ? "Blocked. " : "") + placeName(i)}
-            hint={`Show only ${label(i.network)}, ${placeName(i)}`}
-            onPress={many ? () => props.onNetwork(i.network) : undefined}
-            beside={
-              <Row gap={6} end>
-                <BlockButton name={person.name} identity={i} network={network(i.network)} />
-                {i.id === data.defaultIdentityId ? (
-                  <NextMark />
-                ) : (
-                  person.identities.length > 1 && (
-                    <Button
-                      kind="quiet"
-                      label="Split"
-                      hint={`Split ${label(i.network)}, ${placeName(i)}`}
-                      disabled={busy}
-                      onPress={() => void run(() => split(person.id, i, label(i.network)))}
-                    />
-                  )
-                )}
-              </Row>
-            }
-          />
-        ))}
+        {identities.map((i) => {
+          const network = props.networks.find((n) => n.id === i.network);
+          const label = network?.label ?? i.network;
+          return (
+            <AddressRow
+              key={i.id}
+              name={person.name}
+              identity={i}
+              network={network}
+              onOnly={many ? () => props.onNetwork(i.network) : undefined}
+            >
+              {i.id === next ? (
+                <NextMark />
+              ) : (
+                identities.length > 1 && (
+                  <Button
+                    kind="quiet"
+                    label="Split"
+                    hint={`Split ${label}, ${placeName(i)}`}
+                    disabled={busy}
+                    onPress={() => void run(() => split(person.id, i, label))}
+                  />
+                )
+              )}
+            </AddressRow>
+          );
+        })}
       </Card>
       <Row>
         <Button label="Merge a chat" onPress={props.onMerge} />
-        {onAdd && <Button kind="quiet" label="Add an address" onPress={onAdd} />}
       </Row>
     </Section>
   );
 }
 
-function MergedChats(props: { personId: string }) {
-  const { data } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
-  const { run, error } = useAction();
-  const merged = data?.merges.filter((m) => m.keptPersonId === props.personId) ?? [];
-  if (merged.length === 0) return null;
+/** One address of a person. It opens a menu when there is something to do with its network. */
+function AddressRow(props: {
+  name: string;
+  identity: Identity;
+  network?: Network;
+  /** Shows only the messages of this network. */
+  onOnly?: () => void;
+  children: ReactNode;
+}) {
+  const { identity: i, network, onOnly } = props;
+  const menu = useAnchor();
+  const [blocks, setBlocks] = useState(false);
+  const label = network?.label ?? i.network;
+  const canBlock = network !== undefined && canChangeBlock(i, network);
   return (
-    <Section title="Merged chats" note="Two entries of one person become one chat. You can undo it.">
+    <View ref={menu.ref}>
+      <ListRow
+        left={<Net network={i.network} />}
+        title={label}
+        subtitle={(i.blocked ? "Blocked. " : "") + placeName(i)}
+        hint={`Options of ${label}, ${placeName(i)}`}
+        beside={props.children}
+        onPress={canBlock || onOnly ? menu.open : undefined}
+      />
+      {menu.anchor && (
+        <Popover anchor={menu.anchor} label={`Options of ${label}`} width={280} onClose={menu.close}>
+          {onOnly && <MenuRow label={`Show only ${label}`} onPress={onOnly} />}
+          {canBlock && (
+            <BlockRow
+              name={props.name}
+              identity={i}
+              network={network}
+              onBlock={() => {
+                menu.close();
+                setBlocks(true);
+              }}
+              onDone={menu.close}
+            />
+          )}
+        </Popover>
+      )}
+      {blocks && network && (
+        <BlockSheet name={props.name} identity={i} network={network} onClose={() => setBlocks(false)} />
+      )}
+    </View>
+  );
+}
+
+function MergedChatsSheet(props: { merges: Merge[]; onClose: () => void }) {
+  const { run, error } = useAction();
+  return (
+    <Sheet title="Merged chats" onClose={props.onClose}>
+      <T muted>Two entries of one person become one chat. You can undo it.</T>
       <ErrorText text={error} />
       <Card>
-        {merged.map((m) => (
+        {props.merges.map((m) => (
           <ListRow
             key={m.id}
             title={m.mergedName}
@@ -200,53 +275,6 @@ function MergedChats(props: { personId: string }) {
           />
         ))}
       </Card>
-    </Section>
-  );
-}
-
-function TopicRules(props: OfPerson & { topics: Topic[] }) {
-  const { person, data, topics } = props;
-  const [name, setName] = useState("");
-  const { run, error } = useAction();
-  const mine = props.networks.filter((n) => person.identities.some((i) => i.network === n.id));
-  return (
-    <Section
-      title="One topic for a network"
-      note="All the messages of a network get its topic. You can change the topic of one message in the chat."
-    >
-      <ErrorText text={error} />
-      <Card>
-        {mine.map((n) => (
-          <OptionRow key={n.id} title={n.label} name={`Topic for ${n.label}`}>
-            <Select
-              label={`Topic for ${n.label}`}
-              value={data.topicRules.find((r) => r.network === n.id)?.topicId ?? ""}
-              onChange={(topicId) =>
-                void run(() => api.setTopicRule({ personId: person.id, network: n.id, topicId }))
-              }
-              options={[
-                { label: "No topic", value: "" },
-                ...topics.map((x) => ({ label: x.name, value: x.id })),
-              ]}
-            />
-          </OptionRow>
-        ))}
-        <View style={{ flexDirection: "row", gap: 8, padding: 12 }}>
-          <Field
-            label="New topic"
-            hideLabel
-            icon={Tag}
-            placeholder="New topic"
-            value={name}
-            onChangeText={setName}
-          />
-          <Button
-            label="Add topic"
-            disabled={!name.trim()}
-            onPress={() => void run(() => api.createTopic({ name })).then((ok) => ok && setName(""))}
-          />
-        </View>
-      </Card>
-    </Section>
+    </Sheet>
   );
 }

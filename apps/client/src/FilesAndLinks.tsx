@@ -58,7 +58,12 @@ export function FilesAndLinks(props: {
         )}
       </Section>
       {forward && (
-        <ForwardSheet messages={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+        <ForwardSheet
+          messages={forward}
+          from={idOf(props.id)}
+          networks={props.networks}
+          onClose={() => setForward(undefined)}
+        />
       )}
     </View>
   );

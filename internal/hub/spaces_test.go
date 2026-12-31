@@ -722,7 +722,7 @@ func TestSuggestionsOfASpace(t *testing.T) {
 	ctx := t.Context()
 	unknown := e.Receive("slack", "U0NEW", "", "It is Noor.")
 	noor := e.Receive("whatsapp", "+33600000008", "Noor Haddad", "hey")
-	quote := "Noor Haddad < U0NEW: wrote: \"It is Noor.\""
+	quote := "Noor Haddad < U0NEW: wrote: “It is Noor.”"
 	if got := pairs(t, e, ""); got != quote {
 		t.Fatalf("Everything = %q", got)
 	}

@@ -119,10 +119,9 @@ test("a reminder waits on the message, and a translation stays on the screen", a
   const act = async (name: string) => {
     await train.hover();
     await train.getByRole("button", { name: "More actions" }).click();
-    await page
-      .getByRole("dialog", { name: "Message", exact: true })
-      .getByRole("button", { name, exact: true })
-      .click();
+    const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+    if (name.startsWith("Translate")) await sheet.getByRole("button", { name: "More", exact: true }).click();
+    await sheet.getByRole("button", { name, exact: true }).click();
   };
   await act("Translate into English");
   await expect(train).toContainText("Translation of: I am in the train");
@@ -278,8 +277,6 @@ test.describe("with a device in French", () => {
     await button(page, "Deutsch").click();
     await button(page, "Done").click();
     await expect(button(page, "Translate messages into: Deutsch")).toBeVisible();
-    // The sheet tells which messages stay as they are.
-    await expect(dialog(page)).toContainText("Tutti does not translate English");
     await button(page, "Close").click();
     await expect(messages(page).getByText("Translated from French")).toBeVisible();
     await expect(messages(page)).toContainText("Translation of: Bonjour Tom");
@@ -289,7 +286,6 @@ test.describe("with a device in French", () => {
     await button(page, "Do not translate").click();
     await button(page, "Done").click();
     await expect(button(page, "Translate messages into: Do not translate")).toBeVisible();
-    await expect(dialog(page)).not.toContainText("Tutti does not translate");
     await button(page, "Close").click();
     await expect(messages(page).getByText(/^Translated/)).toHaveCount(0);
     await expect(messages(page)).toContainText("Bonjour Tom");
@@ -339,6 +335,7 @@ test.describe("with the free translation", () => {
     const train = messages(page).getByRole("article").filter({ hasText: "train" });
     await train.hover();
     await train.getByRole("button", { name: "More actions" }).click();
+    await button(page, "More").click();
     await button(page, "Translate into English").click();
     await expect(pulses).toHaveCount(1);
     answer();

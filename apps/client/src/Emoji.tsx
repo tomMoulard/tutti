@@ -6,10 +6,11 @@ import { Emoji, Search } from "./icons";
 import { EmojiButton, Field, IconButton, Popover, Segments, Sheet, T, useAnchor } from "./kit";
 import { useKept } from "./prefs";
 
-// The first ones are in the order of the design. A search finds all the others.
+// A search finds all the others.
 const common =
-  "😀 😂 😊 😍 😉 😎 🤔 😅 😭 😴 😬 🙄 👍 👎 👏 🙏 💪 👋 🤝 👌 ❤️ 🔥 🎉 ✨ ✅ ❌ ⏰ 📍 🏠 🔑 🚚 📦 ☕ 🍕 🎂 🚆 " +
-  "😄 🤣 😘 🙂 🙃 😢 😡 🥳 🤯 🤗 😇 🥲 ✌️ 🤞 🤷 👀 🧡 💛 💚 💙 💜 🖤 💔 💯 ⭐ 🎁 🍻 🚗 ✈️ 📅 📞 💼 💡 📎 ⚠️ ☀️ 🌧️ ⚽ 🎵";
+  "😀 😂 😊 😍 😉 😎 🤔 😅 😭 😴 😬 🙄 👍 👎 👏 🙏 💪 👋 🤝 👌 ❤️ 🔥 🎉 ✨ ✅ ❌ ⏰ 📍 🏠 🔑 🚚 📦 ☕ 🍕 🎂 🚆".split(
+    " ",
+  );
 
 const maxFound = 72;
 
@@ -61,12 +62,14 @@ export function EmojiMenu(props: {
   label?: string;
   size?: number;
   width?: number;
+  /** The box that has the button. The window does not cover it. */
+  around?: Parameters<typeof useAnchor>[0];
   /** The action of the keyboard that opens it. */
   action?: string;
   /** A different button. */
   children?: (open: () => void) => ReactNode;
 }) {
-  const { ref, anchor, open, close } = useAnchor();
+  const { ref, anchor, open, close } = useAnchor(props.around);
   const phone = useWindowDimensions().width < 600;
   const pick = (emoji: string) => {
     close();
@@ -94,7 +97,15 @@ export function EmojiMenu(props: {
       </View>
       {anchor && phone && <EmojiPickerSheet onPick={pick} onGif={gif} onClose={close} />}
       {anchor && !phone && (
-        <Popover anchor={anchor} label="Emoji" width={440} height={420} radius={20} onClose={close}>
+        <Popover
+          anchor={anchor}
+          label="Emoji"
+          width={440}
+          height={450}
+          radius={20}
+          end={Boolean(props.around)}
+          onClose={close}
+        >
           <View style={{ padding: 8 }}>
             <Picker columns={9} onPick={pick} onGif={gif} />
           </View>
@@ -168,7 +179,7 @@ function Picker(props: { columns: number; onPick: (emoji: string) => void; onGif
       {text.trim() === "" ? (
         <>
           {often.length > 0 && grid("You use these often", often)}
-          {grid("All", common.split(" "))}
+          {grid("All", common.slice(0, common.length - (common.length % columns)))}
         </>
       ) : found && found.length === 0 ? (
         <T muted style={{ textAlign: "center", padding: 24 }}>

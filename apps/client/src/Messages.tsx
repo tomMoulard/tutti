@@ -54,6 +54,7 @@ import {
   Clock,
   Copy,
   Emoji,
+  File,
   Forward,
   Globe,
   Hide,
@@ -741,7 +742,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const t = useTheme();
   const { message: m, topics, first, last } = props;
   const [open, setOpen] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  // The actions of the message. The ones that the user rarely needs come after a press on "More".
+  const [sheet, setSheet] = useState<"" | "first" | "all">("");
   const [copied, setCopied] = useState(false);
   const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
   const [emoji, setEmoji] = useState("");
@@ -909,7 +911,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     onReply && emojiTo.networks.length > 0 && !emojiTo.networks.includes("email") && !m.onlyPersonId;
   const canPick = canReact || (!m.deleted && !m.held && canEmoji);
   const react = (emoji: string) => {
-    setSheet(false);
+    setSheet("");
     if (!canReact) return setEmoji(emoji);
     const remove = m.reactions.some((r) => r.mine && r.emoji === emoji);
     void run(() => api.setReaction({ messageId: m.id, emoji, remove }));
@@ -934,7 +936,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     setTranslates(false);
   };
   const act = (action: MessageAction) => {
-    setSheet(false);
+    setSheet("");
     if (action === MessageAction.BACK) goBack();
     if (m.deleted) return;
     if (action === MessageAction.QUOTE) onReply?.(m);
@@ -950,7 +952,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned }));
     if (action === MessageAction.UNREAD && !mine) props.onUnread?.(m);
     if (action === MessageAction.SELECT && !m.held) props.onSelect?.(m);
-    if (action === MessageAction.MENU) setSheet(true);
+    if (action === MessageAction.MENU) setSheet("first");
     if (action === MessageAction.COPY) {
       void run(() => Clipboard.setStringAsync(body)).then((ok) => {
         setCopied(ok);
@@ -978,10 +980,36 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const forward =
     props.onForward && !m.held && !m.deleted && !m.live
       ? () => {
-          setSheet(false);
+          setSheet("");
           props.onForward?.(m);
         }
       : undefined;
+  const rareActions = () => [
+    <ListRow
+      key="star"
+      icon={Star}
+      title={m.starred ? "Remove the star" : "Star"}
+      onPress={() => act(MessageAction.STAR)}
+    />,
+    props.onSelect && (
+      <ListRow key="select" icon={Check} title="Select" onPress={() => act(MessageAction.SELECT)} />
+    ),
+    topics && <ListRow key="topic" icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />,
+    ...(m.body !== "" && !m.authorDeleted ? [...new Set([translateInto, ...languages])] : []).map(
+      (language) => (
+        <ListRow
+          key={language}
+          icon={Globe}
+          title={`Translate into ${language}`}
+          subtitle="Only the text of this message, and not the chat"
+          onPress={() => {
+            setSheet("");
+            void translate(language);
+          }}
+        />
+      ),
+    ),
+  ];
   const explain = m.authorDeleted && props.onKept ? () => props.onKept?.(m) : undefined;
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
@@ -1204,7 +1232,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 size={38}
                 onPress={() => act(MessageAction.REMIND)}
               />
-              <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
+              <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet("first")} />
             </Toolbar>
           )}
           {!mine && !m.deleted && <Suggestions message={m} />}
@@ -1348,8 +1376,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             ))}
           <ErrorText text={error} />
         </View>
-        {sheet && (
-          <Sheet title="Message" onClose={() => setSheet(false)}>
+        {sheet !== "" && (
+          <Sheet title="Message" onClose={() => setSheet("")}>
             <View
               style={{
                 backgroundColor: t.panel,
@@ -1381,14 +1409,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 </View>
               </View>
             )}
-            {failed.length > 0 && <MoreWays {...ways} failed={failed} onDone={() => setSheet(false)} />}
+            {failed.length > 0 && <MoreWays {...ways} failed={failed} onDone={() => setSheet("")} />}
             <Card>
               {onReply && (
                 <ListRow icon={reply.icon} title={reply.label} onPress={() => act(MessageAction.QUOTE)} />
               )}
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
               {thread && (
-                <ThreadOptions message={m} opens={!props.mail} run={run} onDone={() => setSheet(false)} />
+                <ThreadOptions message={m} opens={!props.mail} run={run} onDone={() => setSheet("")} />
               )}
               <ListRow
                 icon={Clock}
@@ -1396,36 +1424,18 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 onPress={() => act(MessageAction.REMIND)}
               />
               <ListRow icon={Pin} title={m.pinned ? "Unpin" : "Pin"} onPress={() => act(MessageAction.PIN)} />
-              <ListRow
-                icon={Star}
-                title={m.starred ? "Remove the star" : "Star"}
-                onPress={() => act(MessageAction.STAR)}
-              />
               {m.canEdit && <ListRow icon={Pencil} title="Edit" onPress={() => act(MessageAction.EDIT)} />}
               {m.body !== "" && (
-                <ListRow icon={Copy} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
+                <ListRow icon={File} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
               )}
               {props.onUnread && !mine && (
                 <ListRow icon={Hide} title="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
               )}
-              {props.onSelect && (
-                <ListRow icon={Check} title="Select" onPress={() => act(MessageAction.SELECT)} />
+              {sheet === "first" ? (
+                <ListRow icon={More} title="More" onPress={() => setSheet("all")} />
+              ) : (
+                rareActions()
               )}
-              {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
-              {m.body !== "" &&
-                !m.authorDeleted &&
-                [...new Set([translateInto, ...languages])].map((language) => (
-                  <ListRow
-                    key={language}
-                    icon={Globe}
-                    title={`Translate into ${language}`}
-                    subtitle="Only the text of this message, and not the chat"
-                    onPress={() => {
-                      setSheet(false);
-                      void translate(language);
-                    }}
-                  />
-                ))}
               <ListRow deletes icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
             </Card>
           </Sheet>

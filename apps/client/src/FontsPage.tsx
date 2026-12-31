@@ -417,7 +417,7 @@ export function ChatFontRow(props: { value: string; onChange: (font: string) => 
   const [open, setOpen] = useState(false);
   const text = props.value || usual;
   return (
-    <OptionRow title="Font in this chat" subtitle="Only you see it">
+    <OptionRow bare title="Font in this chat" subtitle="Only you see it">
       <Picker label={`Font in this chat: ${text}`} opens="dialog" text={text} onPress={() => setOpen(true)} />
       {open && <ChatFontSheet {...props} onClose={() => setOpen(false)} />}
     </OptionRow>

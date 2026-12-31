@@ -312,14 +312,18 @@ test("the notifications and the table of the networks keep each choice", async (
   const sheet = page.getByRole("dialog", { name: "Chat options" });
   // The page behind is a list of chats, so the sheet tells which one.
   await expect(sheet.getByText("Bob Chen", { exact: true })).toBeVisible();
-  await sheet.getByRole("switch", { name: "Always tell me" }).click();
   await sheet.getByRole("button", { name: "Mute", exact: true }).click();
   await expect(sheet.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
   const arrives = sheet.getByRole("group", { name: "When a message arrives" });
   await expect(arrives).toContainText("As in the settings. The assistant buttons always work.");
   await arrives.getByRole("button", { name: "Write a draft" }).click();
   await expect(arrives).toContainText("A draft waits here until you send it.");
-  await sheet.getByRole("button", { name: "As in the settings" }).click();
+  await sheet.getByRole("button", { name: "More", exact: true }).click();
+  const more = page.getByRole("dialog", { name: "More", exact: true });
+  await more.getByRole("switch", { name: "Always tell me" }).click();
+  await more.getByRole("button", { name: "Use the assistant as in the settings" }).click();
+  await expect(more.getByRole("button", { name: "Use the assistant as in the settings" })).toHaveCount(0);
+  await more.getByRole("button", { name: "Close" }).click();
   await expect(arrives.getByRole("button", { name: "Do nothing" })).toHaveAttribute("aria-pressed", "true");
   await arrives.getByRole("button", { name: "Write a draft" }).click();
   await sheet.getByRole("button", { name: "Close" }).click();
@@ -683,6 +687,7 @@ test("a team has a filter, an analysis, workflows, and a call to order", async (
   await expect(page.getByText(/^Only Telegram/)).toBeVisible();
   await expect(messages(page)).not.toContainText("Who comes on Sunday?");
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await button(page, "Analyze with AI").click();
   await expect(page.getByText(/^Tutti sends the messages of Telegram/)).toBeVisible();
   await button(page, "Open questions").click();
@@ -1149,16 +1154,20 @@ test.describe("on a phone", () => {
 test("the page of a person merges, splits, and adds a topic", async ({ page }) => {
   await open(page, "Bob Chen");
   await page.keyboard.press("Alt+i");
+  await button(page, "Change the topics").click();
   await page.getByLabel("New topic").fill("Trains");
   await button(page, "Add topic").click();
   await select(page, "Topic for SMS", "Trains");
+  await button(page, "Close").click();
   await button(page, "Merge a chat").click();
   await page.getByLabel("Search a name, number or address").fill("carol");
   await button(page, "Merge Carol Diaz, Slack").click();
   await button(page, "Merge 2 chats").click();
-  await expect(button(page, "Topic for Slack: No topic")).toBeVisible();
+  await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  await button(page, "Merged chats").click();
   await button(page, "Undo the merge of Carol Diaz").click();
-  await expect(button(page, "Topic for Slack: No topic")).toHaveCount(0);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByText("One address.")).toBeVisible();
   await button(page, "Open the topic Trains, 1 message").click();
   await expect(messages(page)).toContainText("in the train");
   await page.keyboard.press("Alt+0");
@@ -1404,6 +1413,7 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
 test("the analysis reads only the selected networks", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await button(page, "Analyze with AI").click();
   await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
   await button(page, "Close").click();
@@ -1710,10 +1720,10 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
   const reply = sheet.getByRole("group", { name: "Reply by" });
   await expect(reply.getByRole("button", { name: "Last used" })).toHaveAttribute("aria-pressed", "true");
   // The note follows the option of the settings.
-  await expect(sheet).toContainText("“Last used” means the network of the newest message.");
+  await expect(sheet).toContainText("Last used means the network of the newest message.");
   const before = (await hub.call("GetSettings")).settings;
   await hub.call("UpdateSettings", { settings: { ...before, replyByLastUsed: true } });
-  await expect(sheet).toContainText("“Last used” means the network that you used last.");
+  await expect(sheet).toContainText("Last used means the network that you used last.");
   await hub.call("UpdateSettings", { settings: before });
   for (const label of ["SMS", "WhatsApp"]) {
     await reply.getByRole("button", { name: label, exact: true }).click();
@@ -1777,4 +1787,20 @@ test("the ways to call keep a complete number on a narrow phone with a large tex
     // The buttons go below the number only when there is no space beside it.
     await expect.poll(async () => (await top(call)) > (await top(number)) + 10).toBe(below);
   }
+});
+
+test("a message leaves tomorrow morning when the user selects no other time", async ({ page }) => {
+  await page.clock.setFixedTime(new Date().setHours(10, 0));
+  await open(page, "Bob Chen");
+  await expectTarget(page, "SMS");
+  await page.getByLabel(field, { exact: true }).fill("Happy birthday");
+  await page.keyboard.press("Alt+l");
+  const later = page.getByRole("dialog", { name: "Send later" });
+  await expect(later.getByRole("button", { name: /^Tomorrow morning/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(later.getByRole("button", { name: /^Tonight/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(later.getByRole("button", { name: "Pick a date and time" })).toBeVisible();
+  await expect(later.getByRole("button", { name: /^(In 1 hour|Monday morning)/ })).toHaveCount(0);
 });

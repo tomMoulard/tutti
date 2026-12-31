@@ -28,6 +28,7 @@ import {
 } from "./kit";
 import { Bubble } from "./Messages";
 import { firstName } from "./names";
+import { spaced } from "./phone";
 import { placeName } from "./targets";
 import { corners, useTheme } from "./theme";
 import { offerUndo } from "./undo";
@@ -226,14 +227,20 @@ export function MergeSheet(props: {
       identities: c.identities,
     }));
   // What the user selected stays on the screen during a search.
-  const shown = (list: Entry[]) => {
+  const shown = (list: Entry[], most: number) => {
     const on = list.filter((e) => chosen.includes(e.id));
     const rest = list.filter((e) => !chosen.includes(e.id) && matches(e));
-    // On a phone, a long list hides the result.
-    return [...on, ...rest.slice(0, text ? 20 : wide ? 8 : 3)];
+    return [...on, ...rest.slice(0, text ? 20 : most)];
   };
   const name = firstNameOf(person.name);
-  const row = (e: Entry) => {
+  const icons = (all: Identity[]) => (
+    <Row gap={4} wrap={false}>
+      {networksOf(all).map((n) => (
+        <Net key={n} network={n} />
+      ))}
+    </Row>
+  );
+  const row = (e: Entry, right?: ReactNode) => {
     const on = chosen.includes(e.id);
     return (
       <ListRow
@@ -247,22 +254,23 @@ export function MergeSheet(props: {
         title={e.name}
         subtitle={e.text}
         hint={`Merge ${e.name}, ${networksOf(e.identities).map(label).join(", ")}`}
-        right={
-          <Row gap={4} wrap={false}>
-            {networksOf(e.identities).map((n) => (
-              <Net key={n} network={n} />
-            ))}
-          </Row>
-        }
+        right={right}
         selected={on}
         onPress={() => setChosen(on ? chosen.filter((x) => x !== e.id) : [...chosen, e.id])}
       />
     );
   };
-  const [first, rest] = [probable, others].map((list) => shown(list).map(row));
+  const first = shown(probable, wide ? 8 : 3).map((e) => row(e, icons(e.identities)));
+  // On a phone, a long list hides the result, so only the search shows the other chats.
+  const rest = shown(others, wide ? 2 : 0).map((e) => row(e));
   const known = (contacts?.contacts ?? []).filter((c) => !c.madeHere);
   const after = preview?.person;
   const next = after?.identities.find((i) => i.id === preview?.defaultIdentityId);
+  const added = new Set(
+    [...probable, ...others]
+      .filter((e) => chosen.includes(e.id))
+      .flatMap((e) => e.identities.map((i) => i.id)),
+  );
   return (
     <Sheet title={`Merge with ${person.name}`} width={wide ? 900 : undefined} onClose={props.onClose}>
       <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? 28 : 18 }}>
@@ -275,7 +283,7 @@ export function MergeSheet(props: {
             value={search}
             onChangeText={setSearch}
           />
-          {(first?.length ?? 0) > 0 && (
+          {first.length > 0 && (
             <Section title={name ? `Probably ${name} too` : "Probably the same person"}>
               <Card>{first}</Card>
             </Section>
@@ -284,17 +292,17 @@ export function MergeSheet(props: {
             <Section title="Also in your contacts" note="Tutti only reads them. It does not change them.">
               <Card>
                 {known.map((c) => (
-                  <ContactRow key={c.id} contact={c} />
+                  <ContactRow key={c.id} contact={c} identities={after?.identities ?? []} />
                 ))}
               </Card>
             </Section>
           )}
-          {(rest?.length ?? 0) > 0 && (
+          {rest.length > 0 && (
             <Section title="Other chats">
               <Card>{rest}</Card>
             </Section>
           )}
-          {text !== "" && first?.length === 0 && rest?.length === 0 && (
+          {text !== "" && first.length === 0 && rest.length === 0 && (
             <T muted>No person matches this search.</T>
           )}
         </View>
@@ -302,14 +310,23 @@ export function MergeSheet(props: {
           <Section title="After the merge">
             {preview && after && (
               <Card>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: 12,
+                    paddingHorizontal: 16,
+                  }}
+                >
                   <Avatar name={after.name} of={{ case: "personId", value: person.id }} />
                   <T weight="medium" lines={1} style={{ flex: 1 }}>
                     {after.name}
                   </T>
-                  {networksOf(after.identities).map((n) => (
-                    <Net key={n} network={n} />
-                  ))}
+                  {/* The networks that the merge adds come last. */}
+                  {icons(
+                    after.identities.toSorted((a, b) => Number(added.has(a.id)) - Number(added.has(b.id))),
+                  )}
                 </View>
                 {wide && preview.messages.length > 0 && (
                   <ScrollView style={{ maxHeight: 320 }}>
@@ -366,14 +383,31 @@ function Line(props: { left: ReactNode; text: string }) {
   );
 }
 
-function ContactRow(props: { contact: Contact }) {
-  const { firstName, lastName, phones, emails, photoId } = props.contact;
-  const name = `${firstName} ${lastName}`.trim();
+/** The address that a contact and a person share. */
+function sharedAddress({ phones, emails }: Contact, identities: Identity[]): string {
+  const phone = phones.find((p) => identities.some((i) => i.phone === p));
+  if (phone) return `Same phone number, ${spaced(phone).replaceAll(" ", "\u00a0")}`; // One line for a number.
+  const email = emails.find((e) => identities.some((i) => i.email === e));
+  return email ? `Same email address, ${email}` : [...phones.map(spaced), ...emails].join(", ");
+}
+
+/** A contact of the address book. Its address puts it in the chat, so the user cannot remove it here. */
+function ContactRow(props: { contact: Contact; identities: Identity[] }) {
+  const t = useTheme();
+  const { contact } = props;
+  const name = `${contact.firstName} ${contact.lastName}`.trim();
   return (
-    <ListRow
-      left={<Avatar name={name} photo={photoId} size={40} />}
-      title={name}
-      subtitle={[...phones, ...emails].join(", ")}
-    />
+    <View style={{ backgroundColor: t.soft }}>
+      <ListRow
+        left={
+          <>
+            <CheckBox on />
+            <Avatar name={name} photo={contact.photoId} size={40} />
+          </>
+        }
+        title={name}
+        subtitle={sharedAddress(contact, props.identities)}
+      />
+    </View>
   );
 }

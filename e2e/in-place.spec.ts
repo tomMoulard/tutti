@@ -209,6 +209,7 @@ test("a section shows without a chat when the user wants it", async ({ page, hub
 test("a change in the options of a chat has a way back", async ({ page, hub }, info) => {
   await row(page, "Bob Chen").click();
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   const mute = page.getByRole("switch", { name: "Mute for 1 hour" });
   await mute.click();
   await expect(mute).toBeChecked();
@@ -219,6 +220,10 @@ test("a change in the options of a chat has a way back", async ({ page, hub }, i
   await undo(page, "Changed for Bob Chen");
   await expect(mute).not.toBeChecked();
   await expect.poll(until).toBeUndefined();
+  await page
+    .getByRole("dialog", { name: "More", exact: true })
+    .getByRole("button", { name: "Close" })
+    .click();
   await button(page, "Pin").click();
   await expect(row(page, "Bob Chen")).toHaveCount(1);
   await expect.poll(async () => (await chat(hub, "Bob Chen")).flags?.pinned).toBe(true);
@@ -240,6 +245,7 @@ test("a change in the options of a chat has a way back", async ({ page, hub }, i
 test("a deletion of old messages has no way back", async ({ page, hub }) => {
   await row(page, "Bob Chen").click();
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await page.getByRole("switch", { name: "Always tell me" }).click();
   await expect(bar(page, "Changed for Bob Chen")).toBeVisible();
   await button(page, "Keep messages in this chat: Same").click();

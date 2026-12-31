@@ -164,14 +164,20 @@ function at(days: number, hour: number): Date {
 /** The last minute of a day. Today is the day 0. */
 export const endOfDay = (days: number) => new Date(at(days + 1, 0).getTime() - 60_000);
 
-export function laterChoices(): { label: string; date: Date }[] {
+type Later = { label: string; date: Date };
+
+/** The usual times for a message that leaves later. "Tomorrow morning" is always the last one. */
+export const sendLaterChoices = (): Later[] => [
+  ...(onClock(new Date()).getUTCHours() < 17 ? [{ label: "Tonight", date: at(0, 18) }] : []),
+  { label: "Tomorrow morning", date: at(1, 8) },
+];
+
+export function remindChoices(): Later[] {
   const now = new Date();
-  const clock = onClock(now);
-  const toMonday = (8 - clock.getUTCDay()) % 7 || 7;
+  const toMonday = (8 - onClock(now).getUTCDay()) % 7 || 7;
   return [
     { label: "In 1 hour", date: new Date(now.getTime() + 3600_000) },
-    ...(clock.getUTCHours() < 17 ? [{ label: "Tonight", date: at(0, 18) }] : []),
-    { label: "Tomorrow morning", date: at(1, 8) },
+    ...sendLaterChoices(),
     // On a Sunday, tomorrow is Monday.
     ...(toMonday > 1 ? [{ label: "Monday morning", date: at(toMonday, 8) }] : []),
   ];

@@ -5,7 +5,19 @@ import { Preview } from "./ContactPhoto";
 import { pickFiles } from "./files";
 import { ChangeKind, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
 import { Picture } from "./icons";
-import { Button, Card, ErrorText, Field, ListRow, Net, Section, Sheet, SheetButtons, T } from "./kit";
+import {
+  Button,
+  Card,
+  ErrorText,
+  Field,
+  ListRow,
+  MenuRow,
+  Net,
+  Section,
+  Sheet,
+  SheetButtons,
+  T,
+} from "./kit";
 import { shrink } from "./pictures";
 import { readable } from "./targets";
 import { dayAt } from "./time";
@@ -47,52 +59,50 @@ export function PresenceLine(props: { personId: string; networks: Network[] }) {
   );
 }
 
-/** Blocks a person on one network, or ends the block. */
-export function BlockButton(props: { name: string; identity: Identity; network?: Network }) {
+/** True when Tutti can block this person on this network, or end the block. */
+export const canChangeBlock = (i: Identity, n: Network) => (i.blocked ? n.canUnblock : n.canBlock);
+
+type Block = { name: string; identity: Identity; network: Network };
+
+const setBlocked = ({ network, address }: Identity, blocked: boolean) =>
+  api.setBlocked({ network, address, blocked });
+
+/** Blocks a person on one network, after a question, or ends the block. */
+export function BlockRow(props: Block & { onBlock: () => void; onDone: () => void }) {
   const { identity: i, network: n, name } = props;
-  const [asks, setAsks] = useState(false);
-  const { run, error, busy } = useAction();
-  if (!n || !(i.blocked ? n.canUnblock : n.canBlock)) return null;
-  const set = (blocked: boolean) =>
-    void run(() => api.setBlocked({ network: i.network, address: i.address, blocked })).then(
-      (ok) => ok && setAsks(false),
-    );
-  if (i.blocked)
-    return (
-      <View>
-        <Button
-          label="Unblock"
-          hint={`Unblock ${name} on ${n.label}`}
-          disabled={busy}
-          onPress={() => set(false)}
-        />
-        <ErrorText text={error} />
-      </View>
-    );
+  const { run, error } = useAction();
+  if (!i.blocked)
+    return <MenuRow danger label="Block" hint={`Block ${name} on ${n.label}`} onPress={props.onBlock} />;
   return (
     <>
-      <Button
-        kind="quiet"
-        danger
-        label="Block"
-        hint={`Block ${name} on ${n.label}`}
-        onPress={() => setAsks(true)}
+      <MenuRow
+        label="Unblock"
+        hint={`Unblock ${name} on ${n.label}`}
+        onPress={() => void run(() => setBlocked(i, false)).then((ok) => ok && props.onDone())}
       />
-      {asks && (
-        <Sheet title={`Block ${name} on ${n.label}?`} onClose={() => setAsks(false)}>
-          <T>
-            {n.label} stops the messages and calls of {name}. The chat stays in Tutti, and the other networks
-            of this person stay open.
-          </T>
-          {!n.canUnblock && <T>Tutti cannot end this block. Only the app of {n.label} can.</T>}
-          <ErrorText text={error} />
-          <SheetButtons>
-            <Button label="Cancel" onPress={() => setAsks(false)} />
-            <Button kind="danger" label="Block" disabled={busy} onPress={() => set(true)} />
-          </SheetButtons>
-        </Sheet>
-      )}
+      <ErrorText text={error} />
     </>
+  );
+}
+
+/** Asks before the block of a person on one network. */
+export function BlockSheet(props: Block & { onClose: () => void }) {
+  const { identity: i, network: n, name, onClose } = props;
+  const { run, error, busy } = useAction();
+  const block = () => void run(() => setBlocked(i, true)).then((ok) => ok && onClose());
+  return (
+    <Sheet title={`Block ${name} on ${n.label}?`} onClose={onClose}>
+      <T>
+        {n.label} stops the messages and calls of {name}. The chat stays in Tutti, and the other networks of
+        this person stay open.
+      </T>
+      {!n.canUnblock && <T>Tutti cannot end this block. Only the app of {n.label} can.</T>}
+      <ErrorText text={error} />
+      <SheetButtons>
+        <Button label="Cancel" onPress={onClose} />
+        <Button kind="danger" label="Block" disabled={busy} onPress={block} />
+      </SheetButtons>
+    </Sheet>
   );
 }
 
@@ -112,7 +122,10 @@ export function BlockedPeople() {
   if (nets && !nets.networks.some((n) => n.canBlock)) return null;
   const failed = data?.failedNetworks ?? [];
   return (
-    <Section title="Blocked people" note="To block a person, open the chat, then the name of the person.">
+    <Section
+      title="Blocked people"
+      note="To block a person, open the chat, then the name of the person, then the network."
+    >
       {data && (
         <Card>
           {data.people.map((p) => (

@@ -62,6 +62,7 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await expect(bar(page)).toHaveCount(0);
   await expect(strip(page)).toHaveCount(0);
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await button(page, "Messages that delete themselves").click();
   const sheet = dialog(page);
   await expect(sheet).toContainText("For new messages. Bob sees this change.");
@@ -106,6 +107,7 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   ).toBeVisible();
   // A different option of the chat does not forget this one.
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await page.getByRole("switch", { name: "Always tell me" }).click();
   await expect
     .poll(
@@ -257,6 +259,7 @@ test("a group has a timer, and Instagram changes its own", async ({ page, hub })
   await timed(hub, "instagram", "a photo", 3600);
   await row(page, "Climbing(?! gear)").first().click();
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await button(page, "Messages that delete themselves").click();
   await expect(dialog(page)).toContainText("The group sees this change.");
   await dialog(page)
@@ -289,19 +292,26 @@ test("the user blocks a person, and ends the block", async ({ page, hub }, info)
   });
   await openMerged(page, "Sam Rivera");
   await page.getByRole("link", { name: "Sam Rivera" }).click();
+  await button(page, /^Options of SMS,/).click();
+  await expect(page.getByRole("menu").getByRole("button", { name: "Show only SMS" })).toBeVisible();
   await expect(button(page, "Block Sam Rivera on SMS")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await button(page, /^Options of WhatsApp,/).click();
   await button(page, "Block Sam Rivera on WhatsApp").click();
   await expect(dialog(page)).toContainText("The chat stays in Tutti");
   await button(page, "Cancel").click();
   expect((await signals(hub)).filter((s) => s.includes(" block "))).toEqual([]);
+  await button(page, /^Options of WhatsApp,/).click();
   await button(page, "Block Sam Rivera on WhatsApp").click();
   await button(page, "Block").click();
   await expect(page.getByText("Blocked. +33 6 00 00 00 01")).toBeVisible();
   expect(await signals(hub)).toContain("whatsapp block +33600000001");
   await page.screenshot({ path: info.outputPath("person.png") });
+  await button(page, /^Options of WhatsApp,/).click();
   await button(page, "Unblock Sam Rivera on WhatsApp").click();
-  await expect(button(page, "Block Sam Rivera on WhatsApp")).toBeVisible();
+  await expect(page.getByText("Blocked. +33 6 00 00 00 01")).toHaveCount(0);
 
+  await button(page, /^Options of WhatsApp,/).click();
   await button(page, "Block Sam Rivera on WhatsApp").click();
   await button(page, "Block").click();
   await expect(page.getByText("Blocked. +33 6 00 00 00 01")).toBeVisible();
@@ -322,6 +332,7 @@ test("only LinkedIn can end a block there, and a network without an answer is na
   await hub.call("Receive", linkedin);
   await row(page, "Lea Roy").click();
   await page.getByRole("link", { name: "Lea Roy" }).click();
+  await button(page, /^Options of LinkedIn,/).click();
   await button(page, "Block Lea Roy on LinkedIn").click();
   await expect(dialog(page)).toContainText("Only the app of LinkedIn can.");
   await button(page, "Block").click();

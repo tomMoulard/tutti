@@ -371,8 +371,6 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   await expect(list.getByRole("listitem")).toHaveCount(12);
   await button(page, "Show more files and links").click();
   await expect(list.getByRole("listitem")).toHaveCount(17);
-  await button(page, "Add an address").click();
-  await expect(page.getByRole("heading", { name: /contact/i }).first()).toBeVisible();
 });
 
 test("a person without a file", async ({ page }) => {

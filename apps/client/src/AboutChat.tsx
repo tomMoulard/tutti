@@ -54,6 +54,8 @@ export function AboutPage(
       facts?: Fact[];
       buttons?: ReactNode;
       topics?: ReactNode;
+      /** More rows of "Go to", for the pages that only this kind of chat has. */
+      moreWays?: ReactNode;
       children: ReactNode;
     },
 ) {
@@ -198,13 +200,14 @@ function RollCard(props: { chat: Chat; networks: Network[]; run: (f: () => Promi
   );
 }
 
-function GoTo({ onSearch, onThreads, onOptions }: Ways) {
+function GoTo({ onSearch, onThreads, onOptions, moreWays }: Ways & { moreWays?: ReactNode }) {
   return (
     <Section title="Go to">
       <Card>
         <ListRow opens height={52} title="Search in this chat" onPress={onSearch} />
         <ListRow opens height={52} title="Threads in this chat" onPress={onThreads} />
         <ListRow opens height={52} title="Chat options" onPress={onOptions} />
+        {moreWays}
       </Card>
     </Section>
   );

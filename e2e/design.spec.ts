@@ -322,7 +322,8 @@ test("the page of a person starts the filter of a network", async ({ page }) => 
   await openMerged(page, "Sam Rivera");
   await expect(button(page, "Show all")).toHaveCount(0);
   await page.getByRole("link", { name: "Sam Rivera" }).click();
-  await page.getByRole("button", { name: /^Show only SMS,/ }).click();
+  await button(page, /^Options of SMS,/).click();
+  await page.getByRole("menu").getByRole("button", { name: "Show only SMS" }).click();
   await expect(messages(page)).toContainText("beer on Friday");
   await expect(messages(page)).not.toContainText("send the contract");
   await expect(page.getByText("Only SMS", { exact: true })).toBeVisible();

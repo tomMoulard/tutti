@@ -1,4 +1,12 @@
-import { type ComponentRef, type ReactNode, type Ref, useContext, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 import { Modal, ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
 import { Check, Down, type Icon, Plus } from "../icons";
 import { corners, sizes, spaces, useTheme } from "../theme";
@@ -10,14 +18,25 @@ import { T } from "./text";
 
 export type Anchor = { x: number; y: number; width: number; height: number };
 
-/** Finds the place of a button, so that a menu can open beside it. */
-export function useAnchor() {
+type Box = RefObject<ComponentRef<typeof View> | null>;
+
+const placeOf = (box: Box, found: (place: Anchor) => void) =>
+  box.current?.measureInWindow((x, y, width, height) => found({ x, y, width, height }));
+
+/**
+ * Finds the place of a button, so that a menu can open beside it. With `around`, a box
+ * that has the button, the menu does not cover the box.
+ */
+export function useAnchor(around?: Box) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   const [anchor, setAnchor] = useState<Anchor>();
   return {
     ref,
     anchor,
-    open: () => ref.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height })),
+    open: () =>
+      placeOf(ref, (button) =>
+        around ? placeOf(around, ({ y, height }) => setAnchor({ ...button, y, height })) : setAnchor(button),
+      ),
     close: () => setAnchor(undefined),
   };
 }
@@ -32,6 +51,8 @@ export function Popover(props: {
   /** The largest height. The rest comes with a scroll. */
   height?: number;
   radius?: number;
+  /** It ends where the button ends, and does not start with it. */
+  end?: boolean;
   /** Its rows are less high, for a menu with many short commands. */
   low?: boolean;
   onClose: () => void;
@@ -41,7 +62,8 @@ export function Popover(props: {
   const screen = useWindowDimensions();
   const { anchor: a } = props;
   const width = Math.min(props.width, screen.width - 16);
-  const left = Math.max(8, Math.min(a.x, screen.width - width - 8));
+  const start = props.end ? a.x + a.width - width : a.x;
+  const left = Math.max(8, Math.min(start, screen.width - width - 8));
   const above = a.y > screen.height - a.y - a.height;
   const place = above ? { bottom: screen.height - a.y + 6 } : { top: a.y + a.height + 6 };
   return (

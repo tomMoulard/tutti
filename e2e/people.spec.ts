@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  type Json,
+  messages,
+  openMerged,
+  openSettings,
+  test,
+} from "./hub.ts";
 
 const chat = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
@@ -125,6 +135,7 @@ test("a chat merges from its options, and one network gets its own chat again", 
   await button(page, "Merge with another chat").click();
   await expect(page.getByText("Also in your contacts")).toBeVisible();
   await expect(button(page, "Select a chat to merge")).toBeDisabled();
+  await page.getByLabel("Search a name, number or address").fill("carol");
   await button(page, "Merge Carol Diaz, Slack").click();
   await expect(dialog(page)).toContainText("Replies go to Carol Diaz");
   await button(page, "Merge 2 chats").click();
@@ -336,4 +347,44 @@ test.describe("on a phone", () => {
     await button(page, "Merge 2 chats").click();
     await expect(page.getByRole("status")).toContainText("Merged into one chat with Noor.");
   });
+});
+
+test("the merge of two chats offers few others, and tells that a contact comes along", async ({
+  page,
+  hub,
+}) => {
+  await noSuggestions(hub);
+  await hub.call("ImportContacts", {
+    source: "CONTACT_SOURCE_PHONE",
+    contacts: [{ name: "Bob Chen", phones: ["+33600000003"] }],
+  });
+  const others = dialog(page).getByRole("button", { name: /^Merge .*, / });
+  await chat(page, "Bob Chen").click();
+  const merge = async () => {
+    await button(page, "Chat options").click();
+    await button(page, "Merge with another chat").click();
+  };
+  await merge();
+  await expect(others).toHaveCount(2);
+  await expect(dialog(page)).toContainText("Same phone number");
+  await button(page, "Close").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await merge();
+  await expect(others).toHaveCount(0);
+  await page.getByLabel("Search a name, number or address").fill("carol");
+  await expect(others).toHaveCount(1);
+});
+
+test("the replies go to the first network of the page of a person", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  const rows = page.getByRole("button", { name: /^Split / }).or(page.getByText("Replies go here"));
+  for (const network of ["whatsapp", "sms"]) {
+    const { chats } = await hub.call("ListChats");
+    const { personId, options } = chats.find((c: Json) => c.title === "Sam Rivera");
+    await hub.call("SetChatOptions", { personId, options: { ...options, replyBy: network } });
+    await page.keyboard.press("Alt+i");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toHaveText("Replies go here");
+    await button(page, "Back").click();
+  }
 });

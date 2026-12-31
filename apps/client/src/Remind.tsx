@@ -3,12 +3,12 @@ import { useState } from "react";
 import { api, useAction } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, ListRow, MomentField, Sheet, T } from "./kit";
-import { laterChoices, whenLater } from "./time";
+import { remindChoices, whenLater } from "./time";
 
 /** Shows a message again at a later time. Nobody else sees it. */
 export function RemindSheet(props: { message: Message; onClose: () => void }) {
   const { message: m } = props;
-  const [choices] = useState(laterChoices);
+  const [choices] = useState(remindChoices);
   const [custom, setCustom] = useState("");
   const { run, error, busy } = useAction();
   const set = (date?: Date) =>

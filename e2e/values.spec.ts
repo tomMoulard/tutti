@@ -36,7 +36,9 @@ test("a person has values that win over the network", async ({ page, hub }, info
 
   await select(page, "Add a person or a team", "Bob Chen");
   const sheet = page.getByRole("dialog", { name: "Chat options" });
-  await sheet.getByRole("switch", { name: "Always tell me" }).click();
+  await sheet.getByRole("button", { name: "More", exact: true }).click();
+  const more = page.getByRole("dialog", { name: "More", exact: true });
+  await more.getByRole("switch", { name: "Always tell me" }).click();
   await select(page, "Size of the text", "22 px");
   await expect(button(page, "Size of the text: 22 px")).toBeVisible();
   await select(page, "Undo send in this chat", "Off");
@@ -58,6 +60,7 @@ test("a person has values that win over the network", async ({ page, hub }, info
   await select(page, "Keep messages in this chat", "Always");
   await expect(button(page, "Keep messages in this chat: Always")).toBeVisible();
   await page.screenshot({ path: info.outputPath("person.png") });
+  await more.getByRole("button", { name: "Close" }).click();
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(
     page.getByText("Always rings. Text 22 px. No undo send. French or German. Keep all messages."),
@@ -73,8 +76,10 @@ test("a person has values that win over the network", async ({ page, hub }, info
   // A network with files also has the choices for them.
   await select(page, "Add a person or a team", "Carol Diaz");
   const carol = page.getByRole("dialog", { name: "Chat options" });
-  await select(page, "Save files by itself", "Photos only");
   await carol.getByRole("button", { name: "Do not save" }).click();
+  await carol.getByRole("button", { name: "More", exact: true }).click();
+  await select(page, "Save files by itself", "Photos only");
+  await more.getByRole("button", { name: "Close" }).click();
   await carol.getByRole("button", { name: "Close" }).click();
   await expect(page.getByText("Save files: photos only. Does not save photos.")).toBeVisible();
 

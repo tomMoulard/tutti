@@ -902,6 +902,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <SelectExample />
             </OptionRow>
           </Shown>
+          <Shown name="Without a card" wide>
+            <OptionRow bare title="Size" subtitle="Of each picture">
+              <SelectExample />
+            </OptionRow>
+          </Shown>
           <Shown name="Control below" wide>
             <OptionRow below title="Size">
               <SelectExample />

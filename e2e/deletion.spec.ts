@@ -288,6 +288,7 @@ for (const width of [390, 1360]) {
 
     await kept.getByRole("button", { name: "Forward" }).click();
     const sheet = page.getByRole("dialog", { name: "Forward" });
+    await sheet.getByLabel("Find a person or a team").fill("carol");
     await sheet.getByRole("checkbox", { name: /^Carol Diaz/ }).click();
     await sheet.getByRole("button", { name: "Forward the message" }).click();
     await expect(sheet.getByRole("alert")).toContainText("The author took this message back.");

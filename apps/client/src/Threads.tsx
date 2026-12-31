@@ -138,7 +138,12 @@ function ThreadMessages(props: {
         </View>
       </PlaceContext>
       {forward && (
-        <ForwardSheet messages={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+        <ForwardSheet
+          messages={forward}
+          from={props.thread.chat.value ?? ""}
+          networks={props.networks}
+          onClose={() => setForward(undefined)}
+        />
       )}
     </Album>
   );

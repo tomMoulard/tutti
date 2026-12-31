@@ -6,26 +6,18 @@ import { keepTitle } from "./Deletion";
 import { ChatFontRow } from "./FontsPage";
 import {
   AssistantLevel,
-  BackgroundSchema,
   type Chat,
   ChatOptionsSchema,
   type Network,
   ReplyBy,
-  SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { Archive, Bell, Globe, Hide, type Icon, Mute, Pin } from "./icons";
-import { KeepSelect } from "./Keep";
+import { Archive, Bell, Hide, type Icon, Mute, Pin } from "./icons";
 import {
-  Button,
   Card,
   ErrorText,
   ListRow,
-  MenuRow,
   OptionRow,
-  Picker,
-  Popover,
-  Row,
   Section,
   Segments,
   Select,
@@ -33,29 +25,24 @@ import {
   SwitchRow,
   T,
   TileButton,
-  useAnchor,
 } from "./kit";
 import { LanguageSelect } from "./LanguageSheet";
-import { languages, noTranslation, ownName } from "./languages";
+import { noTranslation, ownName } from "./languages";
 import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
-import { BackgroundRow } from "./look";
+import { type ChatValues, MoreOptionsSheet } from "./MoreOptions";
 import { firstName } from "./names";
 import {
   type Change,
   type Flag,
-  inOneHour,
-  isLater,
   PrefsContext,
   replaceChatOptions,
   restoreFlags,
   toggleFlag,
   usePrefs,
 } from "./prefs";
-import { undoOptions } from "./Rules";
 import { SectionRow } from "./Sections";
-import { fileChoices, hasRollChoice } from "./saving";
+import { hasRollChoice } from "./saving";
 import { useTheme } from "./theme";
-import { time } from "./time";
 import { offerUndo } from "./undo";
 import { VipCard } from "./Vip";
 
@@ -66,12 +53,17 @@ export function ChatOptionsSheet(props: {
   chat?: Chat;
   networks: Network[];
   onClose: () => void;
+  /** The row that opens the page about the chat. */
+  about?: ReactNode;
   /** The rows that open a different page. Each one needs a key. */
   pages?: ReactNode[];
+  /** The rows of the pages that the user rarely needs. */
+  rarePages?: ReactNode[];
   children?: ReactNode;
 }) {
-  const { chat } = props;
+  const { chat, rarePages } = props;
   const { run, error } = useAction();
+  const [more, setMore] = useState(false);
   return (
     <Sheet title="Chat options" onClose={props.onClose}>
       {props.name && (
@@ -81,13 +73,32 @@ export function ChatOptionsSheet(props: {
       )}
       {chat && <FlagTiles chat={chat} run={run} />}
       <ErrorText text={error} />
-      {chat && <Options chat={chat} networks={props.networks} run={run} />}
-      {(chat || props.pages) && (
-        <Card>
-          {chat && <SectionRow chat={chat} run={run} />}
-          {props.pages}
-        </Card>
+      {chat && (
+        <Options chat={chat} networks={props.networks} run={run}>
+          {(values) =>
+            more && (
+              <MoreOptionsSheet {...values} error={error} onClose={() => setMore(false)}>
+                {rarePages && <Card>{rarePages}</Card>}
+              </MoreOptionsSheet>
+            )
+          }
+        </Options>
       )}
+      <Card>
+        {props.about}
+        {chat && <SectionRow chat={chat} run={run} />}
+        {props.pages}
+        {chat ? (
+          <ListRow
+            opens
+            title="More"
+            subtitle="Notifications, text size, files, background"
+            onPress={() => setMore(true)}
+          />
+        ) : (
+          rarePages
+        )}
+      </Card>
       {props.children}
     </Sheet>
   );
@@ -96,14 +107,27 @@ export function ChatOptionsSheet(props: {
 /** Tells which network a chat without its own choice uses. */
 function usualReply(s: Settings): string {
   if (s.replyBy === ReplyBy.ASK) return "Tutti asks for the network of each message, as in the settings.";
-  if (s.replyBy === ReplyBy.MOST_USED) return "“As in settings” means the network that you use most.";
-  return `“Last used” means the network ${s.replyByLastUsed ? "that you used last" : "of the newest message"}.`;
+  if (s.replyBy === ReplyBy.MOST_USED) return "As in settings means the network that you use most.";
+  return `Last used means the network ${s.replyByLastUsed ? "that you used last" : "of the newest message"}.`;
 }
 
 type Run = (f: () => Promise<unknown>) => unknown;
 type Values = NonNullable<Chat["options"]>;
 
-function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
+const rollNote = (saves?: boolean) =>
+  saves === undefined
+    ? "Default: as in the settings."
+    : saves
+      ? "Save: the Android app saves each new photo on the phone."
+      : "Do not save: the photos stay in Tutti. You can still save one by hand.";
+
+function Options(props: {
+  chat: Chat;
+  networks: Network[];
+  run: Run;
+  /** What else changes the same values. */
+  children: (values: ChatValues) => ReactNode;
+}) {
   const { chat, run } = props;
   const app = useContext(PrefsContext);
   const person = chat.target.case === "personId";
@@ -124,18 +148,12 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
       await save({ ...now, keepDays });
     });
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));
-  const { autoTranslate, translateInto, languages: read, assistantReadsHidden } = usePrefs();
+  const { autoTranslate, translateInto, assistantReadsHidden } = usePrefs();
   const usual = autoTranslate ? ownName(translateInto) : "off";
   const into = now.translateInto;
-  // The reason why a message can stay as it is.
-  const untranslated =
-    into === noTranslation || (into === "" && !autoTranslate)
-      ? undefined
-      : chat.flags?.hidden && !assistantReadsHidden
-        ? "A hidden chat has no automatic translation"
-        : `Tutti does not translate ${read.map(ownName).join(", ")}`;
+  const translates = into === "" ? autoTranslate : into !== noTranslation;
+  const isLeftOut = translates && chat.flags?.hidden && !assistantReadsHidden;
   const by = mine.find((n) => n.id === now.replyBy);
-  const known = [...new Set([...languages.map((l) => l.name), ...now.replyLanguages])];
   return (
     <>
       {person && <VipCard on={now.vip} onChange={(vip) => set({ vip })} />}
@@ -152,49 +170,42 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
         />
       )}
       {person && <Arrival chat={chat} own={now.assistant} set={(assistant) => set({ assistant })} />}
-      <Card>
-        {!person && (
+      {!person && (
+        <Card>
           <SwitchRow
             title="The assistant can read it by itself"
             subtitle="For your questions and the summaries. It writes here only when you press its button."
             on={readsByItself(app, chat.lastNetwork, now)}
             onChange={(reads) => set({ assistant: reads ? AssistantLevel.DRAFT : AssistantLevel.OFF })}
           />
-        )}
-        <OptionRow title="Translate messages into" subtitle={untranslated}>
-          <View style={{ maxWidth: 190 }}>
-            <LanguageSelect
-              label="Translate messages into"
-              title="Translate into"
-              text={
-                into === ""
-                  ? `As in settings, ${usual}`
-                  : into === noTranslation
-                    ? "Do not translate"
-                    : ownName(into)
-              }
-              first={[
-                { label: "As in settings", detail: autoTranslate ? usual : "Off", value: "" },
-                { label: "Do not translate", value: noTranslation },
-              ]}
-              selected={[into]}
-              onPick={(x) => set({ translateInto: x })}
-            />
-          </View>
-        </OptionRow>
-        <SwitchRow
-          title="Always tell me"
-          subtitle="Also in the quiet hours"
-          on={now.alwaysNotify}
-          onChange={(alwaysNotify) => set({ alwaysNotify })}
-        />
-        <SwitchRow
-          title="Mute for 1 hour"
-          subtitle={isLater(now.mutedUntil) ? `Until ${time(now.mutedUntil)}` : undefined}
-          on={isLater(now.mutedUntil)}
-          onChange={(on) => set({ mutedUntil: on ? inOneHour() : undefined })}
-        />
-      </Card>
+        </Card>
+      )}
+      <ChatFontRow value={now.font} onChange={(font) => set({ font })} />
+      <OptionRow
+        bare
+        title="Translate messages into"
+        subtitle={isLeftOut ? "A hidden chat has no automatic translation" : undefined}
+      >
+        <View style={{ maxWidth: 190 }}>
+          <LanguageSelect
+            label="Translate messages into"
+            title="Translate into"
+            text={
+              into === ""
+                ? `As in settings, ${usual}`
+                : into === noTranslation
+                  ? "Do not translate"
+                  : ownName(into)
+            }
+            first={[
+              { label: "As in settings", detail: autoTranslate ? usual : "Off", value: "" },
+              { label: "Do not translate", value: noTranslation },
+            ]}
+            selected={[into]}
+            onPick={(x) => set({ translateInto: x })}
+          />
+        </View>
+      </OptionRow>
       <Card>
         <SwitchRow
           title={keepTitle(chat)}
@@ -203,130 +214,20 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
           onChange={(keepDeleted) => set({ keepDeleted })}
         />
       </Card>
-      <Section
-        title="Values of this chat"
-        note="A person wins over a network. A network wins over Everywhere."
-      >
-        <Card>
-          <OptionRow title="Size of the text">
-            <Select
-              label="Size of the text"
-              value={now.textPx}
-              onChange={(textPx) => set({ textPx })}
-              options={[
-                { label: "Same", value: 0 },
-                ...[...new Set([...sizes, now.textPx])]
-                  .filter(Boolean)
-                  .toSorted((a, b) => a - b)
-                  .map((n) => ({ label: `${n} px`, value: n })),
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Undo send" subtitle="Holds each message">
-            <Select
-              label="Undo send in this chat"
-              value={now.undoSendSeconds}
-              onChange={(undoSendSeconds) => set({ undoSendSeconds })}
-              options={[
-                { label: "Same", value: undefined as number | undefined },
-                ...undoOptions(now.undoSendSeconds ?? 0),
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Reply language" subtitle="What the assistant writes">
-            <Languages
-              known={known}
-              value={now.replyLanguages}
-              onChange={(replyLanguages) => set({ replyLanguages })}
-            />
-          </OptionRow>
-          <OptionRow title="Keep messages">
-            <KeepSelect
-              label="Keep messages in this chat"
-              same="Same"
-              scope={{ [person ? "personId" : "teamId"]: chat.target.value }}
-              value={now.keepDays}
-              onChange={keepFor}
-            />
-          </OptionRow>
-          {mine.some((n) => n.canSendFiles) && (
-            <OptionRow title="Save files by itself" subtitle="Up to 10 MB">
-              <Select
-                label="Save files by itself"
-                value={now.saveFiles}
-                onChange={(saveFiles) => set({ saveFiles })}
-                options={[{ label: "Same", value: SaveFiles.UNSPECIFIED }, ...fileChoices]}
-              />
-            </OptionRow>
-          )}
-          {hasRollChoice(app, chat, mine) && (
-            <OptionRow
-              title="Photos in your camera roll"
-              subtitle={
-                now.cameraRoll === undefined
-                  ? "As in the settings"
-                  : now.cameraRoll
-                    ? "The Android app saves each new photo on the phone."
-                    : "The photos stay in Tutti. You can still save one by hand."
-              }
-            >
-              <Segments
-                value={now.cameraRoll}
-                onChange={(cameraRoll) => set({ cameraRoll })}
-                options={[
-                  { label: "Same", value: undefined as boolean | undefined },
-                  { label: "Save", value: true },
-                  { label: "Do not save", value: false },
-                ]}
-              />
-            </OptionRow>
-          )}
-          <ChatFontRow value={now.font} onChange={(font) => set({ font })} />
-          <BackgroundRow
-            chat
-            value={now.background}
-            onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}
-          />
-        </Card>
-      </Section>
-    </>
-  );
-}
-
-const sizes = [13, 15, 16, 18, 20, 22];
-
-/** A menu where more than one language can be on. */
-function Languages(props: { known: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  const t = useTheme();
-  const menu = useAnchor();
-  const { value } = props;
-  const text = value.join(" or ") || "Same";
-  return (
-    <>
-      <Picker
-        ref={menu.ref}
-        label={`Reply language in this chat: ${text}`}
-        text={text}
-        opens="menu"
-        onPress={menu.open}
-      />
-      {menu.anchor && (
-        <Popover anchor={menu.anchor} label="Reply language in this chat" width={240} onClose={menu.close}>
-          <MenuRow label="Same" selected={value.length === 0} onPress={() => props.onChange([])} />
-          {props.known.map((l) => {
-            const on = value.includes(l);
-            return (
-              <MenuRow
-                key={l}
-                label={l}
-                left={<Globe size={18} color={t.ink} />}
-                selected={on}
-                onPress={() => props.onChange(on ? value.filter((x) => x !== l) : [...value, l])}
-              />
-            );
-          })}
-        </Popover>
+      {hasRollChoice(app, chat, mine) && (
+        <Choice
+          title="Photos in your camera roll"
+          note={rollNote(now.cameraRoll)}
+          value={now.cameraRoll}
+          onChange={(cameraRoll) => set({ cameraRoll })}
+          options={[
+            { label: "Default", value: undefined as boolean | undefined },
+            { label: "Save", value: true },
+            { label: "Do not save", value: false },
+          ]}
+        />
       )}
+      {props.children({ chat, networks: mine, now, set, keepFor })}
     </>
   );
 }
@@ -343,24 +244,13 @@ function Arrival(props: { chat: Chat; own: AssistantLevel; set: (level: Assistan
     ? "You stopped the assistant. Start it again in the settings."
     : `${reads ? `${reads}.` : choice} The assistant buttons always work.`;
   return (
-    <View style={{ gap: 4 }}>
-      <Choice
-        title="When a message arrives"
-        note={note}
-        value={shownLevel(level)}
-        onChange={props.set}
-        options={levels}
-      />
-      {own !== AssistantLevel.UNSPECIFIED && (
-        <Row>
-          <Button
-            kind="quiet"
-            label="As in the settings"
-            onPress={() => props.set(AssistantLevel.UNSPECIFIED)}
-          />
-        </Row>
-      )}
-    </View>
+    <Choice
+      title="When a message arrives"
+      note={note}
+      value={shownLevel(level)}
+      onChange={props.set}
+      options={levels}
+    />
   );
 }
 
@@ -403,24 +293,6 @@ function Choice<V>(props: {
   );
 }
 
-/** The last rows of the options, the same for a person and for a team. */
-export const aiRows = (onAnalyze: () => void, onWorkflows: () => void) => [
-  <ListRow
-    key="analyze"
-    opens
-    title="Analyze with AI"
-    subtitle="Ask a question about this chat"
-    onPress={onAnalyze}
-  />,
-  <ListRow
-    key="workflows"
-    opens
-    title="Workflows"
-    subtitle="Messages that your LLM writes"
-    onPress={onWorkflows}
-  />,
-];
-
 /** Pin, mute, archive, and hide, as four large buttons. */
 function FlagTiles(props: { chat: Chat; run: Run }) {
   const { chat } = props;
@@ -436,7 +308,7 @@ function FlagTiles(props: { chat: Chat; run: Run }) {
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>
       {tile(Pin, f?.pinned ? "Unpin" : "Pin", "pinned")}
-      {tile(f?.muted ? Bell : Mute, f?.muted ? "Unmute" : "Mute", "muted")}
+      {tile(f?.muted ? Mute : Bell, f?.muted ? "Unmute" : "Mute", "muted")}
       {tile(Archive, f?.archived ? "Unarchive" : "Archive", "archived")}
       {tile(Hide, f?.hidden ? "Do not hide" : "Hide", "hidden")}
     </View>

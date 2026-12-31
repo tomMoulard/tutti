@@ -44,14 +44,14 @@ func TestSuggestionsWithTheirReasons(t *testing.T) {
 	e.Receive("signal", "+33600000008", "", "It is Nobody.")
 	e.Receive("email", "s.haddad@studio.example", "", "the plans")
 	e.Receive("whatsapp", "+33600000003", "Bob Chen", "hello")
-	wrote := "Noor Haddad < +33600000009: wrote: \"it is Noor.\""
+	wrote := "Noor Haddad < +33600000009: wrote: “it is Noor.”"
 	if got := pairs(t, e, ""); got != wrote {
 		t.Errorf("all = %q", got)
 	}
 	if got := pairs(t, e, noor); got != wrote+"\nNoor Haddad < s.haddad@studio.example: same family name" {
 		t.Errorf("for Noor = %q", got)
 	}
-	if got := pairs(t, e, number); got != "+33600000009 < Noor Haddad: wrote: \"it is Noor.\"" {
+	if got := pairs(t, e, number); got != "+33600000009 < Noor Haddad: wrote: “it is Noor.”" {
 		t.Errorf("for the number = %q", got)
 	}
 	// With two persons named Noor, only the user knows which one it is.
@@ -360,7 +360,7 @@ func TestANewNumberIsReadAfterManyMessages(t *testing.T) {
 		SELECT 'old' || n, m.owner_id, m.conversation_id, m.sender_identity_id, 'old' || n, 'Your code is ' || n, m.sent_at - interval '1 day'
 		FROM message m JOIN identity i ON i.id = m.sender_identity_id, generate_series(1, 1000) n WHERE i.person_id = $1`, shop))(t)
 	e.Receive("sms", "+33600000009", "", "It is Noor. This is my new number.")
-	if got := pairs(t, e, ""); got != "Noor Haddad < +33600000009: wrote: \"It is Noor.\"" {
+	if got := pairs(t, e, ""); got != "Noor Haddad < +33600000009: wrote: “It is Noor.”" {
 		t.Errorf("suggestions = %q", got)
 	}
 }

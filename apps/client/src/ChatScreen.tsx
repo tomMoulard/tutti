@@ -7,7 +7,7 @@ import { usePaneWidth } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, type ChatId, changesPerson, useAction, useLive } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
-import { aiRows, ChatOptionsSheet } from "./ChatOptions";
+import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
 import { KeptSheet } from "./Deletion";
 import { useWorkflowDraft } from "./drafts";
@@ -42,6 +42,7 @@ import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
+import { aiRows } from "./MoreOptions";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
 import { firstName, firstNames, names } from "./names";
@@ -412,9 +413,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           chat={props.chat}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
-          pages={[
+          about={
             <ListRow
-              key="person"
               opens
               title="Person and topics"
               subtitle={[
@@ -422,7 +422,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
                 ...(known.topics.length > 0 ? [plural(known.topics.length, "topic")] : []),
               ].join(", ")}
               onPress={() => openPage("about")}
-            />,
+            />
+          }
+          pages={[
             <ListRow
               key="merge"
               opens
@@ -439,6 +441,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
                 onPress={() => openPage("about")}
               />
             ),
+          ]}
+          rarePages={[
             timers.timers.length > 0 && (
               <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
             ),
@@ -482,6 +486,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       {forward && (
         <ForwardSheet
           messages={forward}
+          from={personId}
           networks={props.networks}
           onClose={() => setForward(undefined)}
           onSent={select.stop}
@@ -897,15 +902,16 @@ function TeamView(props: Common & { teamId: string }) {
           chat={props.chat}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
-          pages={[
+          about={
             teams.length > 0 && (
               <ListRow
-                key="members"
                 opens
                 title={mail ? "People in this email" : "Team and members"}
                 onPress={() => openPage("about")}
               />
-            ),
+            )
+          }
+          rarePages={[
             timers.timers.length > 0 && (
               <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
             ),
@@ -943,6 +949,7 @@ function TeamView(props: Common & { teamId: string }) {
       {forward && (
         <ForwardSheet
           messages={forward}
+          from={teamId}
           networks={props.networks}
           onClose={() => setForward(undefined)}
           onSent={select.stop}

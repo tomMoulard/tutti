@@ -167,6 +167,7 @@ test("an event draws only the row and the message that changed", async ({ page, 
   expect((await runs(page, "Messages.tsx", "Bubble")) - bubbles).toBeLessThanOrEqual(8);
   await bubble(page, "Line 31.").hover();
   await bubble(page, "Line 31.").getByRole("button", { name: "More actions" }).click();
+  await button(page, "More").click();
   await button(page, "Select").click();
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected");
   await page.getByRole("checkbox", { name: "Select Line 30." }).click();

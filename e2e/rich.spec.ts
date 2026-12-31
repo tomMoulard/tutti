@@ -340,6 +340,7 @@ test("a forward of a poll tells what the network gets", async ({ page, hub }) =>
   await card(page, "Poll: Which train on Saturday?").hover();
   await button(page, "Forward").last().click();
   const sheet = page.getByRole("dialog", { name: "Forward" });
+  await sheet.getByLabel("Find a person or a team").fill("bob");
   await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
   await expect(sheet).toContainText("SMS gets a numbered list.");
 });
@@ -435,6 +436,7 @@ test.describe("a server on the internet", () => {
     await button(page, "Open plan.txt").hover();
     await button(page, "Forward").last().click();
     const sheet = page.getByRole("dialog", { name: "Forward" });
+    await sheet.getByLabel("Find a person or a team").fill("bob");
     await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
     await expect(sheet).toContainText("SMS cannot carry files. It sends a link for 7 days.");
     await button(page, "Forward the message").click();

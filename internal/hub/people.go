@@ -253,7 +253,7 @@ func (h *Hub) wroteName(ctx context.Context, ids []string, persons map[string]*t
 		}
 		for _, id := range match {
 			if len(match) == 1 || only != "" {
-				out = append(out, pair{id, r.PersonID, "wrote: \"" + quote + "\""})
+				out = append(out, pair{id, r.PersonID, "wrote: “" + quote + "”"})
 			}
 		}
 	}

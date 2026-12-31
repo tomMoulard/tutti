@@ -105,7 +105,7 @@ import { Swipe } from "./Swipe";
 import { useVoiceText, wordsOf } from "./speech";
 import { fileNotes, findTarget, lostDiscussion, readMail, sendsLink } from "./targets";
 import { useTheme } from "./theme";
-import { laterChoices, whenFull, whenLater } from "./time";
+import { sendLaterChoices, whenFull, whenLater } from "./time";
 import type { Stopped } from "./Waiting";
 
 export type Target = {
@@ -1291,7 +1291,9 @@ export function Composer(props: {
               {!phone && canPickFiles && !voice && (
                 <IconButton label="Attach" icon={Attach} width={width} onPress={() => setAttach(true)} />
               )}
-              {!phone && !voice && <EmojiMenu action="emoji" width={width} onPick={addEmoji} onGif={onGif} />}
+              {!phone && !voice && (
+                <EmojiMenu action="emoji" width={width} around={box} onPick={addEmoji} onGif={onGif} />
+              )}
               {canRecord() && !voice && !(phone && written) && target && (target.files || voiceText) && (
                 <IconButton
                   label="Record a voice message"
@@ -1564,8 +1566,8 @@ function LaterSheet(props: {
   onSend: (date: Date) => void;
 }) {
   const t = useTheme();
-  const [choices] = useState(laterChoices);
-  const [at, setAt] = useState(choices.length > 2 ? 1 : 0);
+  const [choices] = useState(sendLaterChoices);
+  const [at, setAt] = useState(choices.length - 1); // Tomorrow morning.
   const [custom, setCustom] = useState("");
   const own = at === choices.length;
   const chosen = own ? new Date(custom) : choices[at]?.date;

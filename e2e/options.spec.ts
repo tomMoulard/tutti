@@ -370,6 +370,7 @@ test("a forward asks if it says who wrote the message", async ({ page, hub }) =>
   const message = messages(page).getByRole("article").first();
   await message.hover();
   await message.getByRole("button", { name: "Forward" }).click();
+  await dialog(page).getByLabel("Find a person or a team").fill("alice");
   await dialog(page).getByRole("checkbox", { name: "Alice Martin, WhatsApp" }).click();
   const send = button(page, "Forward the message");
   await expect(send).toBeDisabled();

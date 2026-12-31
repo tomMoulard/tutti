@@ -343,6 +343,8 @@ export function OptionRow(props: {
   left?: ReactNode;
   /** Puts a wide control below the title. */
   below?: boolean;
+  /** Outside a card: its title and its control end where the other parts end. */
+  bare?: boolean;
   children: ReactNode;
 }) {
   const phone = useWindowDimensions().width < 600;
@@ -351,15 +353,15 @@ export function OptionRow(props: {
       role="group"
       aria-label={props.name ?? props.title}
       style={{
-        minHeight: sizes.row,
+        minHeight: props.bare ? sizes.touch : sizes.row,
         flexDirection: "row",
         flexWrap: "wrap",
         alignContent: "center",
         alignItems: "center",
         columnGap: spaces.near,
         rowGap: props.below ? 10 : spaces.gap,
-        paddingHorizontal: spaces.side,
-        paddingVertical: props.below ? 14 : spaces.gap,
+        paddingHorizontal: props.bare ? 0 : spaces.side,
+        paddingVertical: props.bare ? 0 : props.below ? 14 : spaces.gap,
       }}
     >
       {props.left}

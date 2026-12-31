@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { cardNotes, wordsWithoutText } from "./cards";
 import { aboutMessage, FileLine } from "./files";
@@ -33,13 +33,13 @@ import { useTheme } from "./theme";
 export const carriers = (c: Chat, networks: Network[], files: boolean) =>
   c.networks.filter((id) => networks.some((n) => n.id === id && (!files || takesFiles(n))));
 
-/** The search of a sheet that asks for a chat. Without a search, it offers the last chats. */
-export function useChatSearch(chats: Chat[]) {
+/** The search of a sheet that asks for a chat. Without a search, it offers the last chats, but not the open one. */
+export function useChatSearch(chats: Chat[], most = 8, openChat = "") {
   const [search, setSearch] = useState("");
   const words = search.trim().toLowerCase();
   const shown = chats
-    .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt))
-    .slice(0, words ? 20 : 8);
+    .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt && c.target.value !== openChat))
+    .slice(0, words ? 20 : most);
   const field = (
     <Field
       label="Find a person or a team"
@@ -189,6 +189,8 @@ function ForwardFooter(props: {
 /** Sends a copy of one message or more to other chats. */
 export function ForwardSheet(props: {
   messages: Message[];
+  /** The ID of the person or of the team of the messages. */
+  from: string;
   networks: Network[];
   onClose: () => void;
   onSent?: () => void;
@@ -218,7 +220,9 @@ export function ForwardSheet(props: {
   const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
   const usable = (c: Chat) => carriers(c, networks, files);
-  const { shown, field } = useChatSearch(chats);
+  // With more chats, the options below them are not visible.
+  const most = useWindowDimensions().width < 600 ? 3 : 5;
+  const { shown, field } = useChatSearch(chats, most, props.from);
   const chosen = chats.filter((c) => to[chatKey(c)] !== undefined);
   // A chat that the user selected stays visible during a search.
   const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
@@ -288,6 +292,7 @@ export function ForwardSheet(props: {
     <Sheet
       title="Forward"
       width={500}
+      openFooter
       onClose={props.onClose}
       footer={
         asks ? (

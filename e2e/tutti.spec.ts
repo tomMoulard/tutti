@@ -142,9 +142,11 @@ test("topics filter by rule and by message", async ({ page }) => {
   await openMerged(page, "Sam Rivera");
   await button(page, "Chat options").click();
   await button(page, "Person and topics").click();
+  await button(page, "Change the topics").click();
   await button(page, "Topic for WhatsApp: No topic").click();
   await button(page, "Work").click();
   await expect(button(page, "Topic for WhatsApp: Work")).toBeVisible();
+  await button(page, "Close").click();
   await button(page, "Open the topic Work, 1 message").click();
   await expect(page.getByText("Only Work", { exact: true })).toBeVisible();
   await expect(messages(page)).toContainText("send the contract");
@@ -154,6 +156,7 @@ test("topics filter by rule and by message", async ({ page }) => {
   const beer = messages(page).getByRole("article").filter({ hasText: "beer" });
   await beer.hover();
   await beer.getByRole("button", { name: "More actions" }).click();
+  await button(page, "More").click();
   await button(page, "Topic").click();
   // The mouse is on the next message now, and its toolbar covers the topics.
   await beer.hover();
@@ -317,12 +320,14 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
 
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await button(page, "Analyze with AI").click();
   await button(page, "Analyze").click();
   await expect(page.getByText("Fake analysis of 1 messages.")).toBeVisible();
   await button(page, "Close").click();
 
   await button(page, "Chat options").click();
+  await button(page, "More").click();
   await dialog(page).getByRole("button", { name: "Workflows" }).click();
   await button(page, "New workflow").click();
   await button(page, "Build it myself").click();

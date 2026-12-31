@@ -95,8 +95,8 @@ export function NewTeamPage(props: {
           onPress={relay ? () => setSheet("notices") : create}
         />
       </Header>
-      <Page>
-        <Column>
+      <Page max={920} gap={36}>
+        <Column grow={1.15}>
           <Field
             label="Team name"
             placeholder="For example, Studio move"
@@ -187,7 +187,7 @@ export function NewTeamPage(props: {
 /** The team as a chat, with an example. */
 function TeamPreview(props: {
   name: string;
-  members: { name: string; network: string }[];
+  members: { personId: string; name: string; network: string }[];
   networks: Network[];
 }) {
   const { members } = props;
@@ -211,17 +211,19 @@ function TeamPreview(props: {
         </View>
       </View>
       <View aria-hidden style={{ padding: 16, pointerEvents: "none" }}>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
-          <View style={{ flexShrink: 1, marginRight: 4 }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <View style={{ flexShrink: 1, gap: 4 }}>
             <BubbleText kind="mine">Who can carry boxes on Friday?</BubbleText>
+            <T size={13} muted style={{ textAlign: "right", paddingRight: 4 }}>
+              Everyone
+            </T>
           </View>
-          {places.map((n) => (
-            <Net key={n} network={n} />
-          ))}
+          <View style={{ flexDirection: "row", gap: 4, paddingTop: 12 }}>
+            {places.map((n) => (
+              <Net key={n} network={n} />
+            ))}
+          </View>
         </View>
-        <T size={13} muted style={{ textAlign: "right", paddingTop: 4 }}>
-          Everyone
-        </T>
         {answers.map(
           ([m, body]) =>
             m && (
@@ -234,7 +236,8 @@ function TeamPreview(props: {
                 message={message(MessageSchema, {
                   network: m.network,
                   body,
-                  senderName: name(m),
+                  senderName: m.name,
+                  senderPersonId: m.personId,
                   translation: {},
                 })}
               />

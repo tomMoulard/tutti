@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { ChangeKind, type PersonTopic, type Topic } from "./gen/tutti/v1/tutti_pb";
-import { More } from "./icons";
-import { Button, Card, ErrorText, Field, IconButton, ListRow, Section, Sheet } from "./kit";
+import { ChangeKind, type Network, type Person, type Topic, type TopicRule } from "./gen/tutti/v1/tutti_pb";
+import { Tag } from "./icons";
+import { Button, Card, ErrorText, Field, ListRow, OptionRow, Section, Select, Sheet } from "./kit";
+import { networksOf } from "./targets";
 
 /** The filter for the messages that have no topic. It is not the ID of a topic. */
 export const noTopic = "none";
@@ -22,29 +23,24 @@ export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "
 const count = (messages: number, files: number) =>
   plural(messages, "message") + (files > 0 ? `, ${plural(files, "file")}` : "");
 
-/** The topics of a person. A topic opens its messages. */
-export function TopicsOfPerson(props: {
-  personId: string;
-  /** Also the topics that only other chats use. */
-  all: Topic[];
-  onOpen: (topicId: string) => void;
-}) {
-  const { personId, onOpen } = props;
-  const { data, error } = useLive(
+const usePersonTopics = (personId: string) =>
+  useLive(
     `topics/${personId}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
     (hub) => hub.listPersonTopics({ personId }),
     (c) => c.kind !== ChangeKind.CHAT || c.personId === "" || c.personId === personId,
   );
+
+/** The topics of a person. A topic opens its messages. */
+export function TopicsOfPerson(props: { personId: string; onOpen: (topicId: string) => void }) {
+  const { personId, onOpen } = props;
+  const { data, error } = usePersonTopics(personId);
   const { run, error: sortError } = useAction();
-  const [change, setChange] = useState<PersonTopic>();
   const sorts = Boolean(data?.assistantSorts);
   // The messages from before the assistant, and those of the last minutes.
   useEffect(() => {
     if (sorts) void run(() => api.sortTopics({ personId }));
   }, [sorts, personId, run]);
-  const topics = data?.topics ?? [];
-  const own = topics.flatMap((x) => x.topic ?? []);
   return (
     <Section
       title="Topics"
@@ -57,25 +53,15 @@ export function TopicsOfPerson(props: {
       <ErrorText text={error || sortError} />
       {data && (
         <Card>
-          {topics.map((x) => (
-            <View key={x.topic?.id} style={{ flexDirection: "row", alignItems: "center" }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <ListRow
-                  opens
-                  title={x.topic?.name ?? ""}
-                  subtitle={count(x.messages, x.files)}
-                  hint={`Open the topic ${x.topic?.name}, ${count(x.messages, x.files)}`}
-                  onPress={() => onOpen(x.topic?.id ?? "")}
-                />
-              </View>
-              <View style={{ paddingRight: 8 }}>
-                <IconButton
-                  icon={More}
-                  label={`Rename or merge ${x.topic?.name}`}
-                  onPress={() => setChange(x)}
-                />
-              </View>
-            </View>
+          {data.topics.map((x) => (
+            <ListRow
+              key={x.topic?.id}
+              opens
+              title={x.topic?.name ?? ""}
+              subtitle={count(x.messages, x.files)}
+              hint={`Open the topic ${x.topic?.name}, ${count(x.messages, x.files)}`}
+              onPress={() => onOpen(x.topic?.id ?? "")}
+            />
           ))}
           <ListRow
             opens
@@ -86,14 +72,97 @@ export function TopicsOfPerson(props: {
           />
         </Card>
       )}
-      {change?.topic && (
-        <TopicSheet
-          personId={personId}
-          topic={change.topic}
-          others={topicsOf(own, props.all).filter((x) => x.id !== change.topic?.id)}
-          onClose={() => setChange(undefined)}
-        />
+    </Section>
+  );
+}
+
+/** Changes the topics of a person: their names, and the topic of each network. */
+export function TopicsSheet(props: {
+  person: Person;
+  rules: TopicRule[];
+  networks: Network[];
+  /** Also the topics that only other chats use. */
+  all: Topic[];
+  onClose: () => void;
+}) {
+  const { person, all } = props;
+  const { data, error } = usePersonTopics(person.id);
+  const own = data?.topics.flatMap((x) => x.topic ?? []) ?? [];
+  const [change, setChange] = useState<Topic>();
+  if (change)
+    return (
+      <TopicSheet
+        personId={person.id}
+        topic={change}
+        others={topicsOf(own, all).filter((x) => x.id !== change.id)}
+        onClose={() => setChange(undefined)}
+      />
+    );
+  return (
+    <Sheet title="Change the topics" onClose={props.onClose}>
+      <ErrorText text={error} />
+      {own.length > 0 && (
+        <Section title="Rename or merge">
+          <Card>
+            {own.map((x) => (
+              <ListRow
+                key={x.id}
+                opens
+                title={x.name}
+                hint={`Rename or merge ${x.name}`}
+                onPress={() => setChange(x)}
+              />
+            ))}
+          </Card>
+        </Section>
       )}
+      <TopicRules person={person} rules={props.rules} networks={props.networks} topics={all} />
+    </Sheet>
+  );
+}
+
+function TopicRules(props: { person: Person; rules: TopicRule[]; networks: Network[]; topics: Topic[] }) {
+  const { person, rules, topics } = props;
+  const [name, setName] = useState("");
+  const { run, error } = useAction();
+  return (
+    <Section
+      title="One topic for a network"
+      note="All the messages of a network get its topic. You can change the topic of one message in the chat."
+    >
+      <ErrorText text={error} />
+      <Card>
+        {networksOf(props.networks, person).map((n) => (
+          <OptionRow key={n.id} title={n.label} name={`Topic for ${n.label}`}>
+            <Select
+              label={`Topic for ${n.label}`}
+              value={rules.find((r) => r.network === n.id)?.topicId ?? ""}
+              onChange={(topicId) =>
+                void run(() => api.setTopicRule({ personId: person.id, network: n.id, topicId }))
+              }
+              options={[
+                { label: "No topic", value: "" },
+                ...topics.map((x) => ({ label: x.name, value: x.id })),
+              ]}
+            />
+          </OptionRow>
+        ))}
+        <View style={{ flexDirection: "row", gap: 8, padding: 12 }}>
+          <Field
+            label="New topic"
+            hideLabel
+            icon={Tag}
+            placeholder="New topic"
+            value={name}
+            onChangeText={setName}
+          />
+          <Button
+            label="Add topic"
+            disabled={!name.trim()}
+            onPress={() => void run(() => api.createTopic({ name })).then((ok) => ok && setName(""))}
+          />
+        </View>
+      </Card>
     </Section>
   );
 }
