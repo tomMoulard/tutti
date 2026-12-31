@@ -1,0 +1,39 @@
+# Tutti on a computer at home, with one command:
+#   docker compose up -d
+# Then open http://localhost:8080 and create your account. README.md explains it.
+name: tutti-home
+
+services:
+  tutti:
+    image: &image 'ghcr.io/tommoulard/tutti:latest'
+    platform: linux/amd64 # The only one that Tutti has now.
+    depends_on: { database: { condition: service_healthy } }
+    environment:
+      TUTTI_DATABASE_URL: 'postgres://postgres:tutti@database:5432/postgres'
+      # The page "Version" shows these.
+      TUTTI_IMAGE: *image
+      TUTTI_UPDATE_COMMANDS: |-
+        docker compose pull
+        docker compose up -d
+    # Only this computer can open it, because the first visitor becomes the
+    # administrator.
+    ports: ['127.0.0.1:8080:7800']
+    restart: unless-stopped
+    tmpfs: ['/tmp:exec'] # Signal loads a library from there.
+    # The key that decrypts your logins, and the sessions of the networks.
+    volumes: ['tutti:/data']
+
+  # Only Tutti reaches it, so its password is no secret.
+  database:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: tutti }
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -h, 127.0.0.1]
+      interval: 2s
+      start_period: 60s
+    restart: unless-stopped
+    volumes: ['database:/var/lib/postgresql/data']
+
+volumes:
+  tutti:
+  database:

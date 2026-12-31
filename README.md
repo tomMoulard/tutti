@@ -4,7 +4,15 @@ One chat per person, across every network.
 
 Tutti connects email, Telegram, WhatsApp, Signal, SMS, Slack, Teams, Zulip, IRC, LinkedIn, Instagram, and Messenger. Some of these connections are not official. The settings tell you which ones, before you connect. [docs/human-steps.md](docs/human-steps.md) lists what each network needs from you.
 
-You need Go, Node, pnpm, and Docker.
+## Start it with Docker
+
+```sh
+curl -fsSLO https://github.com/tomMoulard/tutti/releases/latest/download/compose.yaml && docker compose up -d
+```
+
+Then open http://localhost:8080 and create your account. [deploy/README.md](deploy/README.md) explains the next steps, and how to use Tutti on a server with your domain.
+
+To build it yourself, you need Go, Node, pnpm, and Docker.
 
 ## Your real accounts
 

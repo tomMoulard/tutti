@@ -13,6 +13,8 @@ before:
     # The files of deploy/, for deploy/update.sh on a server.
     - mkdir -p out
     - tar -czf out/tutti-deploy.tar.gz -C deploy .
+    # The start with one command, on a computer at home.
+    - cp deploy/compose.home.yml out/compose.yaml
 
 builds:
   - &program
