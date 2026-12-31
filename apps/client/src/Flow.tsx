@@ -3,8 +3,9 @@ import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
 import { Minus, Plus, Redo } from "./icons";
 import { IconButton, T, Tap } from "./kit";
+import { stillNo } from "./question";
 import { kindOf, titleOf } from "./StepForm";
-import { type Branch, type Place, place, type Step } from "./steps";
+import { type Branch, isEmpty, type Place, place, type Step } from "./steps";
 import { corners, sizes, useTheme } from "./theme";
 
 /** The size of the box of a step. */
@@ -54,7 +55,7 @@ function One(props: Shared & { step: Step; at: Place }) {
       size={props.size}
       group={kindOf(s.kind)?.group ?? ""}
       title={titleOf(s)}
-      empty={s.kind !== StepKind.CALENDAR && s.kind !== StepKind.WAIT && !s.text.trim()}
+      empty={isEmpty(s)}
       selected={selected === id}
       onPress={() => onSelect(id)}
     />
@@ -89,7 +90,11 @@ function AddHere(props: Shared & { list: Place; name: string }) {
   );
 }
 
-/** The steps of one branch, and the button that adds a step to it. */
+/** True when the user works on a step, or on something in it. */
+const isOpen = (selected: string, at: Place) =>
+  selected === `step:${at}` || selected.startsWith(`step:${at}/`) || selected.startsWith(`add:${at}/`);
+
+/** The steps of one branch. While the user works on them, a button adds a step. */
 function Steps(props: Shared & { step: Step; at: Place; branch: Branch; name: string; first?: boolean }) {
   const { step, at, branch, name, first, ...shared } = props;
   const list = place(at, branch);
@@ -97,8 +102,12 @@ function Steps(props: Shared & { step: Step; at: Place; branch: Branch; name: st
   return (
     <>
       <Flow {...shared} steps={steps} list={list} first={first} />
-      {(!first || steps.length > 0) && <Line size={props.size} height={12} />}
-      <AddHere {...shared} list={list} name={name} />
+      {isOpen(props.selected, at) && (
+        <>
+          {(!first || steps.length > 0) && <Line size={props.size} height={12} />}
+          <AddHere {...shared} list={list} name={name} />
+        </>
+      )}
     </>
   );
 }
@@ -204,7 +213,7 @@ function Condition(props: Shared & { step: Step; at: Place }) {
             >
               <BoxText group={group} title={title} />
             </View>
-            <Line size={size} height={12} hidden />
+            {on && <Line size={size} height={12} hidden />}
           </>
         )}
         <Steps {...props} branch="no" name="Else" first />
@@ -215,10 +224,24 @@ function Condition(props: Shared & { step: Step; at: Place }) {
   );
 }
 
+/** One box, which opens when the user works on it. */
 function Repeat(props: Shared & { step: Step; at: Place }) {
   const t = useTheme();
   const { step: s, at, selected, onSelect, onChange } = props;
   const id = `step:${at}`;
+  const [first] = s.again;
+  if (first && !isOpen(selected, at)) {
+    const group = [kindOf(first.kind)?.group, `${timesText(s.times)} at most`].join(", ");
+    return (
+      <Node
+        size={props.size}
+        group={group}
+        title={titleOf(first)}
+        selected={false}
+        onPress={() => onSelect(id)}
+      />
+    );
+  }
   return (
     <View
       role="group"
@@ -259,34 +282,41 @@ function Repeat(props: Shared & { step: Step; at: Place }) {
         <Times value={s.times} onChange={(times) => onChange(at, { times })} />
       </View>
       <T size={13} muted style={{ paddingLeft: 6, maxWidth: props.size.width }}>
-        {s.goOn ? "Still no: go on" : "Still no: stop and tell me"}
+        {afterLast(s)}
       </T>
     </View>
   );
 }
 
+const timesText = (n: number) => (n === 1 ? "1 time" : `${n} times`);
+
+/** What the workflow does when a repeat ends without a "yes". */
+export const afterLast = (s: Step) => `${stillNo(s.text)}: ${s.goOn ? "go on" : "stop and tell me"}`;
+
 /** How many times a repeat does its steps. */
-export function Times(props: { value: number; onChange: (times: number) => void }) {
-  const { value, onChange } = props;
+export function Times(props: { value: number; large?: boolean; onChange: (times: number) => void }) {
+  const { value, large, onChange } = props;
+  const text = large ? sizes.text.normal : sizes.text.second;
+  const button = large ? sizes.touch : 38;
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <T size={14} style={{ flex: 1 }}>
+      <T size={text} style={{ flex: 1 }}>
         At most
       </T>
       <IconButton
         label="Fewer times"
         icon={Minus}
-        size={38}
+        size={button}
         disabled={value <= 1}
         onPress={() => onChange(value - 1)}
       />
-      <T size={14} weight="medium">
-        {value === 1 ? "1 time" : `${value} times`}
+      <T size={text} weight="medium">
+        {timesText(value)}
       </T>
       <IconButton
         label="More times"
         icon={Plus}
-        size={38}
+        size={button}
         disabled={value >= 20}
         onPress={() => onChange(value + 1)}
       />

@@ -1,15 +1,18 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { type ReactNode, useState } from "react";
+import { Linking, View } from "react-native";
 import { useActions } from "./actions";
 import { api, useAction, useLive } from "./api";
+import { startCall } from "./CallSheet";
+import { FileLine } from "./files";
 import {
+  type CallOption,
   ChangeKind,
   type ListWorkflowsResponse,
   type Network,
   RunStatus,
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
-import { Beside, BubbleField, BubbleText, Button, ErrorText, Net, QuoteBox, Row, T } from "./kit";
+import { Beside, BubbleField, BubbleText, Button, ErrorText, MediaCard, Net, Row, T } from "./kit";
 import { placeName } from "./targets";
 
 export const useWorkflows = () =>
@@ -44,64 +47,119 @@ export function waitingRuns(data: ListWorkflowsResponse | undefined): Waits[] {
 }
 
 /** Shows a message of the LLM. You can change it before it leaves. */
-export function Approval(props: {
+export function Approval(props: { waits: Waits; networks: Network[] }) {
+  return props.waits.run.call ? <CallApproval {...props} /> : <MessageApproval {...props} />;
+}
+
+/** What waits: its title, its content, and the buttons. */
+function WaitingCard(props: {
   waits: Waits;
-  networks: Network[];
-  /** The message that it answers is above the card. */
-  noSource?: boolean;
+  title: string;
+  error: string;
+  content: ReactNode;
+  children: ReactNode;
 }) {
-  const { run: r, name, to = "a chat", network, team } = props.waits;
-  const [edited, setEdited] = useState<string>();
-  const { run, error, busy } = useAction();
-  const by = props.networks.find((n) => n.id === network)?.label ?? network;
-  const body = edited ?? r.body;
-  const canSend = !busy && body.trim() !== "";
-  const send = () => void run(() => api.approveRun({ runId: r.id, body }));
-  // A card that cannot send still counts, or the keys send the message of a different card.
-  useActions([{ id: "approve", alone: true, run: () => canSend && send() }]);
+  const { waits } = props;
   return (
     <View
       role="region"
-      aria-label={`${name} waits`}
+      aria-label={`${waits.name} waits`}
       style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 10 }}
     >
       <View>
         <T bold>
-          {name} wants to {r.source ? "answer" : "write to"} {to}
+          {waits.name} wants to {props.title} {waits.to ?? "a chat"}
         </T>
         {/* The hub tells why it asks, for example because of a price. */}
-        {r.error !== "" && (
+        {waits.run.error !== "" && (
           <T size={13} muted>
-            {r.error}
+            {waits.run.error}
           </T>
         )}
       </View>
-      {r.source !== "" && !props.noSource && <QuoteBox name={to} body={r.source} />}
-      <Beside right icon={<Net network={network} />} below={`To ${placeName(r.to) || to}, waiting for you`}>
-        {edited === undefined ? (
-          <BubbleText kind="waits">{body}</BubbleText>
-        ) : (
-          <BubbleField autoFocus label="Proposed message" value={body} onChangeText={setEdited} />
-        )}
-      </Beside>
-      <Row end>
-        <Button
-          kind="quiet"
-          label="Do not send"
-          disabled={busy}
-          onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
-        />
-        {edited === undefined && <Button label="Edit" disabled={busy} onPress={() => setEdited(body)} />}
-        <Button
-          kind="solid"
-          network={network}
-          next
-          label={team ? "Send to the team" : `Send by ${by}`}
-          disabled={!canSend}
-          onPress={send}
-        />
-      </Row>
-      <ErrorText text={error} />
+      {props.content}
+      <Row end>{props.children}</Row>
+      <ErrorText text={props.error} />
     </View>
+  );
+}
+
+/** A call starts only with this button. After it, the workflow continues. */
+function CallApproval({ waits }: { waits: Waits }) {
+  const { run: r } = waits;
+  const { run, error, busy } = useAction();
+  const call = r.call as CallOption;
+  const start = async () => {
+    if (call.inApp) await startCall(r.target.value ?? "", call);
+    else await Linking.openURL(call.handoffUrl);
+    await api.approveRun({ runId: r.id, body: r.body });
+  };
+  const canCall = !busy && (call.inApp || call.handoffUrl !== "");
+  useActions([{ id: "approve", alone: true, run: () => canCall && void run(start) }]);
+  return (
+    <WaitingCard waits={waits} title="call" error={error} content={<T>{r.body}</T>}>
+      <Button
+        kind="quiet"
+        label="Do not call"
+        disabled={busy}
+        onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
+      />
+      <Button
+        kind="solid"
+        network={call.label === "Phone" ? "phone" : call.network}
+        next
+        label={`Call by ${call.label || "phone"}`}
+        disabled={!canCall}
+        onPress={() => void run(start)}
+      />
+    </WaitingCard>
+  );
+}
+
+function MessageApproval(props: { waits: Waits; networks: Network[] }) {
+  const { run: r, to = "a chat", network, team } = props.waits;
+  const [edited, setEdited] = useState<string>();
+  const { run, error, busy } = useAction();
+  const by = props.networks.find((n) => n.id === network)?.label ?? network;
+  const body = edited ?? r.body;
+  // A file needs no text. A text that the user removed comes back, so it cannot leave as empty.
+  const canSend = !busy && (body.trim() !== "" || (r.file !== undefined && edited === undefined));
+  const send = () => void run(() => api.approveRun({ runId: r.id, body }));
+  // A card that cannot send still counts, or the keys send the message of a different card.
+  useActions([{ id: "approve", alone: true, run: () => canSend && send() }]);
+  const content = (
+    <Beside right icon={<Net network={network} />} below={`To ${placeName(r.to) || to}, waiting for you`}>
+      {r.file && (
+        <MediaCard size="fit">
+          <FileLine file={r.file} />
+        </MediaCard>
+      )}
+      {edited !== undefined ? (
+        <BubbleField autoFocus label="Proposed message" value={body} onChangeText={setEdited} />
+      ) : (
+        body !== "" && <BubbleText kind="waits">{body}</BubbleText>
+      )}
+    </Beside>
+  );
+  return (
+    <WaitingCard waits={props.waits} title={r.source ? "answer" : "write to"} error={error} content={content}>
+      <Button
+        kind="quiet"
+        label="Do not send"
+        disabled={busy}
+        onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
+      />
+      {edited === undefined && !r.file?.voice && (
+        <Button label="Edit" disabled={busy} onPress={() => setEdited(body)} />
+      )}
+      <Button
+        kind="solid"
+        network={network}
+        next
+        label={team ? "Send to the team" : `Send by ${by}`}
+        disabled={!canSend}
+        onPress={send}
+      />
+    </WaitingCard>
   );
 }

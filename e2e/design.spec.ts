@@ -592,7 +592,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
     await button(page, "Run log").click();
     const run = page.getByRole("region", { name: "Run of Meetings" });
-    await expect(run).toContainText("Found: the date");
+    await expect(run).toContainText("Found the date");
     await expect(run).toContainText("No: Ask for a date");
     await run.getByRole("button", { name: "Do not send" }).click();
     await expect(run).toContainText("You did not send it");

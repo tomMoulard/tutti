@@ -13,6 +13,9 @@ export type Step = {
   /** Hours. */
   wait: string;
   times: number;
+  /** The file that it sends. */
+  fileId: string;
+  fileName: string;
   /** The steps inside this one. */
   yes: Step[];
   no: Step[];
@@ -30,6 +33,8 @@ export const newStep = (kind: StepKind): Step => ({
   goOn: false,
   wait: "24",
   times: 3,
+  fileId: "",
+  fileName: "",
   yes: [],
   no: [],
   again: [],
@@ -42,6 +47,8 @@ export const toStep = (s: WorkflowStep): Step => ({
   goOn: s.goOn,
   wait: String(s.wait ? durationMs(s.wait) / hour : 24),
   times: s.times || 3,
+  fileId: s.fileId,
+  fileName: s.fileName,
   yes: s.yesSteps.map(toStep),
   no: s.noSteps.map(toStep),
   again: s.steps.map(toStep),
@@ -54,6 +61,7 @@ export const fromStep = (s: Step): MessageInitShape<typeof WorkflowStepSchema> =
   goOn: s.goOn,
   wait: s.kind === StepKind.WAIT ? durationFromMs(Number(s.wait) * hour) : undefined,
   times: s.kind === StepKind.REPEAT ? s.times : 0,
+  fileId: s.fileId,
   yesSteps: s.yes.map(fromStep),
   noSteps: s.no.map(fromStep),
   steps: s.again.map(fromStep),
@@ -114,9 +122,22 @@ export function move(steps: Step[], from: Place, by: number): [Step[], Place] {
 export const count = (steps: Step[]): number =>
   steps.reduce((n, s) => n + 1 + count(s.yes) + count(s.no) + count(s.again), 0);
 
-/** True when the steps send a message, also from inside another step. */
+const files = [StepKind.PICTURE, StepKind.VIDEO, StepKind.VOICE];
+export const sendsFile = (kind: StepKind) => files.includes(kind);
+
+/** Something goes to the chat, or the user calls it. */
+export const writesToChat = (kind: StepKind) =>
+  kind === StepKind.MESSAGE || kind === StepKind.CALL || sendsFile(kind);
+
+/** True when one of the steps writes to the chat, also from inside another step. */
 export const writes = (steps: Step[]): boolean =>
-  steps.some((s) => s.kind === StepKind.MESSAGE || writes(s.yes) || writes(s.no) || writes(s.again));
+  steps.some((s) => writesToChat(s.kind) || writes(s.yes) || writes(s.no) || writes(s.again));
+
+/** The step does not know yet what to do. */
+export function isEmpty(s: Step): boolean {
+  if (sendsFile(s.kind)) return !s.fileId;
+  return s.kind !== StepKind.CALENDAR && s.kind !== StepKind.WAIT && !s.text.trim();
+}
 
 /** The number of steps around a place. */
 export const depth = (list: Place) => (list ? list.split("/").length / 2 : 0);
@@ -125,8 +146,7 @@ export const depth = (list: Place) => (list ? list.split("/").length / 2 : 0);
 export function problem(steps: Step[], list: Place = ""): [Place, string] | undefined {
   for (const [i, s] of steps.entries()) {
     const here = place(list, i);
-    const needsText = s.kind !== StepKind.CALENDAR && s.kind !== StepKind.WAIT;
-    if (needsText && !s.text.trim()) return [here, "Complete this step."];
+    if (isEmpty(s)) return [here, sendsFile(s.kind) ? "Select the file." : "Complete this step."];
     if (s.kind === StepKind.WAIT && !(Number(s.wait) > 0)) return [here, "Enter the time to wait."];
     if (s.kind === StepKind.REPEAT) {
       if (s.again.length === 0) return [here, "Add a step to the repeat."];

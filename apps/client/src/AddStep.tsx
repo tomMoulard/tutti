@@ -8,7 +8,6 @@ export type Item = {
   /** What it is for. */
   about?: string;
   icon?: Icon;
-  on?: boolean;
   off?: boolean;
   run: () => void;
 };
@@ -51,7 +50,6 @@ function PaletteItem(props: Item & { high: boolean }) {
       corner="control"
       edge="faint"
       label={props.label}
-      selected={props.on}
       disabled={props.off}
       onPress={props.run}
       style={{ minHeight: props.high ? sizes.touch : 40, justifyContent: "center", paddingHorizontal: 12 }}
@@ -64,9 +62,9 @@ function PaletteItem(props: Item & { high: boolean }) {
 }
 
 /** The same parts on a phone. A part that is not possible at this place is not in the list. */
-export function AddSheet(props: { groups: Group[]; onClose: () => void }) {
+export function AddSheet(props: { title: string; groups: Group[]; onClose: () => void }) {
   return (
-    <Sheet title="Add a step" onClose={props.onClose}>
+    <Sheet title={props.title} onClose={props.onClose}>
       {props.groups
         .map((g) => ({ ...g, items: g.items.filter((i) => !i.off) }))
         .filter((g) => g.items.length > 0)

@@ -1,9 +1,29 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
-import { Calendar, Clock, Close, Down, Fork, Globe, type Icon, Pencil, Redo, Search, Up } from "./icons";
-import { Field, IconButton, Segments, T } from "./kit";
-import type { Step } from "./steps";
+import {
+  Bot,
+  Calendar,
+  Clock,
+  Close,
+  Code,
+  Down,
+  Fork,
+  Globe,
+  type Icon,
+  Mic,
+  Pencil,
+  Phone,
+  Picture,
+  Redo,
+  Search,
+  Up,
+  Video,
+} from "./icons";
+import { CodeField, Field, IconButton, Segments, T } from "./kit";
+import { factOf } from "./question";
+import { StepFile } from "./StepFile";
+import { type Step, sendsFile } from "./steps";
 
 const kinds: {
   kind: StepKind;
@@ -27,11 +47,20 @@ const kinds: {
   {
     kind: StepKind.MESSAGE,
     add: "Write a message",
-    about: "A message before the last one",
+    about: "A draft for you, or to send",
     icon: Pencil,
     group: "AI",
     label: "What to write",
     example: "Ask them for a date",
+  },
+  {
+    kind: StepKind.AGENT,
+    add: "Run an agent",
+    about: "It works on a task by itself",
+    icon: Bot,
+    group: "AI",
+    label: "The task",
+    example: "Read https://example.com/prices and find the lowest price",
   },
   {
     kind: StepKind.CONDITION,
@@ -78,6 +107,51 @@ const kinds: {
     label: "Web address",
     example: "https://example.com/weather",
   },
+  {
+    kind: StepKind.CODE,
+    add: "Run code",
+    about: "JavaScript, alone in a sandbox",
+    icon: Code,
+    group: "Tool",
+    label: "",
+    example: "",
+  },
+  {
+    kind: StepKind.PICTURE,
+    add: "Send a picture",
+    about: "The same one each time",
+    icon: Picture,
+    group: "Send",
+    label: "Text with the picture",
+    example: "Empty: only the picture",
+  },
+  {
+    kind: StepKind.VIDEO,
+    add: "Send a video",
+    about: "The same one each time",
+    icon: Video,
+    group: "Send",
+    label: "Text with the video",
+    example: "Empty: only the video",
+  },
+  {
+    kind: StepKind.VOICE,
+    add: "Voice message",
+    about: "You record it one time",
+    icon: Mic,
+    group: "Send",
+    label: "",
+    example: "",
+  },
+  {
+    kind: StepKind.CALL,
+    add: "Start a call",
+    about: "It always asks you first",
+    icon: Phone,
+    group: "Call",
+    label: "What the call is about",
+    example: "The keys of the flat",
+  },
 ];
 
 export const kindOf = (kind: StepKind) => kinds.find((k) => k.kind === kind);
@@ -93,22 +167,41 @@ export function span(hours: number): string {
 export function titleOf(s: Step): string {
   if (s.kind === StepKind.WAIT) return `Wait for their answer, ${span(Number(s.wait))}`;
   if (s.kind === StepKind.CALENDAR) return "Look at the calendar";
-  if (s.kind === StepKind.REPEAT) return s.text ? `Repeat until: ${s.text}` : "Repeat";
-  return s.text || (kindOf(s.kind)?.add ?? "");
+  if (s.kind === StepKind.REPEAT) return s.text ? repeatTitle(s.text) : "Repeat";
+  if (s.kind === StepKind.CODE || s.kind === StepKind.CALL || sendsFile(s.kind)) return nameOf(s.kind);
+  return s.text || nameOf(s.kind);
 }
 
-export function Labeled(props: { title: string; children: ReactNode }) {
+const nameOf = (kind: StepKind) => kindOf(kind)?.add ?? "";
+
+function repeatTitle(question: string): string {
+  const fact = factOf(question);
+  return fact ? `Repeat until ${fact}` : `Repeat until: ${question}`;
+}
+
+/** wide: its content uses the complete width. */
+export function Labeled(props: { title: string; wide?: boolean; children: ReactNode }) {
   return (
-    <View style={{ gap: 6, alignItems: "flex-start" }}>
-      <T size={14} weight="medium">
-        {props.title}
-      </T>
+    <View style={{ gap: 8, alignItems: props.wide ? "stretch" : "flex-start" }}>
+      <T bold>{props.title}</T>
       {props.children}
     </View>
   );
 }
 
+const fileHint =
+  "The same file leaves each time. It asks you first when the workflow asks you first. The LLM does not see it.";
+
 const hints: Partial<Record<StepKind, string>> = {
+  [StepKind.PICTURE]: fileHint,
+  [StepKind.VIDEO]: fileHint,
+  [StepKind.VOICE]: fileHint,
+  [StepKind.CALL]:
+    "Nobody hears a call that you did not start. The workflow waits until you call, or until you say no.",
+  [StepKind.AGENT]:
+    "The LLM works in many steps. It can run code, and read the web addresses that you write in the task. It sends nothing.",
+  [StepKind.CODE]:
+    'The code has the texts "message" and "facts", which is what the steps before it found. The LLM can use its last value. It has no web and no files, and it stops after 2 seconds.',
   [StepKind.CALENDAR]:
     "The LLM gets your free and busy times of the next 14 days, and never the name of an event. If Tutti cannot read your calendar, the workflow stops.",
   [StepKind.WEB]:
@@ -147,9 +240,20 @@ export function StepForm(props: {
         {button("Move the step down", Down, () => props.onMove(1), !props.down)}
         {button("Remove the step", Close, props.onRemove)}
       </View>
+      {sendsFile(s.kind) && <StepFile step={s} onChange={onChange} />}
+      {s.kind === StepKind.CODE && (
+        <CodeField
+          label="Code"
+          title="JavaScript"
+          lines={10}
+          value={s.text}
+          onChangeText={(text) => onChange({ text })}
+        />
+      )}
       {k?.label && (
         <Field
-          autoFocus
+          autoFocus={!sendsFile(s.kind)}
+          multiline={s.kind === StepKind.AGENT}
           label={k.label}
           placeholder={k.example}
           autoCapitalize={s.kind === StepKind.WEB ? "none" : "sentences"}

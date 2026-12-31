@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { Send } from "./icons";
+import { Cover, type Pending, PendingFiles } from "./files";
+import type { Attachment } from "./gen/tutti/v1/tutti_pb";
+import { Picture, Send } from "./icons";
 import { AssistantMark, Beside, BubbleText, ErrorText, IconButton, SendBox, SendField, T } from "./kit";
 import { usePrefs } from "./prefs";
 import { sizes, useTheme } from "./theme";
+import { withYourClock } from "./time";
 import type { Line } from "./workflow";
 
 // What the conversation with the assistant and the one about a new workflow share.
@@ -15,16 +18,18 @@ export function AssistantBar(props: {
   placeholder: string;
   busy: boolean;
   error: string;
+  /** The picture that the next question is about. Without this, the bar takes no picture. */
+  picture?: { file?: Pending; onSelect: () => void; onRemove: () => void; onRetry: () => void };
   onAsk: (text: string) => void;
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const { enterIsSend } = usePrefs();
-  const { text, busy } = props;
+  const { text, busy, picture } = props;
   const [focus, setFocus] = useState(false);
   const line = Math.round(sizes.text.normal * t.scale * 1.45);
   const ask = () => {
-    if (!busy && text.trim()) props.onAsk(text);
+    if (!busy && (text.trim() || picture?.file)) props.onAsk(text);
   };
   return (
     <View
@@ -37,6 +42,9 @@ export function AssistantBar(props: {
     >
       <ErrorText text={props.error} />
       <SendBox focus={focus}>
+        {picture?.file && (
+          <PendingFiles list={[picture.file]} onRemove={picture.onRemove} onRetry={picture.onRetry} />
+        )}
         <SendField
           label="Ask the assistant"
           onFocus={() => setFocus(true)}
@@ -52,8 +60,8 @@ export function AssistantBar(props: {
               ask();
             }
           }}
-          // Two lines, also before the first letter.
-          style={{ minHeight: 2 * line + 14, lineHeight: line }}
+          // On a large screen it has two lines, also before the first letter.
+          style={{ minHeight: (phone ? 1 : 2) * line + 14, lineHeight: line }}
         />
         <View
           style={{
@@ -65,22 +73,17 @@ export function AssistantBar(props: {
             paddingLeft: 14,
           }}
         >
-          <AssistantMark next />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T size={14} weight="medium">
-              Ask the assistant
-            </T>
-            <T size={13} muted lines={1}>
-              Only Tutti and your LLM see it
-            </T>
-          </View>
+          {phone && picture ? <View style={{ flex: 1 }} /> : <ToAssistant />}
+          {picture && (
+            <IconButton label="Add a picture" icon={Picture} disabled={busy} onPress={picture.onSelect} />
+          )}
           <IconButton
             solid
             strong
             round
             label="Send to the assistant"
             icon={Send}
-            disabled={busy || !text.trim()}
+            disabled={busy}
             onPress={ask}
           />
         </View>
@@ -89,17 +92,46 @@ export function AssistantBar(props: {
   );
 }
 
-export function Said(props: { body: string; fromMe: boolean; at?: string; by?: string }) {
-  const { body, fromMe, at = "" } = props;
-  if (!body) return null;
+/** Where the text goes, and who sees it. */
+const ToAssistant = () => (
+  <>
+    <AssistantMark next />
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <T size={14} weight="medium">
+        Ask the assistant
+      </T>
+      <T size={13} muted lines={1}>
+        Only Tutti and your LLM see it
+      </T>
+    </View>
+  </>
+);
+
+export function Said(props: {
+  body: string;
+  fromMe: boolean;
+  at?: string;
+  by?: string;
+  picture?: Attachment;
+}) {
+  const { body, fromMe, at = "", picture } = props;
+  if (!body && !picture) return null;
   return (
-    <View role="article" aria-label={`${fromMe ? "You" : "Assistant"}: ${body}`}>
+    <View role="article" aria-label={`${fromMe ? "You" : "Assistant"}: ${body || "Picture"}`}>
       <Beside
         right={fromMe}
+        done={fromMe}
         icon={<AssistantMark />}
         below={props.by ? `${at}, by the workflow ${props.by}` : at}
       >
-        <BubbleText kind={fromMe ? "mine" : "theirs"}>{body}</BubbleText>
+        {picture && (
+          <View style={{ width: 220, height: 160, borderRadius: 16, overflow: "hidden" }}>
+            <Cover file={picture} />
+          </View>
+        )}
+        {body !== "" && (
+          <BubbleText kind={fromMe ? "mine" : "theirs"}>{props.by ? withYourClock(body) : body}</BubbleText>
+        )}
       </Beside>
     </View>
   );

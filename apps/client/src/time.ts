@@ -195,6 +195,10 @@ export function soonTime(ts: Timestamp): string {
 /** The time of a minute of the day, for a text beside other times. */
 export const minuteTime = (minute: number) => hours(new Date(minute * 60_000), "UTC");
 
+/** Writes the times that the hub wrote, such as "17:00 to 21:00", with the clock of the user. */
+export const withYourClock = (text: string) =>
+  text.replace(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g, (at) => minuteTime(minutesOfDay(at) ?? 0));
+
 /** For a list of times: "18:00" for today, and "Tue 29 Dec, 08:00" for each other day. */
 export function whenFull(d: Date): string {
   const time = hours(d);

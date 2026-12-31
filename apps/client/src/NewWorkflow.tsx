@@ -3,7 +3,6 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { api, useAction } from "./api";
 import {
-  type AssistantMessage,
   AssistantMessageSchema,
   type Chat,
   type Network,
@@ -14,6 +13,7 @@ import {
 import { Button, Card, ErrorText, Header, ListRow, Row, Section, T } from "./kit";
 import { TestSheet } from "./TestSheet";
 import { AssistantBar, Lines, Said } from "./talk";
+import { useWholeWindow } from "./whole";
 import { canTest, chatName, type Form, newForm, resultOf, summary, toForm, toWorkflow } from "./workflow";
 
 const ideas = [
@@ -22,7 +22,8 @@ const ideas = [
   { title: "Catch up on a team chat", text: "Every Friday, write me what I missed" },
 ];
 
-const said = (body: string, fromMe: boolean) => create(AssistantMessageSchema, { body, fromMe });
+/** wrote: the first draft came with this answer. The draft on the screen says more than it. */
+type Turn = { body: string; fromMe: boolean; wrote?: boolean };
 
 /** A new workflow is off until the user turns it on. */
 const toDraft = (f: Form) => create(WorkflowSchema, toWorkflow({ ...f, enabled: f.id !== "" && f.enabled }));
@@ -42,7 +43,7 @@ export function NewWorkflow(props: {
 }) {
   const { start } = props;
   const phone = useWindowDimensions().width < 600;
-  const [talk, setTalk] = useState<AssistantMessage[]>([]);
+  const [talk, setTalk] = useState<Turn[]>([]);
   const [draft, setDraft] = useState(start && toDraft(start));
   const [text, setText] = useState("");
   const { run, error, busy } = useAction();
@@ -54,12 +55,15 @@ export function NewWorkflow(props: {
   }, [talk.length]);
   const ofChat = props.chat && toDraft(newForm(props.chat));
   const ask = (body: string) => {
-    const asked = [...talk, said(body.trim(), true)];
+    const asked = [...talk, { body: body.trim(), fromMe: true }];
     setTalk(asked);
     setText("");
     void run(async () => {
-      const { answer, workflow } = await api.draftWorkflow({ talk: asked, workflow: draft ?? ofChat });
-      setTalk([...asked, said(answer, false)]);
+      const { answer, workflow } = await api.draftWorkflow({
+        talk: asked.map((x) => create(AssistantMessageSchema, { body: x.body, fromMe: x.fromMe })),
+        workflow: draft ?? ofChat,
+      });
+      setTalk([...asked, { body: answer, fromMe: false, wrote: !draft && workflow !== undefined }]);
       if (workflow) setDraft(workflow);
     }).then((ok) => {
       if (ok) return;
@@ -67,6 +71,8 @@ export function NewWorkflow(props: {
       setText((now) => now || body); // The user does not write it again.
     });
   };
+  // On a computer, the chats stay beside this conversation.
+  useWholeWindow(phone);
   const empty = talk.length === 0 && !draft;
   return (
     <View style={{ flex: 1 }}>
@@ -77,17 +83,17 @@ export function NewWorkflow(props: {
         contentContainerStyle={{ padding: phone ? 16 : 28, gap: 14 }}
       >
         <View role="log" aria-label="Conversation about the workflow" style={{ gap: 14 }}>
-          <Said
-            fromMe={false}
-            body={
-              start
-                ? "What do you want to change? Say it in your own words."
-                : "What should happen, and when? Say it in your own words. I will ask what is missing and write the steps."
-            }
-          />
-          {talk.map((m, i) => (
-            <Said key={i} body={m.body} fromMe={m.fromMe} />
-          ))}
+          {talk.length === 0 && (
+            <Said
+              fromMe={false}
+              body={
+                start
+                  ? "What do you want to change? Say it in your own words."
+                  : "What should happen, and when? Say it in your own words. I will ask what is missing and write the steps."
+              }
+            />
+          )}
+          {talk.map((m, i) => !m.wrote && <Said key={i} body={m.body} fromMe={m.fromMe} />)}
           {busy && <Said body="I write the steps." fromMe={false} />}
         </View>
         {empty && (

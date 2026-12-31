@@ -222,9 +222,9 @@ export function missingIn(f: Form): [Selected, string] | undefined {
 
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** For example "SMS, WhatsApp or Email". */
+/** For example "SMS, WhatsApp or email". Only email is a word, and not a name. */
 function labels(ids: string[], networks: Network[]): string {
-  const names = ids.map((id) => networks.find((n) => n.id === id)?.label ?? id);
+  const names = ids.map((id) => (id === "email" ? id : (networks.find((n) => n.id === id)?.label ?? id)));
   const last = names.pop() ?? "";
   return names.length > 0 ? `${names.join(", ")} or ${last}` : last;
 }
@@ -319,8 +319,21 @@ function sendLine(f: Form, chat: string, networks: Network[]): Line {
 /** What a step does, and with what. `ai` tells who does the steps of a model. */
 export function stepLine(s: tree.Step, ai: string): Line {
   if (s.kind === StepKind.WAIT) return { title: "Wait for their answer", text: span(Number(s.wait)) };
-  const usesModel = s.kind === StepKind.FIND || s.kind === StepKind.MESSAGE;
-  return { title: titleOf(s), text: usesModel ? ai : (kindOf(s.kind)?.about ?? "") };
+  return { title: titleOf(s), text: stepText(s, ai) };
+}
+
+function stepText(s: tree.Step, ai: string): string {
+  switch (s.kind) {
+    case StepKind.FIND:
+    case StepKind.MESSAGE:
+    case StepKind.AGENT:
+      return ai;
+    case StepKind.CALENDAR:
+      return "Free and busy times only";
+    case StepKind.CALL:
+      return s.text || "It asks you first";
+  }
+  return s.fileName || (kindOf(s.kind)?.about ?? "");
 }
 
 /** What happens after "no". The steps of Else have their own lines. */
@@ -334,7 +347,7 @@ function ifNo(s: tree.Step): string {
 export function summary(f: Form, chat: string, networks: Network[]): Line[] {
   const lines = (steps: tree.Step[], start: string): Line[] =>
     steps.flatMap((s) => {
-      const { title, text } = stepLine(s, "By the model");
+      const { title, text } = stepLine(s, "The model does it");
       return [
         { title: start + title, text: ifNo(s) || text },
         ...lines(s.yes, "Then: "),
@@ -346,7 +359,7 @@ export function summary(f: Form, chat: string, networks: Network[]): Line[] {
   return [
     whenLine(f, chat, networks),
     ...lines(f.steps, ""),
-    { title: writeTitle(f), text: f.instructions },
+    { title: startsByMessage(f) ? "Write the answer" : writeTitle(f), text: f.instructions },
     ...(ask ? [ask] : []),
     send,
   ];

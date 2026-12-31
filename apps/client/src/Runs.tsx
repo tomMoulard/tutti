@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval } from "./Approval";
 import { api, useAction, useLive } from "./api";
+import { FileLine } from "./files";
 import {
   ChangeKind,
   type Network,
@@ -14,7 +15,8 @@ import { Check, Clock, Close, type Icon, Redo, Stop } from "./icons";
 import { Beside, BubbleText, Button, Card, ErrorText, Header, IconButton, Net, Row, T, Tap } from "./kit";
 import { placeName } from "./targets";
 import { sizes, useTheme } from "./theme";
-import { when, whenShort } from "./time";
+import { when, whenShort, withYourClock } from "./time";
+import { useWholeWindow } from "./whole";
 
 const runText: Record<number, string> = {
   [RunStatus.WAITING]: "Waits for you",
@@ -33,16 +35,18 @@ const runText: Record<number, string> = {
 export function runLine(r: WorkflowRun, networks: Network[]): string {
   // A run of an older version did not count its messages.
   const ended = [RunStatus.SENT, RunStatus.SKIPPED, RunStatus.DISMISSED].includes(r.status);
-  if (!ended || r.sent === 0) return runText[r.status] ?? "";
+  if (!ended || r.sent === 0)
+    return r.call && r.status === RunStatus.DISMISSED ? "You did not call" : (runText[r.status] ?? "");
   const by = networks.find((n) => n.id === r.network)?.label;
   const sent = `sent ${r.sent} ${by ? `by ${by}` : "to the team"}`;
   return r.status === RunStatus.DISMISSED ? `You refused the last message, ${sent}` : `Done, ${sent}`;
 }
 
-/** The status in the list, with its reason. */
-function shortLine(r: WorkflowRun, networks: Network[]): string {
-  const why = r.status === RunStatus.FAILED || r.status === RunStatus.STOPPED;
-  return why && r.error ? `${runText[r.status]}: ${r.error}` : runLine(r, networks);
+/** The state in a list, with its reason: "Failed. No signal. Tried 3 times", or "You stopped it". */
+export function shortLine(r: WorkflowRun, networks: Network[]): string {
+  if (r.status === RunStatus.STOPPED && r.error) return r.error;
+  const line = runLine(r, networks);
+  return r.status === RunStatus.FAILED && r.error ? `${line}. ${r.error}` : line;
 }
 
 /** A run that still has steps to do. */
@@ -61,6 +65,7 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   const wide = width >= 700;
   const phone = useWindowDimensions().width < 600;
   const runs = data?.runs ?? [];
+  useWholeWindow();
   const now = runs.find((r) => r.id === selected) ?? (wide ? runs[0] : undefined);
   const list = (
     <ScrollView
@@ -211,7 +216,6 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
       {waits ? (
         <Card>
           <Approval
-            noSource
             networks={networks}
             waits={{
               run: r,
@@ -223,12 +227,13 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
           />
         </Card>
       ) : (
-        r.body !== "" && (
+        (r.body !== "" || r.file) && (
           <Card padded>
             <T size={13} muted>
-              The message
+              {r.call ? "The call" : "The message"}
             </T>
-            <T>{r.body}</T>
+            {r.file && <FileLine file={r.file} />}
+            {r.body !== "" && <T>{r.body}</T>}
           </Card>
         )
       )}
@@ -273,7 +278,7 @@ export function RunSource({ run: r }: { run: WorkflowRun }) {
 
 /** The time when a step started to wait, or the address where the message goes. */
 function stepDetail(r: WorkflowRun, s: RunStep): string {
-  if (s.detail) return s.detail;
+  if (s.detail) return withYourClock(s.detail);
   if (s.status === StepStatus.WAITING) return s.since ? `Since ${when(s.since)}` : "";
   const to = placeName(r.to);
   return s.status === StepStatus.NOT_STARTED && to ? `Goes to ${to}` : "";

@@ -5,7 +5,7 @@ import { api, useAction } from "./api";
 import { Arrow, Flow, large, Node, type Size, small, spread } from "./Flow";
 import { type Chat, type Network, StepKind, WorkflowResult } from "./gen/tutti/v1/tutti_pb";
 import { Check, Play, Send } from "./icons";
-import { Button, ErrorText, Header, Net, Row, Sheet, T } from "./kit";
+import { Button, ErrorText, Header, Net, NextMark, Row, Sheet, T } from "./kit";
 import { useModels } from "./Models";
 import { NewWorkflow } from "./NewWorkflow";
 import { PartOptions, results, titleOfPart, triggers } from "./PartOptions";
@@ -14,6 +14,7 @@ import { StepList } from "./StepList";
 import * as tree from "./steps";
 import { TestSheet } from "./TestSheet";
 import { mix, useTheme } from "./theme";
+import { useWholeWindow } from "./whole";
 import {
   answersThere,
   canTest,
@@ -54,7 +55,7 @@ export function WorkflowEditor(props: {
   const [form, setForm] = useState(props.start);
   const [saved, setSaved] = useState(props.start);
   const [selected, setSelected] = useState<Selected>("when");
-  const [sheet, setSheet] = useState<"options" | "add" | "test">();
+  const [sheet, setSheet] = useState<"options" | "add" | "send" | "test">();
   const [talks, setTalks] = useState(false);
   const [width, setWidth] = useState(0);
   // The hint shows only after a click on "Save".
@@ -77,6 +78,7 @@ export function WorkflowEditor(props: {
   const sends = result === WorkflowResult.UNSPECIFIED;
   const changed = JSON.stringify(form) !== JSON.stringify(saved);
   const missing = missingIn(form);
+  useWholeWindow();
   const isDraft = !form.id && !form.enabled;
   const ifComplete = (act: () => void) => () => {
     setTried(true);
@@ -99,7 +101,8 @@ export function WorkflowEditor(props: {
   const full = tree.count(form.steps) >= 20;
   const off = (k: StepKind) =>
     full ||
-    (k === StepKind.MESSAGE && !sends) ||
+    (tree.writesToChat(k) && !sends) ||
+    (k === StepKind.CALL && form.chat.startsWith("teamId")) ||
     (k === StepKind.WAIT && onlyMe) ||
     ((k === StepKind.CONDITION || k === StepKind.REPEAT) && tree.depth(list) >= 2);
   const stepsOf = (group: string): Item[] =>
@@ -119,18 +122,20 @@ export function WorkflowEditor(props: {
     about: "It waits for your yes",
     icon: Check,
     off: !sends,
-    on: sends && !form.auto,
     run: () => end({ auto: false }, "ask"),
   };
-  const ways: Item[] = results.map((x) => ({
-    label: x.label,
-    on: result === x.value,
-    off: onlyMe && x.value !== WorkflowResult.ME,
-    run: () => end({ result: x.value }, "send"),
-  }));
+  const [message, draft, me] = results.map(
+    (x): Item => ({
+      label: x.label,
+      about: x.about,
+      icon: x.icon,
+      off: onlyMe && x.value !== WorkflowResult.ME,
+      run: () => end({ result: x.value }, "send"),
+    }),
+  ) as [Item, Item, Item];
+  const ways = [message, draft, ...stepsOf("Send"), me];
   const starts: Item[] = triggers.map((x) => ({
     label: x.label,
-    on: form.trigger === x.value,
     run: () => end({ trigger: x.value }, "when"),
   }));
   const palette: Group[] = [
@@ -138,6 +143,7 @@ export function WorkflowEditor(props: {
     ...["AI", "Logic", "Tool"].map((title) => ({ title, items: stepsOf(title) })),
     { title: "You", items: [askMe] },
     { title: "Send", items: ways },
+    { title: "Call", items: stepsOf("Call") },
   ];
   const parts: Group[] = [
     { title: "Logic", items: stepsOf("Logic") },
@@ -147,7 +153,13 @@ export function WorkflowEditor(props: {
       items: [
         ...stepsOf("Tool"),
         askMe,
-        { label: "Send", about: "A message, a draft, or only to you", icon: Send, run: () => select("send") },
+        {
+          label: "Send",
+          about: "Message, draft, picture, video or voice",
+          icon: Send,
+          run: () => setSheet("send"),
+        },
+        ...stepsOf("Call"),
       ],
     },
   ];
@@ -208,12 +220,7 @@ export function WorkflowEditor(props: {
           />
         )}
         {(wide || changed || !form.id) && (
-          <Button
-            kind="solid"
-            label={isDraft ? "Turn it on" : "Save"}
-            disabled={busy || (!changed && form.id !== "")}
-            onPress={save}
-          />
+          <Button kind="solid" label={isDraft ? "Turn it on" : "Save"} disabled={busy} onPress={save} />
         )}
       </Header>
       {problem !== "" && (
@@ -277,7 +284,10 @@ export function WorkflowEditor(props: {
           {optionsOfPart}
         </Sheet>
       )}
-      {!wide && sheet === "add" && <AddSheet groups={parts} onClose={closeSheet} />}
+      {!wide && sheet === "add" && <AddSheet title="Add a step" groups={parts} onClose={closeSheet} />}
+      {!wide && sheet === "send" && (
+        <AddSheet title="Send" groups={[{ title: "", items: ways }]} onClose={closeSheet} />
+      )}
       {sheet === "test" && <TestSheet workflow={toWorkflow(form)} onClose={closeSheet} />}
     </View>
   );
@@ -298,12 +308,16 @@ function Drawing(props: {
   const branches = form.steps.some((s) => s.kind === StepKind.CONDITION);
   const size: Size = spread(large, branches) <= props.space - 12 ? large : small;
   const { ask, send } = endLines(form, props.who, props.networks, "me");
-  const showsNetwork = ask && !answersThere(form) && form.network !== "";
+  const goesTo = answersThere(form) ? (
+    <NextMark />
+  ) : (
+    form.network !== "" && <Net network={form.network} next />
+  );
   const part = (id: Selected) => ({ size, selected: selected === id, onPress: () => onSelect(id) });
   return (
     // Two branches can need more space than the screen has.
     <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-      <View style={{ paddingTop: 24, paddingBottom: 40, paddingHorizontal: 6, alignItems: "flex-start" }}>
+      <View style={{ paddingTop: 48, paddingBottom: 40, paddingHorizontal: 6, alignItems: "flex-start" }}>
         <Node {...part("when")} group="When" title={capital(whenText(form, props.who))} />
         <Flow
           size={size}
@@ -325,7 +339,7 @@ function Drawing(props: {
           {...part("send")}
           group="Send"
           title={capital(send.title.replace(/^Send /, ""))}
-          left={showsNetwork ? <Net network={form.network} next /> : undefined}
+          left={ask && goesTo}
         />
       </View>
     </ScrollView>

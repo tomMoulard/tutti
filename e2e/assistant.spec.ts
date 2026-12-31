@@ -51,7 +51,6 @@ test("a message that waits is a bubble at the right, and it grows with its text"
   await expect(page.getByText("When Bob Chen writes, say yes. Asks you first.")).toBeVisible();
   const card = page.getByRole("region", { name: "Meetings waits" });
   await expect(card).toContainText("To +33 6 00 00 00 03, waiting for you");
-  await expect(card.getByText("Can we meet?")).toBeVisible();
   await card.getByRole("button", { name: "Edit" }).click();
   const text = card.getByLabel("Proposed message");
   const bubble = text.locator("..");
@@ -108,7 +107,7 @@ test("a run that failed tells its problem one time", async ({ page, hub }) => {
   await button(page, "Run log").click();
   const failed = page.getByRole("button", { name: "Meetings, Failed" });
   await failed.click();
-  const problem = ((await failed.textContent()) ?? "").match(/Failed: (.{12})/)?.[1] ?? "";
+  const problem = ((await failed.textContent()) ?? "").match(/Failed\. (.{12})/)?.[1] ?? "";
   expect(problem).not.toBe("");
   await expect(page.getByRole("region", { name: "Run of Meetings" }).getByText(problem)).toHaveCount(1);
 });

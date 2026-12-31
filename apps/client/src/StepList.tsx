@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import { afterNo, Times } from "./Flow";
+import { afterLast, afterNo, Times } from "./Flow";
 import { type Network, StepKind } from "./gen/tutti/v1/tutti_pb";
 import { Plus, Redo } from "./icons";
 import { Button, Card, ListRow, T } from "./kit";
+import { factOf } from "./question";
 import { titleOf } from "./StepForm";
 import { type Branch, type Place, place, type Step } from "./steps";
 import { useTheme } from "./theme";
@@ -45,15 +46,17 @@ export function StepList(props: Shared & { form: Form; who: string; networks: Ne
 
 /** The number of a step. The titles start at one edge. */
 const Num = (props: { n: number }) => (
-  <T muted style={{ width: 24, textAlign: "center" }}>
+  <T size={14} muted style={{ width: 24, textAlign: "center" }}>
     {String(props.n)}
   </T>
 );
 
 const ai = (model: string) => `AI, ${model}`;
 
+/** A row without a number is inside another step. */
 const LineRow = (props: { left?: ReactNode; line: Line; onPress: () => void }) => (
   <ListRow
+    inner={!props.left}
     left={props.left}
     title={props.line.title}
     subtitle={props.line.text}
@@ -72,13 +75,19 @@ function StepRow(props: Shared & { left?: ReactNode; step: Step; at: Place; next
   }
   return (
     <View>
-      <LineRow left={left} line={{ title: titleOf(s), text: "" }} onPress={open} />
+      <LineRow left={left} line={{ title: questionTitle(s), text: "" }} onPress={open} />
       <Branches>
         <BranchSteps {...props} branch="yes" title="Then" otherwise={props.next} />
         <BranchSteps {...props} branch="no" title="Else" otherwise={s.goOn ? props.next : afterNo(s)[1]} />
       </Branches>
     </View>
   );
+}
+
+/** For example "If there is a date". */
+function questionTitle(s: Step): string {
+  const fact = factOf(s.text);
+  return fact ? `If ${fact}` : titleOf(s);
 }
 
 /** The line at the left shows that the steps belong to the question above them. */
@@ -107,12 +116,12 @@ function BranchSteps(
   const { step, at, branch, title, otherwise, onSelect } = props;
   return (
     <View role="group" aria-label={`${title}: ${titleOf(step)}`} style={{ gap: 6 }}>
-      <T size={13} weight="medium" muted>
+      <T size={13} weight="semibold" muted>
         {title}
       </T>
       {step[branch].length === 0 && (
         <Card>
-          <ListRow title={otherwise} opens onPress={() => onSelect(`step:${at}`)} />
+          <ListRow inner title={otherwise} opens onPress={() => onSelect(`step:${at}`)} />
         </Card>
       )}
       <Inside {...props} list={place(at, branch)} name={title} steps={step[branch]} />
@@ -120,29 +129,45 @@ function BranchSteps(
   );
 }
 
+/** The steps that share a card. A repeat has its own frame, so it stands between two cards. */
+function groups(steps: Step[]): { from: number; repeats: boolean; steps: Step[] }[] {
+  const all: ReturnType<typeof groups> = [];
+  steps.forEach((s, from) => {
+    const repeats = s.kind === StepKind.REPEAT;
+    const last = all.at(-1);
+    if (last && !last.repeats && !repeats) last.steps.push(s);
+    else all.push({ from, repeats, steps: [s] });
+  });
+  return all;
+}
+
 /** The steps in a branch, and the button that adds one. */
 function Inside(props: Shared & { steps: Step[]; list: Place; name: string }) {
-  const { steps, list, name, model, onSelect, onChange } = props;
+  const { steps, list, name, onSelect } = props;
+  const row = (s: Step, i: number) => (
+    <StepRow
+      key={place(list, i)}
+      model={props.model}
+      onSelect={onSelect}
+      onChange={props.onChange}
+      step={s}
+      at={place(list, i)}
+      next="Go on"
+    />
+  );
   return (
     <>
-      {steps.length > 0 && (
-        <Card>
-          {steps.map((s, i) => (
-            <StepRow
-              key={place(list, i)}
-              model={model}
-              onSelect={onSelect}
-              onChange={onChange}
-              step={s}
-              at={place(list, i)}
-              next="Go on"
-            />
-          ))}
-        </Card>
+      {groups(steps).map((g) =>
+        g.repeats ? (
+          g.steps.map((s) => row(s, g.from))
+        ) : (
+          <Card key={g.from}>{g.steps.map((s, i) => row(s, g.from + i))}</Card>
+        ),
       )}
       <View style={{ alignItems: "flex-start" }}>
         <Button
           kind="quiet"
+          small
           icon={Plus}
           label="Add here"
           hint={`Add a step to ${name}`}
@@ -153,29 +178,54 @@ function Inside(props: Shared & { steps: Step[]; list: Place; name: string }) {
   );
 }
 
+/** A repeat in a branch has a frame. One with a number is a part of the list. */
 function Repeat(props: Shared & { left?: ReactNode; step: Step; at: Place; onOpen: () => void }) {
-  const { step: s, at, onChange, onOpen } = props;
+  const { left, step: s, at, onChange, onOpen } = props;
   const t = useTheme();
-  return (
-    <View role="group" aria-label={titleOf(s)}>
-      <ListRow
-        left={
-          <>
-            {props.left}
-            <Redo size={18} color={t.ink} />
-          </>
-        }
-        title={titleOf(s)}
-        opens
-        onPress={onOpen}
-      />
-      <View style={{ paddingHorizontal: 10, paddingBottom: 10, gap: 6 }}>
-        <Inside {...props} list={place(at, "again")} name="Repeat" steps={s.again} />
-        <Times value={s.times} onChange={(times) => onChange(at, { times })} />
-        <T size={13} muted>
-          {s.goOn ? "Still no: go on" : "Still no: stop and tell me"}
-        </T>
+  const title = (
+    <ListRow
+      inner={!left}
+      left={
+        <>
+          {left}
+          <Redo size={18} color={t.ink} />
+        </>
+      }
+      title={titleOf(s)}
+      onPress={onOpen}
+    />
+  );
+  const steps = (
+    <>
+      <Inside {...props} list={place(at, "again")} name="Repeat" steps={s.again} />
+      <Times large value={s.times} onChange={(times) => onChange(at, { times })} />
+    </>
+  );
+  const last = (
+    <Card>
+      <ListRow inner title={afterLast(s)} opens onPress={onOpen} />
+    </Card>
+  );
+  if (left) {
+    return (
+      <View role="group" aria-label={titleOf(s)}>
+        {title}
+        <Branches>
+          {steps}
+          {last}
+        </Branches>
       </View>
+    );
+  }
+  return (
+    <View role="group" aria-label={titleOf(s)} style={{ gap: 6 }}>
+      <View
+        style={{ borderWidth: 1, borderColor: t.edge, borderRadius: t.radius, backgroundColor: t.surface }}
+      >
+        {title}
+        <View style={{ paddingHorizontal: 8, paddingBottom: 8, gap: 6 }}>{steps}</View>
+      </View>
+      {last}
     </View>
   );
 }

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { type Chat, type Network, OnFailure, TriggerKind, WorkflowResult } from "./gen/tutti/v1/tutti_pb";
+import { Bot, Pencil, Send } from "./icons";
 import { Card, Chip, Field, Row, Segments, Select, SwitchRow, T } from "./kit";
 import { useModels } from "./Models";
 import { chatKey } from "./prefs";
 import { Labeled, StepForm } from "./StepForm";
 import * as tree from "./steps";
+import { useTheme } from "./theme";
 import { NetworkChips, SetTimeForm } from "./WhenForm";
 import {
   answersThere,
@@ -25,9 +27,9 @@ export const triggers = [
 ];
 
 export const results = [
-  { label: "Send a message", value: WorkflowResult.UNSPECIFIED },
-  { label: "Save a draft", value: WorkflowResult.DRAFT },
-  { label: "Write only to me", value: WorkflowResult.ME },
+  { label: "Send a message", value: WorkflowResult.UNSPECIFIED, about: "To the chat", icon: Send },
+  { label: "Save a draft", value: WorkflowResult.DRAFT, about: "You send it", icon: Pencil },
+  { label: "Write only to me", value: WorkflowResult.ME, about: "Nobody else sees it", icon: Bot },
 ];
 
 type Shared = {
@@ -204,6 +206,10 @@ function WhenOptions(props: Shared & { fixed?: boolean }) {
 function WriteOptions(props: Shared) {
   const { form, set } = props;
   const { models, inUse } = useModels();
+  const { scale } = useTheme();
+  const known = !form.model || models.some((m) => m.id === form.model);
+  // The choices show the models by name when they have space for each one.
+  const few = known && models.length > 1 && models.length < 4;
   return (
     <>
       <Field
@@ -211,25 +217,33 @@ function WriteOptions(props: Shared) {
         multiline
         value={form.instructions}
         onChangeText={(instructions) => set({ instructions })}
-        style={{ minHeight: 110 }}
+        style={{ minHeight: 133, lineHeight: 21.75 * scale }}
       />
-      <Labeled title="Model">
-        <Select
-          label="Model"
-          value={form.model}
-          onChange={(model) => set({ model })}
-          options={[
-            { label: inUse ? `In use: ${inUse.name}` : "The model in use", value: "" },
-            ...models.map((m) => ({ label: m.name, value: m.id })),
-            ...(form.model && !models.some((m) => m.id === form.model)
-              ? [{ label: "A deleted model", value: form.model }]
-              : []),
-          ]}
-        />
+      <Labeled wide={few} title="Model">
+        {few ? (
+          <Segments
+            fill
+            value={form.model || inUse?.id}
+            onChange={(id) => set({ model: id === inUse?.id ? "" : id })}
+            options={models.map((m) => ({ label: m.name, value: m.id }))}
+          />
+        ) : (
+          <Select
+            label="Model"
+            value={form.model}
+            onChange={(model) => set({ model })}
+            options={[
+              { label: inUse ? `In use: ${inUse.name}` : "The model in use", value: "" },
+              ...models.map((m) => ({ label: m.name, value: m.id })),
+              ...(known ? [] : [{ label: "A deleted model", value: form.model }]),
+            ]}
+          />
+        )}
       </Labeled>
       <Reads {...props} />
-      <Labeled title="If it fails">
+      <Labeled wide title="If it fails">
         <Segments
+          fill
           value={form.onFailure}
           onChange={(onFailure) => set({ onFailure })}
           options={[
@@ -239,30 +253,31 @@ function WriteOptions(props: Shared) {
           ]}
         />
       </Labeled>
-      <T size={13} muted>
-        {onFailureText[form.onFailure]} It can also decide that there is nothing to say.
-      </T>
+      {form.onFailure !== OnFailure.UNSPECIFIED && (
+        <T size={13} muted>
+          {onFailureText[form.onFailure]}
+        </T>
+      )}
     </>
   );
 }
 
 const onFailureText = {
-  [OnFailure.UNSPECIFIED]: "After a failure, the assistant tells you, and you can try again.",
   [OnFailure.TRY_AGAIN]: "After a failure, it tries 3 times before it tells you.",
   [OnFailure.STOP]: "After a failure, the run ends.",
 };
 
 /** What the LLM can read for this workflow. */
-function Reads(props: Shared) {
-  const { form, set, networks } = props;
+function Reads({ form, set }: Shared) {
   const onMessage = startsByMessage(form);
   const isTeam = form.chat.startsWith("teamId");
-  const by = networks.find((n) => n.id === form.network)?.label;
-  const from = answersThere(form) ? ", on the network they used" : by ? `, by ${by}` : "";
+  const note = writesOnlyToMe(form)
+    ? "The LLM reads the messages since the last run, of one day at least and seven days at most."
+    : form.otherChats && "With the other chats, it always asks you before a message leaves.";
   return (
     <>
-      <Labeled title="It can use">
-        <Card style={{ width: "100%" }}>
+      <Labeled wide title="It can use">
+        <Card>
           {onMessage && (
             <SwitchRow
               title="This message"
@@ -286,21 +301,17 @@ function Reads(props: Shared) {
           {!isTeam && !writesOnlyToMe(form) && (
             <SwitchRow
               title="Other chats"
-              subtitle="Only those that the assistant can read"
               on={form.otherChats}
               onChange={(otherChats) => set({ otherChats })}
             />
           )}
         </Card>
       </Labeled>
-      <T size={13} muted>
-        {writesOnlyToMe(form)
-          ? "The LLM reads the messages since the last run, of one day at least and seven days at most."
-          : onMessage && !form.earlier
-            ? "The LLM reads no earlier message of this chat."
-            : `The LLM reads the last 200 messages of this chat${from}.`}
-        {form.otherChats && " With the other chats, it always asks you before a message leaves."}
-      </T>
+      {note && (
+        <T size={13} muted>
+          {note}
+        </T>
+      )}
     </>
   );
 }

@@ -24,11 +24,15 @@ const signs: Record<string, I.Icon> = {
   phone: I.Phone,
 };
 
-/** A sign on a small tile. "next" puts a line around it: the next message goes there. */
-function Tile(props: { icon: I.Icon; network?: string; next?: boolean; size?: number }) {
+/**
+ * A sign on a small tile. "next" tells that the next message goes there: with a
+ * line around the color of a network, or with the complete tile when it has none.
+ */
+function Tile(props: { icon?: I.Icon; network?: string; next?: boolean; full?: boolean; size?: number }) {
   const t = useTheme();
-  const { icon: Sign, network = "", size = 21 } = props;
+  const { icon: Sign, network = "", next, full, size = 21 } = props;
   const color = t.networks[network];
+  const line = full ? `0 0 0 1px ${t.signalEdge}` : `0 0 0 3px ${t.signal}, 0 0 0 4px ${t.signalEdge}`;
   return (
     <View
       {...{ dataSet: { network } }}
@@ -38,11 +42,17 @@ function Tile(props: { icon: I.Icon; network?: string; next?: boolean; size?: nu
         borderRadius: size * 0.29,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: color ?? t.tile,
-        boxShadow: props.next ? `0 0 0 3px ${t.signal}, 0 0 0 4px ${t.signalEdge}` : undefined,
+        backgroundColor: next && full ? t.signal : (color ?? t.tile),
+        boxShadow: next ? line : undefined,
       }}
     >
-      <Sign size={size * 0.76} strokeWidth={1.7} color={color ? "#FFFFFF" : t.ink} />
+      {Sign && (
+        <Sign
+          size={size * 0.76}
+          strokeWidth={1.7}
+          color={color ? "#FFFFFF" : next && full ? t.onSignal : t.ink}
+        />
+      )}
     </View>
   );
 }
@@ -58,5 +68,8 @@ export function Net(props: { network: string; next?: boolean; size?: number }) {
 
 /** The sign of the assistant, in the place of the one of a network. */
 export function AssistantMark(props: { next?: boolean }) {
-  return <Tile icon={I.Bot} next={props.next} />;
+  return <Tile full icon={I.Bot} next={props.next} />;
 }
+
+/** The next message goes to a network that is not known now. */
+export const NextMark = () => <Tile full next size={24} />;

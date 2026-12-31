@@ -2,7 +2,7 @@
 
 The user enters an endpoint with the OpenAI chat format. The key is encrypted with a key file that is outside the database. The API returns only its last four characters, and a new endpoint never receives the old key.
 
-The LLM has no tools. It reads messages and returns text. Other people write those messages, so they can contain false instructions. The worst result is a bad text in the same chat, because the LLM sees only that network of that chat.
+The LLM has no tools, except in the step "Run an agent". It reads messages and returns text. Other people write those messages, so they can contain false instructions. The worst result is a bad text in the same chat, because the LLM sees only that network of that chat.
 
 A workflow plans its next run before it does the current one. Thus a crash can lose a run, but cannot send two messages. A new workflow asks the user before each message. The user can select "Send alone".
 
@@ -24,4 +24,14 @@ A draft of a workflow stays in the hub until a message field takes it. The hub g
 
 When an answer waits for the user, the conversation with the assistant tells it without the name of the person. This conversation stays open when the user hides a chat later.
 
-These controls of the mockups are not in Tutti, because the hub has no function behind them: a picture for the assistant, and the workflow steps that send a picture, a video, or a voice message, start a call, run an agent, or run code.
+A step can send a picture, a video, or a voice message. The user selects the file one time, and the same file leaves each time. The LLM does not see it. It asks the user first when the workflow asks first, and it follows the same rules as a text. The hub keeps the file while a workflow or a run needs it.
+
+A step can start a call, but only the user starts it. The run always waits, also in a workflow that sends alone. The device starts the call, and then it tells the hub to continue the run.
+
+An agent works on one task, with eight moves at most. It can run code and read a page. Other people write the messages, so an agent sends nothing. It reads only the web addresses that the user wrote in the task, because a different address can carry a message away.
+
+The code of a step or of an agent is JavaScript. It runs in QuickJS, a small JavaScript engine, inside WebAssembly (`internal/sandbox/`). Many people can use one hub, so the code gets no network, no files, no variables of the hub, and no clock of the hub. It has the text of the message and what the steps before it found. It stops after 2 seconds, or when it needs more than 32 MB. Two programs run at a time on one hub, and each result has 8 KB at most.
+
+The user can give the assistant a picture with a question. The model sees only the picture of the last question. For an older one, it gets the word "Picture".
+
+The log of a run tells each problem in plain words. The technical text goes to the log of the hub.

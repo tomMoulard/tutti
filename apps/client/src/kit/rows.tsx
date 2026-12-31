@@ -45,11 +45,13 @@ export function ListRow(props: {
   /** Shows the complete subtitle. The controls on the right go below it when they leave no space for a word. */
   whole?: boolean;
   height?: number;
+  /** In a card that is inside another card: less high, with less space at its sides. */
+  inner?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
   const Mark = props.icon;
-  const { whole } = props;
+  const { whole, inner } = props;
   const name = (
     <>
       {props.left}
@@ -91,14 +93,14 @@ export function ListRow(props: {
     </>
   );
   const style = {
-    minHeight: props.height ?? sizes.row,
+    minHeight: props.height ?? (inner ? 54 : sizes.row),
     flexDirection: "row",
     flexWrap: whole ? "wrap" : "nowrap",
     alignItems: "center",
     columnGap: spaces.near,
     rowGap: spaces.gap,
-    paddingHorizontal: spaces.side,
-    paddingVertical: spaces.gap,
+    paddingHorizontal: inner ? spaces.near : spaces.side,
+    paddingVertical: inner ? spaces.tight : spaces.gap,
   } as const;
   if (!props.onPress) return <View style={style}>{content}</View>;
   const row = (

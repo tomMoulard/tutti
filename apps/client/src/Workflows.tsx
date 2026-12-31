@@ -20,7 +20,7 @@ import {
 } from "./kit";
 import { NewWorkflow } from "./NewWorkflow";
 import { chatKey } from "./prefs";
-import { RunsPage, runLine } from "./Runs";
+import { RunsPage, shortLine } from "./Runs";
 import { sizes, useTheme } from "./theme";
 import { when } from "./time";
 import { WorkflowEditor } from "./WorkflowEditor";
@@ -230,8 +230,7 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
           {runs.map((r) => (
             <View key={r.id} style={{ gap: 2, borderTopWidth: 1, borderColor: t.line, paddingTop: 10 }}>
               <T size={13} muted>
-                {when(r.createdAt)}, {runLine(r, props.networks)}
-                {r.error ? `: ${r.error}` : ""}
+                {when(r.createdAt)}, {shortLine(r, props.networks)}
               </T>
               {r.body !== "" && <T size={14}>{r.body}</T>}
             </View>

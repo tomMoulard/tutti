@@ -2,8 +2,9 @@ import { type ComponentRef, useContext, useEffect, useRef, useState } from "reac
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
+import { pickFiles, uploadedId, useUploads } from "./files";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
-import { Settings as SettingsIcon } from "./icons";
+import { Settings as SettingsIcon, Trash } from "./icons";
 import { Button, Card, ErrorText, Header, IconButton, ListRow, Row, Separator, T } from "./kit";
 import { readsByItself } from "./levels";
 import { useModels } from "./Models";
@@ -47,10 +48,16 @@ export function AssistantPage(props: {
     const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 0);
     return () => clearTimeout(timer);
   }, [messages.length, waiting.length, busy]);
+  const pictures = useUploads([], undefined, false);
+  const picture = pictures.list.at(-1);
   const ask = (body: string) => {
-    if (busy || !body.trim()) return;
+    if (busy) return;
     setText("");
-    void run(() => api.askAssistant({ body: body.trim() })).then((ok) => {
+    void run(async () => {
+      const fileId = picture && (await uploadedId(picture));
+      await api.askAssistant({ body: body.trim(), fileId });
+      pictures.clear();
+    }).then((ok) => {
       if (!ok) setText((now) => now || body); // The user does not write it again.
     });
   };
@@ -58,10 +65,9 @@ export function AssistantPage(props: {
     <View style={{ flex: 1 }}>
       <Header title="Assistant" subtitle="Reads your chats. Asks before it sends." onBack={props.onBack}>
         {messages.length > 0 && (
-          <Button
-            kind="quiet"
-            label="Clear"
-            hint="Clear the conversation"
+          <IconButton
+            label="Clear the conversation"
+            icon={Trash}
             onPress={() => void clear(() => api.clearAssistantMessages({}))}
           />
         )}
@@ -100,7 +106,7 @@ export function AssistantPage(props: {
           {messages.map((m, i) => (
             <View key={m.id} style={{ gap: 14 }}>
               {day(messages[i - 1]?.at) !== day(m.at) && <Separator text={day(m.at)} />}
-              <Said body={m.body} fromMe={m.fromMe} at={time(m.at)} by={m.workflowName} />
+              <Said body={m.body} fromMe={m.fromMe} at={time(m.at)} by={m.workflowName} picture={m.file} />
               {m.workflowId !== "" && (
                 <Proposal
                   workflow={workflows?.workflows.find((w) => w.id === m.workflowId)}
@@ -126,6 +132,19 @@ export function AssistantPage(props: {
         placeholder="Ask, or describe a workflow"
         busy={busy}
         error={askError}
+        picture={{
+          file: picture,
+          onSelect: () =>
+            pickFiles(
+              (files) => {
+                pictures.clear();
+                pictures.addFiles(files);
+              },
+              { only: "image/png,image/jpeg" },
+            ),
+          onRemove: pictures.clear,
+          onRetry: () => picture && pictures.retry(picture),
+        }}
         onAsk={ask}
       />
     </View>

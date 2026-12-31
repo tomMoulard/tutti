@@ -168,6 +168,7 @@ export const ReadMark = ({ size = 20, color, on }: { size?: number; color: strin
     />
   </Svg>
 );
+export const Code = path("M7 6l-4 4 4 4M13 6l4 4-4 4");
 export const Copy = icon(
   <>
     <Rect x={7} y={7} width={9.5} height={9.5} rx={2} />
@@ -354,7 +355,7 @@ export const Video = icon(
   </>,
 );
 /** One line that divides into two. */
-export const Fork = path("M4 4l6 6v6M16 4l-6 6");
+export const Fork = path("M10 4v6l-5 6M10 10l5 6");
 export const Refresh = path("M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3");
 export const Workflow = icon(
   <>

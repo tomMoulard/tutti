@@ -184,6 +184,7 @@ test("a phone shows the steps as a list, and a sheet changes each one", async ({
 
   await button(page, "Add a step").click();
   await dialog(page).getByRole("button", { name: "Send", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Send a message" }).click();
   await expect(dialog(page)).toContainText("Where the text goes");
   await button(page, "Close").click();
   await button(page, "Save").click();
@@ -263,7 +264,7 @@ test("a test with an old message shows each step, and sends nothing", async ({ p
   await button(page, "Test with: Can we meet?").click();
   const sheet = dialog(page);
   await expect(sheet).toContainText("From +33 6 00 00 00 03");
-  await expect(sheet).toContainText("Found: The date");
+  await expect(sheet).toContainText("Found the date");
   await expect(sheet).toContainText("Goes to +33 6 00 00 00 03");
   await expect(sheet).toContainText("Hello from the fake LLM");
   await expect(sheet).toContainText("Not sent to +33 6 00 00 00 03");

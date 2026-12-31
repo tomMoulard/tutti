@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useColorScheme, useWindowDimensions, View } from "react-native";
 import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
@@ -74,6 +74,7 @@ import { offerUndo } from "./undo";
 import { update } from "./update";
 import { needsFiles } from "./viewRule";
 import { WorkflowsPage } from "./Workflows";
+import { WholeWindowContext } from "./whole";
 import { startsByAnyone } from "./workflow";
 
 const noSettings = create(SettingsSchema);
@@ -525,6 +526,10 @@ function Main(props: {
   useCameraRoll();
   useContactUpdates(!options.noContactUpdates);
 
+  // A page such as the editor of a workflow needs the complete window.
+  const [wholePages, countWhole] = useReducer((n: number, change: 1 | -1) => n + change, 0);
+  const whole = wholePages > 0;
+
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (
     <ThreadPanel key={thread} messageId={thread} networks={nets} onClose={() => setThread(undefined)} />
@@ -686,7 +691,11 @@ function Main(props: {
       )}
     </View>
   );
-  const content = <ChatsContext value={chats}>{page}</ChatsContext>;
+  const content = (
+    <WholeWindowContext value={countWhole}>
+      <ChatsContext value={chats}>{page}</ChatsContext>
+    </WholeWindowContext>
+  );
   const side =
     place === "settings" ? (
       <SettingsMenu settings={options} wide={wide} tab={shownTab} actions={actions} onTab={setTab} />
@@ -701,7 +710,7 @@ function Main(props: {
       {!showsChat && <LiveBar />}
       {wide ? (
         <View style={{ flex: 1, flexDirection: "row" }}>
-          {side ? (
+          {whole ? null : side ? (
             <View
               style={{
                 width: options.listWidth || 344,
@@ -721,7 +730,7 @@ function Main(props: {
       ) : (
         <>
           {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? content : side}
-          {!deep && <NavBar phone place={place} waiting={waiting} news={news} onPlace={go} />}
+          {!deep && !whole && <NavBar phone place={place} waiting={waiting} news={news} onPlace={go} />}
         </>
       )}
       {wide && folded && (

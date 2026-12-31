@@ -76,6 +76,7 @@ import {
   NavItem,
   Net,
   NewLine,
+  NextMark,
   Notice,
   OptionRow,
   Page,
@@ -837,6 +838,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Deletes" wide>
             <ListRow deletes icon={Trash} title="Delete" onPress={nothing} />
           </Shown>
+          <Shown name="In a card inside another card" wide>
+            <Card>
+              <ListRow inner title="Look at the calendar" subtitle="Free and busy times only" opens />
+            </Card>
+          </Shown>
         </>
       ),
       PlaceRow: () => (
@@ -1458,6 +1464,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
+      NextMark: () => <NextMark />,
       AssistantMark: () => (
         <>
           <Shown name="Rest">
@@ -1601,7 +1608,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             </Beside>
           </Shown>
           <Shown name="From you" wide>
-            <Beside right icon={<Net network="whatsapp" />} below="09:40">
+            <Beside right done icon={<Net network="whatsapp" />} below="09:40">
               <BubbleText kind="mine">{text}</BubbleText>
             </Beside>
           </Shown>

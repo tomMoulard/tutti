@@ -45,7 +45,7 @@ func TestLimits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			got, err := Run(t.Context(), c.code, nil)
-			fits := false
+			var fits bool
 			if target, ok := c.want.(*CodeError); ok {
 				fits = errors.As(err, target)
 			} else {

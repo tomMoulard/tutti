@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { type PressableProps, View, type ViewStyle } from "react-native";
+import { Check } from "../icons";
 import { usePrefs } from "../prefs";
 import { contrastOf, corners, mix, sizes, type Theme, useTheme } from "../theme";
 import { CheckBox, Input } from "./fields";
@@ -219,7 +220,15 @@ export function Toolbar(props: { label: string; right?: boolean; children: React
 }
 
 /** Puts an icon beside a bubble, and a line below it, as in a chat. */
-export function Beside(props: { icon: ReactNode; right?: boolean; below?: string; children: ReactNode }) {
+export function Beside(props: {
+  icon: ReactNode;
+  right?: boolean;
+  below?: string;
+  /** A check mark after the line below: the text arrived. */
+  done?: boolean;
+  children: ReactNode;
+}) {
+  const t = useTheme();
   const { lineWidth } = usePrefs();
   const { right } = props;
   return (
@@ -243,9 +252,12 @@ export function Beside(props: { icon: ReactNode; right?: boolean; below?: string
       >
         {props.children}
         {props.below ? (
-          <T size={13} muted style={{ paddingHorizontal: 4 }}>
-            {props.below}
-          </T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
+            <T size={13} muted>
+              {props.below}
+            </T>
+            {props.done && <Check size={14} color={t.muted} />}
+          </View>
         ) : null}
       </View>
     </View>
