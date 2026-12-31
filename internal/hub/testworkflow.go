@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -136,19 +137,19 @@ func (h *Hub) testTask(ctx context.Context, t task) *tuttiv1.WorkflowRun {
 		now, err := h.nextTurn(ctx, t, &st, &steps, func() error { return nil })
 		switch {
 		case err != nil:
-			return end("failed", connectMessage(err), failedStep(t, err))
+			return end("failed", plain(err), failedStep(t.destination(), err))
 		case now.ignored:
 			return end("skipped", "", runStep{Title: "This message does not start the workflow", Status: stepStopped})
 		case now.gaveUp != "":
 			return end("stopped", now.gaveUp, runStep{Title: t.destination(), Status: stepStopped})
 		case now.wait > 0:
 			return end("paused", "", runStep{Title: waitForAnswer, Detail: core.InWords(now.wait) + " at most. The test ends here", Status: stepWaits})
-		case now.last && now.body == "":
+		case now.last && now.isEmpty():
 			return end("skipped", "", runStep{Title: t.destination(), Status: stepStopped})
 		case now.last:
 			run.Body = now.body
 			return end("waiting", "", runStep{Title: t.destination(), Status: stepNotStarted})
 		}
-		steps = append(steps, runStep{Title: t.destination(), Detail: now.body, Status: stepNotStarted})
+		steps = append(steps, runStep{Title: t.action(now), Detail: cmp.Or(now.body, now.step.GetFileName()), Status: stepNotStarted})
 	}
 }

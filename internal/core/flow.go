@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // FlowKind is what a step does with the order of the steps.
@@ -149,4 +151,14 @@ func Seconds(d time.Duration) string {
 		return fmt.Sprintf("%d seconds", n)
 	}
 	return "1 second"
+}
+
+// InSentence writes the start of a text as the end of a longer sentence. A word
+// such as SMS keeps its letters.
+func InSentence(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if next, _ := utf8.DecodeRuneInString(text[size:]); unicode.IsUpper(next) {
+		return text
+	}
+	return string(unicode.ToLower(first)) + text[size:]
 }

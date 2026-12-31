@@ -51,6 +51,7 @@ type AssistantMessage struct {
 	CreatedAt    time.Time
 	WorkflowName string
 	SpaceID      *string
+	FileID       *string
 }
 
 type Attachment struct {
@@ -71,6 +72,7 @@ type Attachment struct {
 	CameraRoll bool
 	Clear      *string
 	Gif        bool
+	WorkflowID *string
 }
 
 type Blob struct {
@@ -569,4 +571,6 @@ type WorkflowRun struct {
 	DraftTaken bool
 	Accounts   []string
 	Agent      string
+	FileID     *string
+	Calls      bool
 }

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,31 +21,105 @@ func BusyAt(spans []Span, t time.Time) bool {
 func BusyText(spans []Span, now time.Time, days int) string {
 	var b strings.Builder
 	for i := range days {
-		start := time.Date(now.Year(), now.Month(), now.Day()+i, 0, 0, 0, 0, now.Location())
-		end := time.Date(now.Year(), now.Month(), now.Day()+i+1, 0, 0, 0, 0, now.Location())
+		day := dayAfter(now, i)
 		if i == 0 {
-			start = now.Truncate(time.Minute)
+			day.Start = now.Truncate(time.Minute)
 		}
-		var parts []string
-		for _, s := range merge(spans) {
-			from, to := latest(s.Start, start), earliest(s.End, end)
-			if !from.Before(to) {
-				continue
-			}
-			until := to.In(now.Location()).Format("15:04")
-			if to.Equal(end) {
-				until = "24:00"
-			}
-			parts = append(parts, from.In(now.Location()).Format("15:04")+" to "+until)
+		text := "free"
+		if busy := during(spans, day); len(busy) > 0 {
+			text = "busy " + strings.Join(clockTexts(busy, now.Location()), ", ")
 		}
-		b.WriteString(start.Format("Monday 2006-01-02") + ": ")
-		if len(parts) == 0 {
-			b.WriteString("free\n")
-		} else {
-			b.WriteString("busy " + strings.Join(parts, ", ") + "\n")
-		}
+		b.WriteString(day.Start.Format("Monday 2006-01-02") + ": " + text + "\n")
 	}
 	return b.String()
+}
+
+// The hours of a day that a person can use.
+const (
+	firstHour = 8
+	lastHour  = 21
+)
+
+// FreeText tells the user in one sentence when they are free: on the day that a
+// text names, or in the next days.
+func FreeText(spans []Span, now time.Time, days int, text string) string {
+	busy := 0
+	for i := range days {
+		day := dayAfter(now, i)
+		if namesDay(text, day.Start) {
+			return freeOn(spans, day.Start)
+		}
+		if len(during(spans, day)) > 0 {
+			busy++
+		}
+	}
+	if busy == 0 {
+		return fmt.Sprintf("You are free in the next %d days", days)
+	}
+	return fmt.Sprintf("You are busy at some time on %d of the next %d days", busy, days)
+}
+
+// namesDay finds a day such as "29 December", "December 29", or "2026-12-29".
+func namesDay(text string, day time.Time) bool {
+	return slices.ContainsFunc([]string{"2 January", "January 2", "2006-01-02"}, func(form string) bool {
+		return regexp.MustCompile(`(?i)\b` + day.Format(form) + `\b`).MatchString(text)
+	})
+}
+
+func freeOn(spans []Span, midnight time.Time) string {
+	hour := func(n int) time.Time {
+		return time.Date(midnight.Year(), midnight.Month(), midnight.Day(), n, 0, 0, 0, midnight.Location())
+	}
+	day := Span{hour(firstHour), hour(lastHour)}
+	busy := during(spans, day)
+	if len(busy) == 0 {
+		return "You are free all day"
+	}
+	free := clockTexts(between(busy, day), midnight.Location())
+	if len(free) == 0 {
+		return "You are busy all day"
+	}
+	return "You are free from " + strings.Join(free, " and from ")
+}
+
+func dayAfter(now time.Time, days int) Span {
+	midnight := func(day int) time.Time { return time.Date(now.Year(), now.Month(), day, 0, 0, 0, 0, now.Location()) }
+	return Span{midnight(now.Day() + days), midnight(now.Day() + days + 1)}
+}
+
+// during returns the parts of the spans that are inside a time.
+func during(spans []Span, limit Span) (out []Span) {
+	for _, s := range merge(spans) {
+		if in := (Span{latest(s.Start, limit.Start), earliest(s.End, limit.End)}); in.Start.Before(in.End) {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+// between returns the times inside limit that no span has. The spans are in it,
+// in their order.
+func between(spans []Span, limit Span) (out []Span) {
+	from := limit.Start
+	for _, s := range append(slices.Clone(spans), Span{limit.End, limit.End}) {
+		if from.Before(s.Start) {
+			out = append(out, Span{from, s.Start})
+		}
+		from = s.End
+	}
+	return out
+}
+
+// clockTexts writes each span as "17:00 to 21:00". The end of the day is 24:00.
+func clockTexts(spans []Span, loc *time.Location) (out []string) {
+	for _, s := range spans {
+		until := s.End.In(loc).Format("15:04")
+		if until == "00:00" {
+			until = "24:00"
+		}
+		out = append(out, s.Start.In(loc).Format("15:04")+" to "+until)
+	}
+	return out
 }
 
 // merge joins the spans that touch, so that two calendars give one line.

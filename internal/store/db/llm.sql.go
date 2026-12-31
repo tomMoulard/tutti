@@ -52,7 +52,7 @@ const claimRun = `-- name: ClaimRun :one
 UPDATE workflow_run SET status = 'running'
 WHERE owner_id = $1 AND id = $2 AND status = 'paused'
   AND resume_at = $3::timestamptz
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls
 `
 
 type ClaimRunParams struct {
@@ -87,6 +87,8 @@ func (q *Queries) ClaimRun(ctx context.Context, arg ClaimRunParams) (WorkflowRun
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }
@@ -107,9 +109,10 @@ func (q *Queries) ClearAssistantMessages(ctx context.Context, arg ClearAssistant
 
 const continueRun = `-- name: ContinueRun :one
 UPDATE workflow_run SET status = $1, body = $2, error = $3, steps = $4, state = $5,
-    resume_at = $6, sent = $7, last_sent_at = $8, read_to = $9
-WHERE owner_id = $10 AND id = $11 AND status = $12::text
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent
+    resume_at = $6, sent = $7, last_sent_at = $8, read_to = $9,
+    file_id = $10, calls = $11
+WHERE owner_id = $12 AND id = $13 AND status = $14::text
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls
 `
 
 type ContinueRunParams struct {
@@ -122,6 +125,8 @@ type ContinueRunParams struct {
 	Sent       int32
 	LastSentAt *time.Time
 	ReadTo     string
+	FileID     *string
+	Calls      bool
 	OwnerID    string
 	ID         string
 	FromStatus string
@@ -140,6 +145,8 @@ func (q *Queries) ContinueRun(ctx context.Context, arg ContinueRunParams) (Workf
 		arg.Sent,
 		arg.LastSentAt,
 		arg.ReadTo,
+		arg.FileID,
+		arg.Calls,
 		arg.OwnerID,
 		arg.ID,
 		arg.FromStatus,
@@ -166,6 +173,8 @@ func (q *Queries) ContinueRun(ctx context.Context, arg ContinueRunParams) (Workf
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }
@@ -208,7 +217,7 @@ func (q *Queries) CountSentToday(ctx context.Context, arg CountSentTodayParams) 
 }
 
 const createAssistantMessage = `-- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id) VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type CreateAssistantMessageParams struct {
@@ -219,6 +228,7 @@ type CreateAssistantMessageParams struct {
 	WorkflowID   *string
 	WorkflowName string
 	SpaceID      *string
+	FileID       *string
 }
 
 func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) error {
@@ -230,14 +240,15 @@ func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistan
 		arg.WorkflowID,
 		arg.WorkflowName,
 		arg.SpaceID,
+		arg.FileID,
 	)
 	return err
 }
 
 const createRun = `-- name: CreateRun :one
 INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps,
-                          state, resume_at, sent, last_sent_at, read_to, accounts, agent)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent
+                          state, resume_at, sent, last_sent_at, read_to, accounts, agent, file_id, calls)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls
 `
 
 type CreateRunParams struct {
@@ -259,6 +270,8 @@ type CreateRunParams struct {
 	ReadTo     string
 	Accounts   []string
 	Agent      string
+	FileID     *string
+	Calls      bool
 }
 
 func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowRun, error) {
@@ -281,6 +294,8 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 		arg.ReadTo,
 		arg.Accounts,
 		arg.Agent,
+		arg.FileID,
+		arg.Calls,
 	)
 	var i WorkflowRun
 	err := row.Scan(
@@ -304,16 +319,18 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }
 
 const decideRun = `-- name: DecideRun :one
 UPDATE workflow_run SET status = $1, body = CASE WHEN $2::text = '' THEN body ELSE $2::text END,
-    sent = sent + CASE WHEN $1 = 'sent' THEN 1 ELSE 0 END,
-    last_sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE last_sent_at END
+    sent = sent + CASE WHEN $1 = 'sent' AND NOT calls THEN 1 ELSE 0 END,
+    last_sent_at = CASE WHEN $1 = 'sent' AND NOT calls THEN now() ELSE last_sent_at END
 WHERE owner_id = $3 AND id = $4 AND status = 'waiting'
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls
 `
 
 type DecideRunParams struct {
@@ -323,7 +340,8 @@ type DecideRunParams struct {
 	ID      string
 }
 
-// Changes a waiting run one time only, so two approvals send one message.
+// Changes a waiting run one time only, so two approvals send one message. A call
+// is no message.
 func (q *Queries) DecideRun(ctx context.Context, arg DecideRunParams) (WorkflowRun, error) {
 	row := q.db.QueryRow(ctx, decideRun,
 		arg.Status,
@@ -353,6 +371,8 @@ func (q *Queries) DecideRun(ctx context.Context, arg DecideRunParams) (WorkflowR
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }
@@ -413,7 +433,7 @@ UPDATE workflow_run r SET status = 'dismissed'
 FROM message m JOIN conversation c ON c.id = m.conversation_id LEFT JOIN identity i ON i.id = c.identity_id
 WHERE r.owner_id = $1 AND m.id = r.message_id AND r.workflow_id IS NULL AND r.status = 'waiting'
   AND (c.id = $2::text OR i.person_id = $3::text)
-RETURNING r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.state, r.resume_at, r.read_to, r.sent, r.last_sent_at, r.draft_taken, r.accounts, r.agent
+RETURNING r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.state, r.resume_at, r.read_to, r.sent, r.last_sent_at, r.draft_taken, r.accounts, r.agent, r.file_id, r.calls
 `
 
 type DismissDraftsParams struct {
@@ -454,6 +474,8 @@ func (q *Queries) DismissDrafts(ctx context.Context, arg DismissDraftsParams) ([
 			&i.DraftTaken,
 			&i.Accounts,
 			&i.Agent,
+			&i.FileID,
+			&i.Calls,
 		); err != nil {
 			return nil, err
 		}
@@ -507,7 +529,7 @@ func (q *Queries) GetModel(ctx context.Context, arg GetModelParams) (LlmModel, e
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent FROM workflow_run WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls FROM workflow_run WHERE owner_id = $1 AND id = $2
 `
 
 type GetRunParams struct {
@@ -539,6 +561,8 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (WorkflowRun, er
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }
@@ -617,6 +641,24 @@ func (q *Queries) HasAnswerSince(ctx context.Context, arg HasAnswerSinceParams) 
 	return exists, err
 }
 
+const keepWorkflowFiles = `-- name: KeepWorkflowFiles :exec
+UPDATE attachment SET workflow_id = CASE WHEN id = ANY ($1::text[]) THEN $2::text END
+WHERE owner_id = $3 AND message_id IS NULL AND (id = ANY ($1::text[]) OR workflow_id = $2::text)
+`
+
+type KeepWorkflowFilesParams struct {
+	Ids        []string
+	WorkflowID string
+	OwnerID    string
+}
+
+// The files of the steps belong to the workflow. The clean-up of the uploads
+// removes the ones that the steps do not use any more.
+func (q *Queries) KeepWorkflowFiles(ctx context.Context, arg KeepWorkflowFilesParams) error {
+	_, err := q.db.Exec(ctx, keepWorkflowFiles, arg.Ids, arg.WorkflowID, arg.OwnerID)
+	return err
+}
+
 const lastRunAt = `-- name: LastRunAt :one
 SELECT coalesce(max(created_at), 'epoch')::timestamptz FROM workflow_run
 WHERE owner_id = $1 AND workflow_id = $2 AND status NOT IN ('failed', 'stopped', 'running')
@@ -683,8 +725,8 @@ func (q *Queries) ListAnswers(ctx context.Context, arg ListAnswersParams) ([]str
 }
 
 const listAssistantMessages = `-- name: ListAssistantMessages :many
-SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id FROM (
-    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
+SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id FROM (
+    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
 ) m ORDER BY id
 `
 
@@ -711,6 +753,7 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, arg ListAssistantMe
 			&i.CreatedAt,
 			&i.WorkflowName,
 			&i.SpaceID,
+			&i.FileID,
 		); err != nil {
 			return nil, err
 		}
@@ -916,7 +959,7 @@ func (q *Queries) ListOpenRuns(ctx context.Context, arg ListOpenRunsParams) ([]L
 }
 
 const listRecentRuns = `-- name: ListRecentRuns :many
-SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.state, r.resume_at, r.read_to, r.sent, r.last_sent_at, r.draft_taken, r.accounts, r.agent, coalesce(m.body, '')::text AS source FROM workflow w
+SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.state, r.resume_at, r.read_to, r.sent, r.last_sent_at, r.draft_taken, r.accounts, r.agent, r.file_id, r.calls, coalesce(m.body, '')::text AS source FROM workflow w
 CROSS JOIN LATERAL (
     SELECT x.id FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
 ) recent
@@ -961,6 +1004,8 @@ func (q *Queries) ListRecentRuns(ctx context.Context, ownerID string) ([]ListRec
 			&i.WorkflowRun.DraftTaken,
 			&i.WorkflowRun.Accounts,
 			&i.WorkflowRun.Agent,
+			&i.WorkflowRun.FileID,
+			&i.WorkflowRun.Calls,
 			&i.Source,
 		); err != nil {
 			return nil, err
@@ -980,7 +1025,7 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
        w.space_id, r.accounts, r.agent, r.message_id, m.sent_at AS source_at,
        coalesce(i.address, '')::text AS source_address, coalesce(i.display_name, '')::text AS source_name, coalesce(i.phone, '')::text AS source_phone,
-       (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry
+       (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry, r.file_id, r.calls
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
@@ -1018,6 +1063,8 @@ type ListRunsRow struct {
 	SourceName    string
 	SourcePhone   string
 	CanRetry      bool
+	FileID        *string
+	Calls         bool
 }
 
 // An old run has no target of its own, so the workflow gives it.
@@ -1054,6 +1101,8 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.SourceName,
 			&i.SourcePhone,
 			&i.CanRetry,
+			&i.FileID,
+			&i.Calls,
 		); err != nil {
 			return nil, err
 		}
@@ -1254,7 +1303,7 @@ func (q *Queries) PauseRun(ctx context.Context, arg PauseRunParams) error {
 const retryRun = `-- name: RetryRun :one
 UPDATE workflow_run SET status = 'running', error = ''
 WHERE owner_id = $1 AND id = $2 AND status = 'failed' AND state IS NOT NULL
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls
 `
 
 type RetryRunParams struct {
@@ -1286,6 +1335,8 @@ func (q *Queries) RetryRun(ctx context.Context, arg RetryRunParams) (WorkflowRun
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }
@@ -1450,7 +1501,7 @@ func (q *Queries) StopOpenRuns(ctx context.Context, arg StopOpenRunsParams) erro
 const stopRun = `-- name: StopRun :one
 UPDATE workflow_run SET status = 'stopped', error = $1, state = NULL
 WHERE owner_id = $2 AND id = $3 AND status IN ('running', 'paused', 'waiting')
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, read_to, sent, last_sent_at, draft_taken, accounts, agent, file_id, calls
 `
 
 type StopRunParams struct {
@@ -1483,6 +1534,8 @@ func (q *Queries) StopRun(ctx context.Context, arg StopRunParams) (WorkflowRun, 
 		&i.DraftTaken,
 		&i.Accounts,
 		&i.Agent,
+		&i.FileID,
+		&i.Calls,
 	)
 	return i, err
 }

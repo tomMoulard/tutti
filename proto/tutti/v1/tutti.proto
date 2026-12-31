@@ -3746,7 +3746,11 @@ message DraftReplyResponse {
   string body = 1;
 }
 message AskAssistantRequest {
+  // It can be empty with a picture.
   string body = 1;
+  // The picture that the assistant looks at. It is an upload, see
+  // Attachment. The model must be able to see.
+  string file_id = 2580;
 }
 message AskAssistantResponse {}
 message AssistantMessage {
@@ -3758,6 +3762,8 @@ message AssistantMessage {
   string workflow_id = 5;
   // The workflow that wrote this text for you. The assistant does not read it.
   string workflow_name = 300;
+  // The picture that you added.
+  Attachment file = 2580;
 }
 message ListAssistantMessagesRequest {}
 message ListAssistantMessagesResponse {
@@ -3795,6 +3801,21 @@ enum StepKind {
   // The LLM writes a message with these instructions. It leaves in the same way
   // as the last message of the workflow, and then the run continues.
   STEP_KIND_MESSAGE = 302;
+  // Sends the file in file_id, with text below it. It leaves in the same way as
+  // a message, and then the run continues. The LLM does not see the file.
+  STEP_KIND_PICTURE = 2580;
+  STEP_KIND_VIDEO = 2581;
+  // A recording has no text.
+  STEP_KIND_VOICE = 2582;
+  // Asks you to call the person. Tutti never starts this call by itself. The
+  // text tells you what the call is about.
+  STEP_KIND_CALL = 2583;
+  // The LLM works on the task in text in many steps. It can run code, and read
+  // the web addresses of the task.
+  STEP_KIND_AGENT = 2584;
+  // Runs the JavaScript in text, alone in a sandbox. It gets the variables
+  // "message" and "facts", and the LLM can read its result.
+  STEP_KIND_CODE = 2585;
 }
 // Where the last text of a workflow goes.
 enum WorkflowResult {
@@ -3832,6 +3853,10 @@ message WorkflowStep {
   // The run continues after a "no" of a condition without no_steps, and after
   // the last time of a repeat. Without it, a repeat stops the run and tells you.
   bool go_on = 305;
+  // An upload, see Attachment. The workflow keeps it.
+  string file_id = 2580;
+  // Set by the hub.
+  string file_name = 2581;
 }
 // What a run does when a step of the LLM, the calendar, or the web fails. A
 // message that did not leave always waits for you.
@@ -3971,6 +3996,11 @@ message WorkflowRun {
   // Who wrote the message that started the run, and when.
   Identity source_from = 2272;
   google.protobuf.Timestamp source_at = 2273;
+  // The file that waits, or that left last.
+  Attachment file = 2580;
+  // Set when the run asks for a call, and not for a message. While it waits,
+  // start the call with StartCall or with its handoff_url, then approve the run.
+  CallOption call = 2581;
 }
 message ListWorkflowsRequest {}
 message ListWorkflowsResponse {

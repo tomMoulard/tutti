@@ -20,6 +20,8 @@ const (
 	minProfile = 160
 	// Side is the largest width and height of a photo.
 	Side = 256
+	// modelSide is the largest side that the models look at.
+	modelSide = 1568
 	// MaxInput is the largest picture that Small reads.
 	MaxInput = 8 << 20
 	// maxPixels stops a small file that opens to a very large picture.
@@ -63,6 +65,16 @@ func Small(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return encode(shrink(in, in.Bounds(), Side))
+}
+
+// ForModel returns a JPEG that a model can read, without the place and the date
+// in the file.
+func ForModel(data []byte) ([]byte, error) {
+	in, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	return encode(shrink(in, in.Bounds(), modelSide))
 }
 
 // decode opens a PNG or a JPEG that is not too large.

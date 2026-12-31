@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
@@ -61,8 +63,8 @@ type runState struct {
 	// Read is an ID that is newer than each message that the LLM read, and than
 	// the last approval. A newer message is an answer.
 	Read string `json:"read"`
-	// Calendar tells that the facts have the busy times that the plan permits.
-	Calendar bool `json:"calendar,omitempty"`
+	// Busy has the busy times of the calendar.
+	Busy string `json:"busy,omitempty"`
 	// Source is the message that started the run. It stays after a deletion.
 	Source  string `json:"source,omitempty"`
 	Started bool   `json:"started"`
@@ -71,12 +73,18 @@ type runState struct {
 
 // turn is why the steps of a run end, or stop for now.
 type turn struct {
-	body    string        // The text for the chat. With last and no text, there is nothing to say.
-	last    bool          // The text is the result of the workflow.
-	wait    time.Duration // The time to wait for an answer.
-	gaveUp  string        // Why the run cannot continue.
-	ignored bool          // The message does not start this workflow, so there is no run.
+	body    string                // The text for the chat. With last and no text, there is nothing to say.
+	step    *tuttiv1.WorkflowStep // The file to send, or the call. Nil for a text alone.
+	last    bool                  // The text is the result of the workflow.
+	wait    time.Duration         // The time to wait for an answer.
+	gaveUp  string                // Why the run cannot continue.
+	ignored bool                  // The message does not start this workflow, so there is no run.
 }
+
+// isEmpty tells that nothing goes to the chat.
+func (t turn) isEmpty() bool { return t.body == "" && t.step == nil }
+
+func (t turn) calls() bool { return t.step.GetKind() == tuttiv1.StepKind_STEP_KIND_CALL }
 
 var (
 	errOpenRun = precondition("a run of this workflow works or waits in this chat")
@@ -147,6 +155,20 @@ func (t task) destination() string {
 		return "Send to the team"
 	}
 	return "Send by " + core.Label(t.network)
+}
+
+// action names what a turn does in the chat.
+func (t task) action(now turn) string {
+	what := fileWords[now.step.GetKind()]
+	switch {
+	case now.calls():
+		return "Start a call"
+	case what == "":
+		return t.destination()
+	case t.teamID != "":
+		return "Send " + what + " to the team"
+	}
+	return "Send " + what + " by " + core.Label(t.network)
 }
 
 // runTask asks the LLM for a message, then sends it or stores it for approval.
@@ -242,7 +264,7 @@ func (h *Hub) startRun(ctx context.Context, t task, run db.WorkflowRun, steps []
 
 // failRun ends a run that the hub cannot continue.
 func (h *Hub) failRun(ctx context.Context, run db.WorkflowRun, problem error) {
-	run.Status, run.Error, run.State, run.ResumeAt = "failed", connectMessage(problem), nil, nil
+	run.Status, run.Error, run.State, run.ResumeAt = "failed", plain(problem), nil, nil
 	if _, err := h.saveRun(ctx, task{}, "running", run, draft{}, false); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.Error("store a failed run", "run", run.ID, "error", err)
 	}
@@ -256,13 +278,28 @@ type stepError struct {
 
 func (e stepError) Unwrap() error { return e.error }
 
-func failedStep(t task, problem error) runStep {
+// failedStep has the title of a step that failed before its message.
+func failedStep(title string, problem error) runStep {
 	var e stepError
-	title := t.destination()
 	if errors.As(problem, &e) {
 		title = e.title
 	}
-	return runStep{Title: title, Detail: connectMessage(problem), Status: stepFailed}
+	return runStep{Title: title, Detail: plain(problem), Status: stepFailed}
+}
+
+// plain tells a problem to a person who does not know the model, the endpoint,
+// or the code of the web.
+func plain(problem error) string {
+	var p llm.Problem
+	switch {
+	case errors.As(problem, &p):
+		return p.Plain
+	case errors.Is(problem, context.DeadlineExceeded):
+		return "It needed too much time"
+	}
+	text := connectMessage(problem)
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 const maxTries = 3
@@ -275,8 +312,8 @@ func (h *Hub) patientTurn(ctx context.Context, t task, st *runState, steps *[]ru
 			return now, err
 		}
 		if try == maxTries {
-			failed := failedStep(t, err)
-			return now, stepError{failed.Title, fmt.Errorf("Tried %d times. %s", try, failed.Detail)} //nolint:staticcheck,revive // The user reads it.
+			failed := failedStep(t.destination(), err)
+			return now, stepError{failed.Title, fmt.Errorf("%s. Tried %d times", failed.Detail, try)}
 		}
 		pause := time.Duration(try) * 5 * time.Second
 		if h.simulated { // A test does not wait.
@@ -306,12 +343,15 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		}
 		next := run
 		next.Status, next.Body, next.Error, next.ResumeAt, next.State = "waiting", now.body, "", nil, nil
-		last := runStep{Title: t.destination(), Status: stepWaits}
+		next.FileID, next.Calls = optional(now.step.GetFileId()), now.calls()
+		action := t.action(now)
+		last := runStep{Title: action, Status: stepWaits}
 		var d draft
 		sends, canRetry := false, false
 		fail := func(err error) {
-			next.Status, next.Error, sends = "failed", connectMessage(err), false
-			last = failedStep(t, err)
+			slog.Warn("a step of a workflow", "run", run.ID, "error", err)
+			next.Status, next.Error, sends = "failed", plain(err), false
+			last = failedStep(action, err)
 		}
 		switch {
 		case err != nil:
@@ -323,7 +363,7 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 			at := time.Now().Add(now.wait).Truncate(time.Millisecond)
 			next.Status, next.ResumeAt = "paused", &at
 			last.Title, last.Detail = waitForAnswer, core.InWords(now.wait)+" at most"
-		case now.body == "":
+		case now.isEmpty():
 			next.Status, last.Status = "skipped", stepStopped
 		case now.last && t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_DRAFT:
 			next.Status, last.Status = "drafted", stepDone
@@ -336,7 +376,8 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		default:
 			reason := ""
 			outdated, err := h.isOutdated(ctx, t, run)
-			if err == nil && !outdated && t.autoSend {
+			alone := t.autoSend && !now.calls() // A call always asks.
+			if err == nil && !outdated && alone {
 				reason, err = h.whyAsk(ctx, t, run, st, now.body)
 			}
 			switch {
@@ -345,11 +386,11 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 			case outdated:
 				next.Body, next.Status = "", "skipped"
 				last.Status, last.Detail = stepStopped, newerMessage
-			case reason != "" || !t.autoSend:
+			case reason != "" || !alone:
 				last.Title, last.Detail = waitsForYou, reason
 			default:
 				next.Status, last.Status, sends = "sent", stepDone, true
-				if d, err = h.draftTask(ctx, t, now.body); err != nil {
+				if d, err = h.draftTask(ctx, t, now.body, now.step.GetFileId()); err != nil {
 					fail(err)
 				}
 			}
@@ -375,7 +416,7 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		}
 		log := append(slices.Clone(steps), last)
 		if last.Title == waitsForYou {
-			log = append(log, runStep{Title: t.destination(), Status: stepNotStarted})
+			log = append(log, runStep{Title: action, Status: stepNotStarted})
 		}
 		if next.Steps, err = json.Marshal(log); err != nil {
 			return run, err
@@ -413,11 +454,13 @@ func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun
 				ID: r.ID, OwnerID: r.OwnerID, WorkflowID: r.WorkflowID, Status: r.Status, Body: r.Body, Error: r.Error, PersonID: r.PersonID,
 				TeamID: r.TeamID, Network: r.Network, MessageID: r.MessageID, Steps: r.Steps, State: r.State, ResumeAt: r.ResumeAt,
 				Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo, Accounts: r.Accounts, Agent: r.Agent,
+				FileID: r.FileID, Calls: r.Calls,
 			})
 		} else {
 			saved, err = q.ContinueRun(ctx, db.ContinueRunParams{
 				OwnerID: r.OwnerID, ID: r.ID, FromStatus: from, Status: r.Status, Body: r.Body, Error: r.Error, Steps: r.Steps, State: r.State,
 				ResumeAt: r.ResumeAt, Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo,
+				FileID: r.FileID, Calls: r.Calls,
 			})
 		}
 		if err != nil {
@@ -458,7 +501,7 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 	}
 	switch run.Status {
 	case "waiting":
-		news(core.NewsAssistant, t.name+" waits for you", run.Body)
+		news(core.NewsAssistant, t.name+" waits for you", cmp.Or(run.Body, "It has "+whatWaits(run)+" ready"))
 		if err := h.tellWaiting(ctx, t, run, personID); err != nil {
 			slog.Error("tell that a run waits", "error", err)
 		}
@@ -494,10 +537,20 @@ func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, perso
 	}
 	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{
 		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space),
-		Body: fmt.Sprintf("A message came at %s and I have an answer ready for you.", t.source.SentAt.AsTime().In(t.loc).Format("15:04")),
+		Body: fmt.Sprintf("A message came at %s and I have %s ready for you.", t.source.SentAt.AsTime().In(t.loc).Format("15:04"), whatWaits(run)),
 	})
 	h.assistantChanged()
 	return err
+}
+
+func whatWaits(run db.WorkflowRun) string {
+	switch {
+	case run.Calls:
+		return "a call"
+	case run.FileID != nil:
+		return "a file"
+	}
+	return "an answer"
 }
 
 func (h *Hub) resumeAfterAnswer(ctx context.Context, t task, run db.WorkflowRun, personID string) error {
@@ -589,11 +642,16 @@ func (h *Hub) currentPerson(ctx context.Context, id string) (string, error) {
 	return h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: id})
 }
 
-func (h *Hub) draftTask(ctx context.Context, t task, body string) (d draft, err error) {
+func (h *Hub) draftTask(ctx context.Context, t task, body, fileID string) (d draft, err error) {
+	o := outgoing{body: body}
+	if fileID != "" { // The workflow keeps its file for the next run.
+		if o.files, err = h.copyFiles(ctx, []*tuttiv1.Attachment{{Id: fileID}}); err != nil {
+			return d, err
+		}
+	}
 	if t.teamID != "" {
-		d, err = h.draftToTeam(ctx, t.teamID, outgoing{body: body})
+		d, err = h.draftToTeam(ctx, t.teamID, o)
 	} else {
-		o := outgoing{body: body}
 		if t.source != nil && t.source.Network == t.network && t.source.TeamId == "" {
 			o.answers = t.source.Id
 		}
@@ -720,10 +778,18 @@ func (w writer) readCalendar(ctx context.Context) error {
 	if err != nil {
 		return stepError{"Could not look at the calendar", err}
 	}
-	text := core.BusyText(spans, time.Now().In(w.t.loc), busyDays)
-	w.st.Facts += "Your calendar in the next days:\n" + text
-	w.add("Looked at the calendar", text, stepDone)
+	now := time.Now().In(w.t.loc)
+	w.st.Busy = "Your calendar in the next days:\n" + core.BusyText(spans, now, busyDays)
+	w.add("Looked at the calendar", core.FreeText(spans, now, busyDays, w.st.Facts), stepDone)
 	return nil
+}
+
+// facts returns what the run found, for the LLM.
+func (w writer) facts() string {
+	if w.st.Busy+w.st.Facts == "" {
+		return ""
+	}
+	return "\nFacts:\n" + w.st.Busy + w.st.Facts
 }
 
 func (w writer) ask(ctx context.Context, system, user string) (string, error) {
@@ -733,11 +799,7 @@ func (w writer) ask(ctx context.Context, system, user string) (string, error) {
 
 // question asks the LLM about the messages.
 func (w writer) question(ctx context.Context, rule, text string) (string, error) {
-	known := ""
-	if w.st.Facts != "" {
-		known = "\nFacts:\n" + w.st.Facts
-	}
-	return w.ask(ctx, rule, "Question: "+text+known+"\nMessages until now:\n"+w.transcript)
+	return w.ask(ctx, rule, "Question: "+text+w.facts()+"\nMessages until now:\n"+w.transcript)
 }
 
 // nextTurn does the steps of a run until there is a text, a time to wait, or
@@ -773,11 +835,10 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 		st.Started = true
 	}
 	mayReadCalendar := t.plan.GetReadCalendar() || (t.workflowID == nil && w.options.Assistant.GetReadCalendar())
-	if mayReadCalendar && !st.Calendar {
+	if mayReadCalendar && st.Busy == "" {
 		if err := w.readCalendar(ctx); err != nil {
 			return turn{}, err
 		}
-		st.Calendar = true
 	}
 	tree, flat := flatten(t.plan.GetSteps())
 	ops := core.Compile(tree)
@@ -787,7 +848,7 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 	}
 	for st.At < len(ops) {
 		if st.Done++; st.Done > maxInstructions {
-			return turn{gaveUp: "the workflow repeats too many steps"}, nil
+			return turn{gaveUp: "The workflow repeats too many steps"}, nil
 		}
 		op := ops[st.At]
 		s := flat[op.Step]
@@ -798,7 +859,7 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 				return turn{}, err
 			}
 			st.Next(op, true)
-			if now.body != "" || now.wait > 0 {
+			if !now.isEmpty() || now.wait > 0 {
 				return now, nil
 			}
 			continue
@@ -819,8 +880,7 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 				then = ops[st.At].Kind
 			}
 			switch {
-			case yes:
-				w.add(s.Text, "Yes", stepDone)
+			case yes: // The next step tells it.
 			case !goes:
 				w.add(s.Text, "No", stepStopped)
 				times := fmt.Sprintf("%d times", s.Times)
@@ -962,7 +1022,6 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 		if !core.IsYes(answer) {
 			return false, nil
 		}
-		w.add("The writer is: "+sender, "Yes", stepDone)
 	}
 	if about := w.t.plan.GetAbout(); about != "" {
 		answer, err := w.ask(ctx, yesNoRule, "Question: is this message about: "+about+"?\nMessage: "+w.t.source.Body)
@@ -973,7 +1032,6 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 			w.add("The message is about: "+about, "No", stepStopped)
 			return false, nil
 		}
-		w.add("The message is about: "+about, "Yes", stepDone)
 	}
 	return true, nil
 }
@@ -982,12 +1040,12 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 func (w writer) do(ctx context.Context, s *tuttiv1.WorkflowStep) (turn, error) {
 	switch s.Kind {
 	case tuttiv1.StepKind_STEP_KIND_FIND:
-		answer, err := w.question(ctx, "Find the answer in the messages. Be short. If it is not there, say that. "+dataRule, s.Text)
+		answer, err := w.question(ctx, "Find the answer in the messages. Be short. Write a day as in \"Tuesday 29 December, 18:00\". If the answer is not there, say that. "+dataRule, s.Text)
 		if err != nil {
 			return turn{}, stepError{"Could not find: " + s.Text, err}
 		}
 		w.st.Facts += s.Text + ": " + answer + "\n"
-		w.add("Found: "+s.Text, answer, stepDone)
+		w.add("Found "+core.InSentence(strings.TrimPrefix(s.Text, "Find ")), answer, stepDone)
 	case tuttiv1.StepKind_STEP_KIND_CALENDAR:
 		return turn{}, w.readCalendar(ctx)
 	case tuttiv1.StepKind_STEP_KIND_WEB:
@@ -1002,6 +1060,14 @@ func (w writer) do(ctx context.Context, s *tuttiv1.WorkflowStep) (turn, error) {
 	case tuttiv1.StepKind_STEP_KIND_MESSAGE:
 		body, err := w.write(ctx, s.Text, false)
 		return turn{body: body}, err
+	case tuttiv1.StepKind_STEP_KIND_PICTURE, tuttiv1.StepKind_STEP_KIND_VIDEO, tuttiv1.StepKind_STEP_KIND_VOICE:
+		return turn{body: s.Text, step: s}, nil
+	case tuttiv1.StepKind_STEP_KIND_CALL:
+		return w.call(ctx, s)
+	case tuttiv1.StepKind_STEP_KIND_AGENT:
+		return turn{}, w.runAgent(ctx, s.Text)
+	case tuttiv1.StepKind_STEP_KIND_CODE:
+		return turn{}, w.runCode(ctx, s.Text)
 	}
 	return turn{}, nil
 }
@@ -1014,10 +1080,7 @@ func (w writer) write(ctx context.Context, instructions string, last bool) (stri
 	}
 	system := "You write " + kind + ", " + languageRule(w.options, w.t.network, w.chat) +
 		". If there is no good message to send now, answer " + skipAnswer + ". " + dataRule
-	user := "The time is " + time.Now().In(w.t.loc).Format("Monday 2006-01-02 15:04") + ".\nInstructions: " + instructions
-	if w.st.Facts != "" {
-		user += "\nFacts:\n" + w.st.Facts
-	}
+	user := "The time is " + time.Now().In(w.t.loc).Format("Monday 2006-01-02 15:04") + ".\nInstructions: " + instructions + w.facts()
 	start := time.Now()
 	body, err := w.ask(ctx, system, user+"\nMessages until now:\n"+w.transcript)
 	title, failed := "Wrote the message", "Could not write the message"

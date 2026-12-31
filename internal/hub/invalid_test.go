@@ -470,7 +470,7 @@ func TestStepsOfAWorkflow(t *testing.T) {
 	if r.Status != v1.RunStatus_RUN_STATUS_WAITING || len(r.Steps) < 2 || !strings.Contains(r.Steps[0].Detail, "Two rooms") {
 		t.Errorf("a team with a web page: %v", r)
 	}
-	if r := run(steps(yes), false); r.Status != v1.RunStatus_RUN_STATUS_WAITING || r.Steps[0].Detail != "Yes" {
+	if r := run(steps(yes), false); r.Status != v1.RunStatus_RUN_STATUS_WAITING || r.Steps[0].Title != "Wrote the message" {
 		t.Errorf("a condition: %v", r)
 	}
 	if r := run(web("/fake/nothing"), false); r.Status != v1.RunStatus_RUN_STATUS_FAILED {
@@ -519,7 +519,7 @@ func TestProposalOfTheAssistant(t *testing.T) {
 		return list[len(list)-1]
 	}
 	for text, want := range map[string]string{
-		"":                                 "The LLM gave an error",
+		"":                                 "The model has a problem now.",
 		"Look.\n```workflow\nnothing\n```": "the block is not valid",
 		"Look.\n```workflow\n{\"person\": \"Nobody\"}\n```": "there is no chat with",
 		"Look.\n```workflow\n{\"person\": \"Alice\"}\n```":  "the name and the instructions are required",

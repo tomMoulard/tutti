@@ -51,3 +51,25 @@ func TestBusyText(t *testing.T) {
 		t.Error("BusyAt is wrong at the limits")
 	}
 }
+
+func TestFreeText(t *testing.T) {
+	t.Parallel()
+	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, time.UTC) }
+	spans := []Span{{at(29, 7), at(29, 10)}, {at(29, 12), at(29, 17)}, {at(30, 6), at(30, 23)}, {at(31, 20), at(32, 9)}}
+	now := at(28, 10)
+	for text, want := range map[string]string{
+		"Tuesday 29 December, 18:00":     "You are free from 10:00 to 12:00 and from 17:00 to 21:00",
+		"on 2026-12-30":                  "You are busy all day",
+		"december 31 at noon":            "You are free from 08:00 to 20:00",
+		"The visit is on 28 December.":   "You are free all day",
+		"129 December, or 9 December":    "You are busy at some time on 4 of the next 14 days",
+		"on 28 January, after this list": "You are busy at some time on 4 of the next 14 days",
+	} {
+		if got := FreeText(spans, now, 14, text); got != want {
+			t.Errorf("%s: got %q, want %q", text, got, want)
+		}
+	}
+	if got := FreeText(nil, now, 14, ""); got != "You are free in the next 14 days" {
+		t.Errorf("without an event: %q", got)
+	}
+}

@@ -28,7 +28,7 @@ type world struct {
 	question, groupMessage       string
 	topic, section, model        string
 	calendar, workflow, waits    string
-	photo                        string
+	photo, file                  string
 	aliceConv, groupConv, carolP string
 }
 
@@ -54,6 +54,7 @@ func newWorld(t *testing.T) *world {
 		s.Assistant = &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT, ReadCalendar: true}
 		s.ReadReceipts, s.TypingSignal = true, true
 	})
+	w.file, _ = upload(t, e, "map.png", string(picture(t, 9)))
 	w.workflow = w.newWorkflow(false)
 	w.waits = w.newRun()
 	Must(e.SetPhoto(ctx, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_Data{Data: picture(t, 9)}}))(t)
@@ -245,10 +246,10 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SetPhoto":               run1(h.SetPhoto, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_ChoiceId{ChoiceId: "own"}}),
 		"DeleteContacts":         run1(h.DeleteContacts, &v1.DeleteContactsRequest{}),
 		"ClearAssistantMessages": run1(h.ClearAssistantMessages, &v1.ClearAssistantMessagesRequest{}),
-		"AskAssistant":           run1(h.AskAssistant, &v1.AskAssistantRequest{Body: "Hello"}),
+		"AskAssistant":           run1(h.AskAssistant, &v1.AskAssistantRequest{Body: "Hello", FileId: w.file}),
 		"SaveWorkflow": run1(h.SaveWorkflow, &v1.SaveWorkflowRequest{Workflow: func() *v1.Workflow {
 			x := workflow(w.sam, false, "say hi")
-			x.Id, x.Plan = w.workflow, &v1.WorkflowPlan{ModelId: w.model}
+			x.Id, x.Plan = w.newWorkflow(false), &v1.WorkflowPlan{ModelId: w.model, Steps: []*v1.WorkflowStep{{Kind: sendPicture, FileId: w.file}}}
 			return x
 		}()}),
 		"TakeDraft":            run1(h.TakeDraft, &v1.TakeDraftRequest{Target: &v1.TakeDraftRequest_PersonId{PersonId: w.sam}}),
@@ -507,6 +508,11 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		},
 		"ApproveRun": func() func(context.Context) error {
 			return run1(h.ApproveRun, &v1.ApproveRunRequest{RunId: w.newRun(), Body: "Yes"})
+		},
+		"ApproveRun with a picture": func() func(context.Context) error {
+			x := workflow(w.alice, false, "say hi")
+			x.Network, x.Plan = "whatsapp", &v1.WorkflowPlan{Steps: []*v1.WorkflowStep{{Kind: sendPicture, FileId: w.file}}}
+			return run1(h.ApproveRun, &v1.ApproveRunRequest{RunId: runNow(t, w.Env, x).Id})
 		},
 		"DismissRun": func() func(context.Context) error {
 			return run1(h.DismissRun, &v1.DismissRunRequest{RunId: w.newRun()})

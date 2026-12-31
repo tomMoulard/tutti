@@ -319,24 +319,24 @@ func TestBranchesOfAWorkflow(t *testing.T) {
 		return slices.ContainsFunc(r.Steps, func(s *v1.RunStep) bool { return s.Title == title })
 	}
 	branches := &v1.WorkflowStep{Kind: condition, Text: "Is there a date?", YesSteps: []*v1.WorkflowStep{{Kind: find, Text: "a"}}, NoSteps: []*v1.WorkflowStep{{Kind: find, Text: "b"}}}
-	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); !has(r, "Found: a") || has(r, "Found: b") || !has(r, "Found: c") || r.Body != "the end" {
+	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); !has(r, "Found a") || has(r, "Found b") || !has(r, "Found c") || r.Body != "the end" {
 		t.Errorf("yes: %v", r)
 	}
 	script(t, e, says("Never"))
-	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); has(r, "Found: a") || !has(r, "Found: b") || !has(r, "Found: c") || r.Body != "the end" {
+	if r := run(branches, &v1.WorkflowStep{Kind: find, Text: "c"}); has(r, "Found a") || !has(r, "Found b") || !has(r, "Found c") || r.Body != "the end" {
 		t.Errorf("no: %v", r)
 	}
 	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x", GoOn: true}); r.Body != "the end" {
 		t.Errorf("no goes on: %v", r)
 	}
-	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x", Otherwise: "sorry"}, &v1.WorkflowStep{Kind: find, Text: "c"}); r.Body != "sorry" || has(r, "Found: c") {
+	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x", Otherwise: "sorry"}, &v1.WorkflowStep{Kind: find, Text: "c"}); r.Body != "sorry" || has(r, "Found c") {
 		t.Errorf("no writes other text: %v", r)
 	}
 	if r := run(&v1.WorkflowStep{Kind: condition, Text: "x"}); r.Status != v1.RunStatus_RUN_STATUS_SKIPPED {
 		t.Errorf("no stops: %v", r)
 	}
 	inside := &v1.WorkflowStep{Kind: repeat, Text: "x", Times: 20, GoOn: true, Steps: []*v1.WorkflowStep{{Kind: find, Text: "c"}}}
-	if r := run(&v1.WorkflowStep{Kind: repeat, Text: "x", Times: 20, GoOn: true, Steps: []*v1.WorkflowStep{inside}}); r.Error != "the workflow repeats too many steps" {
+	if r := run(&v1.WorkflowStep{Kind: repeat, Text: "x", Times: 20, GoOn: true, Steps: []*v1.WorkflowStep{inside}}); r.Error != "The workflow repeats too many steps" {
 		t.Errorf("a repeat without an end: %v", r.Error)
 	}
 }

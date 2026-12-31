@@ -49,6 +49,36 @@ func (s Settings) client() *http.Client {
 	}
 }
 
+// Problem is an error of the endpoint. Plain tells it to a person who does not
+// know the endpoint.
+type Problem struct {
+	Plain string
+	error
+}
+
+func (p Problem) Unwrap() error { return p.error }
+
+func problem(plain, format string, args ...any) error {
+	return Problem{plain, fmt.Errorf(format, args...)}
+}
+
+const notReadable = "The model gave an answer that Tutti cannot read"
+
+// refused tells why an endpoint gives no answer.
+func refused(status int) string {
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return "The model refused the key"
+	case status == http.StatusNotFound:
+		return "The model does not exist at its address"
+	case status == http.StatusTooManyRequests:
+		return "The model got too many requests"
+	case status >= http.StatusInternalServerError:
+		return "The model has a problem now"
+	}
+	return "The model refused the request"
+}
+
 type message struct {
 	Role string `json:"role"`
 	// A text, or a list of parts.
@@ -69,6 +99,9 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 
 // Ask is Complete with pictures. The model must be able to see.
 func Ask(ctx context.Context, s Settings, system string, parts []Part) (string, error) {
+	if len(parts) == 1 && parts[0].JPEG == nil { // Some models cannot read a list.
+		return Complete(ctx, s, system, parts[0].Text)
+	}
 	list := make([]map[string]any, 0, len(parts))
 	for _, p := range parts {
 		if p.JPEG != nil {
@@ -110,10 +143,10 @@ func complete(ctx context.Context, s Settings, system string, user any) (string,
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", fmt.Errorf("the LLM answer is not valid: %w", err)
+		return "", problem(notReadable, "the LLM answer is not valid: %w", err)
 	}
 	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
-		return "", errors.New("the LLM answer is empty")
+		return "", problem(notReadable, "the LLM answer is empty")
 	}
 	return strings.TrimSpace(out.Choices[0].Message.Content), nil
 }
@@ -121,15 +154,15 @@ func complete(ctx context.Context, s Settings, system string, user any) (string,
 func (s Settings) do(req *http.Request) ([]byte, error) {
 	res, err := s.client().Do(req) //nolint:gosec // The user selects the address, and Transport limits it.
 	if err != nil {
-		return nil, fmt.Errorf("the LLM endpoint does not answer: %w", err)
+		return nil, problem("The model does not answer", "the LLM endpoint does not answer: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
-		return nil, fmt.Errorf("read the LLM answer: %w", err)
+		return nil, problem("The model does not answer", "read the LLM answer: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the LLM endpoint returned %s: %.300s", res.Status, raw)
+		return nil, problem(refused(res.StatusCode), "the LLM endpoint returned %s: %.300s", res.Status, raw)
 	}
 	return raw, nil
 }

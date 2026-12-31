@@ -279,7 +279,13 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 				}
 			}
 		}
+		if r.Calls {
+			run.Call = h.callOf(run.To, r.Network)
+		}
 		if !hidden[run.GetPersonId()] && !hidden[run.GetTeamId()] {
+			if run.File, err = h.keptFile(ctx, r.FileID); err != nil {
+				return nil, err
+			}
 			out = append(out, run)
 		}
 	}
@@ -310,7 +316,7 @@ func (h *Hub) StopWorkflows(ctx context.Context, _ *tuttiv1.StopWorkflowsRequest
 		if err := q.StopWorkflows(ctx, h.ownerID); err != nil {
 			return err
 		}
-		return q.StopOpenRuns(ctx, db.StopOpenRunsParams{OwnerID: h.ownerID, Error: "You stopped it."})
+		return q.StopOpenRuns(ctx, db.StopOpenRunsParams{OwnerID: h.ownerID, Error: "You stopped it"})
 	})
 	h.workflowChanged()
 	return &tuttiv1.StopWorkflowsResponse{}, err
@@ -375,13 +381,14 @@ func checkPlan(w *tuttiv1.Workflow) ([]byte, error) {
 	if err := checkSteps(p.Steps, 1, &count, stepRules{
 		// "Writes only to you" and "Drafts only" must be true for each step.
 		messages: p.Result == tuttiv1.WorkflowResult_WORKFLOW_RESULT_UNSPECIFIED, waits: hasChat(w) || byMessage(p),
+		calls: w.GetTeamId() == "",
 	}); err != nil {
 		return nil, err
 	}
 	return protojson.Marshal(p)
 }
 
-type stepRules struct{ messages, waits bool }
+type stepRules struct{ messages, waits, calls bool }
 
 func checkSteps(steps []*tuttiv1.WorkflowStep, depth int, count *int, rules stepRules) error {
 	if *count += len(steps); *count > maxSteps {
@@ -394,17 +401,23 @@ func checkSteps(steps []*tuttiv1.WorkflowStep, depth int, count *int, rules step
 		if s.Kind == tuttiv1.StepKind_STEP_KIND_UNSPECIFIED || tuttiv1.StepKind_name[int32(s.Kind)] == "" {
 			return invalid("a step has an unknown kind")
 		}
-		if strings.TrimSpace(s.Text) == "" && s.Kind != tuttiv1.StepKind_STEP_KIND_CALENDAR && s.Kind != tuttiv1.StepKind_STEP_KIND_WAIT {
+		if strings.TrimSpace(s.Text) == "" && needsText(s.Kind) {
 			return invalid("a step has no text")
+		}
+		if len(s.Text) > maxBody {
+			return invalid("the text of a step is too long")
+		}
+		if writesToChat(s.Kind) && !rules.messages {
+			return invalid("this workflow does not write to the chat, so its steps send nothing and call nobody")
 		}
 		switch s.Kind {
 		case tuttiv1.StepKind_STEP_KIND_WEB:
 			if u, err := url.Parse(s.Text); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 				return invalid("%q is not a web address", s.Text)
 			}
-		case tuttiv1.StepKind_STEP_KIND_MESSAGE:
-			if !rules.messages {
-				return invalid("this workflow does not write to the chat, so it cannot have a message in its steps")
+		case tuttiv1.StepKind_STEP_KIND_CALL:
+			if !rules.calls {
+				return invalid("a call is with one person, and not with a team")
 			}
 		case tuttiv1.StepKind_STEP_KIND_WAIT:
 			if d := s.Wait.AsDuration(); d < time.Minute || d > maxNoAnswer {
@@ -434,10 +447,19 @@ func checkSteps(steps []*tuttiv1.WorkflowStep, depth int, count *int, rules step
 	return nil
 }
 
-// writes tells if one of the steps, or a step inside them, sends a message.
+func needsText(kind tuttiv1.StepKind) bool {
+	return fileWords[kind] == "" && kind != tuttiv1.StepKind_STEP_KIND_CALENDAR && kind != tuttiv1.StepKind_STEP_KIND_WAIT
+}
+
+// writesToChat tells if a step sends something, or calls.
+func writesToChat(kind tuttiv1.StepKind) bool {
+	return fileWords[kind] != "" || kind == tuttiv1.StepKind_STEP_KIND_MESSAGE || kind == tuttiv1.StepKind_STEP_KIND_CALL
+}
+
+// writes looks for such a step, also inside the other ones.
 func writes(steps []*tuttiv1.WorkflowStep) bool {
 	return slices.ContainsFunc(steps, func(s *tuttiv1.WorkflowStep) bool {
-		return s.Kind == tuttiv1.StepKind_STEP_KIND_MESSAGE || writes(s.YesSteps) || writes(s.NoSteps) || writes(s.Steps)
+		return writesToChat(s.Kind) || writes(s.YesSteps) || writes(s.NoSteps) || writes(s.Steps)
 	})
 }
 
@@ -449,7 +471,10 @@ func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWo
 		WindowStartMinute: w.GetWindowStartMinute(), WindowEndMinute: w.GetWindowEndMinute(), TimeZone: w.GetTimeZone(),
 		AutoSend: w.GetAutoSend(), Enabled: w.GetEnabled(),
 	}
-	var err error
+	err := h.checkStepFiles(ctx, w.GetPlan().GetSteps())
+	if err != nil {
+		return p, err
+	}
 	if p.Plan, err = checkPlan(w); err != nil {
 		return p, err
 	}
@@ -551,6 +576,9 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 			p.NextRunAt = &next
 		}
 		if _, err := q.SaveWorkflow(ctx, p); err != nil {
+			return err
+		}
+		if err := q.KeepWorkflowFiles(ctx, db.KeepWorkflowFilesParams{OwnerID: h.ownerID, WorkflowID: p.ID, Ids: fileIDs(r.Workflow.GetPlan().GetSteps())}); err != nil {
 			return err
 		}
 		// A run that waits has the steps of the old workflow.
@@ -960,12 +988,17 @@ func (h *Hub) ApproveRun(ctx context.Context, r *tuttiv1.ApproveRunRequest) (*tu
 		if err := closeRun(ctx, q, run, tuttiv1.StepStatus_STEP_STATUS_DONE, "You approved it"); err != nil {
 			return err
 		}
-		d, err := h.draftTask(withView(ctx, t.place), t, run.Body)
-		if err != nil {
-			return err
+		if !run.Calls { // The client started the call.
+			d, err := h.draftTask(withView(ctx, t.place), t, run.Body, value(run.FileID))
+			if err != nil {
+				return err
+			}
+			if messageID, err = h.queue(ctx, tx, q, d, "", nil); err != nil {
+				return err
+			}
 		}
-		if messageID, err = h.queue(ctx, tx, q, d, "", nil); err != nil || len(run.State) == 0 {
-			return err
+		if len(run.State) == 0 {
+			return nil
 		}
 		// The run has more steps.
 		now := time.Now().Truncate(time.Millisecond)
@@ -977,7 +1010,9 @@ func (h *Hub) ApproveRun(ctx context.Context, r *tuttiv1.ApproveRunRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	h.messageChanged(ctx, messageID)
+	if messageID != "" {
+		h.messageChanged(ctx, messageID)
+	}
 	h.workflowChanged()
 	return &tuttiv1.ApproveRunResponse{}, nil
 }
@@ -1007,7 +1042,7 @@ func (h *Hub) StopRun(ctx context.Context, r *tuttiv1.StopRunRequest) (*tuttiv1.
 		return nil, err
 	}
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		run, err := q.StopRun(ctx, db.StopRunParams{OwnerID: h.ownerID, ID: r.RunId, Error: "You stopped it."})
+		run, err := q.StopRun(ctx, db.StopRunParams{OwnerID: h.ownerID, ID: r.RunId, Error: "You stopped it"})
 		if err != nil {
 			return found(err, "open run")
 		}

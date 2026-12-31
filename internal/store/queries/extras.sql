@@ -86,8 +86,11 @@ DELETE FROM attachment WHERE message_id = @message_id::text;
 
 -- name: DeleteOldUploads :exec
 -- A draft keeps its files on the hub while the user writes it, so an upload
--- has one week to get a message.
-DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '7 days';
+-- has one week to get a message. A workflow, a run that waits, and the
+-- conversation with the assistant keep their files.
+DELETE FROM attachment a WHERE a.message_id IS NULL AND a.workflow_id IS NULL AND a.created_at < now() - interval '7 days'
+  AND NOT EXISTS (SELECT 1 FROM workflow_run r WHERE r.file_id = a.id AND r.status IN ('waiting', 'running', 'paused'))
+  AND NOT EXISTS (SELECT 1 FROM assistant_message m WHERE m.file_id = a.id);
 
 -- name: DeleteUnusedBlobs :exec
 DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)

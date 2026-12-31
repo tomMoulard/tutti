@@ -293,11 +293,14 @@ func (q *Queries) DeleteFailedActivity(ctx context.Context, arg DeleteFailedActi
 }
 
 const deleteOldUploads = `-- name: DeleteOldUploads :exec
-DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '7 days'
+DELETE FROM attachment a WHERE a.message_id IS NULL AND a.workflow_id IS NULL AND a.created_at < now() - interval '7 days'
+  AND NOT EXISTS (SELECT 1 FROM workflow_run r WHERE r.file_id = a.id AND r.status IN ('waiting', 'running', 'paused'))
+  AND NOT EXISTS (SELECT 1 FROM assistant_message m WHERE m.file_id = a.id)
 `
 
 // A draft keeps its files on the hub while the user writes it, so an upload
-// has one week to get a message.
+// has one week to get a message. A workflow, a run that waits, and the
+// conversation with the assistant keep their files.
 func (q *Queries) DeleteOldUploads(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteOldUploads)
 	return err
@@ -440,7 +443,7 @@ func (q *Queries) FinishOnce(ctx context.Context, arg FinishOnceParams) error {
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, a.gif, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, a.gif, a.workflow_id, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
        coalesce(c.account_id, '')::text AS account_id
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
@@ -472,6 +475,7 @@ type GetAttachmentRow struct {
 	CameraRoll bool
 	Clear      *string
 	Gif        bool
+	WorkflowID *string
 	ChatID     string
 	Network    string
 	AccountID  string
@@ -498,6 +502,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.CameraRoll,
 		&i.Clear,
 		&i.Gif,
+		&i.WorkflowID,
 		&i.ChatID,
 		&i.Network,
 		&i.AccountID,
@@ -662,7 +667,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, a.gif, coalesce(l.secret, '')::text AS secret, l.ends_at AS link_ends_at
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, a.gif, a.workflow_id, coalesce(l.secret, '')::text AS secret, l.ends_at AS link_ends_at
 FROM attachment a LEFT JOIN file_link l ON l.attachment_id = a.id
 WHERE a.owner_id = $1 AND a.message_id = ANY ($2::text[]) ORDER BY a.id
 `
@@ -690,6 +695,7 @@ type ListAttachmentsRow struct {
 	CameraRoll bool
 	Clear      *string
 	Gif        bool
+	WorkflowID *string
 	Secret     string
 	LinkEndsAt *time.Time
 }
@@ -721,6 +727,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.CameraRoll,
 			&i.Clear,
 			&i.Gif,
+			&i.WorkflowID,
 			&i.Secret,
 			&i.LinkEndsAt,
 		); err != nil {
@@ -1061,7 +1068,7 @@ func (q *Queries) ListUnnamedReactions(ctx context.Context, arg ListUnnamedReact
 }
 
 const listUploads = `-- name: ListUploads :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear, gif FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear, gif, workflow_id FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
 
 type ListUploadsParams struct {
@@ -1097,6 +1104,7 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 			&i.CameraRoll,
 			&i.Clear,
 			&i.Gif,
+			&i.WorkflowID,
 		); err != nil {
 			return nil, err
 		}

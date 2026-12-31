@@ -50,6 +50,12 @@ SET name = excluded.name, person_id = excluded.person_id, team_id = excluded.tea
     next_run_at = excluded.next_run_at, plan = excluded.plan
 WHERE workflow.owner_id = excluded.owner_id;
 
+-- name: KeepWorkflowFiles :exec
+-- The files of the steps belong to the workflow. The clean-up of the uploads
+-- removes the ones that the steps do not use any more.
+UPDATE attachment SET workflow_id = CASE WHEN id = ANY (@ids::text[]) THEN @workflow_id::text END
+WHERE owner_id = @owner_id AND message_id IS NULL AND (id = ANY (@ids::text[]) OR workflow_id = @workflow_id::text);
+
 -- name: DeleteWorkflow :execrows
 DELETE FROM workflow WHERE owner_id = $1 AND id = $2;
 
@@ -66,14 +72,15 @@ SELECT * FROM workflow WHERE owner_id = $1 AND id = $2 FOR UPDATE;
 
 -- name: CreateRun :one
 INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps,
-                          state, resume_at, sent, last_sent_at, read_to, accounts, agent)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *;
+                          state, resume_at, sent, last_sent_at, read_to, accounts, agent, file_id, calls)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *;
 
 -- name: ContinueRun :one
 -- Writes the next state of a run. A run that has a different status now, for
 -- example because the user stopped it, does not change.
 UPDATE workflow_run SET status = @status, body = @body, error = @error, steps = @steps, state = @state,
-    resume_at = @resume_at, sent = @sent, last_sent_at = @last_sent_at, read_to = @read_to
+    resume_at = @resume_at, sent = @sent, last_sent_at = @last_sent_at, read_to = @read_to,
+    file_id = @file_id, calls = @calls
 WHERE owner_id = @owner_id AND id = @id AND status = @from_status::text
 RETURNING *;
 
@@ -176,10 +183,11 @@ WHERE w.owner_id = $1
 ORDER BY r.id DESC;
 
 -- name: DecideRun :one
--- Changes a waiting run one time only, so two approvals send one message.
+-- Changes a waiting run one time only, so two approvals send one message. A call
+-- is no message.
 UPDATE workflow_run SET status = @status, body = CASE WHEN @body::text = '' THEN body ELSE @body::text END,
-    sent = sent + CASE WHEN @status = 'sent' THEN 1 ELSE 0 END,
-    last_sent_at = CASE WHEN @status = 'sent' THEN now() ELSE last_sent_at END
+    sent = sent + CASE WHEN @status = 'sent' AND NOT calls THEN 1 ELSE 0 END,
+    last_sent_at = CASE WHEN @status = 'sent' AND NOT calls THEN now() ELSE last_sent_at END
 WHERE owner_id = @owner_id AND id = @id AND status = 'waiting'
 RETURNING *;
 
@@ -212,7 +220,7 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
        w.space_id, r.accounts, r.agent, r.message_id, m.sent_at AS source_at,
        coalesce(i.address, '')::text AS source_address, coalesce(i.display_name, '')::text AS source_name, coalesce(i.phone, '')::text AS source_phone,
-       (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry
+       (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry, r.file_id, r.calls
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
@@ -229,7 +237,7 @@ WHERE owner_id = $1 AND workflow_id IS NULL AND status = 'sent' AND created_at >
 UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND enabled;
 
 -- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id) VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: ListAssistantMessages :many
 SELECT * FROM (

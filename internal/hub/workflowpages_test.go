@@ -314,7 +314,7 @@ func TestARunTriesAgain(t *testing.T) {
 	broken.Store(true)
 	save(v1.OnFailure_ON_FAILURE_TRY_AGAIN)
 	run = Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: w.Id}))(t).Run
-	if calls.Load() != 3 || !strings.HasPrefix(run.Error, "Tried 3 times. ") {
+	if calls.Load() != 3 || !strings.HasSuffix(run.Error, ". Tried 3 times") {
 		t.Errorf("%d calls, error %q", calls.Load(), run.Error)
 	}
 	save(v1.OnFailure_ON_FAILURE_STOP)
@@ -334,7 +334,7 @@ func TestStopRun(t *testing.T) {
 	run := onlyRun(t, e, v1.RunStatus_RUN_STATUS_WAITING)
 	Must(e.StopRun(ctx, &v1.StopRunRequest{RunId: run.Id}))(t)
 	run = onlyRun(t, e, v1.RunStatus_RUN_STATUS_STOPPED)
-	if run.Error != "You stopped it." || !strings.Contains(titles(run), "Asked you You stopped it") {
+	if run.Error != "You stopped it" || !strings.Contains(titles(run), "Asked you You stopped it") {
 		t.Errorf("run = %v", run)
 	}
 	_, err := e.StopRun(ctx, &v1.StopRunRequest{RunId: run.Id})

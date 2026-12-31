@@ -20,6 +20,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/llm"
+	"github.com/tomMoulard/tutti/internal/photo"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -463,13 +464,20 @@ func (h *Hub) assistantMessages(ctx context.Context) ([]db.AssistantMessage, err
 // ListAssistantMessages implements the API.
 func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistantMessagesRequest) (*tuttiv1.ListAssistantMessagesResponse, error) {
 	rows, err := h.assistantMessages(ctx)
+	if err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.ListAssistantMessagesResponse{}
 	for _, m := range rows {
+		file, err := h.keptFile(ctx, m.FileID)
+		if err != nil {
+			return nil, err
+		}
 		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
-			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID), WorkflowName: m.WorkflowName,
+			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID), WorkflowName: m.WorkflowName, File: file,
 		})
 	}
-	return res, err
+	return res, nil
 }
 
 func (h *Hub) assistantChanged() {
@@ -500,7 +508,7 @@ const workflowBlock = "```workflow" + `
 "trigger" is "times" (at random times between min_hours and max_hours), "time" (at the time "at" on the "weekdays", 0 is Sunday, or each year on the "date", for example "03-14"), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours).
 For a kind of person and not one person, "person" is empty, "sender" is for example "an estate agent", and "networks" has the IDs of the networks where they write. With "person", "sender", and "networks" empty, "trigger" "time", and "result" "me", the workflow reads all the chats and writes a summary.
 "result" is "send" (to the chat), "draft" (the user sends it), or "me" (only the user reads it).
-"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most; for these two, "go_on" true does the next steps also after no), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), or "calendar" (looks when the user is free, "text" is empty). A repeat with a message also needs a wait. Use the fewest steps.`
+"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most; for these two, "go_on" true does the next steps also after no), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), "calendar" (looks when the user is free, "text" is empty), "agent" (works alone on the task in "text", for a task that needs many steps), "code" (runs the JavaScript in "text", with the texts "message" and "facts"), "call" (asks the user to call the person, "text" says why), or "picture", "video", and "voice" (send a file: only the user selects it, so use one only when the workflow until now has it, and copy its "fileId" into "file"). A repeat with a message also needs a wait. Use the fewest steps.`
 
 // proposal is the block that the LLM writes for a workflow.
 type proposal struct {
@@ -534,19 +542,22 @@ type proposedStep struct {
 	Times     int32          `json:"times"`
 	Hours     float64        `json:"hours"`
 	GoOn      bool           `json:"go_on"`
+	File      string         `json:"file"`
 }
 
 var proposedKinds = map[string]tuttiv1.StepKind{
 	"find": tuttiv1.StepKind_STEP_KIND_FIND, "condition": tuttiv1.StepKind_STEP_KIND_CONDITION, "web": tuttiv1.StepKind_STEP_KIND_WEB,
 	"calendar": tuttiv1.StepKind_STEP_KIND_CALENDAR, "repeat": tuttiv1.StepKind_STEP_KIND_REPEAT, "message": tuttiv1.StepKind_STEP_KIND_MESSAGE,
-	"wait": tuttiv1.StepKind_STEP_KIND_WAIT,
+	"wait": tuttiv1.StepKind_STEP_KIND_WAIT, "agent": tuttiv1.StepKind_STEP_KIND_AGENT, "code": tuttiv1.StepKind_STEP_KIND_CODE,
+	"call": tuttiv1.StepKind_STEP_KIND_CALL, "picture": tuttiv1.StepKind_STEP_KIND_PICTURE, "video": tuttiv1.StepKind_STEP_KIND_VIDEO,
+	"voice": tuttiv1.StepKind_STEP_KIND_VOICE,
 }
 
 func workflowSteps(steps []proposedStep) []*tuttiv1.WorkflowStep {
 	var out []*tuttiv1.WorkflowStep
 	for _, x := range steps {
 		s := &tuttiv1.WorkflowStep{
-			Kind: proposedKinds[x.Kind], Text: x.Text, Otherwise: x.Otherwise, Times: x.Times, GoOn: x.GoOn,
+			Kind: proposedKinds[x.Kind], Text: x.Text, Otherwise: x.Otherwise, Times: x.Times, GoOn: x.GoOn, FileId: x.File,
 			YesSteps: workflowSteps(x.Yes), NoSteps: workflowSteps(x.No), Steps: workflowSteps(x.Steps),
 		}
 		if x.Hours > 0 {
@@ -577,7 +588,11 @@ func proposedTime(p proposal) (*tuttiv1.SetTime, error) {
 
 // AskAssistant implements the API.
 func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) (*tuttiv1.AskAssistantResponse, error) {
-	if err := checkBody(r.Body); err != nil {
+	if err := checkQuestion(r); err != nil {
+		return nil, err
+	}
+	picture, err := h.pictureForModel(ctx, r.FileId)
+	if err != nil {
 		return nil, err
 	}
 	s, err := h.options(ctx)
@@ -615,7 +630,7 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 			return nil, err
 		}
 	}
-	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body, SpaceID: optional(space)})
+	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body, SpaceID: optional(space), FileID: optional(r.FileId)})
 	if err != nil {
 		return nil, err
 	}
@@ -627,14 +642,15 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	}
 	talk := []*tuttiv1.AssistantMessage{}
 	for _, m := range history[max(0, len(history)-maxTalk):] {
-		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: m.FromMe, Body: m.Body})
+		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: m.FromMe, Body: withPicture(m.Body, value(m.FileID))})
 	}
 	user := "The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + busy + chats +
-		talkText(append(talk, &tuttiv1.AssistantMessage{FromMe: true, Body: r.Body}))
-	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), user)
+		talkText(append(talk, &tuttiv1.AssistantMessage{FromMe: true, Body: withPicture(r.Body, r.FileId)}))
+	answer, err := llm.Ask(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), append(picture, llm.Part{Text: user}))
 	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer), SpaceID: optional(space)}
 	if err != nil {
-		reply.Body = "The LLM gave an error: " + err.Error()
+		slog.Warn("a question to the assistant", "error", err)
+		reply.Body = plain(err) + "."
 	} else if text, block, ok := splitProposal(answer); ok {
 		reply.Body = text
 		if id, err := h.saveProposal(ctx, s, known, block); err != nil {
@@ -646,6 +662,46 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	err = h.q.CreateAssistantMessage(context.WithoutCancel(ctx), reply)
 	h.assistantChanged()
 	return &tuttiv1.AskAssistantResponse{}, err
+}
+
+func checkQuestion(r *tuttiv1.AskAssistantRequest) error {
+	if r.FileId != "" && len(r.Body) <= maxBody {
+		return nil // A picture needs no text.
+	}
+	return checkBody(r.Body)
+}
+
+// withPicture tells the LLM which message had the picture. It sees only the one
+// of the last message.
+func withPicture(body, fileID string) string {
+	if fileID == "" {
+		return body
+	}
+	return strings.TrimSpace("[Picture] " + body)
+}
+
+// pictureForModel returns the picture that the user shows to the assistant, or
+// nothing without one.
+func (h *Hub) pictureForModel(ctx context.Context, fileID string) ([]llm.Part, error) {
+	if fileID == "" {
+		return nil, nil
+	}
+	uploads, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: h.ownerID, Ids: []string{fileID}})
+	if err != nil {
+		return nil, err
+	}
+	if len(uploads) == 0 {
+		return nil, invalid("the picture is missing: add it again")
+	}
+	data, err := h.fileData(ctx, fileID)
+	if err != nil {
+		return nil, err
+	}
+	jpeg, err := photo.ForModel(data)
+	if err != nil {
+		return nil, invalid("%w", err)
+	}
+	return []llm.Part{{JPEG: jpeg}}, nil
 }
 
 // turnOnProposal turns on the workflow that the assistant proposed in its last

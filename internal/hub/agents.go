@@ -236,7 +236,7 @@ func (h *Hub) propose(ctx context.Context, agent string, in proposalInput) (prop
 	if waiting >= maxProposals {
 		return proposed{}, precondition("%d messages wait for the user: try again after an answer", waiting)
 	}
-	if _, err := h.draftTask(ctx, t, in.Text); err != nil {
+	if _, err := h.draftTask(ctx, t, in.Text, ""); err != nil {
 		return proposed{}, err
 	}
 	accounts, err := h.taskAccounts(ctx, t)

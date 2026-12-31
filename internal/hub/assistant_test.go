@@ -509,7 +509,7 @@ func TestWorkflowStartedByAMessage(t *testing.T) {
 		}
 		return run != nil
 	})
-	if run.WorkflowName != "Check in" || run.Source != "Which date is good?" || run.TargetName != "Bob" || len(run.Steps) < 3 || !strings.Contains(run.Steps[2].Detail, "found it") {
+	if run.WorkflowName != "Check in" || run.Source != "Which date is good?" || run.TargetName != "Bob" || len(run.Steps) < 3 || !strings.Contains(run.Steps[1].Detail, "found it") {
 		t.Errorf("run = %v", run)
 	}
 	// The card of the Workflows page shows the message that the run answers.
