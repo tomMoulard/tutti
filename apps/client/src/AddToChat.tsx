@@ -138,6 +138,7 @@ export function AddToChat(props: {
   const what = { gif: "the GIF", poll: "the poll", event: "the event" }[tab];
   return (
     <AsideOrSheet
+      tight
       paneWidth={400}
       title="Add to the chat"
       onClose={props.onClose}

@@ -51,15 +51,21 @@ function Pane(props: ComponentProps<typeof SidePane>) {
 export function AsideOrSheet({
   paneWidth,
   openFooter,
+  tight,
   ...rest
-}: Omit<ComponentProps<typeof Sheet>, "width"> & { footer: ReactNode; paneWidth: number }) {
+}: Omit<ComponentProps<typeof Sheet>, "width"> &
+  Pick<ComponentProps<typeof SidePane>, "footer" | "tight"> & { paneWidth: number }) {
   const phone = useWindowDimensions().width < 600;
   return usePane() ? (
-    <Pane width={paneWidth} {...rest} />
+    <Pane width={paneWidth} tight={tight} {...rest} />
   ) : (
     <Sheet openFooter={openFooter && phone} {...rest} />
   );
 }
+
+/** The icon of a network keeps the space of its picture, not of its larger touch area. */
+const iconSize = 21;
+const touchSize = 44;
 
 /** The place where a message goes, some words about it, and the button that sends it. */
 export function SendFooter(props: {
@@ -71,7 +77,7 @@ export function SendFooter(props: {
 }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-      {props.network}
+      <View style={{ marginHorizontal: (iconSize - touchSize) / 2 }}>{props.network}</View>
       <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
       <IconButton
         solid

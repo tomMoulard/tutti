@@ -8,7 +8,7 @@ import { ErrorText, Field, PictureChoice, T } from "./kit";
 /** True when the hub has a key for the search. */
 export const HasGifs = createContext(false);
 
-const full: CSSProperties = { position: "absolute", width: "100%", height: "100%" };
+const fills: CSSProperties = { position: "absolute", width: "100%", height: "100%" };
 
 /** Draws the first picture of a GIF. A browser has no other way to stop it. */
 function Still(props: { url: string; style: CSSProperties }) {
@@ -36,7 +36,7 @@ export function MovingPicture(props: {
   plays: boolean;
 }) {
   const { url, plays } = props;
-  const style: CSSProperties = { ...full, objectFit: props.clear ? "contain" : "cover" };
+  const style: CSSProperties = { ...fills, objectFit: props.clear ? "contain" : "cover" };
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (plays) void video.current?.play().catch(() => undefined);

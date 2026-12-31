@@ -1210,20 +1210,37 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </Shown>
       ),
       SidePane: () => (
-        <Shown name="At the right edge of a wide screen">
-          <Opens name="pane">
-            {(close) => (
-              <SidePane
-                title="Send 2 files to Inès"
-                width={440}
-                footer={<Button kind="solid" label="Send the files" onPress={close} />}
-                onClose={close}
-              >
-                <T>The chat beside it stays clear.</T>
-              </SidePane>
-            )}
-          </Opens>
-        </Shown>
+        <>
+          <Shown name="At the right edge of a wide screen">
+            <Opens name="pane">
+              {(close) => (
+                <SidePane
+                  title="Send 2 files to Inès"
+                  width={440}
+                  footer={<Button kind="solid" label="Send the files" onPress={close} />}
+                  onClose={close}
+                >
+                  <T>The chat beside it stays clear.</T>
+                </SidePane>
+              )}
+            </Opens>
+          </Shown>
+          <Shown name="With less space, for a form">
+            <Opens name="tight pane">
+              {(close) => (
+                <SidePane
+                  tight
+                  title="Add to the chat"
+                  width={400}
+                  footer={<Button kind="solid" label="Send the poll" onPress={close} />}
+                  onClose={close}
+                >
+                  <T>A question and its answers.</T>
+                </SidePane>
+              )}
+            </Opens>
+          </Shown>
+        </>
       ),
       FullScreen: () => (
         <Shown name="For one thing, such as a photo">

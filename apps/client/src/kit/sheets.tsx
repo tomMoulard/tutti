@@ -158,6 +158,8 @@ export function TopDialog(props: { title: string; onClose: () => void; children:
 export function SidePane(props: {
   title: string;
   width: number;
+  /** Less space around the fields of a form. */
+  tight?: boolean;
   onClose: () => void;
   children: ReactNode;
   /** Stays below the part that scrolls. */
@@ -186,7 +188,11 @@ export function SidePane(props: {
         </Header>
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingVertical: 24, paddingHorizontal: spaces.page, gap: 18 }}
+          contentContainerStyle={{
+            paddingVertical: props.tight ? 20 : 24,
+            paddingHorizontal: spaces.page,
+            gap: props.tight ? 16 : 18,
+          }}
         >
           {props.children}
         </ScrollView>
@@ -195,7 +201,7 @@ export function SidePane(props: {
             paddingTop: 12,
             paddingRight: spaces.page,
             paddingBottom: 20,
-            paddingLeft: 20,
+            paddingLeft: props.tight ? spaces.page : 20,
             borderTopWidth: 1,
             borderColor: t.line,
           }}
