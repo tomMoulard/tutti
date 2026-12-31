@@ -404,7 +404,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
 }
 
 /** The smallest columns that keep each name and each value complete. */
-const columns = { names: 134, everywhere: 72, network: 69 };
+const columns = { names: 134, everywhere: 72, network: 64 };
 const allColumns = (networks: number) => columns.names + columns.everywhere + columns.network * networks;
 /** The width that shows all the networks without a scroll. */
 const tableWidth = (networks: number, scale: number) => Math.round(allColumns(networks) * Math.max(1, scale));
@@ -418,7 +418,7 @@ function Table(props: { rules: Rule[]; networks: Network[] }) {
   // The columns share the width that is free.
   const width = (column: number) => `${(column / allColumns(networks.length)) * 100}%` as const;
   const wide = { width: width(columns.everywhere), paddingHorizontal: 3 } as const;
-  const cell = { width: width(columns.network), paddingHorizontal: 3 } as const;
+  const cell = { width: width(columns.network), paddingHorizontal: 1 } as const;
   // The names of the options stay when the table scrolls.
   const first = {
     position: "sticky",
@@ -454,10 +454,10 @@ function Table(props: { rules: Rule[]; networks: Network[] }) {
               <View
                 key={n.id}
                 role="columnheader"
-                style={[cell, { alignItems: "center", gap: 4, paddingHorizontal: 2, paddingVertical: 10 }]}
+                style={[cell, { alignItems: "center", gap: 4, paddingHorizontal: 0, paddingVertical: 10 }]}
               >
                 <Net network={n.id} />
-                <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
+                <T size={12} weight="medium" muted style={{ textAlign: "center" }}>
                   {n.label}
                 </T>
               </View>

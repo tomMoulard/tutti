@@ -123,9 +123,8 @@ test("two fingers on the trackpad archive a chat", async ({ page }) => {
   await page.mouse.wheel(30, 0);
   await page.waitForTimeout(250);
   await expect(chat(page, "Bob Chen")).toBeVisible();
-  // Few large moves: a pause of the computer between many small ones starts
-  // the sum again.
-  for (let i = 0; i < 3; i++) await page.mouse.wheel(80, 0);
+  // The fingers do not wait for the page. A pause between two moves starts the sum again.
+  await Promise.all([80, 80, 80].map((x) => page.mouse.wheel(x, 0)));
   await expect(chat(page, "Bob Chen")).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("Archived");
 });
