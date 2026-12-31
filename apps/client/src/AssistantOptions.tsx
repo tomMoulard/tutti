@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type ReactNode, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { api, useAction } from "./api";
 import { Calendars } from "./Calendars";
 import {
@@ -14,6 +14,26 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Stop } from "./icons";
+import {
+  Avatar,
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Field,
+  ListRow,
+  Net,
+  OptionRow,
+  Row,
+  Section,
+  Segments,
+  Select,
+  Sheet,
+  Switch,
+  SwitchRow,
+  T,
+  Tap,
+} from "./kit";
 import {
   everywhere,
   isStopped,
@@ -32,26 +52,6 @@ import { chatKey } from "./prefs";
 import { AddChat, withRule } from "./Rules";
 import type { SetOptions } from "./Settings";
 import { useTheme } from "./theme";
-import {
-  Avatar,
-  Button,
-  Card,
-  Column,
-  ErrorText,
-  Field,
-  ListRow,
-  Net,
-  OptionRow,
-  type Press,
-  Row,
-  Section,
-  Segments,
-  Select,
-  Sheet,
-  Switch,
-  SwitchRow,
-  T,
-} from "./ui";
 
 /** What the assistant does when a message arrives: everywhere, for each network, and for each person. */
 export function AssistantOptions(props: {
@@ -411,23 +411,17 @@ function LevelRow(props: {
             </T>
           )}
           {below && (
-            <Pressable
-              role="button"
-              aria-label={below.hint}
+            <Tap
+              corner="inner"
+              label={below.hint}
               onPress={below.onPress}
               hitSlop={8}
-              style={({ pressed, hovered }: Press) => ({
-                alignSelf: "flex-start",
-                paddingHorizontal: 6,
-                marginHorizontal: -6,
-                borderRadius: 8,
-                backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-              })}
+              style={{ alignSelf: "flex-start", paddingHorizontal: 6, marginHorizontal: -6 }}
             >
               <T size={14} muted>
                 {below.text}
               </T>
-            </Pressable>
+            </Tap>
           )}
         </View>
       </View>

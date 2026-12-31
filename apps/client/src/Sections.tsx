@@ -1,5 +1,5 @@
 import { type ComponentRef, useContext, useEffect, useRef, useState } from "react";
-import { type LayoutRectangle, Pressable, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { type LayoutRectangle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { useGrab } from "./drag";
 import {
@@ -10,9 +10,6 @@ import {
   type Network,
 } from "./gen/tutti/v1/tutti_pb";
 import { ArrowDown, Bell, Grip, More, Mute, Pencil, Pin, Plus, Search, Send, Trash } from "./icons";
-import { arrange, firstOnes, ownOrders, setSectionOrder } from "./order";
-import { changeSettings, chatKey, PrefsContext, toggleFlag, useKept } from "./prefs";
-import { useTheme } from "./theme";
 import {
   Avatar,
   Button,
@@ -26,15 +23,18 @@ import {
   Net,
   OptionRow,
   Popover,
-  type Press,
   Row,
   Section,
   Select,
   Sheet,
   SwitchRow,
   T,
+  Tap,
   useAnchor,
-} from "./ui";
+} from "./kit";
+import { arrange, firstOnes, ownOrders, setSectionOrder } from "./order";
+import { changeSettings, chatKey, PrefsContext, toggleFlag, useKept } from "./prefs";
+import { useTheme } from "./theme";
 
 /** The pinned chats and the other chats are groups too, but nobody made them. */
 export const pinned = "pinned";
@@ -467,21 +467,19 @@ function GroupRow(props: {
       >
         <Grip color={t.muted} />
       </View>
-      <Pressable
-        role="button"
-        aria-label={`Change ${g.title}`}
+      <Tap
+        corner="inner"
+        label={`Change ${g.title}`}
         aria-pressed={props.picked}
         onPress={props.onPick}
-        style={({ hovered }: Press) => ({
+        style={{
           flex: 1,
           minWidth: 0,
           minHeight: 44,
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
-          borderRadius: 10,
-          backgroundColor: hovered ? t.soft : undefined,
-        })}
+        }}
       >
         <T size={18} style={{ width: 24, textAlign: "center" }}>
           {g.emoji || "•"}
@@ -494,7 +492,7 @@ function GroupRow(props: {
             {props.about}
           </T>
         </View>
-      </Pressable>
+      </Tap>
       <Row gap={10} wrap={false}>
         {!phone && (
           <>

@@ -23,23 +23,49 @@ export function Count(props: { value: number; next?: boolean }) {
 }
 
 /** The number of new messages. */
-export function Badge(props: { value: number }) {
+export function Badge(props: {
+  value: number;
+  /** On the corner of an avatar. */
+  small?: boolean;
+}) {
   const t = useTheme();
   if (props.value === 0) return null;
+  const size = props.small ? 18 : 20;
   return (
     <View
       style={{
-        minWidth: 20,
-        height: 20,
-        paddingHorizontal: 6,
-        borderRadius: 10,
+        minWidth: size,
+        height: size,
+        paddingHorizontal: props.small ? 5 : 6,
+        borderRadius: size / 2,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: t.ink,
       }}
     >
-      <T size={12 / t.scale} bold color={t.onInk} style={{ lineHeight: 20 }}>
+      <T size={(props.small ? 11 : 12) / t.scale} bold color={t.onInk} style={{ lineHeight: size }}>
         {props.value > 99 ? "99+" : props.value}
+      </T>
+    </View>
+  );
+}
+
+/** A message was not sent. */
+export function FailedMark() {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: t.dangerFill,
+      }}
+    >
+      <T size={12 / t.scale} bold color="#FFFFFF" style={{ lineHeight: 18 }}>
+        !
       </T>
     </View>
   );

@@ -1,14 +1,27 @@
 import { useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Chat, type Network, RunStatus, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Clock, Plus } from "./icons";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Header,
+  IconButton,
+  Page,
+  Row,
+  Section,
+  Switch,
+  T,
+  Tap,
+} from "./kit";
 import { chatKey } from "./prefs";
 import { RunsPage, runLine } from "./Runs";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { when } from "./time";
-import { Button, Card, Column, ErrorText, Header, IconButton, Page, Row, Section, Switch, T } from "./ui";
 import {
   type Form,
   newForm,
@@ -136,15 +149,14 @@ function Item(props: Shown & { onEdit: () => void }) {
   return (
     <View role="region" aria-label={w.name}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 16, gap: 12 }}>
-        <Pressable
-          role="button"
-          aria-label={`Details of ${w.name}`}
+        <Tap
+          label={`Details of ${w.name}`}
           aria-expanded={open}
           onPress={() => setOpen(!open)}
           style={{
             flex: 1,
             minWidth: 0,
-            minHeight: 60,
+            minHeight: sizes.row,
             justifyContent: "center",
             paddingLeft: 16,
             paddingVertical: 8,
@@ -154,7 +166,7 @@ function Item(props: Shown & { onEdit: () => void }) {
           <T size={14} muted>
             {sentence(form, chat, props.networks)}. {resultText(form)}
           </T>
-        </Pressable>
+        </Tap>
         {!phone && (
           <T size={13} muted>
             {last ? `Ran ${when(last.createdAt)}` : "Never ran"}

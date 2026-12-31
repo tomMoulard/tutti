@@ -52,6 +52,43 @@ export function Chip(props: {
   );
 }
 
+/** One list of a page with many lists. The open one has a line below it. */
+export function LineTab(props: {
+  label: string;
+  icon?: Icon;
+  /** Has less space at its sides, for a phone. */
+  tight?: boolean;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const { icon: Mark, selected } = props;
+  const color = selected ? t.ink : t.muted;
+  return (
+    <Touch
+      role="button"
+      aria-label={props.label}
+      aria-pressed={selected}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        minHeight: 46,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: props.tight ? 9 : 12,
+        borderBottomWidth: 2,
+        borderColor: selected ? t.ink : "transparent",
+        backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+      })}
+    >
+      {Mark && <Mark size={18} color={color} />}
+      <T size={14} weight={selected ? "semibold" : "medium"} color={color}>
+        {props.label}
+      </T>
+    </Touch>
+  );
+}
+
 const equalParts = {
   display: "grid",
   gridAutoFlow: "column",

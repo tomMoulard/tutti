@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Network, RunStatus, StepStatus, type WorkflowRun } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock, Close, Stop } from "./icons";
-import { Beside, useBubble } from "./kit";
-import { useTheme } from "./theme";
+import { Beside, Button, Card, ErrorText, Header, IconButton, Net, T, Tap, useBubble } from "./kit";
+import { sizes, useTheme } from "./theme";
 import { when, whenShort } from "./time";
-import { Button, Card, ErrorText, Header, IconButton, Net, type Press, T } from "./ui";
 
 const runText: Record<number, string> = {
   [RunStatus.WAITING]: "Waits for you",
@@ -70,27 +69,20 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
       <View role="list" aria-label="Runs" style={{ gap: 2 }}>
         {runs.map((r) => (
           <View key={r.id} role="listitem">
-            <Pressable
-              role="button"
-              aria-label={`${r.workflowName}, ${runLine(r, props.networks)}`}
+            <Tap
+              kind="list"
+              corner="bar"
+              label={`${r.workflowName}, ${runLine(r, props.networks)}`}
               aria-current={now?.id === r.id ? "true" : undefined}
               onPress={() => setSelected(r.id)}
-              style={({ pressed, hovered }: Press) => ({
-                minHeight: 60,
+              style={{
+                minHeight: sizes.row,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 12,
                 paddingHorizontal: 12,
                 paddingVertical: 8,
-                borderRadius: 14,
-                backgroundColor: pressed
-                  ? t.pressed
-                  : now?.id === r.id
-                    ? t.selected
-                    : hovered
-                      ? t.hover
-                      : "transparent",
-              })}
+              }}
             >
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T weight="medium" lines={1}>
@@ -108,7 +100,7 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
               <T size={13} muted>
                 {whenShort(r.createdAt)}
               </T>
-            </Pressable>
+            </Tap>
           </View>
         ))}
       </View>

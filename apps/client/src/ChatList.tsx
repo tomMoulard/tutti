@@ -1,7 +1,7 @@
 import { equals } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
+import { ScrollView, View, type ViewStyle } from "react-native";
 import { keyLabels, useActions } from "./actions";
 import { useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
@@ -32,6 +32,24 @@ import {
   Unlock,
   Workflow,
 } from "./icons";
+import {
+  ActionBar,
+  Avatar,
+  Badge,
+  Chip,
+  Count,
+  ErrorText,
+  FailedMark,
+  Field,
+  IconButton,
+  MenuRow,
+  NavItem,
+  Net,
+  Popover,
+  T,
+  Tap,
+  useAnchor,
+} from "./kit";
 import { MergeCard, MergeSheet } from "./Merge";
 import { PeopleAvatar } from "./mail";
 import { folded } from "./match";
@@ -43,24 +61,9 @@ import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
 import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, useSpaces } from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
-import { mix, type Theme, useTheme } from "./theme";
+import { corners, type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
 import { LastOrTyping } from "./typing";
-import {
-  Avatar,
-  Badge,
-  Chip,
-  Count,
-  ErrorText,
-  Field,
-  IconButton,
-  MenuRow,
-  Net,
-  Popover,
-  type Press,
-  T,
-  useAnchor,
-} from "./ui";
 import { isVip, VipMark } from "./Vip";
 import { readView } from "./viewRule";
 
@@ -117,56 +120,16 @@ export function NavBar(props: Nav & { column?: boolean }) {
       {places.map((p) => {
         const on = p.id === props.place || (p.id === "chats" && inChats(props.place));
         const dot = (p.id === "workflows" && props.waiting > 0) || (p.id === "activity" && props.news > 0);
-        const color = on ? t.ink : t.muted;
         return (
-          <Pressable
+          <NavItem
             key={p.id}
-            role="button"
-            aria-label={p.label}
-            aria-current={on ? "page" : undefined}
+            label={p.label}
+            icon={p.icon}
+            on={on}
+            dot={dot ? p.id : undefined}
+            column={props.column}
             onPress={() => props.onPlace(p.id)}
-            style={({ pressed, hovered }: Press) => ({
-              flex: props.column ? undefined : 1,
-              width: props.column ? 52 : undefined,
-              minHeight: props.column ? 44 : 50,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 2,
-              borderRadius: props.column ? 14 : 10,
-              backgroundColor: pressed
-                ? t.pressed
-                : props.column && on
-                  ? t.selected
-                  : hovered
-                    ? t.hover
-                    : "transparent",
-            })}
-          >
-            <View>
-              <p.icon color={props.column ? t.ink : color} />
-              {dot && (
-                <View
-                  {...{ dataSet: { dot: p.id } }}
-                  style={{
-                    position: "absolute",
-                    top: -2,
-                    right: -5,
-                    width: 12,
-                    height: 12,
-                    borderRadius: 6,
-                    borderWidth: 2,
-                    borderColor: t.panel,
-                    backgroundColor: t.ink,
-                  }}
-                />
-              )}
-            </View>
-            {!props.column && (
-              <T size={12} bold={on} color={color}>
-                {p.label}
-              </T>
-            )}
-          </Pressable>
+          />
         );
       })}
     </View>
@@ -222,22 +185,17 @@ export function ChatRail(props: ListProps) {
   const groups = props.groups.filter((g) => g.chats.length > 0 && g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
   const item = (name: string, on: boolean, onPress: () => void, content: ReactNode, height = 52) => (
-    <Pressable
+    <Tap
       key={name}
-      role="button"
-      aria-label={name}
+      kind="list"
+      corner="bar"
+      label={name}
+      aria-current={on ? "true" : undefined}
       onPress={onPress}
-      style={({ pressed, hovered }: Press) => ({
-        width: 52,
-        height,
-        borderRadius: 14,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: pressed ? t.pressed : on ? t.selected : hovered ? t.hover : "transparent",
-      })}
+      style={{ width: 52, height, alignItems: "center", justifyContent: "center" }}
     >
       {content}
-    </Pressable>
+    </Tap>
   );
   const row = (c: Chat) => (
     <View key={chatKey(c)} role="listitem">
@@ -337,25 +295,7 @@ function RailBadge(props: { value: number; failed?: boolean }) {
         boxShadow: `0 0 0 2px ${t.panel}`,
       }}
     >
-      {props.failed ? (
-        <FailedMark />
-      ) : (
-        <View
-          style={{
-            minWidth: 18,
-            height: 18,
-            paddingHorizontal: 5,
-            borderRadius: 9,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: t.ink,
-          }}
-        >
-          <T size={11 / t.scale} bold color={t.onInk} style={{ lineHeight: 18 }}>
-            {props.value > 99 ? "99+" : props.value}
-          </T>
-        </View>
-      )}
+      {props.failed ? <FailedMark /> : <Badge small value={props.value} />}
     </View>
   );
 }
@@ -383,7 +323,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const view = views.find((v) => v.name === viewName);
   const [search, setSearch] = useState("");
   const [closed, setClosed] = useKept<Record<string, boolean>>("closed-sections", { archived: true });
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const field = useRef<ComponentRef<typeof Field>>(null);
   const { run, error } = useAction();
   // A phone has a button for the search in place of the field.
   useActions(props.wide ? [{ id: "search", run: () => field.current?.focus() }] : []);
@@ -637,10 +577,10 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             onChangeText={setSearch}
             onSubmitEditing={() => text && props.onSearch(search.trim())}
             right={
-              <Pressable role="button" aria-label="Quick access" onPress={props.onPalette} hitSlop={8}>
+              <Tap kind="bare" label="Quick access" onPress={props.onPalette} hitSlop={8}>
                 {/* The user can remove the shortcut. */}
                 {keys && keysFit(keys, listWidth || 344, t) ? <Keys keys={keys} /> : <More color={t.muted} />}
-              </Pressable>
+              </Tap>
             }
           />
         )}
@@ -766,38 +706,12 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       <NotSentElsewhere />
       {!text && <MergeCard networks={props.networks} />}
       {props.lock === "open" && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            margin: 8,
-            padding: 6,
-            paddingLeft: 16,
-            minHeight: 56,
-            borderRadius: t.radius,
-            backgroundColor: t.ink,
-          }}
-        >
-          <T size={14} color={t.onInk} style={{ flex: 1 }}>
-            Hidden chats are visible for {minutesText(props.minutes)}
-          </T>
-          <Pressable
-            role="button"
-            aria-label="Lock now"
+        <View style={{ margin: 8 }}>
+          <ActionBar
+            text={`Hidden chats are visible for ${minutesText(props.minutes)}`}
+            action="Lock now"
             onPress={lockNow}
-            style={({ pressed, hovered }: Press) => ({
-              minHeight: 44,
-              justifyContent: "center",
-              paddingHorizontal: 12,
-              borderRadius: 12,
-              backgroundColor: mix(t.inkHover, t.onInk, pressed ? 0.22 : hovered ? 0.12 : 0),
-            })}
-          >
-            <T size={14} weight="medium" color={t.onInk}>
-              Lock now
-            </T>
-          </Pressable>
+          />
         </View>
       )}
       {drag && (
@@ -877,19 +791,14 @@ function PlaceRow(props: {
   onPress: () => void;
   children?: ReactNode;
 }) {
-  const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label={props.label}
+    <Tap
+      kind="list"
+      corner="bar"
+      label={props.label}
       aria-current={props.on ? "page" : undefined}
       onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        ...rowStyle,
-        minHeight: props.tall ? 66 : 52,
-        paddingVertical: props.tall ? 8 : 4,
-        backgroundColor: pressed ? t.pressed : props.on ? t.selected : hovered ? t.hover : "transparent",
-      })}
+      style={{ ...rowStyle, minHeight: props.tall ? 66 : 52, paddingVertical: props.tall ? 8 : 4 }}
     >
       <View style={{ width: 46, alignItems: "center" }}>{props.left}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
@@ -906,7 +815,7 @@ function PlaceRow(props: {
         {props.children}
       </View>
       <Badge value={props.badge ?? 0} />
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -930,12 +839,13 @@ function SectionHead(props: {
   const news = `${failed ? ", not sent" : ""}${unread > 0 ? `, ${unread} unread` : ""}`;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
-      <Pressable
-        role="button"
-        aria-label={`${g.title} chats${closed ? news : ""}`}
+      <Tap
+        kind="list"
+        corner="inner"
+        label={`${g.title} chats${closed ? news : ""}`}
         aria-expanded={!closed}
         onPress={props.onPress}
-        style={({ pressed, hovered }: Press) => ({
+        style={{
           flex: 1,
           minWidth: 0,
           minHeight: 36,
@@ -944,9 +854,7 @@ function SectionHead(props: {
           gap: 7,
           paddingLeft: 10,
           paddingRight: 6,
-          borderRadius: 10,
-          backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
-        })}
+        }}
       >
         <Arrow size={14} color={t.muted} />
         {g.emoji ? <T size={13}>{g.emoji}</T> : null}
@@ -960,7 +868,7 @@ function SectionHead(props: {
             {g.chats.length}
           </T>
         )}
-      </Pressable>
+      </Tap>
       {!quiet && (
         <View ref={menu.ref} {...{ dataSet: { reveal: "" } }}>
           <IconButton quiet label={`Menu of ${g.title}`} icon={More} size={36} onPress={menu.open} />
@@ -971,35 +879,12 @@ function SectionHead(props: {
   );
 }
 
-/** A message of the closed section was not sent. */
-function FailedMark() {
-  const t = useTheme();
-  return (
-    <View
-      style={{
-        width: 18,
-        height: 18,
-        borderRadius: 9,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: t.dangerFill,
-      }}
-    >
-      <T size={12 / t.scale} bold color="#FFFFFF" style={{ lineHeight: 18 }}>
-        !
-      </T>
-    </View>
-  );
-}
-
 const rowStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 12,
-  minHeight: 66,
   paddingHorizontal: 12,
   paddingVertical: 8,
-  borderRadius: 14,
 } as const;
 
 /** All the names of a chat, for the search. */
@@ -1054,6 +939,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
   const { compact, roomy, hidePreviews, longPreviews, showDrafts } = usePrefs();
   const { onChat, times, trackpad, hoverActions } = usePrefs();
   const [over, setOver] = useState(false);
+  const corner = compact ? "inner" : "bar";
   const acts = over && hoverActions && !props.lifted;
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
   const preview = hidePreviews ? "" : c.subject || `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
@@ -1079,7 +965,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
       onPointerLeave={() => setOver(false)}
       style={{
         opacity: props.lifted ? 0.4 : 1,
-        borderRadius: compact ? 9 : 14,
+        borderRadius: corners[corner],
         boxShadow: props.below ? `inset 0 0 0 2px ${t.ink}` : undefined,
       }}
     >
@@ -1090,9 +976,10 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
         left={side(onChat.left)}
         longLeft={side(onChat.longLeft)}
       >
-        <Pressable
-          role="button"
-          aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}${isVip(c) ? ", VIP" : ""}`}
+        <Tap
+          kind="list"
+          corner={corner}
+          label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}${isVip(c) ? ", VIP" : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress(c)}
           delayLongPress={times.hold}
@@ -1103,20 +990,12 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
             ignoreLift();
             onAction(onChat.hold);
           }}
-          style={({ pressed, hovered }: Press) => ({
+          style={{
             ...rowStyle,
             minHeight: rowHeight({ compact, roomy }),
             paddingVertical: compact ? 2 : 8,
             gap: compact ? 10 : 12,
-            borderRadius: compact ? 9 : 14,
-            backgroundColor: pressed
-              ? t.pressed
-              : props.selected
-                ? t.selected
-                : hovered
-                  ? t.hover
-                  : "transparent",
-          })}
+          }}
         >
           {compact ? (
             <>
@@ -1188,7 +1067,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               </View>
             </>
           )}
-        </Pressable>
+        </Tap>
         {acts && (
           <View
             style={{
@@ -1197,8 +1076,8 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               bottom: 0,
               right: 0,
               paddingRight: 6,
-              borderTopRightRadius: compact ? 9 : 14,
-              borderBottomRightRadius: compact ? 9 : 14,
+              borderTopRightRadius: corners[corner],
+              borderBottomRightRadius: corners[corner],
               flexDirection: "row",
               alignItems: "center",
               backgroundColor: props.selected ? t.selected : t.hover,

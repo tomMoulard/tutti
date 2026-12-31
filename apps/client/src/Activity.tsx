@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type ReactNode, useEffect, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useWorkflows, type Waits, waitingRuns } from "./Approval";
 import { api, inOrder, useAction, useLive } from "./api";
 import {
@@ -19,7 +19,6 @@ import {
   Check,
   Clock,
   Close,
-  Down,
   type Icon,
   Pencil,
   Phone,
@@ -29,8 +28,6 @@ import {
   Star,
   Thread,
 } from "./icons";
-import { useTheme } from "./theme";
-import { howLong, whenShort } from "./time";
 import {
   Avatar,
   Badge,
@@ -41,17 +38,21 @@ import {
   Field,
   Header,
   IconButton,
+  LineTab,
   MenuRow,
   Net,
+  Picker,
   Popover,
-  type Press,
   Row,
   Section,
   Sheet,
   SwitchRow,
   T,
+  Tap,
   useAnchor,
-} from "./ui";
+} from "./kit";
+import { sizes, useTheme } from "./theme";
+import { howLong, whenShort } from "./time";
 
 type Tab = { label: string; icon?: Icon; kinds: ActivityKind[]; own?: ActivityTab };
 
@@ -189,7 +190,7 @@ export function ActivityPage(props: {
         contentContainerStyle={{ paddingHorizontal: wide ? 18 : 8, alignItems: "stretch" }}
       >
         {all.map((x, i) => (
-          <TabButton
+          <LineTab
             // Two tabs can have the same name.
             key={`${i}/${x.label}`}
             label={x.label}
@@ -214,25 +215,18 @@ export function ActivityPage(props: {
           borderColor: t.line,
         }}
       >
-        <Pressable
+        <Tap
           role="checkbox"
-          aria-label="Select all"
+          label="Select all"
+          kind="card"
+          corner="control"
           aria-checked={ids.length > 0 && ids.length === items.length}
           disabled={items.length === 0}
           onPress={() => setPicked(ids.length === items.length ? [] : items.map((a) => a.id))}
-          style={({ hovered }: Press) => ({
-            width: 44,
-            height: 44,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: t.edge,
-            backgroundColor: hovered ? t.soft : t.surface,
-          })}
+          style={{ width: sizes.touch, height: sizes.touch, alignItems: "center", justifyContent: "center" }}
         >
           <CheckBox on={ids.length > 0 && ids.length === items.length} />
-        </Pressable>
+        </Tap>
         {ids.length > 0 ? (
           <>
             <T weight="medium" size={14}>
@@ -244,7 +238,12 @@ export function ActivityPage(props: {
           </>
         ) : (
           <>
-            <BarButton label="Unread" on={onlyUnread} onPress={() => setOnlyUnread(!onlyUnread)} />
+            <Button
+              label="Unread"
+              kind={onlyUnread ? "solid" : "light"}
+              open={onlyUnread}
+              onPress={() => setOnlyUnread(!onlyUnread)}
+            />
             <NetworkMenu networks={props.networks} value={networks} onChange={setNetworks} />
             {tab?.own && (
               <IconButton
@@ -326,95 +325,21 @@ export function ActivityPage(props: {
   );
 }
 
-/** A tab with a line under it. */
-function TabButton(props: {
-  label: string;
-  icon?: Icon;
-  tight: boolean;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  const { icon: Mark, selected } = props;
-  const color = selected ? t.ink : t.muted;
-  return (
-    <Pressable
-      role="button"
-      aria-label={props.label}
-      aria-pressed={selected}
-      onPress={props.onPress}
-      style={({ hovered }: Press) => ({
-        minHeight: 46,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingHorizontal: props.tight ? 9 : 12,
-        borderBottomWidth: 2,
-        borderColor: selected ? t.ink : "transparent",
-        backgroundColor: hovered ? t.soft : "transparent",
-      })}
-    >
-      {Mark && <Mark size={18} color={color} />}
-      <T size={14} weight={selected ? "semibold" : "medium"} color={color}>
-        {props.label}
-      </T>
-    </Pressable>
-  );
-}
-
-function BarButton(props: { label: string; on: boolean; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      role="button"
-      aria-label={props.label}
-      aria-pressed={props.on}
-      onPress={props.onPress}
-      style={({ hovered }: Press) => ({
-        height: 44,
-        justifyContent: "center",
-        paddingHorizontal: 16,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: props.on ? t.ink : t.edge,
-        backgroundColor: props.on ? t.ink : hovered ? t.soft : t.surface,
-      })}
-    >
-      <T weight="medium" color={props.on ? t.onInk : t.ink}>
-        {props.label}
-      </T>
-    </Pressable>
-  );
-}
-
 /** Selects some networks. The menu stays open for the next one. */
 function NetworkMenu(props: { networks: Network[]; value: string[]; onChange: (v: string[]) => void }) {
-  const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
   const names = props.networks.filter((n) => props.value.includes(n.id)).map((n) => n.label);
   return (
     <>
-      <Pressable
+      <Picker
         ref={ref}
-        role="button"
-        aria-label={names.length > 0 ? `Networks: ${names.join(", ")}` : "Networks"}
-        aria-haspopup="menu"
+        roomy
+        look={names.length > 0 ? "changed" : undefined}
+        label={names.length > 0 ? `Networks: ${names.join(", ")}` : "Networks"}
+        text={names.length > 1 ? `${names.length} networks` : (names[0] ?? "Networks")}
+        opens="menu"
         onPress={open}
-        style={({ hovered }: Press) => ({
-          height: 44,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 16,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: names.length > 0 ? t.ink : t.edge,
-          backgroundColor: hovered ? t.soft : t.surface,
-        })}
-      >
-        <T weight="medium">{names.length > 1 ? `${names.length} networks` : (names[0] ?? "Networks")}</T>
-        <Down size={16} color={t.ink} />
-      </Pressable>
+      />
       {anchor && (
         <Popover anchor={anchor} label="Networks" width={240} onClose={close}>
           <MenuRow
@@ -553,12 +478,13 @@ function Line(props: {
       }}
     >
       <View style={{ position: "absolute", zIndex: 1, left: side, top: 11 }}>{props.avatar}</View>
-      <Pressable
-        role="button"
-        aria-label={props.label}
+      <Tap
+        kind="list"
+        label={props.label}
+        aria-current={props.open ? "true" : undefined}
         onPress={props.onPress}
         onLongPress={props.onHold}
-        style={({ pressed }: Press) => ({
+        style={{
           minHeight: 72,
           flexDirection: "row",
           alignItems: "flex-start",
@@ -566,8 +492,7 @@ function Line(props: {
           paddingLeft: side + 32 + 10,
           paddingRight: side,
           paddingVertical: 11,
-          backgroundColor: pressed ? t.pressed : "transparent",
-        })}
+        }}
       >
         {!stacked && name}
         <View style={{ width: 24, alignItems: "center", paddingTop: middle }}>{props.mark}</View>
@@ -603,7 +528,7 @@ function Line(props: {
             <Badge value={1} />
           </View>
         )}
-      </Pressable>
+      </Tap>
     </View>
   );
 }
@@ -659,9 +584,10 @@ function Item(props: {
       label={`${name}, ${words}${a.unread ? ", new" : ""}`}
       name={person ? (name.split(" ")[0] ?? name) : name}
       avatar={
-        <Pressable
+        <Tap
           role="checkbox"
-          aria-label={`Select ${name}, ${words}`}
+          kind="bare"
+          label={`Select ${name}, ${words}`}
           aria-checked={props.picked}
           onPress={props.onPick}
           onHoverIn={() => setOver(true)}
@@ -681,7 +607,7 @@ function Item(props: {
           <View style={{ pointerEvents: "none", opacity: boxed ? 1 : 0 }}>
             <CheckBox on={props.picked} />
           </View>
-        </Pressable>
+        </Tap>
       }
       mark={
         a.emoji ? (

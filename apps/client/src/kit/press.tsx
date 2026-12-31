@@ -56,18 +56,26 @@ const looks = (t: Theme) => ({
   plain: { rest: "transparent", over: t.soft, down: t.pressed, on: t.soft },
   /** In a list on the color of the panel. */
   list: { rest: "transparent", over: t.hover, down: t.pressed, on: t.selected },
-  /** With a border. */
-  card: { rest: t.surface, over: t.soft, down: t.pressed, on: t.soft },
+  /** With a border. The border is dark while it is selected. */
+  card: { rest: t.surface, over: t.soft, down: t.pressed, on: t.surface },
+  /** In a gray box, as a part of a segmented control. */
+  segment: { rest: "transparent", over: t.pressed, down: t.pressed, on: t.thumb },
+  /** Its content has its own surface, so the content itself reacts. */
+  bare: { rest: "transparent", over: "transparent", down: "transparent", on: "transparent" },
 });
 
 /** The colors, the borders, and the corners come from `kind` and `corner`. */
 type Layout = Omit<ViewStyle, "backgroundColor" | "borderColor" | "borderWidth" | "borderRadius">;
 
-/** A place with its own content that the user presses, for example a row or a card. */
+/**
+ * A place with its own content that the user presses, for example a row or a card.
+ * The page or the thing that is open now has `aria-current`, and looks as selected.
+ */
 export function Tap({
   label,
   kind = "plain",
   corner,
+  edge,
   selected,
   style,
   ...rest
@@ -77,12 +85,16 @@ export function Tap({
   kind?: keyof ReturnType<typeof looks>;
   /** "frame" is the inner side of a card with a border. */
   corner?: keyof typeof corners | "frame";
+  /** For a card: "dashed" waits for something, and "faint" is one of many cards near each other. */
+  edge?: "dashed" | "faint";
   selected?: boolean;
+  "aria-current"?: "page" | "true";
   style?: Layout;
   children: ReactNode;
 }) {
   const t = useTheme();
   const look = looks(t)[kind];
+  const on = selected || Boolean(rest["aria-current"]);
   return (
     <Touch
       role="button"
@@ -92,9 +104,14 @@ export function Tap({
       style={({ pressed, hovered }) => ({
         ...style,
         borderRadius: corner === "frame" ? Math.max(t.radius - 1, 0) : corner && corners[corner],
-        borderWidth: kind === "card" ? 1 : 0,
-        borderColor: t.edge,
-        backgroundColor: pressed ? look.down : selected ? look.on : hovered ? look.over : look.rest,
+        ...(kind === "card" && {
+          borderWidth: 1,
+          borderStyle: edge === "dashed" && !on ? "dashed" : "solid",
+          borderColor: on ? t.ink : edge === "faint" ? t.line : t.edge,
+          boxShadow: on ? `inset 0 0 0 1px ${t.ink}` : undefined,
+        }),
+        opacity: rest.disabled ? 0.5 : kind === "bare" && (pressed || hovered) ? 0.8 : 1,
+        backgroundColor: pressed ? look.down : on ? look.on : hovered ? look.over : look.rest,
       })}
     />
   );

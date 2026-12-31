@@ -19,14 +19,17 @@ import {
   Column,
   Count,
   ErrorText,
+  FailedMark,
   Field,
   FullScreen,
   Header,
   IconButton,
   Input,
+  LineTab,
   ListRow,
   MediaCard,
   MenuRow,
+  NavItem,
   Net,
   Notice,
   OptionRow,
@@ -47,6 +50,7 @@ import {
   SwitchRow,
   T,
   Tap,
+  TopDialog,
   useAnchor,
 } from ".";
 import { ShownState } from "./press";
@@ -294,7 +298,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         const style = { padding: spaces.near };
         return (
           <>
-            {(["plain", "list", "card"] as const).map((kind) => (
+            {(["plain", "list", "card", "segment", "bare"] as const).map((kind) => (
               <Line key={kind}>
                 <Presses of={kind}>
                   <Tap kind={kind} corner="control" label={kind} style={style} onPress={nothing}>
@@ -308,6 +312,30 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
                 </Shown>
               </Line>
             ))}
+            {(["dashed", "faint"] as const).map((edge) => (
+              <Shown key={edge} name={`card, ${edge}`}>
+                <Tap kind="card" edge={edge} corner="control" label={edge} style={style} onPress={nothing}>
+                  {content}
+                </Tap>
+              </Shown>
+            ))}
+            <Shown name="Open now">
+              <Tap
+                kind="list"
+                aria-current="true"
+                corner="control"
+                label="open"
+                style={style}
+                onPress={nothing}
+              >
+                {content}
+              </Tap>
+            </Shown>
+            <Shown name="Disabled">
+              <Tap kind="card" disabled corner="control" label="disabled" style={style} onPress={nothing}>
+                {content}
+              </Tap>
+            </Shown>
           </>
         );
       },
@@ -326,6 +354,19 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="With a network">
             <Chip label="WhatsApp" network="whatsapp" selected={false} onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      LineTab: () => (
+        <>
+          <Presses>
+            <LineTab label="Threads" icon={Clock} selected={false} onPress={nothing} />
+          </Presses>
+          <Shown name="Selected">
+            <LineTab label="Threads" icon={Clock} selected onPress={nothing} />
+          </Shown>
+          <Shown name="On a phone">
+            <LineTab tight label="Threads" selected={false} onPress={nothing} />
           </Shown>
         </>
       ),
@@ -566,9 +607,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </Shown>
       ),
       Picker: () => (
-        <Presses>
-          <Picker label="Size: Medium" text="Medium" opens="menu" onPress={nothing} />
-        </Presses>
+        <>
+          <Presses>
+            <Picker label="Size: Medium" text="Medium" opens="menu" onPress={nothing} />
+          </Presses>
+          <Shown name="Roomy">
+            <Picker roomy label="Size: Medium" text="Medium" opens="menu" onPress={nothing} />
+          </Shown>
+        </>
       ),
       Select: () => (
         <>
@@ -602,6 +648,17 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Opens>
         </Shown>
       ),
+      TopDialog: () => (
+        <Shown name="Without a title bar">
+          <Opens name="top dialog">
+            {(close) => (
+              <TopDialog title="Quick access" onClose={close}>
+                <ListRow title="Next chat" onPress={close} />
+              </TopDialog>
+            )}
+          </Opens>
+        </Shown>
+      ),
       FullScreen: () => (
         <Shown name="For one thing, such as a photo">
           <Opens name="complete screen">
@@ -625,6 +682,22 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Large, on a phone" wide>
             <Header large title="Chats" />
+          </Shown>
+        </>
+      ),
+      NavItem: () => (
+        <>
+          <Presses>
+            <NavItem label="Settings" icon={Settings} on={false} onPress={nothing} />
+          </Presses>
+          <Shown name="Open now">
+            <NavItem label="Settings" icon={Settings} on onPress={nothing} />
+          </Shown>
+          <Shown name="Something new">
+            <NavItem label="Settings" icon={Settings} on={false} dot="settings" onPress={nothing} />
+          </Shown>
+          <Shown name="In a column, open now">
+            <NavItem column label="Settings" icon={Settings} on onPress={nothing} />
           </Shown>
         </>
       ),
@@ -759,7 +832,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="More than 99">
             <Badge value={120} />
           </Shown>
+          <Shown name="Small, on an avatar">
+            <Badge small value={4} />
+          </Shown>
         </>
+      ),
+      FailedMark: () => (
+        <Shown name="A message was not sent">
+          <FailedMark />
+        </Shown>
       ),
       Count: () => (
         <>

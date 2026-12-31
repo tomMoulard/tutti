@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
 import { Minus, Plus, Redo } from "./icons";
+import { IconButton, T, Tap } from "./kit";
 import { kindOf, titleOf } from "./StepForm";
 import { type Branch, type Place, place, type Step } from "./steps";
-import { useTheme } from "./theme";
-import { IconButton, type Press, T } from "./ui";
+import { corners, sizes, useTheme } from "./theme";
 
 /** The size of the box of a step. */
 export type Size = { width: number; height: number };
@@ -64,32 +64,28 @@ function One(props: Shared & { step: Step; at: Place }) {
 function AddHere(props: Shared & { list: Place; name: string }) {
   const t = useTheme();
   const id = `add:${props.list}`;
-  const on = props.selected === id;
   return (
-    <Pressable
-      role="button"
-      aria-label={`Add a step to ${props.name}`}
-      aria-pressed={on}
+    <Tap
+      kind="card"
+      corner="bar"
+      edge="dashed"
+      label={`Add a step to ${props.name}`}
+      selected={props.selected === id}
       onPress={() => props.onSelect(id)}
-      style={({ pressed, hovered }: Press) => ({
-        minHeight: 44,
+      style={{
+        minHeight: sizes.touch,
         width: props.size.width,
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
         paddingHorizontal: 14,
-        borderRadius: 14,
-        borderWidth: on ? 2 : 1,
-        borderStyle: "dashed",
-        borderColor: on ? t.ink : t.line,
-        backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
-      })}
+      }}
     >
       <Plus size={16} color={t.ink} />
       <T size={14} weight="medium">
         Add here
       </T>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -149,10 +145,10 @@ function Condition(props: Shared & { step: Step; at: Place }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "stretch" }}>
       <View style={{ alignItems: "flex-start" }}>
-        <Pressable
-          role="button"
-          aria-label={`Question: ${titleOf(s)}`}
-          aria-pressed={on}
+        <Tap
+          kind="bare"
+          label={`Question: ${titleOf(s)}`}
+          selected={on}
           onPress={() => onSelect(id)}
           style={{
             width,
@@ -167,7 +163,7 @@ function Condition(props: Shared & { step: Step; at: Place }) {
           <T weight="medium" lines={2} style={{ maxWidth: width * 0.62, textAlign: "center" }}>
             {titleOf(s)}
           </T>
-        </Pressable>
+        </Tap>
         <View style={[across, { left: (size.width + width) / 2, right: 0 }]} />
         <Arrow size={size} label="yes" />
         <View role="group" aria-label={`Then: ${titleOf(s)}`} style={{ alignItems: "flex-start" }}>
@@ -197,7 +193,15 @@ function Condition(props: Shared & { step: Step; at: Place }) {
       >
         {s.no.length === 0 && (
           <>
-            <View style={[boxOf(size), { borderColor: t.edge, backgroundColor: t.surface }]}>
+            <View
+              style={{
+                ...boxOf(size),
+                borderRadius: corners.bar,
+                borderWidth: 1,
+                borderColor: t.edge,
+                backgroundColor: t.surface,
+              }}
+            >
               <BoxText group={group} title={title} />
             </View>
             <Line size={size} height={12} hidden />
@@ -230,27 +234,25 @@ function Repeat(props: Shared & { step: Step; at: Place }) {
         backgroundColor: t.surface,
       }}
     >
-      <Pressable
-        role="button"
-        aria-label={titleOf(s)}
+      <Tap
+        corner="control"
+        label={titleOf(s)}
         aria-pressed={selected === id}
         onPress={() => onSelect(id)}
-        style={({ hovered }: Press) => ({
-          minHeight: 44,
+        style={{
+          minHeight: sizes.touch,
           maxWidth: props.size.width,
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
           paddingHorizontal: 6,
-          borderRadius: 12,
-          backgroundColor: hovered ? t.hover : "transparent",
-        })}
+        }}
       >
         <Redo size={18} color={t.ink} />
         <T size={14} weight="medium" lines={2} style={{ flex: 1 }}>
           {titleOf(s)}
         </T>
-      </Pressable>
+      </Tap>
       <View style={{ alignItems: "flex-start" }}>
         <Steps {...props} branch="again" name="Repeat" first />
       </View>
@@ -349,7 +351,7 @@ function BoxText(props: { group: string; title: string }) {
   );
 }
 
-/** The shape of a box. */
+/** The shape of a box, without its border. */
 const boxOf = (size: Size) =>
   ({
     width: size.width,
@@ -359,8 +361,6 @@ const boxOf = (size: Size) =>
     gap: 10,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 14,
-    borderWidth: 1,
   }) as const;
 
 export function Node(props: {
@@ -372,25 +372,18 @@ export function Node(props: {
   selected: boolean;
   onPress: () => void;
 }) {
-  const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label={`${props.group}: ${props.title}`}
-      aria-pressed={props.selected}
+    <Tap
+      kind="card"
+      corner="bar"
+      edge={props.empty ? "dashed" : undefined}
+      label={`${props.group}: ${props.title}`}
+      selected={props.selected}
       onPress={props.onPress}
-      style={({ hovered }: Press) => ({
-        ...boxOf(props.size),
-        // The text does not move when the border changes.
-        paddingHorizontal: props.selected ? 13 : 14,
-        borderWidth: props.selected ? 2 : 1,
-        borderStyle: props.empty ? "dashed" : "solid",
-        borderColor: props.selected ? t.ink : t.edge,
-        backgroundColor: hovered ? t.soft : t.surface,
-      })}
+      style={boxOf(props.size)}
     >
       {props.left}
       <BoxText group={props.group} title={props.title} />
-    </Pressable>
+    </Tap>
   );
 }

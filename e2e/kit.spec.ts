@@ -114,6 +114,16 @@ test.describe("the gallery of the parts", () => {
       "aria-pressed",
       "true",
     );
+    await expect(state(page, "Tap", "Open now").getByRole("button")).toHaveAttribute("aria-current", "true");
+    await expect(state(page, "Tap", "Disabled").getByRole("button")).toBeDisabled();
+    await expect(state(page, "NavItem", "Open now").getByRole("button")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(state(page, "LineTab", "Selected").getByRole("button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await expect(state(page, "QuoteBox", "Opens the thread").getByRole("button")).toBeVisible();
     await expect(state(page, "SwitchRow", "Off").getByRole("switch")).not.toBeChecked();
     await expect(state(page, "MenuRow", "Checked").getByRole("button")).toHaveAttribute(
@@ -143,9 +153,30 @@ test.describe("the gallery of the parts", () => {
     await page.getByRole("menu", { name: "Example menu" }).getByRole("button").click();
     await button(page, "Open the sheet").click();
     await dialog(page).getByRole("button", { name: "Merge" }).click();
+    await button(page, "Open the top dialog").click();
+    await expect(dialog(page)).toHaveAccessibleName("Quick access");
+    await page.mouse.click(5, 5);
+    await expect(dialog(page)).toHaveCount(0);
+    await button(page, "Open the top dialog").click();
+    // The dialog takes the keys when it has the focus.
+    await expect(page.locator('[role="dialog"]:focus, [role="dialog"] :focus')).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
     await button(page, "Open the complete screen").click();
     await dialog(page).getByRole("button", { name: "Back" }).click();
     await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test("a card shows with its border what it waits for, and which one is selected", async ({ page }) => {
+    const card = (name: string) => state(page, "Tap", `card, ${name}`).getByRole("button");
+    const ink = "rgb(24, 25, 27)";
+    await expect(card("rest")).toHaveCSS("border-style", "solid");
+    await expect(card("dashed")).toHaveCSS("border-style", "dashed");
+    await expect(card("selected")).toHaveCSS("border-color", ink);
+    expect(await style(card("faint"), "border-color")).not.toBe(await style(card("rest"), "border-color"));
+    // The text does not move when the border becomes thicker.
+    await expect(card("selected")).toHaveCSS("border-width", "1px");
+    await expect(card("selected")).toHaveCSS("box-shadow", `${ink} 0px 0px 0px 1px inset`);
   });
 
   test("each theme changes the colors of the parts", async ({ page }) => {
@@ -177,7 +208,7 @@ test("a file leaves the list of the lint rule when it follows the rule", () => {
     linter.rules.style.noRestrictedImports.options.paths["react-native"].importNames;
   const waiting: string[] = overrides[1].includes;
   // The list only gets shorter. Make this number smaller with it.
-  expect(waiting.length).toBeLessThanOrEqual(34);
+  expect(waiting.length).toBeLessThanOrEqual(21);
   const follows = (file: string) => {
     const names = /import \{([^}]*)\} from "react-native"/.exec(read(resolve(root, file)))?.[1] ?? "";
     return !names.split(/[\s,]+/).some((name) => forbidden.includes(name));

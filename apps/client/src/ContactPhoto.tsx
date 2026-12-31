@@ -1,15 +1,15 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Image, Pressable, useWindowDimensions, View } from "react-native";
+import { Image, useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { onlyTouch } from "./device";
 import { pickFiles } from "./files";
 import { ChangeKind, type Person } from "./gen/tutti/v1/tutti_pb";
 import { Camera, Picture } from "./icons";
+import { Avatar, Button, Card, ErrorText, ListRow, Net, Row, Sheet, SwitchRow, T, Tap } from "./kit";
 import { usePhoto } from "./photos";
 import { shrink } from "./pictures";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
-import { Avatar, Button, Card, ErrorText, ListRow, Net, type Press, Row, Sheet, SwitchRow, T } from "./ui";
 
 const own = "own";
 /** The hub makes a smaller copy. */
@@ -34,12 +34,13 @@ function Choice(props: {
 }) {
   const t = useTheme();
   return (
-    <Pressable
+    <Tap
       role="radio"
-      aria-label={props.label}
+      label={props.label}
       aria-checked={props.on}
+      corner="bar"
       onPress={props.onPress}
-      style={({ hovered }: Press) => ({
+      style={{
         flexGrow: 1,
         flexShrink: 1,
         // Less than its part, because of the space between two choices.
@@ -50,9 +51,7 @@ function Choice(props: {
         paddingTop: 12,
         paddingHorizontal: 4,
         paddingBottom: 10,
-        borderRadius: 16,
-        backgroundColor: hovered ? t.soft : "transparent",
-      })}
+      }}
     >
       <View
         style={{
@@ -70,7 +69,7 @@ function Choice(props: {
           {props.label}
         </T>
       </Row>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -82,12 +81,7 @@ function StoredChoice(props: Omit<Parameters<typeof Choice>[0], "url"> & { photo
 export function PhotoButton(props: { name: string; personId: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label="Change contact photo"
-      onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({ opacity: pressed || hovered ? 0.8 : 1 })}
-    >
+    <Tap kind="bare" label="Change contact photo" onPress={props.onPress}>
       <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={84} />
       <View
         style={{
@@ -106,7 +100,7 @@ export function PhotoButton(props: { name: string; personId: string; onPress: ()
       >
         <Camera size={16} color={t.onInk} />
       </View>
-    </Pressable>
+    </Tap>
   );
 }
 

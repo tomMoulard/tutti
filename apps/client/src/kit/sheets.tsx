@@ -107,6 +107,33 @@ export function Sheet(props: {
   );
 }
 
+/** A dialog near the top of the screen, without a title bar. The Escape key and a press beside it close it. */
+export function TopDialog(props: { title: string; onClose: () => void; children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <Modal transparent animationType="none" onRequestClose={props.onClose}>
+      <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 16, paddingTop: 110 }}>
+        <Backdrop dark onPress={props.onClose} />
+        <View
+          role="dialog"
+          aria-label={props.title}
+          style={{
+            width: "100%",
+            maxWidth: 640,
+            maxHeight: "72%",
+            borderRadius: corners.sheet,
+            overflow: "hidden",
+            backgroundColor: t.surface,
+            boxShadow: `0 24px 64px ${t.shadow}`,
+          }}
+        >
+          {props.children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 /** One thing on the complete screen, such as a photo. */
 export function FullScreen(props: { title: string; onClose: () => void; children: ReactNode }) {
   const t = useTheme();

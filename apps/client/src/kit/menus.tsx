@@ -127,6 +127,8 @@ export type PickerLook = {
   cell?: boolean;
   /** Has less space at its sides, for a small place. */
   tight?: boolean;
+  /** As large as the button beside it. */
+  roomy?: boolean;
   /** Shown in place of the value. The name for a screen reader stays. */
   shown?: string;
   /** The icon of the value is only in the menu. */
@@ -141,7 +143,7 @@ function sidesOf(props: PickerLook & { next?: string }) {
   if (props.next) return [0, 0];
   if (props.cell) return [1, 1];
   if (props.look === "quiet") return [8, 8];
-  if (props.look === "add") return [16, 16];
+  if (props.look === "add" || props.roomy) return [16, 16];
   return props.tight ? [12, 8] : [14, 10];
 }
 
@@ -160,10 +162,10 @@ export function Picker(
   },
 ) {
   const t = useTheme();
-  const { cell, look, next, tight } = props;
+  const { cell, look, next, tight, roomy } = props;
   const add = look === "add";
   const quiet = look === "quiet";
-  const size = cell ? cellSize(props.shown ?? props.text) : add ? 15 : 14;
+  const size = cell ? cellSize(props.shown ?? props.text) : add || roomy ? 15 : 14;
   const wide = props.wide || cell;
   const long = cell || tight;
   const soft = add || (cell && !look);
@@ -181,7 +183,7 @@ export function Picker(
         flexDirection: "row",
         alignItems: "center",
         justifyContent: cell || next ? "center" : "flex-start",
-        gap: quiet || add ? 8 : next ? 4 : 6,
+        gap: quiet || add || roomy ? 8 : next ? 4 : 6,
         paddingLeft: left,
         paddingRight: right,
         width: wide ? "100%" : next ? 60 : "auto",
@@ -245,12 +247,12 @@ export function Select<V>(
 ) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
-  const { look, cell, tight, shown, hideIcon } = props;
+  const { look, cell, tight, roomy, shown, hideIcon } = props;
   const now = props.options.find((o) => o.value === props.value);
   return (
     <>
       <Picker
-        {...{ look, cell, tight, shown, hideIcon }}
+        {...{ look, cell, tight, roomy, shown, hideIcon }}
         ref={ref}
         opens="menu"
         label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}

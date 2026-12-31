@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { fontStyle } from "./fonts";
 import {
   ChangeKind,
   type ListWorkflowsResponse,
@@ -9,7 +8,7 @@ import {
   RunStatus,
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
-import { Beside, Button, ErrorText, Net, QuoteBox, Row, T, useBubble } from "./kit";
+import { Beside, Button, ErrorText, Input, Net, QuoteBox, Row, T, useBubble } from "./kit";
 import { useTheme } from "./theme";
 
 export const useWorkflows = () =>
@@ -87,8 +86,8 @@ export function Approval(props: {
           <View aria-hidden style={{ minWidth: 80, opacity: 0 }}>
             <T>{`${body}\u200B`}</T>
           </View>
-          <TextInput
-            aria-label="Proposed message"
+          <Input
+            label="Proposed message"
             multiline
             value={body}
             onChangeText={setBody}
@@ -101,9 +100,6 @@ export function Approval(props: {
               height: "100%",
               paddingHorizontal: bubble.paddingHorizontal,
               paddingVertical: bubble.paddingVertical,
-              color: t.ink,
-              ...fontStyle(t.font),
-              fontSize: 15 * t.scale,
               lineHeight: Math.round(15 * t.scale * 1.45),
             }}
           />

@@ -11,12 +11,9 @@ import {
   type TeamNotice,
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus, Search } from "./icons";
-import { firstName } from "./Merge";
-import { Bubble } from "./Messages";
-import { placeName } from "./targets";
-import { useTheme } from "./theme";
 import {
   Avatar,
+  BubbleText,
   Button,
   Card,
   CheckBox,
@@ -26,13 +23,17 @@ import {
   Header,
   ListRow,
   Net,
+  Notice,
   Page,
   Row,
   Section,
   Select,
   Sheet,
   T,
-} from "./ui";
+} from "./kit";
+import { firstName } from "./Merge";
+import { Bubble } from "./Messages";
+import { placeName } from "./targets";
 
 export type PersonChat = Chat & { target: { case: "personId"; value: string } };
 
@@ -184,7 +185,6 @@ function TeamPreview(props: {
   members: { name: string; network: string }[];
   networks: Network[];
 }) {
-  const t = useTheme();
   const { members } = props;
   const name = (m: (typeof members)[number]) => firstName(m.name) || m.name;
   const places = [...new Set(members.map((m) => m.network))];
@@ -207,17 +207,8 @@ function TeamPreview(props: {
       </View>
       <View aria-hidden style={{ padding: 16, pointerEvents: "none" }}>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
-          <View
-            style={{
-              flexShrink: 1,
-              marginRight: 4,
-              paddingHorizontal: 15,
-              paddingVertical: 11,
-              borderRadius: t.radius,
-              backgroundColor: t.mine,
-            }}
-          >
-            <T color={t.onMine}>Who can carry boxes on Friday?</T>
+          <View style={{ flexShrink: 1, marginRight: 4 }}>
+            <BubbleText kind="mine">Who can carry boxes on Friday?</BubbleText>
           </View>
           {places.map((n) => (
             <Net key={n} network={n} />
@@ -317,7 +308,6 @@ export function NoticesSheet(props: {
   onClose: () => void;
   children?: ReactNode;
 }) {
-  const t = useTheme();
   return (
     <Sheet
       title={props.title}
@@ -335,9 +325,7 @@ export function NoticesSheet(props: {
       <T muted>{props.note}</T>
       {props.children}
       {props.warnings?.map((w) => (
-        <View key={w} style={{ padding: 14, borderRadius: t.radius, backgroundColor: t.soft }}>
-          <T weight="medium">{w}</T>
-        </View>
+        <Notice key={w} title={w} />
       ))}
       {props.notices.map((n) => (
         <View key={`${n.network}${n.recipient}`} style={{ gap: 4 }}>
@@ -347,17 +335,7 @@ export function NoticesSheet(props: {
               To {n.recipient} by {labelOf(props.networks, n.network)}
             </T>
           </Row>
-          <View
-            style={{
-              borderRadius: t.radius,
-              borderWidth: 1.5,
-              borderColor: t.strong,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-            }}
-          >
-            <T>{n.body}</T>
-          </View>
+          <BubbleText kind="waits">{n.body}</BubbleText>
         </View>
       ))}
       <ErrorText text={props.error} />

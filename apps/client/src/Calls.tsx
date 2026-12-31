@@ -1,27 +1,15 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, useWindowDimensions, View } from "react-native";
+import { Linking, useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { startCall } from "./CallSheet";
 import { type Call, CallState, ChangeKind, type PastCall } from "./gen/tutti/v1/tutti_pb";
 import { Incoming, Outgoing, Phone, Video } from "./icons";
+import { Avatar, Card, ErrorText, Header, IconButton, Net, Page, Section, Segments, T, Tap } from "./kit";
 import { isNumber } from "./NewChat";
 import { whenLooking } from "./read";
 import { useTheme } from "./theme";
 import { dayTitle, howLong, time } from "./time";
-import {
-  Avatar,
-  Card,
-  ErrorText,
-  Header,
-  IconButton,
-  Net,
-  Page,
-  type Press,
-  Section,
-  Segments,
-  T,
-} from "./ui";
 
 type Past = PastCall & { call: Call };
 
@@ -129,11 +117,10 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
   const at = time(c.startedAt);
   return (
     <View role="listitem" style={{ flexDirection: "row", alignItems: "center", paddingRight: 8 }}>
-      <Pressable
-        role="button"
-        aria-label={`${c.personName}, ${text}, ${at}`}
+      <Tap
+        label={`${c.personName}, ${text}, ${at}`}
         onPress={props.onOpen}
-        style={({ pressed, hovered }: Press) => ({
+        style={{
           flex: 1,
           minWidth: 0,
           minHeight: 66,
@@ -143,8 +130,7 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
           paddingLeft: 16,
           paddingRight: 8,
           paddingVertical: 10,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-        })}
+        }}
       >
         <Avatar name={c.personName} of={{ case: "personId", value: c.personId }} size={40} />
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -164,7 +150,7 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
             </T>
           </View>
         </View>
-      </Pressable>
+      </Tap>
       {back && (
         <IconButton
           label={`Call ${c.personName} by ${back.label === "Phone" ? "phone" : back.label}`}

@@ -1,6 +1,6 @@
 import { create, equals } from "@bufbuild/protobuf";
 import { type ReactNode, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import {
   AssistantLevel,
   AssistantSettingsSchema,
@@ -17,13 +17,6 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Globe } from "./icons";
 import { KeepSelect, keepText } from "./Keep";
-import { languages, noTranslation, ownName } from "./languages";
-import { everywhere, isStopped, levelEverywhere, levels, shownLevel, withLevel } from "./levels";
-import { chatKey } from "./prefs";
-import type { SetOptions } from "./Settings";
-import { canRoll, fileChoices } from "./saving";
-import { useTheme } from "./theme";
-import { clock, minutesOfDay } from "./time";
 import {
   Avatar,
   Button,
@@ -32,12 +25,19 @@ import {
   Net,
   OptionRow,
   type PickerLook,
-  type Press,
   Row,
   Section,
   Select,
   T,
-} from "./ui";
+  Tap,
+} from "./kit";
+import { languages, noTranslation, ownName } from "./languages";
+import { everywhere, isStopped, levelEverywhere, levels, shownLevel, withLevel } from "./levels";
+import { chatKey } from "./prefs";
+import type { SetOptions } from "./Settings";
+import { canRoll, fileChoices } from "./saving";
+import { useTheme } from "./theme";
+import { clock, minutesOfDay } from "./time";
 
 export type Common = { settings: Settings; set: SetOptions };
 
@@ -561,24 +561,22 @@ function OneByOne(props: { rules: Rule[]; networks: Network[] }) {
             {[0, 1, 2, 3].map((i) => {
               if (i >= line.length) return <View key={i} style={{ flex: 1 }} />;
               const x = line[i];
-              const on = x === n;
               return (
-                <Pressable
+                <Tap
                   key={x?.id ?? ""}
-                  role="button"
-                  aria-label={x?.label ?? "Everywhere"}
-                  aria-pressed={on}
+                  kind="segment"
+                  corner="inner"
+                  label={x?.label ?? "Everywhere"}
+                  selected={x === n}
                   onPress={() => setOpen(x?.id ?? "")}
-                  style={({ pressed, hovered }: Press) => ({
+                  style={{
                     flex: 1,
                     minWidth: 0,
                     minHeight: 58,
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 4,
-                    borderRadius: 10,
-                    backgroundColor: on ? t.thumb : pressed || hovered ? t.pressed : "transparent",
-                  })}
+                  }}
                 >
                   {x ? (
                     <Net network={x.id} />
@@ -595,7 +593,7 @@ function OneByOne(props: { rules: Rule[]; networks: Network[] }) {
                   >
                     {x?.label ?? "All"}
                   </T>
-                </Pressable>
+                </Tap>
               );
             })}
           </View>

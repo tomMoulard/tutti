@@ -1,17 +1,29 @@
 import { type ComponentRef, useContext, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
-import { fontStyle } from "./fonts";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
-import { Bot, Next, Send, Settings as SettingsIcon } from "./icons";
-import { Beside, Separator, useBubble } from "./kit";
+import { Next, Send, Settings as SettingsIcon } from "./icons";
+import {
+  AssistantMark,
+  Beside,
+  Button,
+  Card,
+  ErrorText,
+  Header,
+  IconButton,
+  Input,
+  Row,
+  Separator,
+  T,
+  Tap,
+  useBubble,
+} from "./kit";
 import { readsByItself } from "./levels";
 import { useModels } from "./Models";
 import { chatKey, PrefsContext, usePrefs } from "./prefs";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { day, time } from "./time";
-import { Button, Card, ErrorText, Header, IconButton, type Press, Row, T } from "./ui";
 import { summary } from "./WorkflowEditor";
 
 const examples = [
@@ -145,15 +157,14 @@ export function AssistantPage(props: {
             backgroundColor: t.surface,
           }}
         >
-          <TextInput
-            aria-label="Ask the assistant"
+          <Input
+            label="Ask the assistant"
             multiline
             onFocus={() => setFocus(true)}
             onBlur={() => setFocus(false)}
             value={text}
             onChangeText={setText}
             placeholder="Ask, or describe a workflow"
-            placeholderTextColor={t.muted}
             onKeyPress={(e) => {
               const k = e.nativeEvent as unknown as KeyboardEvent;
               if (k.key !== "Enter" || k.isComposing) return;
@@ -169,10 +180,7 @@ export function AssistantPage(props: {
               paddingHorizontal: 16,
               paddingTop: 12,
               paddingBottom: 2,
-              ...fontStyle(t.font),
-              fontSize: 15 * t.scale,
               lineHeight: line,
-              color: t.ink,
             }}
           />
           <View
@@ -185,7 +193,7 @@ export function AssistantPage(props: {
               paddingLeft: 14,
             }}
           >
-            <Robot next />
+            <AssistantMark next />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14} weight="medium">
                 Ask the assistant
@@ -210,49 +218,27 @@ export function AssistantPage(props: {
   );
 }
 
-/** The icon of the assistant, as large as the icon of a network. "next" means that the text goes to it. */
-function Robot(props: { next?: boolean }) {
-  const t = useTheme();
-  return (
-    <View
-      aria-hidden
-      style={{
-        width: 21,
-        height: 21,
-        borderRadius: 6,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: props.next ? t.signal : t.tile,
-      }}
-    >
-      <Bot size={16} strokeWidth={1.7} color={props.next ? t.onSignal : t.ink} />
-    </View>
-  );
-}
-
 /** A question that the user can ask with one press. */
 function Example(props: { text: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label={props.text}
+    <Tap
+      label={props.text}
       onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        minHeight: 60,
+      style={{
+        minHeight: sizes.row,
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
         paddingHorizontal: 16,
         paddingVertical: 8,
-        backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
-      })}
+      }}
     >
       <T weight="medium" style={{ flex: 1 }}>
         {props.text}
       </T>
       <Next color={t.ink} />
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -265,7 +251,7 @@ function Said(props: { body: string; fromMe: boolean; at: string; by?: string })
     <View role="article" aria-label={`${fromMe ? "You" : "Assistant"}: ${props.body}`}>
       <Beside
         right={fromMe}
-        icon={<Robot />}
+        icon={<AssistantMark />}
         below={props.by ? `${props.at}, by the workflow ${props.by}` : props.at}
       >
         <View style={{ ...bubble, maxWidth: "100%" }}>
@@ -298,49 +284,38 @@ function Proposal(props: {
   const chat = props.chats.find((c) => chatKey(c) === `${w.target.case}/${w.target.value}`);
   const lines = summary(w, chat?.title ?? "the chat", props.networks);
   return (
-    <View
-      role="region"
-      aria-label={`Workflow ${w.name}`}
-      style={{
-        width: "100%",
-        maxWidth: 480,
-        padding: 16,
-        gap: 14,
-        borderRadius: t.radius,
-        borderWidth: 1,
-        borderColor: t.line,
-        backgroundColor: t.surface,
-      }}
-    >
-      <View>
-        <T bold>New workflow: {w.name}</T>
-        <T size={14} muted>
-          {w.enabled ? "It is on" : "Off until you turn it on"}
-        </T>
-      </View>
-      {lines.map((l, i) => (
-        // Two steps can have the same title.
-        <View key={i} style={{ flexDirection: "row", gap: 12 }}>
-          <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: t.tile }} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T weight="medium">{l.title}</T>
-            {l.text !== "" && (
-              <T size={14} muted>
-                {l.text}
-              </T>
-            )}
-          </View>
+    <View role="region" aria-label={`Workflow ${w.name}`} style={{ width: "100%", maxWidth: 480 }}>
+      <Card padded>
+        <View>
+          <T bold>New workflow: {w.name}</T>
+          <T size={14} muted>
+            {w.enabled ? "It is on" : "Off until you turn it on"}
+          </T>
         </View>
-      ))}
-      <Row>
-        {w.enabled ? (
-          <Button label="Turn it off" disabled={busy} onPress={() => turn(false)} />
-        ) : (
-          <Button kind="solid" label="Turn it on" disabled={busy} onPress={() => turn(true)} />
-        )}
-        <Button label="Change the steps" onPress={props.onEdit} />
-      </Row>
-      <ErrorText text={error} />
+        {lines.map((l, i) => (
+          // Two steps can have the same title.
+          <View key={i} style={{ flexDirection: "row", gap: 12 }}>
+            <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: t.tile }} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="medium">{l.title}</T>
+              {l.text !== "" && (
+                <T size={14} muted>
+                  {l.text}
+                </T>
+              )}
+            </View>
+          </View>
+        ))}
+        <Row>
+          {w.enabled ? (
+            <Button label="Turn it off" disabled={busy} onPress={() => turn(false)} />
+          ) : (
+            <Button kind="solid" label="Turn it on" disabled={busy} onPress={() => turn(true)} />
+          )}
+          <Button label="Change the steps" onPress={props.onEdit} />
+        </Row>
+        <ErrorText text={error} />
+      </Card>
     </View>
   );
 }

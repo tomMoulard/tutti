@@ -1,6 +1,6 @@
 import { durationFromMs, durationMs } from "@bufbuild/protobuf/wkt";
 import { type ReactNode, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { api, useAction } from "./api";
 import { Arrow, Flow, large, Node, type Size, small, spread } from "./Flow";
 import {
@@ -12,13 +12,13 @@ import {
   WorkflowResult,
 } from "./gen/tutti/v1/tutti_pb";
 import { Play } from "./icons";
+import { Button, Chip, ErrorText, Field, Header, Net, Row, Segments, Select, T, Tap } from "./kit";
 import { useModels } from "./Models";
 import { chatKey } from "./prefs";
 import { kindOf, kindsOf, Labeled, StepForm, titleOf } from "./StepForm";
 import * as tree from "./steps";
-import { mix, useTheme } from "./theme";
+import { mix, sizes, useTheme } from "./theme";
 import { clock, minutesOfDay } from "./time";
-import { Button, Chip, ErrorText, Field, Header, Net, type Press, Row, Segments, Select, T } from "./ui";
 import { type At, atText, NetworkChips, SetTimeForm, validDay } from "./WhenForm";
 
 /** In place of the key of a chat: each person can start the workflow, or it reads many chats. */
@@ -778,28 +778,20 @@ function Palette(props: {
 }
 
 function PaletteItem(props: Item & { high: boolean }) {
-  const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label={props.label}
-      aria-pressed={props.on}
+    <Tap
+      kind="card"
+      corner="control"
+      edge="faint"
+      label={props.label}
+      selected={props.on}
       disabled={props.off}
       onPress={props.run}
-      style={({ pressed, hovered }: Press) => ({
-        minHeight: props.high ? 44 : 40,
-        justifyContent: "center",
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: props.on ? t.ink : t.line,
-        opacity: props.off ? 0.5 : 1,
-        backgroundColor: pressed ? t.pressed : hovered ? t.hover : t.surface,
-      })}
+      style={{ minHeight: props.high ? sizes.touch : 40, justifyContent: "center", paddingHorizontal: 12 }}
     >
       <T size={14} weight="medium">
         {props.label}
       </T>
-    </Pressable>
+    </Tap>
   );
 }

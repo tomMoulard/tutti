@@ -134,6 +134,64 @@ export function Header(props: {
   );
 }
 
+/** One place of the navigation, below the screen or in a narrow column. */
+export function NavItem(props: {
+  label: string;
+  icon: Icon;
+  /** The place that is open now. */
+  on: boolean;
+  /** Something new is there. The value finds the dot in a test. */
+  dot?: string;
+  /** Shows no text, because the column is narrow. */
+  column?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const { on, column, icon: Mark } = props;
+  const color = on ? t.ink : t.muted;
+  return (
+    <Touch
+      role="button"
+      aria-label={props.label}
+      aria-current={on ? "page" : undefined}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        ...(column ? { width: 52, minHeight: sizes.touch } : { flex: 1, minHeight: 50 }),
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 2,
+        borderRadius: column ? corners.bar : corners.inner,
+        backgroundColor: pressed ? t.pressed : column && on ? t.selected : hovered ? t.hover : "transparent",
+      })}
+    >
+      <View>
+        <Mark color={column ? t.ink : color} />
+        {props.dot && (
+          <View
+            {...{ dataSet: { dot: props.dot } }}
+            style={{
+              position: "absolute",
+              top: -2,
+              right: -5,
+              width: 12,
+              height: 12,
+              borderRadius: 6,
+              borderWidth: 2,
+              borderColor: t.panel,
+              backgroundColor: t.ink,
+            }}
+          />
+        )}
+      </View>
+      {!column && (
+        <T size={12} bold={on} color={color}>
+          {props.label}
+        </T>
+      )}
+    </Touch>
+  );
+}
+
 /** Something takes time. */
 export function Spinner() {
   return <ActivityIndicator size="small" color={useTheme().ink} />;
