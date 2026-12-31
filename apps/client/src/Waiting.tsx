@@ -84,15 +84,17 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
   const waits = `Waits on this ${thisDevice()}. Goes ${x.way}.${x.tried ? " Your server possibly has it." : ""}`;
   return (
     <View role="article" aria-label={`You, waiting, ${x.way}`}>
-      <Beside
-        right
-        icon={<Net network={x.network} />}
-        below={x.error ? undefined : leaves ? "Sending" : waits}
-      >
+      <Beside right icon={<Net network={x.network} />}>
         <BubbleText kind={x.error ? "failed" : "later"} selectable>
           {withFiles(x)}
         </BubbleText>
-        {x.error && <ErrorText text={`Not sent ${x.way}: ${x.error}`} />}
+        {x.error ? (
+          <ErrorText text={`Not sent ${x.way}: ${x.error}`} />
+        ) : (
+          <T size={13} muted style={{ paddingHorizontal: 4 }}>
+            {leaves ? "Sending" : waits}
+          </T>
+        )}
         {!leaves && (
           <Row end>
             {x.error && <Button kind="solid" network={x.network} label="Retry" onPress={() => sendKept(x)} />}

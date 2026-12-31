@@ -62,7 +62,7 @@ function One(props: { message: Message; suggestion: Suggestion }) {
     setAnswer(to);
     keepAnswer(id, to);
   };
-  const offer = (look: { solid?: boolean; icon: Icon; label: string }, act: () => void) => (
+  const offer = (look: { solid?: boolean; icon: Icon; label: string; hint?: string }, act: () => void) => (
     <View style={{ maxWidth: "100%", gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
         <View style={{ flexShrink: 1 }}>
@@ -70,6 +70,8 @@ function One(props: { message: Message; suggestion: Suggestion }) {
             kind={look.solid ? "solid" : "light"}
             icon={look.icon}
             label={look.label}
+            hint={look.hint}
+            small
             disabled={busy}
             onPress={act}
           />
@@ -95,9 +97,10 @@ function One(props: { message: Message; suggestion: Suggestion }) {
   }
   if (answer === "hidden") return null;
   if (x.kind === "place")
-    return offer({ icon: MapPin, label: `Show ${x.address} on the map` }, () => {
-      window.open(searchMap(x.address), "_blank", "noopener");
-    });
+    return offer(
+      { icon: MapPin, label: "Show on the map", hint: `Show ${x.address} on the map` },
+      () => void window.open(searchMap(x.address), "_blank", "noopener"),
+    );
   const when = x.allDay ? dayOnly(x.at) : whenLater(x.at);
   // Tutti gives the event to the calendar of the device, and does not see what it does with it.
   if (answer === "done") return <Done text={`Calendar file saved, ${when}`} />;

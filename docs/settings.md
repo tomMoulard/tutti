@@ -58,6 +58,7 @@ Tutti also has these options for people who use it all day:
 | Mouse: swipe with two fingers, middle click, drag a chat onto another, drop a file, point at a chat. The two chats can also become a team, and a file can wait for a question | On, new window, merge, attach, on |
 | Hold the send button. Pull down on the list for the search, or for new messages | Send later, search |
 | Undo send: hold each message for a time | Off |
+| If sending fails: keep it here and ask me, or try again by itself 1, 3, or 5 times, only when it is certain that the message did not leave | Keep it here and ask me |
 | Who gets a reply to an email with several people: everyone, the sender, or a question each time | Everyone |
 | Warn before a reply to many people, or to a new person outside your company | More than 10 people |
 | Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
@@ -131,7 +132,7 @@ Tutti also has these options for people who use it all day:
 | Pause the import of older messages. The first 30 days always arrive | Off |
 | Name of an account, and the account that starts new chats | The address, the first account |
 | Language of the replies of the assistant, for all the networks | The language of the other person |
-| Different values for one network: read receipts, typing signal, messages that delete themselves, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
+| Different values for one network: read receipts, typing signal, messages that delete themselves, undo send, if sending fails, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
 | Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages, files, camera roll. A person wins over a network, and a network wins over everywhere | Same as everywhere |
 | The assistant sorts the messages of a person by topic, where it can read them by itself | On |
 | When a message arrives, the assistant does nothing, writes a draft, or sends a reply. Its buttons work in every chat | Do nothing |
