@@ -237,7 +237,7 @@ WHERE owner_id = $1 AND workflow_id IS NULL AND status = 'sent' AND created_at >
 UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND enabled;
 
 -- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id, has_times) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: ListAssistantMessages :many
 SELECT * FROM (

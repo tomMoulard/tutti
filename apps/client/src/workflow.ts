@@ -333,7 +333,8 @@ function stepText(s: tree.Step, ai: string): string {
     case StepKind.CALL:
       return s.text || "It asks you first";
   }
-  return s.fileName || (kindOf(s.kind)?.about ?? "");
+  if (s.fileName) return s.text ? `${s.fileName}, with the text: ${s.text}` : s.fileName;
+  return kindOf(s.kind)?.about ?? "";
 }
 
 /** What happens after "no". The steps of Else have their own lines. */

@@ -50,7 +50,7 @@ func TestARunThatWaitsTellsItsAddress(t *testing.T) {
 		t.Errorf("steps = %v", run.Steps)
 	}
 	if said := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages; len(said) != 1 ||
-		!strings.HasPrefix(said[0].Body, "A message came at ") || strings.Contains(said[0].Body, "Bob") || said[0].WorkflowName != "Check in" {
+		!strings.HasPrefix(said[0].Body, "A message came at ") || strings.Contains(said[0].Body, "Bob") || !said[0].HasTimes || said[0].WorkflowName != "Check in" {
 		t.Errorf("the assistant said %v", said)
 	}
 	Must(e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: run.Id}))(t)

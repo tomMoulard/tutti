@@ -52,6 +52,7 @@ type AssistantMessage struct {
 	WorkflowName string
 	SpaceID      *string
 	FileID       *string
+	HasTimes     bool
 }
 
 type Attachment struct {

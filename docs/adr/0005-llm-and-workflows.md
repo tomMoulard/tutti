@@ -30,7 +30,7 @@ A step can start a call, but only the user starts it. The run always waits, also
 
 An agent works on one task, with eight moves at most. It can run code and read a page. Other people write the messages, so an agent sends nothing. It reads only the web addresses that the user wrote in the task, because a different address can carry a message away.
 
-The code of a step or of an agent is JavaScript. It runs in QuickJS, a small JavaScript engine, inside WebAssembly (`internal/sandbox/`). Many people can use one hub, so the code gets no network, no files, no variables of the hub, and no clock of the hub. It has the text of the message and what the steps before it found. It stops after 2 seconds, or when it needs more than 32 MB. Two programs run at a time on one hub, and each result has 8 KB at most.
+The code of a step or of an agent is JavaScript. It runs in QuickJS, a small JavaScript engine, inside WebAssembly (`internal/sandbox/`). Many people can use one hub, so the code gets no network, no files, no variables of the hub, and no clock of the hub. It has the text of the message and what the steps before it found. It stops after 2 seconds, or when it needs more than 32 MB. Two programs run at a time on one hub, and each result has 8 KB at most. An error of the code can contain a message, so only the run log has it, and never the log of the hub.
 
 The user can give the assistant a picture with a question. The model sees only the picture of the last question. For an older one, it gets the word "Picture".
 

@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useRef, useState } from "react";
-import { canRecord, FileLine, PendingFiles, pickFiles, Recorder, useUploads } from "./files";
+import { canRecord, FileLine, PendingFiles, pickFiles, Recorder, useOneUpload } from "./files";
 import { AttachmentSchema, StepKind } from "./gen/tutti/v1/tutti_pb";
 import { Mic } from "./icons";
 import { Button, MediaCard, Row } from "./kit";
@@ -18,9 +18,11 @@ export function StepFile(props: { step: Step; onChange: (s: Partial<Step>) => vo
   const { step: s, onChange } = props;
   const { what = "", only = "" } = types[s.kind] ?? {};
   const [records, setRecords] = useState(false);
-  const uploads = useUploads([], undefined, false);
-  const chosen = uploads.list.at(-1);
+  const upload = useOneUpload();
+  const chosen = upload.file;
   const { id = "", name = "" } = chosen?.file ?? {};
+  // Until the new file is there, the step has none. The old one must not leave.
+  const forget = () => onChange({ fileId: "", fileName: "" });
   const change = useRef(onChange);
   change.current = onChange;
   useEffect(() => {
@@ -33,8 +35,8 @@ export function StepFile(props: { step: Step; onChange: (s: Partial<Step>) => vo
           onDone={(data, ms) => {
             setRecords(false);
             if (!data || !ms) return;
-            uploads.clear();
-            uploads.addVoice(data, ms);
+            forget();
+            upload.record(data, ms);
           }}
         />
       </MediaCard>
@@ -46,10 +48,10 @@ export function StepFile(props: { step: Step; onChange: (s: Partial<Step>) => vo
         <PendingFiles
           large
           list={[chosen]}
-          onRetry={uploads.retry}
+          onRetry={upload.retry}
           onRemove={() => {
-            uploads.clear();
-            onChange({ fileId: "", fileName: "" });
+            forget();
+            upload.clear();
           }}
         />
       )}
@@ -67,8 +69,8 @@ export function StepFile(props: { step: Step; onChange: (s: Partial<Step>) => vo
           onPress={() =>
             pickFiles(
               (files) => {
-                uploads.clear();
-                uploads.addFiles(files);
+                forget();
+                upload.select(files);
               },
               { only },
             )

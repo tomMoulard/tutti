@@ -65,6 +65,9 @@ func (h *Hub) checkStepFiles(ctx context.Context, steps []*tuttiv1.WorkflowStep)
 			return invalid("the file %s is not %s", file.Name, what)
 		}
 		s.FileName = file.Name
+		if s.Kind == tuttiv1.StepKind_STEP_KIND_VOICE {
+			s.Text = "" // The user does not see it, so it must not leave.
+		}
 	}
 	return nil
 }
@@ -108,6 +111,9 @@ func (w writer) runCode(ctx context.Context, code string) error {
 	w.add("Ran the code", result, stepDone)
 	return nil
 }
+
+// isMistakeInCode tells that the code itself failed, and not Tutti.
+func isMistakeInCode(err error) bool { return errors.As(err, new(sandbox.CodeError)) }
 
 func (w writer) sandboxed(ctx context.Context, code string) (string, error) {
 	message := ""

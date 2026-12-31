@@ -217,7 +217,7 @@ func (q *Queries) CountSentToday(ctx context.Context, arg CountSentTodayParams) 
 }
 
 const createAssistantMessage = `-- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id, has_times) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type CreateAssistantMessageParams struct {
@@ -229,6 +229,7 @@ type CreateAssistantMessageParams struct {
 	WorkflowName string
 	SpaceID      *string
 	FileID       *string
+	HasTimes     bool
 }
 
 func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) error {
@@ -241,6 +242,7 @@ func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistan
 		arg.WorkflowName,
 		arg.SpaceID,
 		arg.FileID,
+		arg.HasTimes,
 	)
 	return err
 }
@@ -725,8 +727,8 @@ func (q *Queries) ListAnswers(ctx context.Context, arg ListAnswersParams) ([]str
 }
 
 const listAssistantMessages = `-- name: ListAssistantMessages :many
-SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id FROM (
-    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
+SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times FROM (
+    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
 ) m ORDER BY id
 `
 
@@ -754,6 +756,7 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, arg ListAssistantMe
 			&i.WorkflowName,
 			&i.SpaceID,
 			&i.FileID,
+			&i.HasTimes,
 		); err != nil {
 			return nil, err
 		}

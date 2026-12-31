@@ -283,7 +283,7 @@ func TestCalendar(t *testing.T) {
 	Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: w.Id}))(t)
 	e.Eventually("failed run", func() bool {
 		runs := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0].RecentRuns
-		return slices.ContainsFunc(runs, func(r *v1.WorkflowRun) bool { return strings.Contains(r.Error, "add a calendar") })
+		return slices.ContainsFunc(runs, func(r *v1.WorkflowRun) bool { return strings.Contains(r.Error, "Add a calendar") })
 	})
 }
 

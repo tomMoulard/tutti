@@ -22,9 +22,6 @@ func BusyText(spans []Span, now time.Time, days int) string {
 	var b strings.Builder
 	for i := range days {
 		day := dayAfter(now, i)
-		if i == 0 {
-			day.Start = now.Truncate(time.Minute)
-		}
 		text := "free"
 		if busy := during(spans, day); len(busy) > 0 {
 			text = "busy " + strings.Join(clockTexts(busy, now.Location()), ", ")
@@ -47,7 +44,7 @@ func FreeText(spans []Span, now time.Time, days int, text string) string {
 	for i := range days {
 		day := dayAfter(now, i)
 		if namesDay(text, day.Start) {
-			return freeOn(spans, day.Start)
+			return freeOn(spans, day)
 		}
 		if len(during(spans, day)) > 0 {
 			busy++
@@ -66,25 +63,32 @@ func namesDay(text string, day time.Time) bool {
 	})
 }
 
-func freeOn(spans []Span, midnight time.Time) string {
-	hour := func(n int) time.Time {
-		return time.Date(midnight.Year(), midnight.Month(), midnight.Day(), n, 0, 0, 0, midnight.Location())
+func freeOn(spans []Span, day Span) string {
+	whole := "all day"
+	if day.Start.After(hourOf(day.Start, 0)) {
+		whole = "for the rest of the day"
 	}
-	day := Span{hour(firstHour), hour(lastHour)}
-	busy := during(spans, day)
-	if len(busy) == 0 {
-		return "You are free all day"
+	if len(during(spans, day)) == 0 {
+		return "You are free " + whole
 	}
-	free := clockTexts(between(busy, day), midnight.Location())
+	hours := Span{latest(day.Start, hourOf(day.Start, firstHour)), hourOf(day.Start, lastHour)}
+	if !hours.Start.Before(hours.End) { // It is late in the evening.
+		hours = day
+	}
+	free := clockTexts(between(during(spans, hours), hours), day.Start.Location())
 	if len(free) == 0 {
-		return "You are busy all day"
+		return "You are busy " + whole
 	}
 	return "You are free from " + strings.Join(free, " and from ")
 }
 
+func hourOf(day time.Time, hour int) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, day.Location())
+}
+
+// dayAfter returns one of the next days. Today starts now.
 func dayAfter(now time.Time, days int) Span {
-	midnight := func(day int) time.Time { return time.Date(now.Year(), now.Month(), day, 0, 0, 0, 0, now.Location()) }
-	return Span{midnight(now.Day() + days), midnight(now.Day() + days + 1)}
+	return Span{latest(hourOf(now.AddDate(0, 0, days), 0), now.Truncate(time.Minute)), hourOf(now.AddDate(0, 0, days+1), 0)}
 }
 
 // during returns the parts of the spans that are inside a time.

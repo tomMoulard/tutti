@@ -474,7 +474,7 @@ func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistan
 			return nil, err
 		}
 		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
-			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID), WorkflowName: m.WorkflowName, File: file,
+			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID), WorkflowName: m.WorkflowName, File: file, HasTimes: m.HasTimes,
 		})
 	}
 	return res, nil
@@ -508,7 +508,7 @@ const workflowBlock = "```workflow" + `
 "trigger" is "times" (at random times between min_hours and max_hours), "time" (at the time "at" on the "weekdays", 0 is Sunday, or each year on the "date", for example "03-14"), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours).
 For a kind of person and not one person, "person" is empty, "sender" is for example "an estate agent", and "networks" has the IDs of the networks where they write. With "person", "sender", and "networks" empty, "trigger" "time", and "result" "me", the workflow reads all the chats and writes a summary.
 "result" is "send" (to the chat), "draft" (the user sends it), or "me" (only the user reads it).
-"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most; for these two, "go_on" true does the next steps also after no), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), "calendar" (looks when the user is free, "text" is empty), "agent" (works alone on the task in "text", for a task that needs many steps), "code" (runs the JavaScript in "text", with the texts "message" and "facts"), "call" (asks the user to call the person, "text" says why), or "picture", "video", and "voice" (send a file: only the user selects it, so use one only when the workflow until now has it, and copy its "fileId" into "file"). A repeat with a message also needs a wait. Use the fewest steps.`
+"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most; for these two, "go_on" true does the next steps also after no), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), "calendar" (looks when the user is free, "text" is empty), "agent" (works alone on the task in "text", for a task that needs many steps), "code" (runs the JavaScript in "text", with the texts "message" and "facts"), "call" (asks the user to call the person, "text" says why), or "picture", "video", and "voice" (send a file: only the user selects it, so use one only when the workflow until now has it, and copy its "fileId" into "file"; "voice" has no "text"). A repeat with a message also needs a wait. Use the fewest steps.`
 
 // proposal is the block that the LLM writes for a workflow.
 type proposal struct {

@@ -6,7 +6,6 @@ import { Picture, Send } from "./icons";
 import { AssistantMark, Beside, BubbleText, ErrorText, IconButton, SendBox, SendField, T } from "./kit";
 import { usePrefs } from "./prefs";
 import { sizes, useTheme } from "./theme";
-import { withYourClock } from "./time";
 import type { Line } from "./workflow";
 
 // What the conversation with the assistant and the one about a new workflow share.
@@ -129,9 +128,7 @@ export function Said(props: {
             <Cover file={picture} />
           </View>
         )}
-        {body !== "" && (
-          <BubbleText kind={fromMe ? "mine" : "theirs"}>{props.by ? withYourClock(body) : body}</BubbleText>
-        )}
+        {body !== "" && <BubbleText kind={fromMe ? "mine" : "theirs"}>{body}</BubbleText>}
       </Beside>
     </View>
   );

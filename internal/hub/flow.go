@@ -311,6 +311,9 @@ func (h *Hub) patientTurn(ctx context.Context, t task, st *runState, steps *[]ru
 		if err == nil || errors.Is(err, errOpenRun) || errors.Is(err, errChanged) || t.plan.GetOnFailure() != tuttiv1.OnFailure_ON_FAILURE_TRY_AGAIN {
 			return now, err
 		}
+		if isMistakeInCode(err) { // The same code makes it again.
+			return now, err
+		}
 		if try == maxTries {
 			failed := failedStep(t.destination(), err)
 			return now, stepError{failed.Title, fmt.Errorf("%s. Tried %d times", failed.Detail, try)}
@@ -349,7 +352,9 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		var d draft
 		sends, canRetry := false, false
 		fail := func(err error) {
-			slog.Warn("a step of a workflow", "run", run.ID, "error", err)
+			if !isMistakeInCode(err) { // The code can write the message in its error.
+				slog.Warn("a step of a workflow", "run", run.ID, "error", err)
+			}
 			next.Status, next.Error, sends = "failed", plain(err), false
 			last = failedStep(action, err)
 		}
@@ -536,7 +541,7 @@ func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, perso
 		return err
 	}
 	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{
-		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space),
+		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space), HasTimes: true,
 		Body: fmt.Sprintf("A message came at %s and I have %s ready for you.", t.source.SentAt.AsTime().In(t.loc).Format("15:04"), whatWaits(run)),
 	})
 	h.assistantChanged()
@@ -766,13 +771,34 @@ type writer struct {
 }
 
 func (w writer) add(title, detail string, status tuttiv1.StepStatus) {
-	if r := []rune(detail); len(r) > 500 {
-		detail = string(r[:500]) + "..."
-	}
-	*w.steps = append(*w.steps, runStep{Title: title, Detail: detail, Status: status})
+	w.log(runStep{Title: title, Detail: detail, Status: status})
 }
 
-// readCalendar writes the busy times in the facts.
+// addTimes adds a step that is done, with times that the hub wrote.
+func (w writer) addTimes(title, detail string) {
+	w.log(runStep{Title: title, Detail: detail, Status: stepDone, HasTimes: true})
+}
+
+func (w writer) log(s runStep) {
+	if r := []rune(s.Detail); len(r) > 500 {
+		s.Detail = string(r[:500]) + "..."
+	}
+	*w.steps = append(*w.steps, s)
+}
+
+// readPermittedCalendar gives the calendar to the LLM one time in a run, when
+// the user permits it. It comes after the steps that find something, so that the
+// log tells about the day that they found.
+func (w writer) readPermittedCalendar(ctx context.Context) error {
+	permitted := w.t.plan.GetReadCalendar() || (w.t.workflowID == nil && w.options.Assistant.GetReadCalendar())
+	if !permitted || w.st.Busy != "" {
+		return nil
+	}
+	return w.readCalendar(ctx)
+}
+
+// readCalendar writes the busy times in the facts. The log tells the same thing
+// one time only.
 func (w writer) readCalendar(ctx context.Context) error {
 	spans, err := w.h.busy(ctx, w.t.loc)
 	if err != nil {
@@ -780,7 +806,11 @@ func (w writer) readCalendar(ctx context.Context) error {
 	}
 	now := time.Now().In(w.t.loc)
 	w.st.Busy = "Your calendar in the next days:\n" + core.BusyText(spans, now, busyDays)
-	w.add("Looked at the calendar", core.FreeText(spans, now, busyDays, w.st.Facts), stepDone)
+	const title = "Looked at the calendar"
+	free := core.FreeText(spans, now, busyDays, w.st.Facts)
+	if !slices.ContainsFunc(*w.steps, func(s runStep) bool { return s.Title == title && s.Detail == free }) {
+		w.addTimes(title, free)
+	}
 	return nil
 }
 
@@ -834,12 +864,6 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 		}
 		st.Started = true
 	}
-	mayReadCalendar := t.plan.GetReadCalendar() || (t.workflowID == nil && w.options.Assistant.GetReadCalendar())
-	if mayReadCalendar && st.Busy == "" {
-		if err := w.readCalendar(ctx); err != nil {
-			return turn{}, err
-		}
-	}
 	tree, flat := flatten(t.plan.GetSteps())
 	ops := core.Compile(tree)
 	// The wait after a message also ends with an answer that came before this turn.
@@ -852,6 +876,11 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 		}
 		op := ops[st.At]
 		s := flat[op.Step]
+		if decides(s.Kind) {
+			if err := w.readPermittedCalendar(ctx); err != nil {
+				return turn{}, err
+			}
+		}
 		switch op.Kind {
 		case core.OpDo:
 			now, err := w.do(ctx, s)
@@ -899,8 +928,21 @@ func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runSt
 		}
 		st.Next(op, true)
 	}
+	if err := w.readPermittedCalendar(ctx); err != nil {
+		return turn{}, err
+	}
 	body, err := w.write(ctx, st.Instructions, true)
 	return turn{body: body, last: true}, err
+}
+
+// decides tells if a step uses all that the run knows, and not only the messages.
+func decides(kind tuttiv1.StepKind) bool {
+	switch kind {
+	case tuttiv1.StepKind_STEP_KIND_CONDITION, tuttiv1.StepKind_STEP_KIND_REPEAT, tuttiv1.StepKind_STEP_KIND_MESSAGE,
+		tuttiv1.StepKind_STEP_KIND_AGENT, tuttiv1.StepKind_STEP_KIND_CODE:
+		return true
+	}
+	return false
 }
 
 // readForTask gives the LLM only the messages that the task permits.
@@ -1009,7 +1051,7 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 		w.add("Message arrived", "Its author deleted it", stepStopped)
 		return false, nil
 	}
-	w.add("Message arrived", w.t.source.SentAt.AsTime().In(w.t.loc).Format("15:04")+" by "+core.Label(w.t.source.Network), stepDone)
+	w.addTimes("Message arrived", w.t.source.SentAt.AsTime().In(w.t.loc).Format("15:04")+" by "+core.Label(w.t.source.Network))
 	if sender := w.t.plan.GetSender(); sender != "" {
 		known := "\nName: " + w.t.source.SenderName
 		if !w.t.plan.GetHideNewMessage() {

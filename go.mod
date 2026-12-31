@@ -23,6 +23,7 @@ require (
 	github.com/riverqueue/river/rivertype v0.51.3
 	github.com/rivo/uniseg v0.4.7
 	github.com/slack-go/slack v0.36.0
+	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
@@ -74,7 +75,6 @@ require (
 	github.com/shopspring/decimal v1.6.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
 	github.com/teambition/rrule-go v1.8.2 // indirect
-	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect

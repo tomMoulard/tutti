@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -176,6 +178,93 @@ func TestAWorkflowRunsCode(t *testing.T) {
 	for text, want := range map[string]string{"while (true) {}": "more than 2 seconds", "nights": "nights"} {
 		if run := code(text); run.Status != v1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(titles(run), "Could not run the code") || !strings.Contains(run.Error, want) {
 			t.Errorf("%s: %v", text, run)
+		}
+	}
+}
+
+func TestARecordingHasNoText(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	bob := e.Receive("sms", "+33600000003", "Bob", "hello")
+	script(t, e, says("never"))
+	id, _ := upload(t, e, "hello.webm&voice=true&duration_ms=900", "sound")
+	w := saved(t, e, withSteps(bob, true, &v1.WorkflowStep{Kind: sendRecording, FileId: id, Text: "Here is my address"}))
+	if s := w.Plan.Steps[0]; s.Text != "" || s.FileName != "hello.webm" {
+		t.Errorf("the step keeps a text that nobody sees: %v", s)
+	}
+}
+
+func TestTheLogHasNoErrorOfTheCode(t *testing.T) { //nolint:paralleltest // The log is the same for the complete process.
+	e, ctx := Start(t), t.Context()
+	before := slog.Default()
+	slog.SetDefault(slog.New(e.Logs))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	e.Receive("sms", "+33600000003", "Bob", "I am ill")
+	bob := personOf(t, e, "Bob")
+	script(t, e, says("never"))
+	for _, after := range []v1.OnFailure{v1.OnFailure_ON_FAILURE_UNSPECIFIED, v1.OnFailure_ON_FAILURE_TRY_AGAIN} {
+		// The facts have the text of a message, as an answer of the LLM.
+		w := withSteps(bob, false, &v1.WorkflowStep{Kind: v1.StepKind_STEP_KIND_FIND, Text: "The problem"},
+			&v1.WorkflowStep{Kind: runCode, Text: "throw new Error('No number in: ' + facts.trim())"})
+		w.Plan.OnFailure = after
+		if run := runNow(t, e, w); run.Error != "Error: No number in: The problem: The LLM found it." {
+			t.Errorf("the user does not see the error: %v", run)
+		}
+	}
+	for _, line := range Must(e.ListLogs(ctx, &v1.ListLogsRequest{}))(t).Lines {
+		if strings.Contains(line.Text, "No number in") {
+			t.Errorf("the log has a private text: %s", line.Text)
+		}
+	}
+}
+
+// busyTomorrow adds a calendar with one event, tomorrow from 08:00 to 17:00.
+func busyTomorrow(t *testing.T, e *Env) (day string) {
+	t.Helper()
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		date := tomorrow.Format("20060102")
+		_, _ = fmt.Fprintf(w, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:%[1]sT000000Z\r\nDTSTART:%[1]sT080000Z\r\nDTEND:%[1]sT170000Z\r\nSUMMARY:Work\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", date)
+	}))
+	t.Cleanup(s.Close)
+	Must(e.AddCalendar(t.Context(), &v1.AddCalendarRequest{Url: s.URL}))(t)
+	return tomorrow.Format("Monday 2 January")
+}
+
+func TestTheLogTellsOfTheCalendarOnceAndAfterTheDate(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	bob := e.Receive("sms", "+33600000003", "Bob", "hello")
+	day := busyTomorrow(t, e)
+	script(t, e, func(system, p string) string {
+		switch {
+		case strings.HasPrefix(system, "Answer only yes or no"):
+			return "Yes"
+		case strings.HasPrefix(system, "Find the answer"):
+			return day + ", 18:00 or 6:00 PM"
+		case !strings.Contains(p, "busy 08:00 to 17:00"):
+			return "I do not see your calendar"
+		}
+		return "Fine"
+	})
+	find := &v1.WorkflowStep{Kind: v1.StepKind_STEP_KIND_FIND, Text: "Find the date"}
+	look := &v1.WorkflowStep{Kind: v1.StepKind_STEP_KIND_CALENDAR}
+	ask := &v1.WorkflowStep{Kind: condition, Text: "Am I free?"}
+	const looked = "Looked at the calendar You are free from 17:00 to 21:00"
+	for name, steps := range map[string][]*v1.WorkflowStep{
+		"the switch": {find}, "the switch and the step": {find, look}, "the step after a question": {find, ask, look},
+	} {
+		w := withSteps(bob, false, steps...)
+		w.TimeZone, w.Plan.ReadCalendar = "UTC", true
+		run := runNow(t, e, w)
+		log := titles(run)
+		if strings.Count(log, "Looked at the calendar") != 1 || strings.Index(log, looked) < strings.Index(log, "Found the date") || run.Body != "Fine" {
+			t.Errorf("%s: %s, body %q", name, log, run.Body)
+		}
+		for _, s := range run.Steps {
+			if s.HasTimes != (s.Title == "Looked at the calendar") {
+				t.Errorf("%s: who wrote the times of %v?", name, s)
+			}
 		}
 	}
 }

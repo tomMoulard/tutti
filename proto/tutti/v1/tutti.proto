@@ -3764,6 +3764,9 @@ message AssistantMessage {
   string workflow_name = 300;
   // The picture that you added.
   Attachment file = 2580;
+  // The hub wrote the times of the body, always as "17:00". Without it, a person
+  // or an LLM wrote them.
+  bool has_times = 2581;
 }
 message ListAssistantMessagesRequest {}
 message ListAssistantMessagesResponse {
@@ -3912,6 +3915,8 @@ message RunStep {
   StepStatus status = 3;
   // When it started to wait. Only for a step that waits, or that waited.
   google.protobuf.Timestamp since = 2270;
+  // The hub wrote the times of the detail, see AssistantMessage.
+  bool has_times = 2580;
 }
 message ListRunsRequest {}
 message ListRunsResponse {

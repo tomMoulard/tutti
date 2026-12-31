@@ -85,14 +85,15 @@ export function WorkflowEditor(props: {
     if (missing) select(missing[0]);
     else act();
   };
-  const save = ifComplete(
-    () =>
-      void run(async () => {
-        await api.saveWorkflow({ workflow: toWorkflow({ ...form, enabled: form.enabled || isDraft }) });
-        if (!form.id) return props.onClose();
-        setSaved(form);
-      }),
-  );
+  const save = ifComplete(() => {
+    // Each save stops the runs that wait.
+    if (form.id && !changed) return;
+    void run(async () => {
+      await api.saveWorkflow({ workflow: toWorkflow({ ...form, enabled: form.enabled || isDraft }) });
+      if (!form.id) return props.onClose();
+      setSaved(form);
+    });
+  });
   const [list, at] = placeForNew(form.steps, selected);
   const add = (k: StepKind) => {
     set({ steps: tree.withList(form.steps, list, (old) => old.toSpliced(at, 0, tree.newStep(k))) });

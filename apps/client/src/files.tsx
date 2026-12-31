@@ -1044,6 +1044,25 @@ export function useUploads(start: Pending[], startFull: boolean | undefined, sta
   };
 }
 
+/** The upload of one file. A new file takes the place of the old one. */
+export function useOneUpload() {
+  const { list, clear, retry, addFiles, addVoice } = useUploads([], undefined, false);
+  const file = list.at(-1);
+  return {
+    file,
+    select: (files: FileList | null) => {
+      clear();
+      addFiles(files);
+    },
+    record: (data: Blob, ms: number) => {
+      clear();
+      addVoice(data, ms);
+    },
+    retry: () => file && retry(file),
+    clear,
+  };
+}
+
 /** The part of all these files that the hub has, in percent. */
 export function percent(list: Pending[]): number {
   const all = list.reduce((n, p) => n + Number(p.file.size), 0);

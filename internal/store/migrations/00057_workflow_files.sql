@@ -13,8 +13,12 @@ CREATE INDEX workflow_run_file ON workflow_run (file_id) WHERE file_id IS NOT NU
 ALTER TABLE assistant_message ADD COLUMN file_id text REFERENCES attachment (id) ON DELETE SET NULL;
 CREATE INDEX assistant_message_file ON assistant_message (file_id) WHERE file_id IS NOT NULL;
 
+-- The hub wrote the times of the text, so the client shows them with its clock.
+ALTER TABLE assistant_message ADD COLUMN has_times boolean NOT NULL DEFAULT false;
+
 -- +goose Down
 
+ALTER TABLE assistant_message DROP COLUMN has_times;
 ALTER TABLE assistant_message DROP COLUMN file_id;
 ALTER TABLE workflow_run DROP COLUMN calls;
 ALTER TABLE workflow_run DROP COLUMN file_id;

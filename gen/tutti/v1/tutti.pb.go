@@ -28888,7 +28888,10 @@ type AssistantMessage struct {
 	// The workflow that wrote this text for you. The assistant does not read it.
 	WorkflowName string `protobuf:"bytes,300,opt,name=workflow_name,json=workflowName,proto3" json:"workflow_name,omitempty"`
 	// The picture that you added.
-	File          *Attachment `protobuf:"bytes,2580,opt,name=file,proto3" json:"file,omitempty"`
+	File *Attachment `protobuf:"bytes,2580,opt,name=file,proto3" json:"file,omitempty"`
+	// The hub wrote the times of the body, always as "17:00". Without it, a person
+	// or an LLM wrote them.
+	HasTimes      bool `protobuf:"varint,2581,opt,name=has_times,json=hasTimes,proto3" json:"has_times,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -28970,6 +28973,13 @@ func (x *AssistantMessage) GetFile() *Attachment {
 		return x.File
 	}
 	return nil
+}
+
+func (x *AssistantMessage) GetHasTimes() bool {
+	if x != nil {
+		return x.HasTimes
+	}
+	return false
 }
 
 type ListAssistantMessagesRequest struct {
@@ -29497,7 +29507,9 @@ type RunStep struct {
 	Detail string                 `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
 	Status StepStatus             `protobuf:"varint,3,opt,name=status,proto3,enum=tutti.v1.StepStatus" json:"status,omitempty"`
 	// When it started to wait. Only for a step that waits, or that waited.
-	Since         *timestamppb.Timestamp `protobuf:"bytes,2270,opt,name=since,proto3" json:"since,omitempty"`
+	Since *timestamppb.Timestamp `protobuf:"bytes,2270,opt,name=since,proto3" json:"since,omitempty"`
+	// The hub wrote the times of the detail, see AssistantMessage.
+	HasTimes      bool `protobuf:"varint,2580,opt,name=has_times,json=hasTimes,proto3" json:"has_times,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -29558,6 +29570,13 @@ func (x *RunStep) GetSince() *timestamppb.Timestamp {
 		return x.Since
 	}
 	return nil
+}
+
+func (x *RunStep) GetHasTimes() bool {
+	if x != nil {
+		return x.HasTimes
+	}
+	return false
 }
 
 type ListRunsRequest struct {
@@ -34871,7 +34890,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x13AskAssistantRequest\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\x12\x18\n" +
 	"\afile_id\x18\x94\x14 \x01(\tR\x06fileId\"\x16\n" +
-	"\x14AskAssistantResponse\"\xed\x01\n" +
+	"\x14AskAssistantResponse\"\x8b\x02\n" +
 	"\x10AssistantMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\afrom_me\x18\x02 \x01(\bR\x06fromMe\x12\x12\n" +
@@ -34880,7 +34899,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\vworkflow_id\x18\x05 \x01(\tR\n" +
 	"workflowId\x12$\n" +
 	"\rworkflow_name\x18\xac\x02 \x01(\tR\fworkflowName\x12)\n" +
-	"\x04file\x18\x94\x14 \x01(\v2\x14.tutti.v1.AttachmentR\x04file\"\x1e\n" +
+	"\x04file\x18\x94\x14 \x01(\v2\x14.tutti.v1.AttachmentR\x04file\x12\x1c\n" +
+	"\thas_times\x18\x95\x14 \x01(\bR\bhasTimes\"\x1e\n" +
 	"\x1cListAssistantMessagesRequest\"W\n" +
 	"\x1dListAssistantMessagesResponse\x126\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1a.tutti.v1.AssistantMessageR\bmessages\"\x1f\n" +
@@ -34918,12 +34938,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\rread_calendar\x18\xdf\x11 \x01(\bR\freadCalendar\x12)\n" +
 	"\x10read_other_chats\x18\xe0\x11 \x01(\bR\x0ereadOtherChats\x123\n" +
 	"\n" +
-	"on_failure\x18\xe1\x11 \x01(\x0e2\x13.tutti.v1.OnFailureR\tonFailure\"\x98\x01\n" +
+	"on_failure\x18\xe1\x11 \x01(\x0e2\x13.tutti.v1.OnFailureR\tonFailure\"\xb6\x01\n" +
 	"\aRunStep\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12,\n" +
 	"\x06status\x18\x03 \x01(\x0e2\x14.tutti.v1.StepStatusR\x06status\x121\n" +
-	"\x05since\x18\xde\x11 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\x11\n" +
+	"\x05since\x18\xde\x11 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1c\n" +
+	"\thas_times\x18\x94\x14 \x01(\bR\bhasTimes\"\x11\n" +
 	"\x0fListRunsRequest\"=\n" +
 	"\x10ListRunsResponse\x12)\n" +
 	"\x04runs\x18\x01 \x03(\v2\x15.tutti.v1.WorkflowRunR\x04runs\"\x16\n" +

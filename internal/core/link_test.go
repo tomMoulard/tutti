@@ -55,18 +55,29 @@ func TestBusyText(t *testing.T) {
 func TestFreeText(t *testing.T) {
 	t.Parallel()
 	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, time.UTC) }
-	spans := []Span{{at(29, 7), at(29, 10)}, {at(29, 12), at(29, 17)}, {at(30, 6), at(30, 23)}, {at(31, 20), at(32, 9)}}
+	spans := []Span{{at(29, 7), at(29, 10)}, {at(29, 12), at(29, 17)}, {at(30, 6), at(30, 23)}, {at(31, 20), at(32, 9)}, {at(33, 21), at(33, 23)}}
 	now := at(28, 10)
 	for text, want := range map[string]string{
 		"Tuesday 29 December, 18:00":     "You are free from 10:00 to 12:00 and from 17:00 to 21:00",
 		"on 2026-12-30":                  "You are busy all day",
 		"december 31 at noon":            "You are free from 08:00 to 20:00",
-		"The visit is on 28 December.":   "You are free all day",
-		"129 December, or 9 December":    "You are busy at some time on 4 of the next 14 days",
-		"on 28 January, after this list": "You are busy at some time on 4 of the next 14 days",
+		"The visit is on 28 December.":   "You are free for the rest of the day",
+		"2 January 2027":                 "You are free from 08:00 to 21:00",
+		"3 January 2027":                 "You are free all day",
+		"129 December, or 9 December":    "You are busy at some time on 5 of the next 14 days",
+		"on 28 January, after this list": "You are busy at some time on 5 of the next 14 days",
 	} {
 		if got := FreeText(spans, now, 14, text); got != want {
 			t.Errorf("%s: got %q, want %q", text, got, want)
+		}
+	}
+	for hour, want := range map[int]string{
+		6: "You are free from 08:00 to 12:00 and from 17:00 to 21:00", 13: "You are free from 17:00 to 21:00",
+		18: "You are free from 18:00 to 21:00", 22: "You are free from 22:00 to 23:00", 23: "You are busy for the rest of the day",
+	} {
+		busy := []Span{{at(28, 12), at(28, 17)}, {at(28, 23), at(29, 0)}}
+		if got := FreeText(busy, at(28, hour), 14, "28 December"); got != want {
+			t.Errorf("today at %d: got %q, want %q", hour, got, want)
 		}
 	}
 	if got := FreeText(nil, now, 14, ""); got != "You are free in the next 14 days" {

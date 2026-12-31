@@ -48,6 +48,8 @@ type runStep struct {
 	Detail string             `json:"detail,omitempty"`
 	Status tuttiv1.StepStatus `json:"status"`
 	Since  *time.Time         `json:"since,omitempty"` // When it started to wait.
+	// HasTimes tells that the hub wrote the times of the detail.
+	HasTimes bool `json:"has_times,omitempty"`
 }
 
 func readSteps(text []byte) []runStep {
@@ -61,7 +63,7 @@ func protoSteps(text []byte) []*tuttiv1.RunStep { return listSteps(readSteps(tex
 func listSteps(steps []runStep) []*tuttiv1.RunStep {
 	var out []*tuttiv1.RunStep
 	for _, s := range steps {
-		out = append(out, &tuttiv1.RunStep{Title: s.Title, Detail: s.Detail, Status: s.Status, Since: timestamp(s.Since)})
+		out = append(out, &tuttiv1.RunStep{Title: s.Title, Detail: s.Detail, Status: s.Status, Since: timestamp(s.Since), HasTimes: s.HasTimes})
 	}
 	return out
 }

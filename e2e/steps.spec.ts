@@ -107,6 +107,11 @@ test("a step sends the same picture each time, after a yes", async ({ page, hub 
   await button(page, "Save").click();
   await expect.poll(() => stepsOf(hub)).toMatchObject([{ fileName: "map.png", text: "The blue door" }]);
   await button(page, "Back").click();
+  await page.setViewportSize(phone);
+  await openEditor(page);
+  await expect(button(page, "Send a picture")).toContainText("map.png, with the text: The blue door");
+  await button(page, "Back").click();
+  await page.setViewportSize(desktop);
   await openEditor(page);
   await button(page, "Send: Send a picture").click();
   await expect(page.getByRole("region", { name: "Step" })).toContainText("map.png");
@@ -120,6 +125,69 @@ test("a step sends the same picture each time, after a yes", async ({ page, hub 
   await waits.getByRole("button", { name: "Send by WhatsApp" }).click();
   await expect.poll(async () => (await hub.call("ListSent")).messages?.[0]?.fileNames).toEqual(["map.png"]);
   await expect(waits).toContainText("Hello from the fake LLM");
+});
+
+test("the old picture never leaves in place of the new one", async ({ page, hub }) => {
+  await addWorkflow(hub, "Sam Rivera");
+  await page.setViewportSize(desktop);
+  await openEditor(page);
+  await button(page, "Send a picture").click();
+  await choose(page, "Select a picture", map);
+  await expect(button(page, "Select a different picture")).toBeVisible();
+  await button(page, "Save").click();
+  await expect.poll(() => stepsOf(hub)).toMatchObject([{ fileName: "map.png" }]);
+
+  let release = () => {};
+  const slow = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/files?*", async (r) => {
+    await slow;
+    await r.continue();
+  });
+  await choose(page, "Select a different picture", { ...map, name: "new.png" });
+  await button(page, "Save").click();
+  await expect(page.getByText("Select the file.")).toBeVisible();
+  release();
+  await expect(button(page, "Select a different picture")).toBeVisible();
+  await button(page, "Save").click();
+  await expect.poll(() => stepsOf(hub)).toMatchObject([{ fileName: "new.png" }]);
+});
+
+test("a save without a change does not stop a run that waits", async ({ page, hub }) => {
+  await addWorkflow(hub, "Bob Chen", [{ kind: "STEP_KIND_WAIT", wait: "86400s" }]);
+  await write(hub, "Bob Chen");
+  const status = async () => (await hub.call("ListRuns")).runs?.[0]?.status;
+  await expect.poll(status).toBe("RUN_STATUS_PAUSED");
+  await page.setViewportSize(desktop);
+  await openEditor(page);
+  const saves: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/SaveWorkflow")) saves.push(r.url());
+  });
+  await button(page, "Save").click();
+  await button(page, "AI: Write an answer").click();
+  expect(saves).toEqual([]);
+  expect(await status()).toBe("RUN_STATUS_PAUSED");
+  await page.getByLabel("What it should do").fill("Say no");
+  await button(page, "Save").click();
+  await expect.poll(status).toBe("RUN_STATUS_STOPPED");
+});
+
+test("the clock of the user changes only the times that the hub wrote", async ({ page, hub }) => {
+  const code = `"Tuesday, 10:30 AM, 13:45:10, ratio 16:10"`;
+  await addWorkflow(hub, "Bob Chen", [{ kind: "STEP_KIND_CODE", text: code }]);
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, clock: "CLOCK_12" } });
+  await write(hub, "Bob Chen");
+  const run = await openRun(page);
+  await expect(run).toContainText(/\d\d:\d\d\s[AP]M by SMS/);
+  await expect(run.getByText("Tuesday, 10:30 AM, 13:45:10, ratio 16:10", { exact: true })).toBeVisible();
+  await button(page, "Back").click();
+  await button(page, "Assistant").click();
+  await expect(
+    page.getByText(/^A message came at \d\d:\d\d\s[AP]M and I have an answer ready/),
+  ).toBeVisible();
 });
 
 test("the user records a voice message for a step on a phone", async ({ page, hub }) => {

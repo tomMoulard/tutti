@@ -278,7 +278,7 @@ export function RunSource({ run: r }: { run: WorkflowRun }) {
 
 /** The time when a step started to wait, or the address where the message goes. */
 function stepDetail(r: WorkflowRun, s: RunStep): string {
-  if (s.detail) return withYourClock(s.detail);
+  if (s.detail) return s.hasTimes ? withYourClock(s.detail) : s.detail;
   if (s.status === StepStatus.WAITING) return s.since ? `Since ${when(s.since)}` : "";
   const to = placeName(r.to);
   return s.status === StepStatus.NOT_STARTED && to ? `Goes to ${to}` : "";
