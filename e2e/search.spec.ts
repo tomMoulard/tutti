@@ -9,6 +9,12 @@ const ines = { network: "email", fromAddress: "ines@example.com", fromName: "In�
 const plans = { name: "Floor plans.pdf", mediaType: "application/pdf", data: "eA==" };
 const notes = { name: "Notes.txt", mediaType: "text/plain", data: "aGVsbG8=" };
 
+/** Presses the keys of the search. Before the page has its chats, no screen gets a key. */
+async function openSearch(page: Page) {
+  await expect(page.getByRole("list", { name: "Chats", exact: true })).toBeVisible();
+  await page.keyboard.press("Alt+Shift+f");
+}
+
 /** Inès sends a message with two files. */
 const writes = (hub: Hub) =>
   hub.call("Receive", { ...ines, body: "Here are the floor plans.", files: [plans, notes] });
@@ -60,7 +66,7 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
   page.on("request", (r) => {
     if (r.url().endsWith("/AskAssistant")) asked.push(r.url());
   });
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await expect(field(page)).toBeFocused();
   await expect(page.getByText("You can also write")).toBeVisible();
   await expect(page.getByText("since:monday")).toBeVisible();
@@ -99,13 +105,13 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
   await page.keyboard.press("Alt+x");
   await expect(page.getByLabel("Ask the assistant")).toHaveValue("");
 
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("train");
   await button(page, "Clear").click();
   await expect(tabs(page)).toHaveText("All 0People 0Messages 0Files 0");
   await field(page).press("Escape");
   await expect(field(page)).toHaveCount(0);
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await button(page, "Close the search").click();
   await expect(field(page)).toHaveCount(0);
 });
@@ -116,7 +122,7 @@ test("a long search shows more, and a long message shows its match", async ({ pa
     hub.call("Receive", { ...bob, body: i === 0 ? `${long}giraffe` : `giraffe ${i}` }),
   );
   await Promise.all(all);
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("giraffe");
   const rows = results(page, "Messages").getByRole("listitem");
   await expect(rows).toHaveCount(10);
@@ -146,7 +152,7 @@ test("a search with too many results tells how to find the others", async ({ pag
       m.sent_at - make_interval(mins => n)
     FROM (SELECT * FROM message WHERE body LIKE 'I am in the train%' ORDER BY id LIMIT 1) m,
       generate_series(1, 1001) n`);
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("giraffe");
   await button(page, "Messages 1001").click();
   const rows = results(page, "Messages").getByRole("listitem");
@@ -163,7 +169,7 @@ test("a search with too many results tells how to find the others", async ({ pag
 test("the viewer goes past the files that the first tab shows", async ({ page, hub }) => {
   for (let i = 1; i <= 12; i++)
     await hub.call("Receive", { ...ines, body: "", files: [{ ...notes, name: `Plan ${i}.txt` }] });
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("plan");
   const rows = results(page, "Files").getByRole("listitem");
   await expect(rows).toHaveCount(10);
@@ -193,7 +199,7 @@ test("the results tell the team, the subject, and what the user wrote", async ({
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
   await hub.call("SendMessage", { personId, network: "sms", body: "I drive the van" });
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("van");
   const found = results(page, "Messages");
   await expect(found).toContainText("Carol Diaz in Studio move");
@@ -206,12 +212,12 @@ test("the results tell the team, the subject, and what the user wrote", async ({
   await results(page, "People").getByRole("button").click();
   await expect(page.getByRole("heading", { name: "Studio move" })).toBeVisible();
   // A sound plays in its chat, because the viewer has no sounds.
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("van.mp3");
   await results(page, "Files").getByRole("button").click();
   await expect(page.getByRole("heading", { name: "Studio move" })).toBeVisible();
 
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("+33 6 00 00 09 99");
   await button(page, "Write to +33 6 00 00 09 99").click();
   await expect(page.getByLabel("Name, phone number, or email address")).toHaveValue("+33 6 00 00 09 99");
@@ -228,7 +234,7 @@ test("a hidden chat leaves the results when it closes", async ({ page, hub }) =>
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
   await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("train");
   await expect(page.getByText("Nothing has “train”")).toBeVisible();
   await field(page).fill("bob");
@@ -252,7 +258,7 @@ test("a hidden chat leaves the results when it closes without an answer of the h
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
   await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
-  await page.keyboard.press("Alt+Shift+f");
+  await openSearch(page);
   await field(page).fill("train");
   await button(page, "Show hidden chats").click();
   await page.getByRole("dialog").getByLabel("Passphrase", { exact: true }).fill("open sesame");
