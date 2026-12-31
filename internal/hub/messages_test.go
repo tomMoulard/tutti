@@ -342,9 +342,7 @@ func TestReactionsWithoutNames(t *testing.T) {
 	tell("👍", 1)
 	wait("one person", 1)
 	Must(e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id}))(t)
-	if n := count(t, e, "SELECT count(*) FROM unnamed_reaction"); n != 0 {
-		t.Errorf("%d numbers stay after the deletion", n)
-	}
+	e.Eventually("no number after the deletion", func() bool { return count(t, e, "SELECT count(*) FROM unnamed_reaction") == 0 })
 }
 
 func TestFiles(t *testing.T) {
@@ -1157,6 +1155,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 		},
 		"DeleteMessage": func() error {
 			_, err := e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id})
+			return err
+		},
+		"UndoDelete": func() error {
+			_, err := e.UndoDelete(ctx, &v1.UndoDeleteRequest{MessageId: id})
 			return err
 		},
 		"MarkChatsRead": func() error {

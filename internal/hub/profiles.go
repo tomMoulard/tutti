@@ -23,7 +23,7 @@ const maxProfiles = 20
 // opening of a space could delete messages, or open Tutti to a program.
 var (
 	sameInProfiles = append([]protoreflect.Name{
-		"keep_days", "keep_timed", "pause_import", "time_zone", "no_api", "no_command_line", "mcp",
+		"keep_days", "keep_timed", "keep_deleted", "pause_import", "time_zone", "no_api", "no_command_line", "mcp",
 	}, lockOptions...)
 	sameInNetworks = []protoreflect.Name{"keep_days", "keep_timed", "import_days"}
 )

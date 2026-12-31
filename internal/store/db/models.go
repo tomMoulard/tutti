@@ -162,6 +162,8 @@ type Delivery struct {
 	WaitsSince     *time.Time
 	Tries          int32
 	NextTryAt      *time.Time
+	DeletedAt      *time.Time
+	DeleteError    string
 }
 
 type Identity struct {
@@ -261,6 +263,9 @@ type Message struct {
 	QuotedText       string
 	QuotedName       string
 	QuotedMine       bool
+	DeleteDue        *time.Time
+	DeleteError      string
+	AuthorDeletedAt  *time.Time
 }
 
 type MessageReceipt struct {

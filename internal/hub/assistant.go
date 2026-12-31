@@ -189,7 +189,7 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	// Only the last message gets an answer. If the owner answered already,
 	// there is nothing to do.
 	newer, err := h.q.HasNewerMessage(ctx, messageID)
-	if err != nil || newer || m.personID == "" || m.Deleted {
+	if err != nil || newer || m.personID == "" || m.Deleted || m.AuthorDeleted {
 		return err
 	}
 	s, err := h.options(ctx)

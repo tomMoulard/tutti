@@ -641,6 +641,7 @@ JOIN conversation c ON c.id = m.conversation_id
 JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.id >= $2::text
   AND m.sender_identity_id IS NOT NULL AND NOT m.notice AND m.team_id IS NULL
+  AND m.deleted_at IS NULL AND m.author_deleted_at IS NULL
   AND i.person_id = $3 AND c.network = $4 AND NOT c.account_id = ANY ($5::text[])
 ORDER BY m.id DESC LIMIT 200
 `

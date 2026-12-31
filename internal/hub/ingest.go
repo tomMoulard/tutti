@@ -52,15 +52,7 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 			return row.ID, row.TeamID, err
 		})
 	case connector.MessageDeleted:
-		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (string, *string, error) {
-			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
-				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
-			})
-			if err == nil {
-				err = q.DeleteLive(ctx, db.DeleteLiveParams{OwnerID: h.ownerID, MessageID: row.ID})
-			}
-			return row.ID, row.TeamID, err
-		})
+		return h.ingestDeletion(ctx, x, e)
 	case connector.PositionChanged:
 		return h.ingestPosition(ctx, x, e)
 	case connector.ReactionChanged:

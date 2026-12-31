@@ -49,6 +49,9 @@ var all = []Driver{
 			Fields:  []connector.Field{{Key: "phone", Label: "Phone number", Placeholder: "+33 6 12 34 56 78", Optional: true}},
 			Action:  "Show the code",
 		},
+		// WhatsApp tells its users "a little over 2 days" (August 2022). The bridge of
+		// the authors of the library gives 48 hours: DeleteMaxAge in
+		// mautrix-whatsapp, pkg/connector/capabilities.go.
 		Capabilities: connector.Capabilities{Places: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, NoVoiceCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
 	},
 	{
@@ -82,6 +85,8 @@ var all = []Driver{
 			Warning: "This connection is not official. Signal can change it or block it at any time. The keys of the device are in a folder on this computer, without encryption.",
 			Action:  "Show the QR code",
 		},
+		// Signal deletes a message "within the past 24 hours" for everyone:
+		// https://support.signal.org/hc/articles/360050426432.
 		Capabilities: connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour, Timed: true, Timers: []time.Duration{time.Hour, day, 7 * day}, TimerAfterRead: true, Block: true, Unblock: true, Profile: true},
 		Forgets:      true,
 	},
@@ -99,6 +104,8 @@ var all = []Driver{
 			},
 			Action: "Connect LinkedIn",
 		},
+		// LinkedIn deletes a message up to 60 minutes after it left:
+		// https://www.linkedin.com/help/linkedin/answer/a550661.
 		Capabilities: connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, History: true, VoiceType: "audio/mp4", Files: true, OneFile: true, Reactions: true, TellsRead: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour, Block: true},
 	},
 	{
@@ -113,6 +120,7 @@ var all = []Driver{
 			},
 			Action: "Connect Instagram",
 		},
+		// The library names no limit: pkg/igconnector/capabilities.go of mautrix-meta.
 		Capabilities: connector.Capabilities{
 			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, MediaOnly: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true,
 			History: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always, Block: true, Unblock: true,
@@ -132,6 +140,7 @@ var all = []Driver{
 			},
 			Action: "Connect Messenger",
 		},
+		// The library names no limit: pkg/connector/capabilities.go of mautrix-meta.
 		Capabilities: connector.Capabilities{
 			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Typing: true,
 			History: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
@@ -212,6 +221,8 @@ var all = []Driver{
 			},
 			Action: "Connect Discord",
 		},
+		// Only the deletion of many messages has a limit:
+		// https://docs.discord.com/developers/resources/message#delete-message.
 		Capabilities: connector.Capabilities{
 			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, OwnReceipts: true, Typing: true,
 			History: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Block: true, Unblock: true,

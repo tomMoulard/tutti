@@ -65,7 +65,9 @@ func newConnector(api *slack.Client, address string) *Connector {
 func (*Connector) Network() string { return "slack" }
 
 // Capabilities implements connector.Connector. An app cannot tell Slack that
-// the person types, and Slack does not tell who read a message.
+// the person types, and Slack does not tell who read a message. The method
+// chat.delete names no time limit, but a workspace can refuse:
+// https://docs.slack.dev/reference/methods/chat.delete.
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true}
 }

@@ -114,6 +114,8 @@ type Hub struct {
 	photoWake chan struct{}
 	// timerWake starts a search for the messages whose time is over.
 	timerWake chan struct{}
+	// deletionWake starts a search for the deletions that end their wait.
+	deletionWake chan struct{}
 	// spaceWake looks at the hours of the spaces.
 	spaceWake chan struct{}
 	blocks    blocks
@@ -178,7 +180,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
-		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), spaceWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
+		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), deletionWake: make(chan struct{}, 1), spaceWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {
 		h.transport, h.dial = webpage.Transport(false), webpage.Dial(false)
@@ -285,6 +287,10 @@ func (h *Hub) run(ctx context.Context) error {
 	})
 	g.Go(func() error {
 		h.watchTimers(ctx)
+		return nil
+	})
+	g.Go(func() error {
+		h.watchDeletions(ctx)
 		return nil
 	})
 	g.Go(func() error {

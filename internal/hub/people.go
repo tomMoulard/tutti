@@ -611,7 +611,7 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
 	limited := was.AssistantLimit != "" && options.AssistantLimit == ""
 	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
-	if !lower && !limited && !silent && was.KeepDays == nil && was.KeepTimed == nil && was.SaveFiles == 0 && was.CameraRoll == nil && was.Vip == options.Vip {
+	if !lower && !limited && !silent && was.KeepDays == nil && was.KeepTimed == nil && was.KeepDeleted == nil && was.SaveFiles == 0 && was.CameraRoll == nil && was.Vip == options.Vip {
 		return nil
 	}
 	if lower {
@@ -628,6 +628,9 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	}
 	if was.KeepTimed != nil {
 		options.KeepTimed = was.KeepTimed
+	}
+	if was.KeepDeleted != nil {
+		options.KeepDeleted = was.KeepDeleted
 	}
 	if was.SaveFiles != 0 {
 		options.SaveFiles = was.SaveFiles

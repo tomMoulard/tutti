@@ -109,7 +109,9 @@ func sleep(ctx context.Context, d time.Duration) {
 func (*Connector) Network() string { return "telegram" }
 
 // Capabilities implements connector.Connector. The calls of Telegram need a
-// separate audio library, so Tutti does not have them.
+// separate audio library, so Tutti does not have them. A message of a private
+// chat goes for the two people at any time:
+// https://telegram.org/blog/unsend-privacy-emoji.
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
 		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,

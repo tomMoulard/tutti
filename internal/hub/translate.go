@@ -42,6 +42,9 @@ func (h *Hub) TranslateMessage(ctx context.Context, r *tuttiv1.TranslateMessageR
 	if m.Deleted || strings.TrimSpace(m.Body) == "" {
 		return nil, precondition("the message has no text")
 	}
+	if m.AuthorDeleted {
+		return nil, errTakenBack
+	}
 	s, err := h.options(ctx)
 	if err != nil {
 		return nil, err
@@ -215,7 +218,7 @@ func (h *Hub) addTranslations(ctx context.Context, ids []string, byID map[string
 		case language == "" || m.Translation != nil || hidden[r.ChatID]:
 		case r.Languages == translationKey(language, read):
 			m.Translation, m.TranslateInto = &tuttiv1.Translation{Body: r.Body, Language: language, From: r.SourceLanguage}, ""
-		case m.FromMe || m.Deleted || m.Notice:
+		case m.FromMe || m.Deleted || m.AuthorDeleted || m.Notice:
 		case core.CanTranslate(m.Body), s.TranslateOnDevice && hasRecording(m):
 			m.TranslateInto = language
 		}

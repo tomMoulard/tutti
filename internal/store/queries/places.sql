@@ -44,9 +44,6 @@ FROM message m
 WHERE m.id = l.message_id AND l.owner_id = @owner_id AND l.message_id = @message_id AND m.sender_identity_id IS NULL
   AND l.ends_at > @at::timestamptz;
 
--- name: DeleteLive :exec
-DELETE FROM live_location WHERE owner_id = $1 AND message_id = $2;
-
 -- name: FindLiveBySecret :one
 -- The public page. It knows the secret, and learns only the position. The link
 -- works only while ListOwnLives shows the share to the owner.

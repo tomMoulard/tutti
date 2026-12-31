@@ -94,10 +94,9 @@ func TestQuoteWithoutItsMessage(t *testing.T) {
 		t.Fatalf("chat = %v", m)
 	}
 	Must(e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id}))(t)
-	var quote string
-	if err := e.Pool.QueryRow(ctx, "SELECT quoted_text FROM message WHERE id = $1", id).Scan(&quote); err != nil || quote != "" {
-		t.Errorf("the quote of a deleted message = %q, %v", quote, err)
-	}
+	e.Eventually("no quote after the deletion", func() bool {
+		return count(t, e, "SELECT count(*) FROM message WHERE quoted_text <> ''") == 0
+	})
 }
 
 // A network without replies sends the question as text.

@@ -19,6 +19,7 @@ import (
 
 func init() {
 	importPause, importWait, importEnd = time.Millisecond, 20*time.Millisecond, 200*time.Millisecond
+	undoDelete = time.Second
 }
 
 // Ingest gives an event to the hub, as a network does.
@@ -181,4 +182,10 @@ func (h *Hub) ChatOptions(ctx context.Context, chatID string) (*tuttiv1.ChatOpti
 // WorkEndLive removes the position of a live location at its end.
 func (h *Hub) WorkEndLive(ctx context.Context, message string) error {
 	return (&endLiveWorker{hub: h}).Work(ctx, job(1, endLiveArgs{message}))
+}
+
+// DeleteDue does the deletions whose wait is over.
+func (h *Hub) DeleteDue(ctx context.Context) error {
+	_, err := h.deleteDue(ctx)
+	return err
 }

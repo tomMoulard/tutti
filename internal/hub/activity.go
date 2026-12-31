@@ -607,6 +607,9 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	if m.AuthorDeleted {
+		return nil, precondition("the author deleted this message, so a reaction would tell that you keep it")
+	}
 	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: h.ownerID, ID: r.MessageId})
 	if err != nil {
 		return nil, err

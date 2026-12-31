@@ -38,20 +38,6 @@ func (q *Queries) CreateLive(ctx context.Context, arg CreateLiveParams) error {
 	return err
 }
 
-const deleteLive = `-- name: DeleteLive :exec
-DELETE FROM live_location WHERE owner_id = $1 AND message_id = $2
-`
-
-type DeleteLiveParams struct {
-	OwnerID   string
-	MessageID string
-}
-
-func (q *Queries) DeleteLive(ctx context.Context, arg DeleteLiveParams) error {
-	_, err := q.db.Exec(ctx, deleteLive, arg.OwnerID, arg.MessageID)
-	return err
-}
-
 const endLive = `-- name: EndLive :execrows
 UPDATE live_location SET ended_at = $1::timestamptz, place = NULL, secret = NULL
 WHERE owner_id = $2 AND message_id = $3 AND ended_at IS NULL

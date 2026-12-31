@@ -193,7 +193,9 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 	d.msg.ReplyToID = &o.replyTo
 	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId))
 	d.msg.AlsoInChat, d.msg.FromQuote = o.inChat || !threads, !threads
-	e.question = question.Body
+	if !question.AuthorDeleted {
+		e.question = question.Body
+	}
 	return e, nil
 }
 
@@ -784,6 +786,9 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 		}
 		if m.Live != nil {
 			return nil, precondition("a live location stays in its chat")
+		}
+		if m.AuthorDeleted && !r.AuthorDeleted {
+			return nil, precondition("the author deleted this message: confirm the forward")
 		}
 		if hidden[m.personID] || hidden[m.TeamId] {
 			switch options.HiddenForward {

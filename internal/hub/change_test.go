@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/durationpb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -251,50 +250,6 @@ func TestDeletedMessageAndOlderMessages(t *testing.T) {
 	if got := bodies(c.Messages); got != "two|three" || !c.HasMore {
 		t.Errorf("team = %s, more = %t", got, c.HasMore)
 	}
-}
-
-func TestDeleteForEveryone(t *testing.T) {
-	t.Parallel()
-	e := Start(t)
-	ctx := t.Context()
-	id, at := receive(t, e, alice("when?"))
-	person := personOf(t, e, "Alice")
-	file, _ := upload(t, e, "a.txt", "a")
-	m := say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "at nine", ReplyTo: id, AttachmentIds: []string{file}})
-	answer := say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "or ten", ReplyTo: m.Id})
-	remove := func(id string, all bool) error {
-		_, err := e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id, ForEveryone: all})
-		return err
-	}
-	breaks(t, e, "whatsapp", "no network")
-	wantCode(t, remove(m.Id, true), connect.CodeUnavailable)
-	if m := byID(t, e, m.Id); m.Deleted || m.Body != "at nine" {
-		t.Errorf("message = %v", m)
-	}
-	breaks(t, e, "whatsapp", "")
-	if err := remove(m.Id, true); err != nil {
-		t.Fatal(err)
-	}
-	if m := byID(t, e, m.Id); !m.Deleted || m.Body != "" || len(m.Attachments) != 0 || m.CanEdit || m.CanDeleteForEveryone {
-		t.Errorf("message = %v", m)
-	}
-	if q := byID(t, e, answer.Id).ReplyTo; !q.Deleted || q.Body != "" {
-		t.Errorf("question = %v", q)
-	}
-	if got := strings.Join(signals(t, e), "|"); got != "whatsapp delete "+at.ConversationId {
-		t.Errorf("signals = %s", got)
-	}
-	// The empty message can go too.
-	if err := remove(m.Id, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := bodies(Must(e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}))(t).Messages); got != "when?|or ten" {
-		t.Errorf("messages = %s", got)
-	}
-
-	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendDelay: durationpb.New(time.Minute)}))(t)
-	leaves := Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "slow"}))(t).MessageId
-	wantCode(t, remove(leaves, false), connect.CodeFailedPrecondition)
 }
 
 // The replies of a thread have no place without its first message.

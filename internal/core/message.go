@@ -67,6 +67,9 @@ func QuoteStart(question string) string {
 	return ""
 }
 
+// QuoteOf is what QuoteBody adds to an answer.
+func QuoteOf(question string) string { return QuoteBody(question, "") }
+
 // FilesNote replaces the files on a network that cannot carry them.
 func FilesNote(body string, names []string) string {
 	for _, n := range names {

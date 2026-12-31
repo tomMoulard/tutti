@@ -16,7 +16,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
-// change is a new text, or a deletion, for one network that has a message.
+// change is a new text for one network that has a message.
 type change struct {
 	network string
 	run     func(ctx context.Context) error
@@ -131,61 +131,6 @@ func (h *Hub) EditMessage(ctx context.Context, r *tuttiv1.EditMessageRequest) (*
 	}
 	h.messageChanged(ctx, r.MessageId)
 	return &tuttiv1.EditMessageResponse{}, nil
-}
-
-// DeleteMessage implements the API. A message that is only deleted in Tutti
-// stays on the network, for the user and for the other people.
-func (h *Hub) DeleteMessage(ctx context.Context, r *tuttiv1.DeleteMessageRequest) (*tuttiv1.DeleteMessageResponse, error) {
-	m, err := h.visibleMessage(ctx, r.MessageId)
-	if err != nil {
-		return nil, err
-	}
-	if m.ScheduledAt != nil {
-		return nil, precondition("this message did not leave: cancel it")
-	}
-	if slices.ContainsFunc(m.Deliveries, func(d *tuttiv1.Delivery) bool {
-		return d.Status == tuttiv1.DeliveryStatus_DELIVERY_STATUS_QUEUED || d.Status == tuttiv1.DeliveryStatus_DELIVERY_STATUS_SENDING
-	}) {
-		return nil, precondition("this message leaves now: try again in a moment")
-	}
-	if m.FromMe && m.Live != nil && m.Live.EndedAt == nil {
-		// Without the message, the user would not see that the share continues.
-		if err := h.stopLive(context.WithoutCancel(ctx), r.MessageId); err != nil {
-			return nil, err
-		}
-	}
-	if r.ForEveryone {
-		if !m.CanDeleteForEveryone {
-			return nil, precondition("this message can only be deleted in Tutti now")
-		}
-		places, err := h.q.ListPlaces(ctx, db.ListPlacesParams{OwnerID: h.ownerID, ID: r.MessageId})
-		if err != nil {
-			return nil, err
-		}
-		var all []change
-		for _, p := range places {
-			if p.Status != "sent" {
-				continue
-			}
-			editor, err := h.editorOf(p)
-			if err != nil {
-				return nil, err
-			}
-			all = append(all, change{p.Network, func(ctx context.Context) error {
-				return editor.Delete(ctx, p.ConversationExternalID, *p.ExternalID)
-			}})
-		}
-		if err := changeAll(ctx, all); err != nil {
-			return nil, err
-		}
-	}
-	ctx = context.WithoutCancel(ctx)
-	if err := h.q.EraseMessage(ctx, db.EraseMessageParams{OwnerID: h.ownerID, ID: r.MessageId, At: time.Now(), Removed: !r.ForEveryone}); err != nil {
-		return nil, err
-	}
-	h.messageChanged(ctx, r.MessageId)
-	h.bus.activity()
-	return &tuttiv1.DeleteMessageResponse{}, nil
 }
 
 // StarMessage implements the API.

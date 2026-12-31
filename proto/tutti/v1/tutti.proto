@@ -49,8 +49,12 @@ service TuttiService {
   // Message.can_edit.
   rpc EditMessage(EditMessageRequest) returns (EditMessageResponse);
   // Deletes a message in Tutti, or your message also for all the people who got
-  // it. See Message.can_delete_for_everyone.
+  // it. See Message.can_delete_for_everyone. The hub waits a few seconds before
+  // it tells the network, so UndoDelete can stop it. When a network refuses, the
+  // message stays, see Message.copies.
   rpc DeleteMessage(DeleteMessageRequest) returns (DeleteMessageResponse);
+  // Brings a message back before undo_until of DeleteMessageResponse.
+  rpc UndoDelete(UndoDeleteRequest) returns (UndoDeleteResponse);
   // The LLM gets the text of this message only.
   rpc TranslateMessage(TranslateMessageRequest) returns (TranslateMessageResponse);
   // Writes a voice message as text. The computer of the hub does it, and no
@@ -570,7 +574,7 @@ message Message {
   repeated Mention mentions = 44;
   // True while each network that has your message permits a new text.
   bool can_edit = 230;
-  // The same for DeleteMessage with for_everyone.
+  // True while a network that has your message permits its deletion.
   bool can_delete_for_everyone = 231;
   bool starred = 232;
   // The workflow that wrote the message. Empty for an old message.
@@ -595,6 +599,29 @@ message Message {
   // position, and it is gone after the end. The body is then empty.
   Place place = 520;
   Live live = 521;
+  // Where your message is on the networks.
+  repeated MessageCopy copies = 2190;
+  // The author deleted the message on the network, and Tutti keeps your copy. No
+  // model gets it.
+  bool author_deleted = 2191;
+  // You deleted this message, and not its author.
+  bool deleted_by_me = 2192;
+}
+
+// MessageCopy is one place on a network that has your message.
+message MessageCopy {
+  string network = 1;
+  // The names of the people who got it there.
+  repeated string people = 2;
+  // The network deleted it.
+  bool deleted = 3;
+  // DeleteMessage can delete it now.
+  bool can_delete = 4;
+  // The time that the network gives after the message, in seconds. 0 means that
+  // it never deletes a message for everyone, and -1 that it always does.
+  int64 limit_seconds = 5;
+  // Why the last deletion did not work.
+  string error = 6;
 }
 // Place is a point on the map.
 message Place {
@@ -1025,6 +1052,9 @@ message ChatOptions {
   // Tutti keeps its copy of a message that deletes itself. Unset means the
   // value of the network, then the one of the settings.
   optional bool keep_timed = 420;
+  // Tutti keeps its copy of a message that its author deletes. Unset means the
+  // value of the settings.
+  optional bool keep_deleted = 2190;
   // What the assistant can say in this chat by itself, in the words of the user.
   string assistant_limit = 2100;
 }
@@ -1515,6 +1545,8 @@ message Settings {
   // Tutti keeps its copy of a message that deletes itself. If not, Tutti deletes
   // it when the time is over.
   bool keep_timed = 420;
+  // Tutti keeps its copy of a message that its author deletes, from now on.
+  bool keep_deleted = 2190;
   // Voice messages have no text below them.
   bool no_voice_text = 97;
   // Each device writes the text of a voice message, and not the hub. The text
@@ -2261,6 +2293,8 @@ message ForwardMessageRequest {
   string space_id = 2164;
   // The user agreed to a forward to a different space.
   bool to_other_space = 2165;
+  // The user agreed to a forward of a message that its author deleted.
+  bool author_deleted = 2190;
 }
 message ForwardMessageResponse {
   // Set when nothing left, because the user must agree first.
@@ -2334,7 +2368,14 @@ message DeleteMessageRequest {
   // False deletes the message only in Tutti.
   bool for_everyone = 2;
 }
-message DeleteMessageResponse {}
+message DeleteMessageResponse {
+  // Not set when there is no content to bring back.
+  google.protobuf.Timestamp undo_until = 2190;
+}
+message UndoDeleteRequest {
+  string message_id = 1;
+}
+message UndoDeleteResponse {}
 message TranslateMessageRequest {
   string message_id = 1;
   // Empty means translate_into of the settings.

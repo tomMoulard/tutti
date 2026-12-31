@@ -93,6 +93,8 @@ const (
 	// TuttiServiceDeleteMessageProcedure is the fully-qualified name of the TuttiService's
 	// DeleteMessage RPC.
 	TuttiServiceDeleteMessageProcedure = "/tutti.v1.TuttiService/DeleteMessage"
+	// TuttiServiceUndoDeleteProcedure is the fully-qualified name of the TuttiService's UndoDelete RPC.
+	TuttiServiceUndoDeleteProcedure = "/tutti.v1.TuttiService/UndoDelete"
 	// TuttiServiceTranslateMessageProcedure is the fully-qualified name of the TuttiService's
 	// TranslateMessage RPC.
 	TuttiServiceTranslateMessageProcedure = "/tutti.v1.TuttiService/TranslateMessage"
@@ -521,8 +523,12 @@ type TuttiServiceClient interface {
 	// Message.can_edit.
 	EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error)
 	// Deletes a message in Tutti, or your message also for all the people who got
-	// it. See Message.can_delete_for_everyone.
+	// it. See Message.can_delete_for_everyone. The hub waits a few seconds before
+	// it tells the network, so UndoDelete can stop it. When a network refuses, the
+	// message stays, see Message.copies.
 	DeleteMessage(context.Context, *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error)
+	// Brings a message back before undo_until of DeleteMessageResponse.
+	UndoDelete(context.Context, *v1.UndoDeleteRequest) (*v1.UndoDeleteResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
 	// Writes a voice message as text. The computer of the hub does it, and no
@@ -954,6 +960,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceDeleteMessageProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("DeleteMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		undoDelete: connect.NewClient[v1.UndoDeleteRequest, v1.UndoDeleteResponse](
+			httpClient,
+			baseURL+TuttiServiceUndoDeleteProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("UndoDelete")),
 			connect.WithClientOptions(opts...),
 		),
 		translateMessage: connect.NewClient[v1.TranslateMessageRequest, v1.TranslateMessageResponse](
@@ -1870,6 +1882,7 @@ type tuttiServiceClient struct {
 	listStarredMessages    *connect.Client[v1.ListStarredMessagesRequest, v1.ListStarredMessagesResponse]
 	editMessage            *connect.Client[v1.EditMessageRequest, v1.EditMessageResponse]
 	deleteMessage          *connect.Client[v1.DeleteMessageRequest, v1.DeleteMessageResponse]
+	undoDelete             *connect.Client[v1.UndoDeleteRequest, v1.UndoDeleteResponse]
 	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
 	transcribeFile         *connect.Client[v1.TranscribeFileRequest, v1.TranscribeFileResponse]
 	listDeviceFiles        *connect.Client[v1.ListDeviceFilesRequest, v1.ListDeviceFilesResponse]
@@ -2203,6 +2216,15 @@ func (c *tuttiServiceClient) EditMessage(ctx context.Context, req *v1.EditMessag
 // DeleteMessage calls tutti.v1.TuttiService.DeleteMessage.
 func (c *tuttiServiceClient) DeleteMessage(ctx context.Context, req *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error) {
 	response, err := c.deleteMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UndoDelete calls tutti.v1.TuttiService.UndoDelete.
+func (c *tuttiServiceClient) UndoDelete(ctx context.Context, req *v1.UndoDeleteRequest) (*v1.UndoDeleteResponse, error) {
+	response, err := c.undoDelete.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3577,8 +3599,12 @@ type TuttiServiceHandler interface {
 	// Message.can_edit.
 	EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error)
 	// Deletes a message in Tutti, or your message also for all the people who got
-	// it. See Message.can_delete_for_everyone.
+	// it. See Message.can_delete_for_everyone. The hub waits a few seconds before
+	// it tells the network, so UndoDelete can stop it. When a network refuses, the
+	// message stays, see Message.copies.
 	DeleteMessage(context.Context, *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error)
+	// Brings a message back before undo_until of DeleteMessageResponse.
+	UndoDelete(context.Context, *v1.UndoDeleteRequest) (*v1.UndoDeleteResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
 	// Writes a voice message as text. The computer of the hub does it, and no
@@ -4006,6 +4032,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceDeleteMessageProcedure,
 		svc.DeleteMessage,
 		connect.WithSchema(tuttiServiceMethods.ByName("DeleteMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceUndoDeleteHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceUndoDeleteProcedure,
+		svc.UndoDelete,
+		connect.WithSchema(tuttiServiceMethods.ByName("UndoDelete")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceTranslateMessageHandler := connect.NewUnaryHandlerSimple(
@@ -4940,6 +4972,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceEditMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceDeleteMessageProcedure:
 			tuttiServiceDeleteMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceUndoDeleteProcedure:
+			tuttiServiceUndoDeleteHandler.ServeHTTP(w, r)
 		case TuttiServiceTranslateMessageProcedure:
 			tuttiServiceTranslateMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceTranscribeFileProcedure:
@@ -5327,6 +5361,10 @@ func (UnimplementedTuttiServiceHandler) EditMessage(context.Context, *v1.EditMes
 
 func (UnimplementedTuttiServiceHandler) DeleteMessage(context.Context, *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) UndoDelete(context.Context, *v1.UndoDeleteRequest) (*v1.UndoDeleteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UndoDelete is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {

@@ -54,7 +54,7 @@ func (h *Hub) messagesForTest(ctx context.Context, wf db.Workflow) ([]*tuttiv1.M
 	default:
 		return nil, precondition("this workflow reads many chats, so a test with one message does not exist")
 	}
-	messages = slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return m.FromMe || m.Deleted || m.Notice })
+	messages = slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return m.FromMe || m.Deleted || m.AuthorDeleted || m.Notice })
 	return messages[:min(len(messages), testMessages)], err
 }
 

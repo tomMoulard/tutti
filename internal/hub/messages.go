@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -34,7 +35,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		return nil, err
 	}
 	byID := make(map[string]*tuttiv1.Message, len(rows))
-	native, timed := map[string]string{}, map[string]string{}
+	native, timed := map[string]*tuttiv1.MessageCopy{}, map[string]string{}
 	for _, r := range rows {
 		m := &tuttiv1.Message{
 			Id: r.ID, Network: r.Network, AccountId: r.AccountID, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
@@ -43,23 +44,28 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
 			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
-			Place: protoPlace(storedPlace(r.Place)),
+			Place: protoPlace(storedPlace(r.Place)), AuthorDeleted: r.AuthorDeletedAt != nil,
+		}
+		if m.Deleted {
+			// The content stays until the end of the wait, for an undo only.
+			m.Body, m.Subject, m.Mentions, m.Place = "", "", nil, nil
+			m.DeletedByMe = m.FromMe || r.Removed
 		}
 		if r.TimerSeconds > 0 {
 			timed[r.ID] = cmp.Or(value(r.TeamID), r.PersonID)
 		}
 		if !m.FromMe && !m.Notice {
-			m.LoginCode = loginCode(r.Body, r.SentAt)
+			m.LoginCode = loginCode(m.Body, r.SentAt)
 		}
-		if r.ExternalID != nil {
-			native[r.ID] = r.Network
+		if r.ExternalID != nil && m.FromMe {
+			native[r.ID] = &tuttiv1.MessageCopy{Network: r.Network, People: known(r.PeerName), Deleted: m.Deleted, Error: r.DeleteError}
 		}
 		switch {
 		case r.ReplyToID != nil:
 			m.ReplyTo = &tuttiv1.Quote{
 				MessageId: *r.ReplyToID, SenderName: r.QuoteName, FromMe: r.QuoteFromMe, Body: r.QuoteBody, Deleted: r.QuoteDeleted, Place: r.QuotePlace,
 			}
-		case r.QuotedText != "":
+		case r.QuotedText != "" && !m.Deleted:
 			m.ReplyTo = &tuttiv1.Quote{SenderName: r.QuotedName, FromMe: r.QuotedMine, Body: r.QuotedText}
 		}
 		byID[r.ID] = m
@@ -103,21 +109,25 @@ func loginCode(body string, at time.Time) *tuttiv1.LoginCode {
 
 // addDeliveries adds the places of the messages, and what each place permits.
 // native has the network of each message that a different app sent.
-func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message, native map[string]string) error {
-	edits, deletions := map[string][]time.Duration{}, map[string][]time.Duration{}
-	place := func(id string, caps connector.Capabilities) {
-		edits[id], deletions[id] = append(edits[id], caps.EditFor), append(deletions[id], caps.DeleteFor)
+func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message, native map[string]*tuttiv1.MessageCopy) error {
+	edits := map[string][]time.Duration{}
+	place := func(id string, c *tuttiv1.MessageCopy, caps connector.Capabilities) {
+		edits[id] = append(edits[id], caps.EditFor)
+		c.LimitSeconds = limitSeconds(caps.DeleteFor)
+		c.CanDelete = !c.Deleted && canChange(byID[id]) && core.InTime(byID[id].SentAt.AsTime(), time.Now(), []time.Duration{caps.DeleteFor})
+		byID[id].Copies = append(byID[id].Copies, c)
 	}
-	for id, network := range native {
-		place(id, h.capabilities(network))
+	for id, c := range native {
+		place(id, c, h.capabilities(c.Network))
 	}
 	rows, err := h.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
-		switch {
-		case r.Status == "sent" && r.IsKnown:
-			place(r.MessageID, h.capabilities(r.Network))
-		case r.Status != "failed": // It leaves now, or nobody knows where it is.
-			place(r.MessageID, connector.Capabilities{})
+		if r.Status != "failed" {
+			caps := connector.Capabilities{} // It leaves now, or nobody knows where it is.
+			if r.Status == "sent" && r.IsKnown {
+				caps = h.capabilities(r.Network)
+			}
+			place(r.MessageID, &tuttiv1.MessageCopy{Network: r.Network, People: known(r.Recipient), Deleted: r.DeletedAt != nil, Error: r.DeleteError}, caps)
 		}
 		m := byID[r.MessageID]
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
@@ -127,10 +137,8 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 		})
 	}
 	for id, m := range byID {
-		if m.FromMe && !m.Deleted && !m.Notice && m.ScheduledAt == nil {
-			at, now := m.SentAt.AsTime(), time.Now()
-			m.CanEdit, m.CanDeleteForEveryone = core.InTime(at, now, edits[id]), core.InTime(at, now, deletions[id])
-		}
+		m.CanEdit = canChange(m) && core.InTime(m.SentAt.AsTime(), time.Now(), edits[id])
+		m.CanDeleteForEveryone = slices.ContainsFunc(m.Copies, func(c *tuttiv1.MessageCopy) bool { return c.CanDelete })
 		// The message is read when the last person read it.
 		for i, d := range m.Deliveries {
 			if d.ReadAt == nil {
@@ -142,13 +150,63 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 			}
 		}
 	}
+	if err != nil {
+		return err
+	}
+	return h.nameGroups(ctx, byID)
+}
+
+func known(name string) []string {
+	if name == "" {
+		return nil
+	}
+	return []string{name}
+}
+
+// nameGroups adds the people of the groups that have a message of the user.
+func (h *Hub) nameGroups(ctx context.Context, byID map[string]*tuttiv1.Message) error {
+	groups := map[[2]string][]*tuttiv1.MessageCopy{}
+	teams := map[string]bool{}
+	for _, m := range byID {
+		for _, c := range m.Copies {
+			if m.TeamId != "" && len(c.People) == 0 {
+				key := [2]string{m.TeamId, c.Network}
+				groups[key], teams[m.TeamId] = append(groups[key], c), true
+			}
+		}
+	}
+	if len(teams) == 0 {
+		return nil
+	}
+	rows, err := h.q.ListTeamNames(ctx, db.ListTeamNamesParams{OwnerID: h.ownerID, TeamIds: slices.Collect(maps.Keys(teams))})
+	for _, r := range rows {
+		for _, c := range groups[[2]string{r.TeamID, r.Network}] {
+			c.People = r.Names
+		}
+	}
 	return err
+}
+
+// canChange is true for a message of the user that left.
+func canChange(m *tuttiv1.Message) bool {
+	return m.FromMe && !m.Deleted && !m.Notice && m.ScheduledAt == nil
+}
+
+// limitSeconds writes the time that a network gives as MessageCopy has it.
+func limitSeconds(d time.Duration) int64 {
+	if d == connector.Always {
+		return -1
+	}
+	return int64(d / time.Second)
 }
 
 func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
 	rows, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
 		m := byID[*r.MessageID]
+		if m.Deleted {
+			continue
+		}
 		m.CanEdit = false // Only a text can change.
 		m.Attachments = append(m.Attachments, &tuttiv1.Attachment{
 			Id: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size, Voice: r.Voice, DurationMs: r.DurationMs, Transcript: r.Transcript,
@@ -159,6 +217,7 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 }
 
 func (h *Hub) addReactions(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return byID[id].Deleted })
 	rows, err := h.q.ListReactions(ctx, db.ListReactionsParams{OwnerID: h.ownerID, MessageIds: ids})
 	if err != nil {
 		return err

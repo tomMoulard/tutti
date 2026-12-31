@@ -252,6 +252,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"StarMessage":      run1(ana.StarMessage, &v1.StarMessageRequest{MessageId: m.Id, Starred: true})(ctx),
 		"EditMessage":      run1(ana.EditMessage, &v1.EditMessageRequest{MessageId: m.Id, Body: "x"})(ctx),
 		"DeleteMessage":    run1(ana.DeleteMessage, &v1.DeleteMessageRequest{MessageId: m.Id})(ctx),
+		"UndoDelete":       run1(ana.UndoDelete, &v1.UndoDeleteRequest{MessageId: m.Id})(ctx),
 		"MarkChatsRead":    run1(ana.MarkChatsRead, &v1.MarkChatsReadRequest{PersonIds: []string{sam}, Until: timestamppb.Now()})(ctx),
 		"MarkUnread":       run1(ana.MarkUnread, &v1.MarkUnreadRequest{MessageId: m.Id})(ctx),
 		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),
@@ -536,7 +537,7 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 				}
 			}
 			n++
-			u := Must(first.AddUser(ctx, &v1.AddUserRequest{Name: strings.Repeat("y", n), Password: password}))(t).User
+			u := Must(first.AddUser(ctx, &v1.AddUserRequest{Name: fmt.Sprintf("y%d", n), Password: password}))(t).User
 			last = u.Id
 			session := token("Tom")
 			return func(ctx context.Context) error {

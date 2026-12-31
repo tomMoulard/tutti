@@ -59,21 +59,6 @@ RETURNING id, team_id;
 SELECT d.id, d.body AS sent, m.body FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text AND m.sender_identity_id IS NULL;
 
--- name: DeleteMessage :one
--- A message that Tutti sent in one conversation is deleted with its delivery.
--- A message of a relay stays, because the other conversations still have it.
-UPDATE message SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = @at
-WHERE message.owner_id = @owner_id AND message.id = (
-    SELECT m.id FROM message m
-    WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
-    UNION ALL
-    SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
-    WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
-      AND m.sender_identity_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
-    LIMIT 1)
-RETURNING id, team_id;
-
 -- name: SetMessageTopic :one
 -- Without a manual topic, the assistant can sort the message again.
 UPDATE message SET topic_is_manual = $3, topic_id = $4, topic_sorted = $3
@@ -158,7 +143,7 @@ SELECT x.id, x.waits FROM (
     JOIN LATERAL (
         SELECT n.id, n.sent_at, (NOT n.topic_sorted AND NOT n.topic_is_manual)::boolean AS waits FROM message n
         WHERE n.conversation_id = c.id AND n.owner_id = @owner_id AND n.team_id IS NULL
-          AND n.scheduled_at IS NULL AND n.deleted_at IS NULL AND NOT n.removed AND NOT n.notice
+          AND n.scheduled_at IS NULL AND n.deleted_at IS NULL AND n.author_deleted_at IS NULL AND NOT n.removed AND NOT n.notice
         ORDER BY n.sent_at DESC, n.id DESC
         LIMIT @max_rows
     ) m ON true
@@ -281,10 +266,10 @@ ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
 -- removed is not here, but the first message of a thread stays without its text.
 SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
-       coalesce(peer.person_id, '')::text AS person_id,
+       coalesce(peer.person_id, '')::text AS person_id, coalesce(peer.display_name, '')::text AS peer_name,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
-       coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
-       coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL)::boolean AS quote_deleted,
+       (CASE WHEN q.deleted_at IS NULL AND q.author_deleted_at IS NULL THEN coalesce(q.body, '') ELSE '' END)::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
+       coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL OR q.author_deleted_at IS NOT NULL)::boolean AS quote_deleted,
        (q.place IS NOT NULL OR EXISTS (SELECT 1 FROM live_location l WHERE l.message_id = q.id))::boolean AS quote_place
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
@@ -446,7 +431,7 @@ SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
-WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND m.author_deleted_at IS NULL AND NOT m.notice
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
 
@@ -458,7 +443,7 @@ SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')
 FROM (
     SELECT x.*, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS nth
     FROM message x
-    WHERE x.owner_id = @owner_id AND x.sent_at >= @since AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
+    WHERE x.owner_id = @owner_id AND x.sent_at >= @since AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND x.author_deleted_at IS NULL AND NOT x.notice
 ) m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
@@ -767,7 +752,7 @@ INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)
 VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, d.waits_since, d.next_try_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
+SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, d.waits_since, d.next_try_at, d.deleted_at, d.delete_error, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -853,7 +838,8 @@ UPDATE delivery SET status = 'failed', error = $2, unsure = true WHERE owner_id 
 RETURNING message_id;
 
 -- name: GetMessageTarget :one
-SELECT m.team_id, coalesce(i.person_id, '')::text AS person_id, coalesce(one.person_id, '')::text AS only_person_id
+SELECT m.team_id, coalesce(i.person_id, '')::text AS person_id, coalesce(one.person_id, '')::text AS only_person_id,
+       coalesce(c.account_id, '')::text AS account_id
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
@@ -956,13 +942,13 @@ ORDER BY m.starred_at DESC, m.id DESC LIMIT 200;
 -- name: ListPlaces :many
 -- Each place where a message is on a network, or waits to be. The place of a
 -- message from a different app has no delivery.
-SELECT x.delivery_id, x.status, x.unsure, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+SELECT x.delivery_id, x.status, x.unsure, x.is_deleted, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
        (c.identity_id IS NULL)::boolean AS is_group
 FROM (
-    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, m.conversation_id, m.external_id, ''::text AS body
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, false AS is_deleted, m.conversation_id, m.external_id, ''::text AS body
     FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION ALL
-    SELECT d.id, d.status, d.unsure, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+    SELECT d.id, d.status, d.unsure, d.deleted_at IS NOT NULL, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
 ) x
 JOIN conversation c ON c.id = x.conversation_id
 ORDER BY x.delivery_id;
@@ -982,7 +968,7 @@ WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = @id::te
      live AS (DELETE FROM live_location l WHERE l.message_id = @id::text),
      translations AS (DELETE FROM message_translation t WHERE t.message_id = @id::text)
 UPDATE message m SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
-       unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
+       delete_due = NULL, delete_error = '', unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
 WHERE m.owner_id = @owner_id AND m.id = @id::text;
 
 -- name: MarkUnread :execrows

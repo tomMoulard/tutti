@@ -68,6 +68,9 @@ func (h *Hub) fileForModel(ctx context.Context, s *tuttiv1.Settings, id string) 
 	if err != nil {
 		return nil, m, err
 	}
+	if m.AuthorDeleted {
+		return nil, m, errTakenBack
+	}
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, m, err

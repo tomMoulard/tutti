@@ -25,7 +25,7 @@ const (
 func (h *Hub) transcript(messages []*tuttiv1.Message, loc *time.Location) string {
 	var b strings.Builder
 	for _, m := range messages {
-		if m.Deleted || m.Notice {
+		if m.Deleted || m.AuthorDeleted || m.Notice {
 			continue
 		}
 		name := m.SenderName

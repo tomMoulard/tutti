@@ -153,7 +153,8 @@ var (
 func (*Connector) Network() string { return "teams" }
 
 // Capabilities implements connector.Connector. Graph does not tell who read a
-// message, but it can tell Teams that the owner read a chat.
+// message, but it can tell Teams that the owner read a chat. It names no time
+// limit for a deletion: https://learn.microsoft.com/graph/api/chatmessage-softdelete.
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }

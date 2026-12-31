@@ -127,19 +127,20 @@ func (o oldTimes) list(ctx context.Context, q *db.Queries, ownerID string, most 
 type keepRules struct {
 	all             int32
 	networks, chats map[string]int32
-	timed           timedRules
+	timed, deleted  copyRules
 	flags           map[string]db.ChatFlag
 }
 
-// timedRules tell if Tutti keeps its copy of the messages that delete themselves.
-type timedRules struct {
+// copyRules tell if Tutti keeps its copy of the messages that delete themselves,
+// or of the ones that their author deletes.
+type copyRules struct {
 	all             bool
 	networks, chats map[string]*bool
 }
 
 // keeps looks at the value of the chat, then of the network, then of the
 // settings.
-func (r timedRules) keeps(chatID, network string) bool {
+func (r copyRules) keeps(chatID, network string) bool {
 	return core.KeepsCopy(r.chats[chatID], r.networks[network], r.all)
 }
 
@@ -178,7 +179,8 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 	}
 	r := keepRules{
 		all: s.KeepDays, networks: map[string]int32{}, chats: map[string]int32{}, flags: flags,
-		timed: timedRules{all: s.KeepTimed, networks: map[string]*bool{}, chats: map[string]*bool{}},
+		timed:   copyRules{all: s.KeepTimed, networks: map[string]*bool{}, chats: map[string]*bool{}},
+		deleted: copyRules{all: s.KeepDeleted, chats: map[string]*bool{}},
 	}
 	set := func(rules map[string]int32, id string, days *int32) {
 		if delete(rules, id); days != nil {
@@ -197,6 +199,9 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 		set(r.chats, id, options.KeepDays)
 		if options.KeepTimed != nil {
 			r.timed.chats[id] = options.KeepTimed
+		}
+		if options.KeepDeleted != nil {
+			r.deleted.chats[id] = options.KeepDeleted
 		}
 	}
 	switch chat := check.GetPersonId() + check.GetTeamId(); {
@@ -238,7 +243,7 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 // join gives the same values to chats that become one chat. networks has the
 // networks of each chat.
 func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, networks map[string][]string) error {
-	values := &tuttiv1.ChatOptions{KeepDays: r.joinDays(networks), KeepTimed: r.timed.join(networks)}
+	values := &tuttiv1.ChatOptions{KeepDays: r.joinDays(networks), KeepTimed: r.timed.join(networks), KeepDeleted: r.deleted.join(networks)}
 	var limits []string
 	for _, id := range slices.Sorted(maps.Keys(networks)) {
 		options, err := readChatOptions(r.flags[id])
@@ -290,7 +295,7 @@ func (r keepRules) joinDays(networks map[string][]string) *int32 {
 
 // join keeps the messages when one of the chats keeps them, so a merge never
 // deletes one. Nil means that no chat has its own value.
-func (r timedRules) join(networks map[string][]string) *bool {
+func (r copyRules) join(networks map[string][]string) *bool {
 	own, keeps := false, false
 	for id, used := range networks {
 		if value := r.chats[id]; value != nil {
@@ -339,7 +344,7 @@ func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, 
 		return err
 	}
 	options.KeepDays, options.KeepTimed, options.SaveFiles, options.CameraRoll = values.KeepDays, values.KeepTimed, values.SaveFiles, values.CameraRoll
-	options.Vip, options.AssistantLimit = values.Vip, values.AssistantLimit
+	options.Vip, options.AssistantLimit, options.KeepDeleted = values.Vip, values.AssistantLimit, values.KeepDeleted
 	return writeChatOptions(ctx, q, ownerID, id, options)
 }
 

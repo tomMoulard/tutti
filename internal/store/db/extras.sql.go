@@ -441,7 +441,7 @@ FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
-WHERE a.owner_id = $1 AND a.id = $2
+WHERE a.owner_id = $1 AND a.id = $2 AND m.deleted_at IS NULL
 `
 
 type GetAttachmentParams struct {
@@ -528,7 +528,7 @@ func (q *Queries) GetLinkPreview(ctx context.Context, url string) (LinkPreview, 
 
 const listActivity = `-- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
-       coalesce(m.body, '')::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
+       (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.body, '') ELSE '' END)::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
        coalesce(c.network, k.network, '')::text AS network,
        coalesce(peer.person_id, ki.person_id, '')::text AS person_id,
        coalesce(ceil(extract(epoch FROM k.ended_at - k.started_at)), 0)::integer AS rang_seconds,

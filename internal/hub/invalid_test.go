@@ -211,6 +211,8 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"deletion of nothing": {unknown, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: missing})},
 		"deletion of another": {notNow, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: w.question, ForEveryone: true})},
 		"deletion too early":  {notNow, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: waiting})},
+		"undo of nothing":     {unknown, run1(h.UndoDelete, &v1.UndoDeleteRequest{MessageId: missing})},
+		"undo without delete": {notNow, run1(h.UndoDelete, &v1.UndoDeleteRequest{MessageId: w.question})},
 		"star too early":      {notNow, run1(h.StarMessage, &v1.StarMessageRequest{MessageId: waiting, Starred: true})},
 		"pin of nothing":      {unknown, run1(h.PinMessage, &v1.PinMessageRequest{MessageId: missing, Pinned: true})},
 		"receipts of nothing": {unknown, run1(h.ListReceipts, &v1.ListReceiptsRequest{MessageId: missing})},

@@ -945,6 +945,10 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 	if w.t.source == nil {
 		return true, nil
 	}
+	if w.t.source.Deleted || w.t.source.AuthorDeleted {
+		w.add("Message arrived", "Its author deleted it", stepStopped)
+		return false, nil
+	}
 	w.add("Message arrived", w.t.source.SentAt.AsTime().In(w.t.loc).Format("15:04")+" by "+core.Label(w.t.source.Network), stepDone)
 	if sender := w.t.plan.GetSender(); sender != "" {
 		known := "\nName: " + w.t.source.SenderName

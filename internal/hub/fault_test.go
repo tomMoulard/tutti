@@ -340,6 +340,16 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"DeleteMessage": func() func(context.Context) error {
 			return run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: w.office(), ForEveryone: true})
 		},
+		"DeleteMessage of a deleted message": func() func(context.Context) error {
+			m := w.office()
+			w.exec("UPDATE message SET deleted_at = now() WHERE id = $1", m)
+			return run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: m})
+		},
+		"UndoDelete": func() func(context.Context) error {
+			m := w.office()
+			w.exec("UPDATE message SET deleted_at = now(), delete_due = now() + interval '1 hour' WHERE id = $1", m)
+			return run1(h.UndoDelete, &v1.UndoDeleteRequest{MessageId: m})
+		},
 		"CancelScheduled": func() func(context.Context) error {
 			return run1(h.CancelScheduled, &v1.CancelScheduledRequest{MessageId: w.later(false)})
 		},
@@ -630,6 +640,19 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 			m, _ := receive(t, w.Env, alice("gone"))
 			return connector.MessageDeleted{ConversationID: w.aliceConv, ExternalID: external(m), At: time.Now()}
 		}},
+		"a deletion of a message that stays": {network: "telegram", event: func() connector.Event {
+			r := &v1.ReceiveRequest{Network: "telegram", FromAddress: "@keeper", FromName: "Keeper", Body: "gone"}
+			m, at := receive(t, w.Env, r)
+			keeps := true
+			Must(w.SetChatOptions(t.Context(), &v1.SetChatOptionsRequest{
+				Target: &v1.SetChatOptionsRequest_PersonId{PersonId: personOf(t, w.Env, "Keeper")}, Options: &v1.ChatOptions{KeepDeleted: &keeps},
+			}))(t)
+			return connector.MessageDeleted{ConversationID: at.ConversationId, ExternalID: external(m), At: time.Now()}
+		}},
+		"a deletion of my message": {network: "slack", event: func() connector.Event {
+			sent := w.id("SELECT external_id FROM delivery WHERE message_id = $1", w.office())
+			return connector.MessageDeleted{ConversationID: w.groupConv, ExternalID: sent, At: time.Now()}
+		}},
 		"a reaction": {network: "whatsapp", event: func() connector.Event {
 			return connector.ReactionChanged{ConversationID: w.aliceConv, ExternalID: own, From: peer, Emoji: unique("🎉"), At: time.Now()}
 		}},
@@ -738,6 +761,12 @@ func TestEachJobTellsADatabaseProblem(t *testing.T) {
 				return err
 			}
 		}, "GetSettings", "ListAttachments", "ListExternalIDs", "GetMessageTarget") // The message has the error, or the message left.
+	})
+	t.Run("deletion", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			w.exec("UPDATE message SET deleted_at = now(), delete_due = now() WHERE id = $1", w.office())
+			return w.Hub.DeleteDue
+		}, "GetMessageTarget")
 	})
 	t.Run("release", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
