@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +12,9 @@ import (
 	"slices"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/apple"
@@ -35,6 +39,8 @@ type pushText struct {
 	// the text. Only the apps get them, because a browser has no such options.
 	Local  bool `json:"local,omitempty"`
 	Public bool `json:"public,omitempty"`
+	// Test means that the device shows it also while the user looks at Tutti.
+	Test bool `json:"test,omitempty"`
 }
 
 // What carries the notifications of a device that is not a browser.
@@ -147,6 +153,17 @@ type letterhead struct{ target, messageID string }
 
 // pushTo sends one time only, because a late notification is worse than none.
 func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, head letterhead, data []byte) {
+	if err := h.deliver(ctx, d, head, data); err != nil {
+		slog.Warn("a device did not get a notification", "error", err)
+	}
+}
+
+// errGoneDevice means that the device wants no notification any more.
+var errGoneDevice = errors.New("the device is gone")
+
+// deliver gives a notification to the service of a device. A device that is
+// gone leaves the list.
+func (h *Hub) deliver(ctx context.Context, d db.PushDevice, head letterhead, data []byte) error {
 	device := webpush.Device{Endpoint: d.Endpoint, Key: d.PublicKey, Auth: d.Auth}
 	var err error
 	switch { // The server can lose its account at Firebase, and its key of Apple.
@@ -160,15 +177,14 @@ func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, head letterhead, data
 		err = h.lines.send(d.SessionHash, device, head.messageID, data)
 	}
 	if errors.Is(err, webpush.ErrGone) || errors.Is(err, firebase.ErrGone) || errors.Is(err, apple.ErrGone) {
-		err = h.q.DeleteGonePushDevice(ctx, db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint})
+		gone := db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint}
+		return cmp.Or(h.q.DeleteGonePushDevice(ctx, gone), errGoneDevice)
 	}
-	if err != nil {
-		var u *url.Error // Its text has the secret address of the browser.
-		if errors.As(err, &u) {
-			err = u.Err
-		}
-		slog.Warn("a device did not get a notification", "error", err)
+	var u *url.Error // Its text has the secret address of the browser.
+	if errors.As(err, &u) {
+		return u.Err
 	}
+	return err
 }
 
 // cut shortens a text to a number of characters.
@@ -207,7 +223,12 @@ func (h *Hub) SavePush(ctx context.Context, r *tuttiv1.SavePushRequest) (*tuttiv
 		d.Endpoint = hashAddress(d.Endpoint)
 	}
 	session := hashToken(visitorOf(ctx).token)
+	removed := false
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		allowed, err := q.AllowPush(ctx, db.AllowPushParams{TokenHash: session, OwnerID: h.ownerID, Asked: r.Asked})
+		if removed = allowed == 0; err != nil || removed {
+			return err
+		}
 		if err := q.ForgetPushAddress(ctx, d.Endpoint); err != nil {
 			return err
 		}
@@ -215,18 +236,58 @@ func (h *Hub) SavePush(ctx context.Context, r *tuttiv1.SavePushRequest) (*tuttiv
 			Endpoint: d.Endpoint, PublicKey: d.Key, Auth: d.Auth, Phone: r.Phone || service != "", Service: service, SessionHash: session, OwnerID: h.ownerID,
 		})
 	})
-	if err == nil {
+	if err == nil && !removed {
 		h.lines.keepOnly(session, d.Endpoint)
 	}
-	return &tuttiv1.SavePushResponse{}, err
+	return &tuttiv1.SavePushResponse{Removed: removed}, err
 }
 
 // RemovePush implements the API.
-func (h *Hub) RemovePush(ctx context.Context, _ *tuttiv1.RemovePushRequest) (*tuttiv1.RemovePushResponse, error) {
-	session := hashToken(visitorOf(ctx).token)
-	err := h.q.DeletePushDevice(ctx, db.DeletePushDeviceParams{OwnerID: h.ownerID, SessionHash: session})
+func (h *Hub) RemovePush(ctx context.Context, r *tuttiv1.RemovePushRequest) (*tuttiv1.RemovePushResponse, error) {
+	var session []byte
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) (err error) {
+		session, err = q.RemovePushSession(ctx, db.RemovePushSessionParams{OwnerID: h.ownerID, SessionID: r.DeviceId, Current: hashToken(visitorOf(ctx).token)})
+		if errors.Is(err, pgx.ErrNoRows) && r.DeviceId == "" {
+			return nil // A program without a session gets no notifications.
+		}
+		if err != nil {
+			return found(err, "device")
+		}
+		return q.DeletePushDevice(ctx, db.DeletePushDeviceParams{OwnerID: h.ownerID, SessionHash: session})
+	})
 	if err == nil {
 		h.lines.keepOnly(session, "")
 	}
 	return &tuttiv1.RemovePushResponse{}, err
+}
+
+// ListPushDevices implements the API.
+func (h *Hub) ListPushDevices(ctx context.Context, _ *tuttiv1.ListPushDevicesRequest) (*tuttiv1.ListPushDevicesResponse, error) {
+	now := hashToken(visitorOf(ctx).token)
+	rows, err := h.q.ListPushSessions(ctx, db.ListPushSessionsParams{OwnerID: h.ownerID, After: time.Now().Add(-sessionTime), Current: now})
+	res := &tuttiv1.ListPushDevicesResponse{}
+	for _, x := range rows {
+		res.Devices = append(res.Devices, &tuttiv1.PushDevice{Id: x.ID, Name: x.Device, Current: bytes.Equal(x.TokenHash, now), LastSeen: timestamppb.New(x.SeenAt)})
+	}
+	return res, err
+}
+
+// TestPush implements the API.
+func (h *Hub) TestPush(ctx context.Context, r *tuttiv1.TestPushRequest) (*tuttiv1.TestPushResponse, error) {
+	d, err := h.q.GetPushDevice(ctx, db.GetPushDeviceParams{OwnerID: h.ownerID, SessionID: r.DeviceId, After: time.Now().Add(-sessionTime)})
+	if err != nil {
+		return nil, found(err, "device")
+	}
+	data, err := json.Marshal(pushText{ID: newID(), Title: "Tutti", Body: "This is a test. Your notifications arrive.", Test: true})
+	if err != nil {
+		return nil, err
+	}
+	switch err := h.deliver(ctx, d, letterhead{}, data); {
+	case errors.Is(err, errGoneDevice):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this device takes no notifications any more, so it left the list"))
+	case err != nil:
+		slog.Warn("a device did not get a test", "error", err)
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the service of this device did not take the test"))
+	}
+	return &tuttiv1.TestPushResponse{}, nil
 }

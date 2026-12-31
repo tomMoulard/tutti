@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,6 +33,7 @@ import (
 type pushed struct {
 	ID, Title, Body, Target string
 	Silent, Local, Public   bool
+	Test                    bool
 	Actions                 []struct{ Action, Title string }
 }
 
@@ -162,6 +165,104 @@ func TestPushWithoutAPage(t *testing.T) {
 	Must(e.RemovePush(ctx, &v1.RemovePushRequest{}))(t)
 	e.Receive("sms", "+33600000002", "Bob", "two")
 	computer.quiet()
+}
+
+// pushList tells for each device in the list whether it asks.
+func pushList(t *testing.T, e *Env) (out []bool) {
+	t.Helper()
+	for _, d := range Must(e.ListPushDevices(t.Context(), &v1.ListPushDevicesRequest{}))(t).Devices {
+		if d.LastSeen == nil || d.Id == "" {
+			t.Errorf("device = %v", d)
+		}
+		out = append(out, d.Current)
+	}
+	return out
+}
+
+func TestPushDevices(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	other := e.As("me")
+	computer, phone := newPushBrowser(t), newPushBrowser(t)
+	phone.save(other, true)
+	if got := pushList(t, e); !slices.Equal(got, []bool{false}) {
+		t.Errorf("without this device = %v", got)
+	}
+	computer.save(e, false)
+	if got := pushList(t, e); !slices.Equal(got, []bool{true, false}) {
+		t.Errorf("this device is not the first one: %v", got)
+	}
+	id := Must(e.ListPushDevices(ctx, &v1.ListPushDevicesRequest{}))(t).Devices[1].Id
+
+	// A test goes to one device only.
+	Must(e.TestPush(ctx, &v1.TestPushRequest{DeviceId: id}))(t)
+	if p := phone.next(); p.Title != "Tutti" || !p.Test || p.Target != "" {
+		t.Errorf("test = %+v", p)
+	}
+	computer.quiet()
+	phone.code.Store(http.StatusInternalServerError)
+	if _, err := e.TestPush(ctx, &v1.TestPushRequest{DeviceId: id}); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("a test that did not arrive = %v", err)
+	}
+	phone.next()
+
+	// The next start of a removed device does not bring it back, but its user can.
+	phone.code.Store(http.StatusCreated)
+	Must(e.RemovePush(ctx, &v1.RemovePushRequest{DeviceId: id}))(t)
+	save := &v1.SavePushRequest{Endpoint: phone.url, Key: phone.key.PublicKey().Bytes(), Auth: make([]byte, 16), Phone: true}
+	if !Must(other.SavePush(ctx, save))(t).Removed || len(pushList(t, e)) != 1 {
+		t.Error("the removed device is back")
+	}
+	save.Asked = true
+	if Must(other.SavePush(ctx, save))(t).Removed || len(pushList(t, e)) != 2 {
+		t.Error("the user cannot bring the device back")
+	}
+	save.Asked = false
+	if Must(other.SavePush(ctx, save))(t).Removed {
+		t.Error("the next start removes the device")
+	}
+
+	// A device that is gone leaves the list.
+	phone.code.Store(http.StatusGone)
+	if _, err := e.TestPush(ctx, &v1.TestPushRequest{DeviceId: id}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("a test for a device that is gone = %v", err)
+	}
+	if got := pushList(t, e); len(got) != 1 {
+		t.Errorf("the devices are %v", got)
+	}
+}
+
+func TestPushDevicesOfADifferentUser(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, _, id := setUp(t, e)
+	ana := e.As(id)
+	browser := newPushBrowser(t)
+	browser.save(e, false)
+	device := Must(e.ListPushDevices(ctx, &v1.ListPushDevicesRequest{}))(t).Devices[0].Id
+	if got := pushList(t, ana); len(got) != 0 {
+		t.Errorf("Ana sees %v", got)
+	}
+	if _, err := ana.TestPush(ctx, &v1.TestPushRequest{DeviceId: device}); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("Ana tests a device of Tom: %v", err)
+	}
+	if _, err := ana.RemovePush(ctx, &v1.RemovePushRequest{DeviceId: device}); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("Ana removes a device of Tom: %v", err)
+	}
+	if n := devices(t, e); n != 1 {
+		t.Errorf("%d devices stay", n)
+	}
+}
+
+func TestPushDevicesWithADatabaseProblem(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	browser := newPushBrowser(t)
+	browser.save(e, false)
+	device := Must(e.ListPushDevices(t.Context(), &v1.ListPushDevicesRequest{}))(t).Devices[0].Id
+	EachFault(t, func() func(context.Context) error {
+		return run1(e.Hub.TestPush, &v1.TestPushRequest{DeviceId: device})
+	})
 }
 
 func TestPushEndsWithTheSession(t *testing.T) {

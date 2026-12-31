@@ -428,6 +428,11 @@ const (
 	TuttiServiceSavePushProcedure = "/tutti.v1.TuttiService/SavePush"
 	// TuttiServiceRemovePushProcedure is the fully-qualified name of the TuttiService's RemovePush RPC.
 	TuttiServiceRemovePushProcedure = "/tutti.v1.TuttiService/RemovePush"
+	// TuttiServiceListPushDevicesProcedure is the fully-qualified name of the TuttiService's
+	// ListPushDevices RPC.
+	TuttiServiceListPushDevicesProcedure = "/tutti.v1.TuttiService/ListPushDevices"
+	// TuttiServiceTestPushProcedure is the fully-qualified name of the TuttiService's TestPush RPC.
+	TuttiServiceTestPushProcedure = "/tutti.v1.TuttiService/TestPush"
 	// TuttiServiceListSpacesProcedure is the fully-qualified name of the TuttiService's ListSpaces RPC.
 	TuttiServiceListSpacesProcedure = "/tutti.v1.TuttiService/ListSpaces"
 	// TuttiServiceSaveSpaceProcedure is the fully-qualified name of the TuttiService's SaveSpace RPC.
@@ -803,7 +808,13 @@ type TuttiServiceClient interface {
 	// them.
 	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
 	SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error)
+	// RemovePush ends the notifications of one device. It gets them again only when
+	// its user asks for them.
 	RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error)
+	// ListPushDevices lists the devices that get a notification while Tutti is closed.
+	ListPushDevices(context.Context, *v1.ListPushDevicesRequest) (*v1.ListPushDevicesResponse, error)
+	// TestPush sends a notification to one of these devices.
+	TestPush(context.Context, *v1.TestPushRequest) (*v1.TestPushResponse, error)
 	// A space holds some of your accounts. While it is open, no method returns
 	// what belongs to a different account. Without a space, nothing changes.
 	ListSpaces(context.Context, *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error)
@@ -1762,6 +1773,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("RemovePush")),
 			connect.WithClientOptions(opts...),
 		),
+		listPushDevices: connect.NewClient[v1.ListPushDevicesRequest, v1.ListPushDevicesResponse](
+			httpClient,
+			baseURL+TuttiServiceListPushDevicesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListPushDevices")),
+			connect.WithClientOptions(opts...),
+		),
+		testPush: connect.NewClient[v1.TestPushRequest, v1.TestPushResponse](
+			httpClient,
+			baseURL+TuttiServiceTestPushProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("TestPush")),
+			connect.WithClientOptions(opts...),
+		),
 		listSpaces: connect.NewClient[v1.ListSpacesRequest, v1.ListSpacesResponse](
 			httpClient,
 			baseURL+TuttiServiceListSpacesProcedure,
@@ -2056,6 +2079,8 @@ type tuttiServiceClient struct {
 	getPushKey             *connect.Client[v1.GetPushKeyRequest, v1.GetPushKeyResponse]
 	savePush               *connect.Client[v1.SavePushRequest, v1.SavePushResponse]
 	removePush             *connect.Client[v1.RemovePushRequest, v1.RemovePushResponse]
+	listPushDevices        *connect.Client[v1.ListPushDevicesRequest, v1.ListPushDevicesResponse]
+	testPush               *connect.Client[v1.TestPushRequest, v1.TestPushResponse]
 	listSpaces             *connect.Client[v1.ListSpacesRequest, v1.ListSpacesResponse]
 	saveSpace              *connect.Client[v1.SaveSpaceRequest, v1.SaveSpaceResponse]
 	deleteSpace            *connect.Client[v1.DeleteSpaceRequest, v1.DeleteSpaceResponse]
@@ -3440,6 +3465,24 @@ func (c *tuttiServiceClient) RemovePush(ctx context.Context, req *v1.RemovePushR
 	return nil, err
 }
 
+// ListPushDevices calls tutti.v1.TuttiService.ListPushDevices.
+func (c *tuttiServiceClient) ListPushDevices(ctx context.Context, req *v1.ListPushDevicesRequest) (*v1.ListPushDevicesResponse, error) {
+	response, err := c.listPushDevices.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// TestPush calls tutti.v1.TuttiService.TestPush.
+func (c *tuttiServiceClient) TestPush(ctx context.Context, req *v1.TestPushRequest) (*v1.TestPushResponse, error) {
+	response, err := c.testPush.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListSpaces calls tutti.v1.TuttiService.ListSpaces.
 func (c *tuttiServiceClient) ListSpaces(ctx context.Context, req *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error) {
 	response, err := c.listSpaces.CallUnary(ctx, connect.NewRequest(req))
@@ -3954,7 +3997,13 @@ type TuttiServiceHandler interface {
 	// them.
 	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
 	SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error)
+	// RemovePush ends the notifications of one device. It gets them again only when
+	// its user asks for them.
 	RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error)
+	// ListPushDevices lists the devices that get a notification while Tutti is closed.
+	ListPushDevices(context.Context, *v1.ListPushDevicesRequest) (*v1.ListPushDevicesResponse, error)
+	// TestPush sends a notification to one of these devices.
+	TestPush(context.Context, *v1.TestPushRequest) (*v1.TestPushResponse, error)
 	// A space holds some of your accounts. While it is open, no method returns
 	// what belongs to a different account. Without a space, nothing changes.
 	ListSpaces(context.Context, *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error)
@@ -4909,6 +4958,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("RemovePush")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceListPushDevicesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListPushDevicesProcedure,
+		svc.ListPushDevices,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListPushDevices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceTestPushHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceTestPushProcedure,
+		svc.TestPush,
+		connect.WithSchema(tuttiServiceMethods.ByName("TestPush")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceListSpacesHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceListSpacesProcedure,
 		svc.ListSpaces,
@@ -5351,6 +5412,10 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSavePushHandler.ServeHTTP(w, r)
 		case TuttiServiceRemovePushProcedure:
 			tuttiServiceRemovePushHandler.ServeHTTP(w, r)
+		case TuttiServiceListPushDevicesProcedure:
+			tuttiServiceListPushDevicesHandler.ServeHTTP(w, r)
+		case TuttiServiceTestPushProcedure:
+			tuttiServiceTestPushHandler.ServeHTTP(w, r)
 		case TuttiServiceListSpacesProcedure:
 			tuttiServiceListSpacesHandler.ServeHTTP(w, r)
 		case TuttiServiceSaveSpaceProcedure:
@@ -6008,6 +6073,14 @@ func (UnimplementedTuttiServiceHandler) SavePush(context.Context, *v1.SavePushRe
 
 func (UnimplementedTuttiServiceHandler) RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RemovePush is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListPushDevices(context.Context, *v1.ListPushDevicesRequest) (*v1.ListPushDevicesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListPushDevices is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) TestPush(context.Context, *v1.TestPushRequest) (*v1.TestPushResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TestPush is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListSpaces(context.Context, *v1.ListSpacesRequest) (*v1.ListSpacesResponse, error) {

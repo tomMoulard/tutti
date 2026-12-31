@@ -19,6 +19,26 @@ SET endpoint = EXCLUDED.endpoint, public_key = EXCLUDED.public_key, auth = EXCLU
 SELECT d.* FROM push_device d JOIN session s ON s.token_hash = d.session_hash
 WHERE d.owner_id = $1 AND s.created_at > @after::timestamptz;
 
+-- name: ListPushSessions :many
+-- The same devices with their names, for the screen.
+SELECT s.id, s.token_hash, s.device, s.seen_at FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.owner_id = $1 AND s.created_at > @after::timestamptz
+ORDER BY s.token_hash = @current::bytea DESC, s.seen_at DESC, s.id;
+
+-- name: GetPushDevice :one
+SELECT d.* FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.owner_id = $1 AND s.id = @session_id AND s.created_at > @after::timestamptz;
+
+-- name: AllowPush :execrows
+-- It changes no row when the user removed the device, and did not ask for it again.
+UPDATE session SET push_removed = false WHERE token_hash = $1 AND owner_id = $2 AND (@asked::boolean OR NOT push_removed);
+
+-- name: RemovePushSession :one
+-- An empty session_id removes the present device.
+UPDATE session SET push_removed = true
+WHERE owner_id = $1 AND (id = @session_id::text OR (@session_id::text = '' AND token_hash = @current::bytea))
+RETURNING token_hash;
+
 -- name: FindDirectDevice :one
 -- The app that opens a connection shows only its address, so this query finds the
 -- owner. The endpoint of such an app is the hash of its address.

@@ -1692,6 +1692,49 @@ func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams
 	return items, nil
 }
 
+const listLastFiles = `-- name: ListLastFiles :many
+SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, max(m.sent_at)::timestamptz AS last_at
+FROM attachment a
+JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE a.owner_id = $1 AND NOT a.voice AND NOT coalesce(c.account_id, '') = ANY ($2::text[])
+  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed
+  AND coalesce(m.team_id, i.person_id) IS NOT NULL
+GROUP BY 1
+`
+
+type ListLastFilesParams struct {
+	OwnerID string
+	Closed  []string
+}
+
+type ListLastFilesRow struct {
+	ChatID string
+	LastAt time.Time
+}
+
+// The last message with a file of each chat. A voice message is not a file.
+func (q *Queries) ListLastFiles(ctx context.Context, arg ListLastFilesParams) ([]ListLastFilesRow, error) {
+	rows, err := q.db.Query(ctx, listLastFiles, arg.OwnerID, arg.Closed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLastFilesRow{}
+	for rows.Next() {
+		var i ListLastFilesRow
+		if err := rows.Scan(&i.ChatID, &i.LastAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLatestMessages = `-- name: ListLatestMessages :many
 SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
        coalesce(c.network, '')::text AS network

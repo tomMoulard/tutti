@@ -65,7 +65,7 @@ async function showPush(n) {
   const safari = /^((?!chrome|android|firefox).)*safari/i.test(userAgent);
   // A phone stops an open page after some time, and then the page is silent.
   const page = windows.length > 0 && !/android|iphone|ipad/i.test(userAgent);
-  if (!safari && windows.some((w) => w.focused)) return;
+  if (!safari && !n.test && windows.some((w) => w.focused)) return;
   const tag = n.target || "tutti";
   const [old] = await self.registration.getNotifications({ tag });
   const again = old?.data?.id === n.id;

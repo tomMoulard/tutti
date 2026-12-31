@@ -84,15 +84,17 @@ func protoFlags(flags map[string]db.ChatFlag, ids ...string) *tuttiv1.ChatFlags 
 
 // ListChats implements the API.
 func (h *Hub) ListChats(ctx context.Context, r *tuttiv1.ListChatsRequest) (*tuttiv1.ListChatsResponse, error) {
-	if r.AllSpaces {
-		return snapshot(ctx, h, h.listAllChats)
-	}
-	return snapshot(lookWhere(ctx, r), h, h.listChats)
+	return snapshot(lookWhere(ctx, r), h, func(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
+		if r.AllSpaces {
+			return h.listAllChats(ctx, r.Files)
+		}
+		return h.listChats(ctx, r.Files)
+	})
 }
 
 // listAllChats returns the chats of all the spaces, each one with its space.
-func (h *Hub) listAllChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
-	res, err := h.listChats(everywhere(ctx))
+func (h *Hub) listAllChats(ctx context.Context, files bool) (*tuttiv1.ListChatsResponse, error) {
+	res, err := h.listChats(everywhere(ctx), files)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +104,7 @@ func (h *Hub) listAllChats(ctx context.Context) (*tuttiv1.ListChatsResponse, err
 	}
 	spaceOf := map[string]string{}
 	for _, s := range slices.Backward(spaces) { // The first space wins.
-		in, err := h.listChats(lookIn(ctx, s.ID))
+		in, err := h.listChats(lookIn(ctx, s.ID), false)
 		if err != nil {
 			return nil, err
 		}
@@ -116,7 +118,9 @@ func (h *Hub) listAllChats(ctx context.Context) (*tuttiv1.ListChatsResponse, err
 	return res, nil
 }
 
-func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
+// listChats returns the chats of the space of the context. files adds the time of
+// the last file of each one.
+func (h *Hub) listChats(ctx context.Context, files bool) (*tuttiv1.ListChatsResponse, error) {
 	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, err
@@ -143,6 +147,11 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 	extras, err := h.chatExtras(ctx, flags, unseen.closed)
 	if err != nil {
 		return nil, err
+	}
+	if files {
+		if err := h.addLastFiles(ctx, extras, unseen.closed); err != nil {
+			return nil, err
+		}
 	}
 	space, err := h.openSpace(ctx)
 	if err != nil {

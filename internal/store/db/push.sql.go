@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+const allowPush = `-- name: AllowPush :execrows
+UPDATE session SET push_removed = false WHERE token_hash = $1 AND owner_id = $2 AND ($3::boolean OR NOT push_removed)
+`
+
+type AllowPushParams struct {
+	TokenHash []byte
+	OwnerID   string
+	Asked     bool
+}
+
+// It changes no row when the user removed the device, and did not ask for it again.
+func (q *Queries) AllowPush(ctx context.Context, arg AllowPushParams) (int64, error) {
+	result, err := q.db.Exec(ctx, allowPush, arg.TokenHash, arg.OwnerID, arg.Asked)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteGonePushDevice = `-- name: DeleteGonePushDevice :exec
 DELETE FROM push_device WHERE owner_id = $1 AND endpoint = $2
 `
@@ -76,6 +95,33 @@ func (q *Queries) ForgetPushAddress(ctx context.Context, endpoint string) error 
 	return err
 }
 
+const getPushDevice = `-- name: GetPushDevice :one
+SELECT d.session_hash, d.owner_id, d.endpoint, d.public_key, d.auth, d.phone, d.created_at, d.service FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.owner_id = $1 AND s.id = $2 AND s.created_at > $3::timestamptz
+`
+
+type GetPushDeviceParams struct {
+	OwnerID   string
+	SessionID string
+	After     time.Time
+}
+
+func (q *Queries) GetPushDevice(ctx context.Context, arg GetPushDeviceParams) (PushDevice, error) {
+	row := q.db.QueryRow(ctx, getPushDevice, arg.OwnerID, arg.SessionID, arg.After)
+	var i PushDevice
+	err := row.Scan(
+		&i.SessionHash,
+		&i.OwnerID,
+		&i.Endpoint,
+		&i.PublicKey,
+		&i.Auth,
+		&i.Phone,
+		&i.CreatedAt,
+		&i.Service,
+	)
+	return i, err
+}
+
 const listPushDevices = `-- name: ListPushDevices :many
 SELECT d.session_hash, d.owner_id, d.endpoint, d.public_key, d.auth, d.phone, d.created_at, d.service FROM push_device d JOIN session s ON s.token_hash = d.session_hash
 WHERE d.owner_id = $1 AND s.created_at > $2::timestamptz
@@ -114,6 +160,71 @@ func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const listPushSessions = `-- name: ListPushSessions :many
+SELECT s.id, s.token_hash, s.device, s.seen_at FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.owner_id = $1 AND s.created_at > $2::timestamptz
+ORDER BY s.token_hash = $3::bytea DESC, s.seen_at DESC, s.id
+`
+
+type ListPushSessionsParams struct {
+	OwnerID string
+	After   time.Time
+	Current []byte
+}
+
+type ListPushSessionsRow struct {
+	ID        string
+	TokenHash []byte
+	Device    string
+	SeenAt    time.Time
+}
+
+// The same devices with their names, for the screen.
+func (q *Queries) ListPushSessions(ctx context.Context, arg ListPushSessionsParams) ([]ListPushSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listPushSessions, arg.OwnerID, arg.After, arg.Current)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPushSessionsRow{}
+	for rows.Next() {
+		var i ListPushSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.Device,
+			&i.SeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removePushSession = `-- name: RemovePushSession :one
+UPDATE session SET push_removed = true
+WHERE owner_id = $1 AND (id = $2::text OR ($2::text = '' AND token_hash = $3::bytea))
+RETURNING token_hash
+`
+
+type RemovePushSessionParams struct {
+	OwnerID   string
+	SessionID string
+	Current   []byte
+}
+
+// An empty session_id removes the present device.
+func (q *Queries) RemovePushSession(ctx context.Context, arg RemovePushSessionParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, removePushSession, arg.OwnerID, arg.SessionID, arg.Current)
+	var token_hash []byte
+	err := row.Scan(&token_hash)
+	return token_hash, err
 }
 
 const savePushDevice = `-- name: SavePushDevice :exec

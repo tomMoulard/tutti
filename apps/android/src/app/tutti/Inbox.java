@@ -63,10 +63,11 @@ final class Inbox {
   /** Decrypts a notification and shows it. */
   static void show(Context c, byte[] secret) {
     Secret s = secret(c);
-    // While the user looks at Tutti, the numbers in the list are sufficient.
-    if (s == null || Main.visible) return;
+    if (s == null) return;
     try {
       JSONObject n = new JSONObject(s.read(secret));
+      // While the user looks at Tutti, the numbers in the list are sufficient.
+      if (Main.visible && !n.optBoolean("test")) return;
       JSONArray actions = n.optJSONArray("actions");
       JSONArray buttons = new JSONArray();
       for (int i = 0; actions != null && i < actions.length(); i++) {

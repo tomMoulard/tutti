@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -24,11 +25,12 @@ type chatExtras struct {
 	unread   map[string]int32
 	vip      map[string]bool
 	failed   map[string]bool
+	files    map[string]time.Time
 	sections []core.Section
 }
 
 func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag, closed []string) (chatExtras, error) {
-	x := chatExtras{flags: flags, unread: map[string]int32{}, vip: map[string]bool{}, failed: map[string]bool{}}
+	x := chatExtras{flags: flags, unread: map[string]int32{}, vip: map[string]bool{}, failed: map[string]bool{}, files: map[string]time.Time{}}
 	unread, err := h.q.ListUnreadCounts(ctx, db.ListUnreadCountsParams{OwnerID: h.ownerID, Closed: closed})
 	if err != nil {
 		return x, err
@@ -50,12 +52,23 @@ func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag, clos
 	return x, err
 }
 
+func (h *Hub) addLastFiles(ctx context.Context, x chatExtras, closed []string) error {
+	rows, err := h.q.ListLastFiles(ctx, db.ListLastFilesParams{OwnerID: h.ownerID, Closed: closed})
+	for _, r := range rows {
+		x.files[r.ChatID] = r.LastAt
+	}
+	return err
+}
+
 func (x chatExtras) fill(c *tuttiv1.Chat, ids ...string) error {
 	byHand := false
 	for _, id := range ids {
 		c.Unread += x.unread[id]
 		c.Failed = c.Failed || x.failed[id]
 		c.VipUnread = c.VipUnread || x.vip[id] && !c.Flags.GetHidden()
+		if at, ok := x.files[id]; ok && at.After(c.LastFileAt.AsTime()) {
+			c.LastFileAt = timestamppb.New(at)
+		}
 		if f := x.flags[id]; f.SectionByHand && !byHand {
 			byHand, c.SectionByHand, c.SectionId = true, true, value(f.SectionID)
 		}

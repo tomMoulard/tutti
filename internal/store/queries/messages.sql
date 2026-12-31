@@ -658,6 +658,18 @@ FROM message t WHERE t.owner_id = $1 AND t.id = $2;
 -- name: FollowThread :exec
 UPDATE message SET followed = @follow::boolean WHERE owner_id = @owner_id AND id = @id;
 
+-- name: ListLastFiles :many
+-- The last message with a file of each chat. A voice message is not a file.
+SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, max(m.sent_at)::timestamptz AS last_at
+FROM attachment a
+JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE a.owner_id = @owner_id AND NOT a.voice AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed
+  AND coalesce(m.team_id, i.person_id) IS NOT NULL
+GROUP BY 1;
+
 -- name: ListPersonChats :many
 -- The last message of each person. Each conversation gives its last message
 -- with the index, and the newest of these wins.

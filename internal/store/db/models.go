@@ -399,12 +399,13 @@ type Section struct {
 }
 
 type Session struct {
-	TokenHash []byte
-	OwnerID   string
-	CreatedAt time.Time
-	ID        string
-	Device    string
-	SeenAt    time.Time
+	TokenHash   []byte
+	OwnerID     string
+	CreatedAt   time.Time
+	ID          string
+	Device      string
+	SeenAt      time.Time
+	PushRemoved bool
 }
 
 type Setting struct {

@@ -417,7 +417,7 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT token_hash, owner_id, created_at, id, device, seen_at FROM session WHERE owner_id = $1 AND created_at > $2::timestamptz ORDER BY seen_at DESC, id
+SELECT token_hash, owner_id, created_at, id, device, seen_at, push_removed FROM session WHERE owner_id = $1 AND created_at > $2::timestamptz ORDER BY seen_at DESC, id
 `
 
 type ListSessionsParams struct {
@@ -441,6 +441,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 			&i.ID,
 			&i.Device,
 			&i.SeenAt,
+			&i.PushRemoved,
 		); err != nil {
 			return nil, err
 		}

@@ -334,7 +334,13 @@ service TuttiService {
   // them.
   rpc GetPushKey(GetPushKeyRequest) returns (GetPushKeyResponse);
   rpc SavePush(SavePushRequest) returns (SavePushResponse);
+  // RemovePush ends the notifications of one device. It gets them again only when
+  // its user asks for them.
   rpc RemovePush(RemovePushRequest) returns (RemovePushResponse);
+  // ListPushDevices lists the devices that get a notification while Tutti is closed.
+  rpc ListPushDevices(ListPushDevicesRequest) returns (ListPushDevicesResponse);
+  // TestPush sends a notification to one of these devices.
+  rpc TestPush(TestPushRequest) returns (TestPushResponse);
 
   // A space holds some of your accounts. While it is open, no method returns
   // what belongs to a different account. Without a space, nothing changes.
@@ -1021,6 +1027,8 @@ message Chat {
   // The first space that shows the chat, in a list with all_spaces. Empty when
   // only "Everything" shows it.
   string space_id = 2020;
+  // The time of the last message with a file. Only in a list with files.
+  google.protobuf.Timestamp last_file_at = 2241;
 }
 
 message ListChatsRequest {
@@ -1028,6 +1036,8 @@ message ListChatsRequest {
   bool all_spaces = 2020;
   // Lists the chats of this space in place of the open one.
   string space_id = 2250;
+  // Tells the last file of each chat, for a filter.
+  bool files = 2242;
 }
 message ListChatsResponse {
   repeated Chat chats = 1;
@@ -1371,6 +1381,12 @@ enum PullAction {
   // Gets the chats and the new messages again.
   PULL_ACTION_REFRESH = 2130;
 }
+enum KeySet {
+  KEY_SET_UNSPECIFIED = 0;
+  KEY_SET_SLACK = 1;
+  KEY_SET_GMAIL = 2;
+  KEY_SET_NONE = 3;
+}
 enum ClosedSpace {
   CLOSED_SPACE_UNSPECIFIED = 0;
   CLOSED_SPACE_DOT = 1;
@@ -1400,6 +1416,8 @@ message Settings {
   // The keys of each action that differ from the default, for example
   // "palette": "mod+k". An empty text turns the shortcut off.
   map<string, string> shortcuts = 12;
+  // The keys of the actions that shortcuts does not have.
+  KeySet key_set = 2243;
   // Holds each message for this time, so that you can stop it. 0 to 60.
   int32 undo_send_seconds = 13;
   // Shows the replies of a thread in the chat, and not only in the thread.
@@ -2104,10 +2122,36 @@ message SavePushRequest {
   // small hex letters, which the app made. The app then keeps a connection to
   // this server with it. As with firebase_id, the endpoint is empty.
   string direct_address = 952;
+  // True when the user asks for it on the device, and false at each start of the
+  // page. Only the user brings back a device that was removed.
+  bool asked = 2240;
 }
-message SavePushResponse {}
-message RemovePushRequest {}
+message SavePushResponse {
+  // True when the user removed this device. The hub then keeps no address.
+  bool removed = 2240;
+}
+message RemovePushRequest {
+  // Empty for the device that asks.
+  string device_id = 2240;
+}
 message RemovePushResponse {}
+message PushDevice {
+  string id = 1;
+  // For example "Firefox on Windows". Empty for a session of an old version.
+  string name = 2;
+  // True for the device that asks.
+  bool current = 3;
+  google.protobuf.Timestamp last_seen = 4;
+}
+message ListPushDevicesRequest {}
+message ListPushDevicesResponse {
+  // The device that asks is the first one.
+  repeated PushDevice devices = 1;
+}
+message TestPushRequest {
+  string device_id = 1;
+}
+message TestPushResponse {}
 message SetPassphraseRequest {
   // Required when a passphrase exists.
   string current = 1;
