@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, View, type ViewStyle } from "react-native";
 import { isUnreachable, useAction, users } from "./api";
 import {
@@ -10,6 +10,7 @@ import {
   type User,
 } from "./gen/tutti/v1/users_pb";
 import { Button, ErrorText, Field, Row, T } from "./kit";
+import { askAgain, useTrip } from "./trip";
 
 /** The services that can log in a user. */
 export const allServices = [LoginWith.GOOGLE, LoginWith.APPLE];
@@ -27,23 +28,15 @@ export const addressAt = (account: ListDevicesResponse, service: LoginWith) =>
 /** The services that log in this user. */
 export const connectedTo = (account: ListDevicesResponse) => allServices.filter((x) => addressAt(account, x));
 
-/**
- * Asks until the browser is back from Google or Apple. A phone can stop Tutti
- * while their page is in front, so a lost connection does not end the login.
- */
+/** Asks until the browser is back from Google or Apple. */
 export async function untilBack<T>(
   signal: AbortSignal,
   ask: () => Promise<T>,
   isAway: (answer: T) => boolean,
 ): Promise<T> {
   for (;;) {
-    try {
-      const answer = await ask();
-      if (!isAway(answer)) return answer;
-    } catch (e) {
-      if (signal.aborted || !isUnreachable(e)) throw e;
-      await new Promise((done) => setTimeout(done, 1000));
-    }
+    const answer = await askAgain(signal, ask);
+    if (!isAway(answer)) return answer;
   }
 }
 
@@ -156,22 +149,16 @@ export function ContinueWith(props: {
 }) {
   const [trip, setTrip] = useState<Trip>();
   const { run, error, busy } = useAction();
-  const life = useRef(new AbortController());
+  const life = useTrip();
   const { onProgress } = props;
   // The parent shows the other ways again, also when these buttons leave in the middle of a login.
-  useEffect(
-    () => () => {
-      life.current.abort();
-      onProgress?.(false);
-    },
-    [onProgress],
-  );
+  useEffect(() => () => onProgress?.(false), [onProgress]);
   const show = (next?: Trip) => {
     setTrip(next);
     onProgress?.(next !== undefined);
   };
   const finish = async (now: Trip, ask: (signal: AbortSignal) => Promise<FinishLoginResponse>) => {
-    const { signal } = life.current;
+    const signal = life.signal();
     try {
       const step = await ask(signal);
       if (step.user) props.onDone(step.user, now.service);
@@ -184,8 +171,8 @@ export function ContinueWith(props: {
   };
   const start = (service: LoginWith) =>
     void run(async () => {
-      life.current = new AbortController();
-      const { signal } = life.current;
+      life.start();
+      const signal = life.signal();
       const { url } = await users.startLogin({ with: service, password: props.password }, { signal });
       show({ service, url });
       // Some browsers open no page after a wait. The user then has the button.
@@ -220,7 +207,7 @@ export function ContinueWith(props: {
       </View>
     );
   const cancel = () => {
-    life.current.abort();
+    life.end();
     show();
   };
   const answer = (value: { code?: string; name?: string }) =>
