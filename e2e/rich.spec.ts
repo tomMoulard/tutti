@@ -274,7 +274,7 @@ test("a group without a list of its members shows only the people that Tutti kno
   await hub.call("Receive", { ...zoe, groupId, body: "Hello all" });
   await chat(page, "Chess club").click();
   await expect(messages(page).getByText("Hello all")).toBeVisible();
-  await expect(page.getByText("Zoe Martin", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Zoe", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/and you$/)).toHaveCount(0);
 });
 
