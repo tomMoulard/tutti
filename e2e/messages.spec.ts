@@ -146,7 +146,7 @@ test("a message becomes unread again", async ({ page, hub }) => {
   await expect(bob).toHaveAccessibleName(/SMS$/);
   await (await actions(page, "Are you there?")).getByRole("button", { name: "Mark as unread" }).click();
   await expect(bob).toHaveAccessibleName(/, 1 unread$/);
-  await expect(messages(page).getByText("New", { exact: true })).toBeVisible();
+  await expect(messages(page).getByRole("separator", { name: /^New messages start here/ })).toBeVisible();
   // It stays unread until the user opens the chat again.
   await open(page, "Carol Diaz");
   await expect(bob).toHaveAccessibleName(/, 1 unread$/);

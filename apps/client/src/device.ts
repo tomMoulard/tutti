@@ -18,6 +18,9 @@ export const useHighContrast = () =>
 
 export const onlyTouch = () => Platform.OS !== "web" || matchMedia("(hover: none)").matches;
 
+/** The word for this device in a sentence. */
+export const thisDevice = () => (onlyTouch() ? "phone" : "computer");
+
 /**
  * Call it when a hold opens something. The finger that goes up is also a click,
  * and that click closes what just opened. A slow phone sends it late, but each

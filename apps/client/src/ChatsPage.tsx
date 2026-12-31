@@ -34,6 +34,7 @@ import { deviceLanguage, languageNames, ofDevice, ownName, readLanguages, transl
 import { isStopped, levelEverywhere, withDrafts } from "./levels";
 import { orders } from "./order";
 import { reactionsOf } from "./prefs";
+import { failNote, failOptions } from "./Rules";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
@@ -246,8 +247,13 @@ export function ChatsPage(props: {
                 onChange={(undoSendSeconds) => set({ undoSendSeconds })}
               />
             </OptionRow>
-            <OptionRow title="If sending fails">
-              <T muted>Keep it here and ask me</T>
+            <OptionRow title="If sending fails" subtitle={s.sendTries ? failNote : ""}>
+              <Select
+                label="If sending fails"
+                value={s.sendTries}
+                onChange={(sendTries) => set({ sendTries })}
+                options={failOptions(s.sendTries)}
+              />
             </OptionRow>
             <OptionRow title="Reply by">
               <Select<ReplyBy | "used">

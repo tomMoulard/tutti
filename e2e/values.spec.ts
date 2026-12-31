@@ -238,11 +238,10 @@ test("the menu of the settings tells the state of the networks", async ({ page }
   await expect(networks).toContainText(/\d+ networks, 1 needs you$/);
 });
 
-test("the pinned chats can be quiet at night, and a failed message always stays", async ({ page, hub }) => {
+test("the pinned chats can be quiet at night, and a failed message stays", async ({ page, hub }) => {
   await openSettings(page, "Chats and messages");
   const fails = page.getByRole("group", { name: "If sending fails" });
-  await expect(fails).toContainText("Keep it here and ask me");
-  await expect(fails.getByRole("button")).toHaveCount(0);
+  await expect(fails.getByRole("button")).toHaveText("Keep it here and ask me");
   await button(page, "Organise the sections").click();
   await button(page, "Mute Pinned").click();
   await expect(button(page, "Delete section")).toHaveCount(0);

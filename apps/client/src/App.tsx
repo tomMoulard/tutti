@@ -443,8 +443,9 @@ function Main(props: {
   const firstNetwork = first && place === "chats" && !open;
   // On a phone, a chat, a new team, and a page of the settings use the
   // complete screen. They have a back button in place of the navigation.
+  const showsChat = place === "chats" && open !== undefined;
   const deep =
-    (place === "chats" && open !== undefined) ||
+    showsChat ||
     place === "team" ||
     place === "new" ||
     place === "contact" ||
@@ -641,7 +642,8 @@ function Main(props: {
     );
   return (
     <View style={{ flex: 1 }}>
-      <OfflineBar />
+      {/* A chat has the bar below its own header. */}
+      {!showsChat && <OfflineBar />}
       <CallBar networks={nets} />
       <LiveBar onChat={openChat} />
       {wide ? (

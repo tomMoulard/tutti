@@ -240,11 +240,13 @@ export function Notice(props: {
   icon?: Icon;
   /** Shows the icon of a network. */
   network?: string;
+  /** Uses the complete width, below the top of a page. */
+  bar?: boolean;
   /** What the user can do, for example a button. */
   children?: ReactNode;
 }) {
   const t = useTheme();
-  const { state = "rest", icon: Mark } = props;
+  const { state = "rest", icon: Mark, bar } = props;
   const danger = state === "danger";
   return (
     <View
@@ -254,10 +256,12 @@ export function Notice(props: {
         // The mark of a problem stays beside the first line.
         alignItems: danger ? "flex-start" : "center",
         gap: spaces.near,
-        paddingVertical: 14,
-        paddingHorizontal: spaces.side,
-        borderRadius: t.radius,
-        borderWidth: 1.5,
+        minHeight: bar ? 60 : undefined,
+        paddingVertical: bar ? 8 : 14,
+        paddingLeft: bar ? 20 : spaces.side,
+        paddingRight: bar ? 12 : spaces.side,
+        borderRadius: bar ? 0 : t.radius,
+        borderWidth: bar ? 0 : 1.5,
         borderColor: danger ? t.danger : "transparent",
         backgroundColor: danger ? t.surface : t.soft,
       }}
@@ -267,7 +271,7 @@ export function Notice(props: {
       {Mark && <Mark color={t.ink} />}
       {props.network && <Net network={props.network} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium">{props.title}</T>
+        <T weight={bar ? "semibold" : "medium"}>{props.title}</T>
         {props.text && (
           <T size={sizes.text.second} muted>
             {props.text}
@@ -280,8 +284,16 @@ export function Notice(props: {
 }
 
 /** A button on a bar of ink. */
-function InkButton(props: { label: string; hint?: string; soft?: boolean; onPress?: () => void }) {
+function InkButton(props: {
+  label: string;
+  hint?: string;
+  soft?: boolean;
+  /** The color of the letters behind it, for the one thing that the user wants. */
+  strong?: boolean;
+  onPress?: () => void;
+}) {
   const t = useTheme();
+  const { strong } = props;
   return (
     <Touch
       role="button"
@@ -294,10 +306,14 @@ function InkButton(props: { label: string; hint?: string; soft?: boolean; onPres
         borderRadius: props.soft ? corners.control : corners.inner,
         // The usual color of the focus is the color of the bar.
         outlineColor: t.onInk,
-        backgroundColor: mix(t.ink, t.onInk, pressed ? 0.32 : hovered ? 0.23 : 0.13),
+        backgroundColor: mix(
+          strong ? t.onInk : t.ink,
+          strong ? t.ink : t.onInk,
+          (pressed ? 0.32 : hovered ? 0.23 : 0.13) - (strong ? 0.13 : 0),
+        ),
       })}
     >
-      <T size={sizes.text.second} weight="medium" color={t.onInk}>
+      <T size={sizes.text.second} weight="medium" color={strong ? t.ink : t.onInk}>
         {props.label}
       </T>
     </Touch>
@@ -310,6 +326,7 @@ export function ActionBar(props: {
   action?: string;
   /** Read by a screen reader in place of the action. */
   hint?: string;
+  strong?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
@@ -331,7 +348,9 @@ export function ActionBar(props: {
       <T size={sizes.text.second} color={t.onInk} style={{ flexGrow: 1, flexShrink: 1 }}>
         {props.text}
       </T>
-      {props.action && <InkButton label={props.action} hint={props.hint} onPress={props.onPress} />}
+      {props.action && (
+        <InkButton label={props.action} hint={props.hint} strong={props.strong} onPress={props.onPress} />
+      )}
     </View>
   );
 }

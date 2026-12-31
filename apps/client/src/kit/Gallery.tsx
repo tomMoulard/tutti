@@ -10,6 +10,7 @@ import {
   Download,
   Forward,
   More,
+  NoSignal,
   Pencil,
   Phone,
   Search,
@@ -57,6 +58,7 @@ import {
   MessageBox,
   NavItem,
   Net,
+  NewLine,
   Notice,
   OptionRow,
   Page,
@@ -1095,6 +1097,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <Button kind="light" label="Try now" onPress={nothing} />
             </Notice>
           </Shown>
+          <Shown name="A bar below the top of a page" wide>
+            <Notice bar icon={NoSignal} title="This computer is offline" text="It tries again by itself.">
+              <Button kind="light" label="Try now" onPress={nothing} />
+            </Notice>
+          </Shown>
           <Shown name="Error" wide>
             <Notice
               state="danger"
@@ -1109,6 +1116,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Presses wide>
             <ActionBar text="Deleted for everyone" action="Undo" onPress={nothing} />
           </Presses>
+          <Shown name="The one thing that the user wants" wide>
+            <ActionBar
+              strong
+              text="12 new since yesterday, 18:40"
+              action="Go to the first"
+              onPress={nothing}
+            />
+          </Shown>
           <Shown name="Without an action" wide>
             <ActionBar text="Work: 3 messages marked as read" />
           </Shown>
@@ -1378,6 +1393,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Focus>
             <QuoteBox name="Inès" body="Are you still in the old flat?" onPress={nothing} />
           </Focus>
+        </>
+      ),
+      NewLine: () => (
+        <>
+          <Shown name="Above the first new message" wide>
+            <NewLine count={3} />
+          </Shown>
+          <Shown name="The first message of a day" wide>
+            <NewLine count={3} day="Today" />
+          </Shown>
         </>
       ),
       Separator: () => (

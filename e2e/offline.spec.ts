@@ -4,7 +4,7 @@ import { button, dialog, expect, type Hub, messages, openSettings, test, user } 
 const field = "Message";
 const row = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
-const bar = (page: Page) => page.getByText("No connection to Tutti.");
+const bar = (page: Page) => page.getByText(/^This computer is offline$|^Your Tutti server does not answer$/);
 const personOf = async (hub: Hub, name: string) =>
   (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === name).personId as string;
 
@@ -100,8 +100,6 @@ test("without a connection, the user opens Tutti, reads, and writes", async ({
   await expect(bar(page)).toBeVisible();
   await page.getByLabel(field, { exact: true }).fill("See you there");
   await page.screenshot({ path: info.outputPath("offline.png") });
-  await button(page, "Send by SMS").click();
-  await expect(page.getByRole("alert")).toContainText("Tutti cannot reach the hub.");
 
   // The draft stays after a new start.
   await page.reload();
@@ -111,7 +109,7 @@ test("without a connection, the user opens Tutti, reads, and writes", async ({
 
   await context.setOffline(false);
   await expect(bar(page)).toHaveCount(0);
-  // Tutti does not send by itself.
+  // A draft is not a message that the user sent.
   expect(await hub.sent()).toEqual([]);
   await button(page, "Send by SMS").click();
   await expect.poll(hub.sent).toEqual(["sms:See you there"]);

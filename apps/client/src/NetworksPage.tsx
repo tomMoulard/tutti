@@ -40,7 +40,7 @@ import {
   T,
   useAnchor,
 } from "./kit";
-import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
+import { type Common, clearNetworkPage, failNote, failOptions, hasNetworkPage, withRule } from "./Rules";
 import { ProfileSheet } from "./Safety";
 import { SpaceChoice, SpaceQuestion, useSpaces } from "./Spaces";
 import { canRoll, fileChoices, rollNote } from "./saving";
@@ -354,6 +354,7 @@ function OnePage(
     networkOrder.splice(place + by, 0, id);
     props.set({ networkOrder });
   };
+  const tries = rule?.sendTries ?? s.sendTries;
   const signature = rule?.signature.trim() ?? "";
   const simulated = accounts.some((a) => a.simulated);
   return (
@@ -465,10 +466,13 @@ function OnePage(
                 onChange={(on) => change({ smallPhotos: !on })}
               />
             )}
-            <OptionRow title="If sending fails">
-              <T size={14} muted>
-                Keep it here and ask me
-              </T>
+            <OptionRow title="If sending fails" subtitle={tries ? failNote : ""}>
+              <Select
+                label="If sending fails"
+                value={tries}
+                onChange={(sendTries) => change({ sendTries })}
+                options={failOptions(tries)}
+              />
             </OptionRow>
             <OptionRow title="Signature">
               <Picker

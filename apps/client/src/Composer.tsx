@@ -33,7 +33,8 @@ import {
   uploadedId,
   useUploads,
 } from "./files";
-import type { LiveWay, Message, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
+import type { Attachment, LiveWay, Message, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
+import { useOffline } from "./hubState";
 import {
   Attach,
   Check,
@@ -88,6 +89,7 @@ import { useVoiceText, wordsOf } from "./speech";
 import { TimerStrip } from "./Timers";
 import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
+import type { Stopped } from "./Waiting";
 
 export type Target = {
   id: string;
@@ -128,7 +130,7 @@ export type Put = {
   /** The network that the user selected before the chat opened. */
   target?: string;
   /** A message that the user stopped. */
-  undo?: { message: Message; target: string };
+  undo?: Stopped;
   /** A text that the user reads, changes, and sends. */
   text?: string;
   /** Opens the live location on this target. */
@@ -142,6 +144,7 @@ export type Outgoing = {
   clientId: string;
   sendAt?: Timestamp;
   attachmentIds: string[];
+  files: Attachment[];
   replyTo: string;
   alsoInChat: boolean;
   /** The people of an email. Empty for each other message. */
@@ -282,6 +285,7 @@ export function Composer(props: {
   );
   const [change, setChange] = useState<string>();
   const drafting = useAction();
+  const offline = useOffline();
   const [later, setLater] = useState(false);
   const [focus, setFocus] = useState(false);
   const clientId = useRef(start.clientId ?? newClientId());
@@ -476,7 +480,8 @@ export function Composer(props: {
       receivers: mail?.list ?? [],
     };
     const { onSend } = props;
-    const sendWith = (attachmentIds: string[]) => onSend({ ...message, attachmentIds });
+    const sendWith = (attachmentIds: string[]) =>
+      onSend({ ...message, attachmentIds, files: leaves.map((p) => p.file) });
     // A text that the user wrote before the recording does not leave.
     const rest = how === "voice" && !spoken ? text : "";
     if (leaves.some((p) => !p.file.id)) {
@@ -499,7 +504,7 @@ export function Composer(props: {
     if (spotId.current.of !== of) spotId.current = { of, id: newClientId() };
     let id = "";
     const ok = await run(async () => {
-      const message = { target: to, body: "", mentions: [], attachmentIds: [], alsoInChat: also };
+      const message = { target: to, body: "", mentions: [], attachmentIds: [], files: [], alsoInChat: also };
       const answers = { replyTo: reply?.id ?? "", receivers: mail?.list ?? [] };
       const sent = { ...message, ...answers, clientId: spotId.current.id, place, liveMinutes: minutes };
       id = (await props.onSend(sent)).messageId;
@@ -603,7 +608,12 @@ export function Composer(props: {
       setPicked(put.reply.target);
     }
     if (put.undo) {
-      const { message: m, target: from } = put.undo;
+      const { message: m, target: from, clientId: id } = put.undo;
+      if (id) {
+        // The hub possibly has it. The same text keeps its ID, and a changed one is a new message.
+        clientId.current = id;
+        gone.current = m.body;
+      }
       setText((old) => [m.body, old].filter(Boolean).join("\n"));
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
       if (m.attachments.some((a) => a.voice)) setAs(m.body ? "both" : "voice");
@@ -1084,10 +1094,16 @@ export function Composer(props: {
                 <>
                   {onDraft && (
                     <IconButton
-                      label={written ? "Write a different draft" : "Draft a reply"}
+                      label={
+                        offline
+                          ? "Draft a reply. Needs your Tutti server"
+                          : written
+                            ? "Write a different draft"
+                            : "Draft a reply"
+                      }
                       icon={written ? Redo : Draft}
                       width={width}
-                      disabled={drafting.busy}
+                      disabled={drafting.busy || offline}
                       onPress={() => draft("")}
                     />
                   )}

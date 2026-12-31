@@ -103,6 +103,7 @@ export async function forgetUser() {
   if (typeof localStorage !== "undefined") {
     localStorage.removeItem(keptName("drafts"));
     localStorage.removeItem(keptName("presses"));
+    localStorage.removeItem(keptName("outbox"));
   }
   setLastUser();
 }

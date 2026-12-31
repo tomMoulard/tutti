@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { useLive } from "./api";
 import { hasUnkept } from "./drafts";
 import { Button, Card, ErrorText, OptionRow, Section, T } from "./kit";
+import { hasUnkeptMessage } from "./outbox";
 import { day, onDay, time } from "./time";
 import { AutomaticUpdates, ByHand } from "./Updates";
 import { loadedAt, look, thisVersion, useLastLook } from "./update";
@@ -86,7 +87,7 @@ export function VersionPage() {
                 ))}
               </View>
             )}
-            {hasUnkept() && (
+            {(hasUnkept() || hasUnkeptMessage()) && (
               <T size={14}>
                 You have a message in a hidden chat, or a file that is not ready. The new version removes it.
               </T>

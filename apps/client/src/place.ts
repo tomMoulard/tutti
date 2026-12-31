@@ -92,6 +92,14 @@ export function directionsTo({ latitude, longitude }: Point): string {
   return `https://www.openstreetmap.org/directions?to=${at}`;
 }
 
+/** The address that shows a street in the map app of the device. */
+export function searchMap(address: string): string {
+  const query = encodeURIComponent(address);
+  if (/android/i.test(navigator.userAgent)) return `geo:0,0?q=${query}`;
+  if (/mac|iphone|ipad/i.test(navigator.userAgent)) return `https://maps.apple.com/?q=${query}`;
+  return `https://www.openstreetmap.org/search?query=${query}`;
+}
+
 export type Fix = Point & { accuracy: number };
 const fixOf = ({ coords: c }: GeolocationPosition): Fix => ({
   latitude: c.latitude,

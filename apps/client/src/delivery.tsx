@@ -12,7 +12,7 @@ import {
 import { Check, type Icon, More, ReadMark, Ticks } from "./icons";
 import { Button, Card, ErrorText, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
 import { useTheme } from "./theme";
-import { dayTime } from "./time";
+import { dayTime, time } from "./time";
 
 /** How far a message is that left. */
 type Step = "sent" | "received" | "read";
@@ -20,6 +20,21 @@ type Step = "sent" | "received" | "read";
 /** True when no person got the message. */
 export const nobody = (m: Message) =>
   m.deliveries.length > 0 && m.deliveries.every((d) => d.status === DeliveryStatus.FAILED);
+
+/** What waits: for its network, for the next try, or for the user after a long wait. */
+export const waitsFor = (m: Message) =>
+  m.deliveries.filter(
+    (d) =>
+      (d.waitsSince || d.nextTryAt) &&
+      (d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.FAILED),
+  );
+
+/** Why a message is still in Tutti. Empty when it leaves now. */
+export function waitWords(m: Message): string {
+  const next = waitsFor(m).find((d) => d.nextTryAt);
+  if (next) return `Not sent yet. Tries again at ${time(next.nextTryAt)}`;
+  return waitsFor(m).length > 0 ? "Waits for a connection" : "";
+}
 
 /** True while the message is still in Tutti. */
 export const moves = (m: Message) =>

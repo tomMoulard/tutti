@@ -13,6 +13,7 @@ import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { Button, ErrorText, Field, T } from "./kit";
 import { ContinueWith, servicesOf } from "./LoginWith";
 import { Page } from "./look";
+import { loadOutbox } from "./outbox";
 import { isStrong, PasswordRule } from "./password";
 import { ServerChoice } from "./ServerChoice";
 import { servers } from "./shell";
@@ -28,6 +29,7 @@ function enter(user: LastUser): LastUser {
   keepFor(user);
   setLastUser(user);
   loadDrafts();
+  loadOutbox();
   return user;
 }
 

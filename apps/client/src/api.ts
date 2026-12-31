@@ -1,7 +1,7 @@
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { draftChatsAre } from "./drafts";
 import {
   ChangeKind,
@@ -13,6 +13,8 @@ import {
   type Typing,
 } from "./gen/tutti/v1/tutti_pb";
 import { UserService } from "./gen/tutti/v1/users_pb";
+import { answered, callNow, isOffline, nextCall, onCallAgain, silent, useOffline } from "./hubState";
+import { outboxChatsAre } from "./outbox";
 import {
   asksOpenSpace,
   chatChanged,
@@ -54,6 +56,7 @@ const addUnlock: Interceptor = (next) => async (req) => {
 function listed({ chats, spaceId }: ListChatsResponse, unlocked: boolean) {
   const ids = (of: Chat[]) => of.map((c) => c.target.value ?? "");
   draftChatsAre(ids(chats), unlocked ? ids(chats.filter((c) => c.flags?.hidden)) : undefined, spaceId);
+  outboxChatsAre();
   chatsAre(chats, unlocked, (c) => {
     const limit = Math.max(completeChat, c.unread + 50);
     if (c.target.case === "teamId") return api.getTeamChat({ teamId: c.target.value, limit });
@@ -250,39 +253,15 @@ export const onPictureWanted = (give: typeof givePicture) => {
   givePicture = give;
 };
 
-let offline = false;
-let lost: ReturnType<typeof setTimeout> | undefined;
-const offlineListeners = new Set<() => void>();
-
-/** The hub answers, or it does not. A short pause does not count. */
-function reaches(yes: boolean) {
-  const set = (to: boolean) => {
-    lost = undefined;
-    if (offline === to) return;
-    offline = to;
-    for (const l of offlineListeners) l();
-  };
-  if (yes) {
-    clearTimeout(lost);
-    set(false);
-  } else if (!offline) lost ??= setTimeout(() => set(true), 1500);
-}
-
-/** True while the hub does not answer. */
-export const useOffline = () =>
-  useSyncExternalStore(
-    (l) => {
-      offlineListeners.add(l);
-      return () => offlineListeners.delete(l);
-    },
-    () => offline,
-  );
-
 let started = false;
 let onReconnect: () => void = () => undefined;
 /** Sets what happens when the hub answers again, for example after a restart. */
 export const afterReconnect = (run: typeof onReconnect) => {
   onReconnect = run;
+};
+
+const callNowIfSilent = () => {
+  if (isOffline()) callNow();
 };
 
 /** Listens to the hub for ever. After a disconnect, all the data loads again. */
@@ -291,14 +270,18 @@ export function startEvents() {
   started = true;
   // A device that loses its network keeps the old connection for a long time.
   let stream = new AbortController();
-  if (typeof window !== "undefined") window.addEventListener?.("offline", () => stream.abort());
+  onCallAgain(() => stream.abort());
+  if (typeof window !== "undefined") {
+    window.addEventListener?.("offline", () => stream.abort());
+    window.addEventListener?.("online", callNowIfSilent);
+  }
   void (async () => {
     for (let first = true; ; first = false) {
       try {
         let again = !first;
         stream = new AbortController();
         for await (const e of api.subscribe({}, { signal: stream.signal })) {
-          reaches(true);
+          answered();
           if (again) onReconnect();
           again = false;
           const chat = e.personId || e.teamId;
@@ -325,8 +308,8 @@ export function startEvents() {
         // The hub stopped or the network failed. Try again below.
         checkSession(e);
       }
-      reaches(false);
-      await new Promise((r) => setTimeout(r, 1000));
+      silent();
+      await nextCall();
     }
   })();
 }

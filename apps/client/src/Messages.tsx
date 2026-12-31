@@ -1,5 +1,5 @@
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { timestampDate, timestampMs } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
 import { type ComponentRef, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } from "react-native";
@@ -7,7 +7,7 @@ import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
 import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
-import { moves, nobody, progress, StatusLine, stepOf, type Thing } from "./delivery";
+import { moves, nobody, progress, StatusLine, stepOf, type Thing, waitsFor, waitWords } from "./delivery";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments, aboutMessage, useShowsWords } from "./files";
@@ -47,6 +47,7 @@ import {
   Trash,
 } from "./icons";
 import {
+  ActionBar,
   Avatar,
   Badge,
   type BubbleKind,
@@ -60,6 +61,7 @@ import {
   ListRow,
   MessageBox,
   Net,
+  NewLine,
   QuoteBox,
   Reaction,
   Row,
@@ -82,17 +84,20 @@ import { ShowNames, takeNames } from "./mentions";
 import { names } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
+import type { Kept } from "./outbox";
 import { PlaceCard, runs } from "./PlaceCard";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
+import { Suggestions } from "./Suggestions";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
 import { useTheme } from "./theme";
-import { day, dayTime, time, whenLater } from "./time";
+import { day, dayTime, pastTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
+import { LateCard, Outbox, type Stopped } from "./Waiting";
 
 export type Common = {
   networks: Network[];
@@ -268,6 +273,9 @@ export function MessageList(
     older: { has: boolean; busy: boolean; load: () => void };
     /** Shows this message in place of the last one. A new object shows it again. */
     jump?: { id: string };
+    /** The messages that wait on this device, and what gets one that the user stops. */
+    outbox: Kept[];
+    onStop: (x: Stopped) => void;
     /** The people who write now, below the last message. */
     writers?: ReactNode;
     /** Gets the last message that the user saw. */
@@ -288,6 +296,16 @@ export function MessageList(
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
   const newLine = props.newFrom ?? firstNew;
+  // The line stays until the user answers.
+  const lastMine = messages.findLast((m) => m.fromMe)?.id;
+  const [line, setLine] = useState({ id: newLine, mine: lastMine });
+  if (line.id !== newLine) setLine({ id: newLine, mine: lastMine });
+  const newAt = messages.findIndex((m) => m.id === newLine);
+  const answered = lastMine !== line.mine && messages.findIndex((m) => m.id === lastMine) > newAt;
+  const news = newAt < 0 || answered ? [] : messages.slice(newAt).filter((m) => !m.fromMe && !m.notice);
+  // The bar tells about the line above the view, until the user reaches it.
+  const [reached, setReached] = useState<string>();
+  const [above, setAbove] = useState(false);
   const [found, setFound] = useState<{ id: string }>();
   const jumpTo = found === jump ? undefined : jump?.id;
   // A change of the layout must not move the view, unless it is at the end.
@@ -296,13 +314,21 @@ export function MessageList(
   const [away, setAway] = useState(false);
   const started = useRef(false);
   const mine = messages.at(-1)?.fromMe;
-  const waiting = props.scheduled.length;
+  const waiting = props.scheduled.length + props.outbox.length;
   const unread = messages.filter((m) => m.unread);
   // After a jump, the messages between the first new one and the view are not seen.
   const jumped = useRef(false);
   const askedWith = useRef<Message[]>(undefined);
+  const findLine = () => {
+    const view = (scroll.current?.getScrollableNode() as HTMLElement | undefined)?.getBoundingClientRect();
+    const at = newLine ? document.getElementById(`message-${newLine}`)?.getBoundingClientRect() : undefined;
+    if (!started.current || !view || !at) return;
+    setAbove(at.top < view.top - 4);
+    if (at.top >= view.top - 4 && at.top < view.bottom) setReached(newLine);
+  };
   const look = useRef(() => {});
   look.current = () => {
+    if (typeof document !== "undefined") findLine();
     if (!props.onSeen || !started.current || typeof document === "undefined" || !document.hasFocus()) return;
     const view = (scroll.current?.getScrollableNode() as HTMLElement | undefined)?.getBoundingClientRect();
     if (!view) return;
@@ -454,6 +480,7 @@ export function MessageList(
                 const next = messages[i + 1];
                 const picks = props.selection && !m.deleted && !m.notice;
                 const first = !sameGroup(before, m, groupMinutes);
+                const newDay = day(before?.sentAt) !== day(m.sentAt);
                 const bubble = (
                   <Bubble
                     message={m}
@@ -476,8 +503,15 @@ export function MessageList(
                 );
                 return (
                   <Near key={m.id} id={`message-${m.id}`} now={atStart(i)} height={heightOf(m)}>
-                    {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
-                    {m.id === newLine && i > 0 && <Separator text="New" below={first ? undefined : 9} />}
+                    {i === newAt && news.length > 0 ? (
+                      <NewLine
+                        count={news.length}
+                        day={newDay ? day(m.sentAt) : undefined}
+                        below={first ? undefined : 9}
+                      />
+                    ) : (
+                      newDay && <Separator text={day(m.sentAt)} />
+                    )}
                     {props.selection && picks ? (
                       <Selectable message={m} first={first} selection={props.selection}>
                         {bubble}
@@ -492,10 +526,11 @@ export function MessageList(
             {held.map((m) => (
               <Bubble key={m.id} message={m} first last today={today} {...common} />
             ))}
+            <Outbox list={props.outbox} onStop={props.onStop} />
           </View>
         </Album>
         {props.writers}
-        {messages.length + held.length === 0 && (
+        {messages.length + held.length + props.outbox.length === 0 && (
           <T muted style={{ textAlign: "center", padding: 16 }}>
             No messages here.
           </T>
@@ -508,6 +543,20 @@ export function MessageList(
           </View>
         )}
       </ScrollView>
+      {news.length > 0 && above && reached !== newLine && (
+        <View style={{ position: "absolute", left: phone ? 8 : 16, right: phone ? 8 : 16, top: 8 }}>
+          <ActionBar
+            strong
+            text={`${news.length} new since ${pastTime(news[0]?.sentAt)}`}
+            action="Go to the first"
+            hint="Go to the first new message"
+            onPress={() => {
+              atEnd.current = false;
+              document.getElementById(`message-${newLine}`)?.scrollIntoView({ block: "start" });
+            }}
+          />
+        </View>
+      )}
       {away && (
         <View style={{ position: "absolute", right: 16, bottom: 12 }}>
           <Button
@@ -547,6 +596,7 @@ function label(networks: Network[], id: string): string {
 function kindOf(m: Message): BubbleKind {
   if (m.deleted) return "deleted";
   if (!m.fromMe) return "theirs";
+  if (waitsFor(m).length > 0) return "later";
   if (nobody(m)) return "failed";
   if (moves(m)) return "waits";
   return m.onlyPersonId ? "private" : "mine";
@@ -690,7 +740,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     quickReactions,
     quotesInChat,
   } = usePrefs();
-  const { run, error } = useAction();
+  const { run, error, busy } = useAction();
   const user = useUser()?.name ?? "";
   const onTwoFingers = useRef(() => {});
   const onDoubleClick = useRef((_: number) => {});
@@ -747,7 +797,17 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     .filter((x) => x.personId !== m.onlyPersonId)
     .map((x) => firstName(x.name));
   const stranger = !mine && props.mail?.members.some((x) => x.new && x.address === m.senderAddress);
-  const failed = m.deleted ? [] : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED);
+  const waits = m.deleted ? [] : waitsFor(m);
+  // It waited too long, so it asks. Each other failure tells its reason.
+  const late = waits.filter((d) => d.status === DeliveryStatus.FAILED);
+  const failed = m.deleted
+    ? []
+    : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED && !late.includes(d));
+  const stop = () =>
+    void run(() => api.dropWaiting({ messageId: m.id })).then(
+      // The people who have it already keep it, so its text does not come back.
+      (ok) => ok && waits.length === m.deliveries.length && props.onUndo?.(m),
+    );
   const onReply = props.canReply?.(m) === false ? undefined : props.onReply;
   const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
   const context = [
@@ -776,7 +836,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const details = m.deleted
     ? [at]
     : plain
-      ? ["Sending"]
+      ? [waitWords(m) || "Sending"]
       : [...context, ...(many ? [] : words), note].filter(Boolean);
   // The reason of the failure takes the place of the time.
   const onlyTime = failed.length > 0 && nobody(m) && details.length === 1 && !copied && m.onlyPersonId === "";
@@ -1067,6 +1127,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
             </Toolbar>
           )}
+          {!mine && !m.deleted && <Suggestions message={m} />}
           {automatic.error && !translation && (
             <T size={12} muted>
               No translation: {automatic.error}
@@ -1163,6 +1224,21 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               onPress={() =>
                 void run(() => api.cancelScheduled({ messageId: m.id })).then((ok) => ok && props.onUndo?.(m))
               }
+            />
+          )}
+          {waits.length > late.length && <Button kind="quiet" label="Do not send" onPress={stop} />}
+          {late[0]?.waitsSince && (
+            <LateCard
+              text={summary(m)}
+              since={timestampMs(late[0].waitsSince)}
+              goes={late
+                .map((d) => `${d.recipient && `to ${d.recipient} `}by ${label(props.networks, d.network)}`)
+                .join(", ")}
+              busy={busy}
+              onSend={() =>
+                void run(() => Promise.all(late.map((d) => api.retryDelivery({ deliveryId: d.id }))))
+              }
+              onStop={stop}
             />
           )}
           {failed.map((d) => {

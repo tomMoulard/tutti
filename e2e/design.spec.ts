@@ -817,6 +817,7 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   await hub.call("UpdateSettings", { settings: { ...settings, chatDoubleTap: "CHAT_ACTION_NONE" } });
   const list = page.getByRole("list", { name: chats });
   const bob = list.getByRole("button", { name: row("Bob Chen") });
+  const newLine = messages(page).getByRole("separator", { name: /^New messages start here/ });
   const say = async (from: number, to: number) => {
     for (let i = from; i <= to; i++) {
       await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: `Line ${i}.` });
@@ -826,7 +827,7 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   await expect(bob).toHaveAccessibleName(/, 31 unread$/);
   await bob.click();
   // All of them are new, so the view starts at the first message.
-  await expect(messages(page).getByText("New", { exact: true })).toHaveCount(0);
+  await expect(newLine).toBeInViewport();
   await expect(messages(page).getByText("I am in the train")).toBeInViewport();
   let delay = 1000;
   await page.route("**/GetPersonChat", async (r) => {
@@ -844,7 +845,7 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   // chat, when the hub did not send the chat again yet.
   await list.getByRole("button", { name: row("Carol Diaz") }).click();
   await bob.click();
-  await expect(messages(page).getByText("New", { exact: true })).toBeInViewport();
+  await expect(newLine).toBeInViewport();
   await expect(messages(page).getByText(`Line ${31 - left}.`, { exact: true })).toBeInViewport();
   await expect(messages(page).getByText("I am in the train")).not.toBeInViewport();
   delay = 0;
@@ -866,7 +867,7 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   await say(260, 260);
   await expect(bob).toHaveAccessibleName(/, 230 unread$/, { timeout: 45_000 });
   await bob.click();
-  await expect(messages(page).getByText("New", { exact: true })).toBeInViewport();
+  await expect(newLine).toBeInViewport();
   await expect(messages(page).getByText("Line 31.", { exact: true })).toBeInViewport();
   await expect(messages(page).getByText("Line 260.", { exact: true })).not.toBeInViewport();
   // A new message does not move the view.

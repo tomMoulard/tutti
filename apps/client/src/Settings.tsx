@@ -447,6 +447,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     hidePreviews: false,
     longPreviews: false,
     undoSendSeconds: 0,
+    sendTries: 0,
     repliesInChat: false,
     quotesInChat: false,
     textEmoji: false,

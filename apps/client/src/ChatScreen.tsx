@@ -28,6 +28,8 @@ import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
+import { BelowBar, OfflineBar } from "./OfflineBar";
+import { sendOrWait, useOutbox } from "./outbox";
 import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
@@ -132,7 +134,7 @@ function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
         key={props.panel ? "thread" : "alone"}
         style={{ flex: 1, minWidth: 0, marginRight: pane ? paneWidth : 0 }}
       >
-        {props.panel ?? props.children}
+        {props.panel ? <BelowBar>{props.panel}</BelowBar> : props.children}
       </View>
     );
   }
@@ -310,12 +312,13 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const addresses = known.person?.identities ?? [];
   const answers = (id: string) => addresses.some((i) => i.network === id && !i.noReply);
   const silent = addresses.length > 0 && addresses.every((i) => i.noReply);
+  const outbox = useOutbox(personId);
   const reading = useReadUpTo({ case: "personId", value: personId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
   const markUnread = (m: Message) => {
     reading.stop();
     setNewFrom(m.id);
-    void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
+    void run(() => api.markUnread({ messageId: m.id }));
   };
   const reply = (m: Message, text?: string) => {
     if (!answers(m.network)) return;
@@ -462,7 +465,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
 
   if (page === "about" && data) {
     return (
-      <>
+      <BelowBar>
         <PersonPage
           data={data}
           chat={props.chat}
@@ -477,12 +480,13 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           onMerge={() => setSheet("merge")}
         />
         {sheets}
-      </>
+      </BelowBar>
     );
   }
   if (page === "search" || page === "threads") {
     return (
-      <OnlyChat
+      <BelowBar>
+        <OnlyChat
         page={page}
         id={{ personId }}
         networks={props.networks}
@@ -493,11 +497,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         onThread={openThread}
         onChat={() => setPage(undefined)}
         onBack={() => setPage("about")}
-      />
+        />
+      </BelowBar>
     );
   }
   if (page === "workflows") {
-    return <WorkflowsPage only={`personId/${personId}`} onBack={() => setPage(undefined)} />;
+    return (
+      <BelowBar>
+        <WorkflowsPage only={`personId/${personId}`} onBack={() => setPage(undefined)} />
+      </BelowBar>
+    );
   }
   return (
     <WithThread
@@ -539,6 +548,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         )}
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
+      {/* Not the known ones, which are from before the network stopped. */}
+      <OfflineBar networks={props.networks.filter((n) => known.networks.some((k) => k.id === n.id))} />
       {(known.networks.length > 1 || topics.length > 0 || topicId === noTopic) && (
         <Filters>
           {known.networks.length > 1 &&
@@ -587,6 +598,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             hasMore={data.hasMore}
             onMore={more}
             older={older}
+            outbox={outbox}
+            onStop={(undo) => setPut({ undo })}
             writers={<TypingBubble chats={[personId]} name={name} />}
             networks={props.networks}
             topics={topics}
@@ -660,14 +673,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         asksNetwork={asksNetwork && networks.length !== 1 && !data?.options?.replyBy}
         put={put}
         messages={data?.messages}
-        onSend={({ target, receivers: _r, mentions: _m, ...m }) =>
-          api.sendMessage({
-            personId,
-            ...readTarget(target),
-            topicId: topicId === noTopic ? "" : topicId,
-            ...m,
-          })
-        }
+        onSend={({ target, receivers: _r, mentions: _m, files, ...m }) => {
+          const to = readTarget(target);
+          const accounts = network(to.network)?.accounts ?? [];
+          return sendOrWait({
+            ...{ key: personId, chat: personId, to: firstName, target, files, network: to.network },
+            way: `by ${label(to.network)}`,
+            account: accounts.length === 1 ? accounts[0]?.id : undefined,
+            person: { personId, ...to, topicId: topicId === noTopic ? "" : topicId, ...m },
+          });
+        }}
         onDraft={
           canDraft
             ? async (target, draft) => {
@@ -720,12 +735,13 @@ function TeamView(props: Common & { teamId: string }) {
   const { run, error: flagError } = useAction();
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { teamId }, more);
+  const outbox = useOutbox(teamId);
   const reading = useReadUpTo({ case: "teamId", value: teamId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
   const markUnread = (m: Message) => {
     reading.stop();
     setNewFrom(m.id);
-    void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
+    void run(() => api.markUnread({ messageId: m.id }));
   };
   const openPage = (to: ChatPage) => {
     setSheet(undefined);
@@ -777,6 +793,7 @@ function TeamView(props: Common & { teamId: string }) {
       names: choicesOf(x, props.networks),
     };
   });
+  const nets = props.networks.filter((n) => teams.some((x) => x.members.some((m) => m.network === n.id)));
   // No message can go to a team that the user left.
   const targets = places.filter((x) => !teams.find((team) => team.id === x.id)?.left);
   const names = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
@@ -877,7 +894,7 @@ function TeamView(props: Common & { teamId: string }) {
 
   if (page === "about")
     return (
-      <>
+      <BelowBar>
         <TeamPage
           teams={teams}
           chat={props.chat}
@@ -889,11 +906,12 @@ function TeamView(props: Common & { teamId: string }) {
           {...waysOut(reply, () => setSheet("more"))}
         />
         {sheets}
-      </>
+      </BelowBar>
     );
   if (page === "search" || page === "threads")
     return (
-      <OnlyChat
+      <BelowBar>
+        <OnlyChat
         page={page}
         id={{ teamId }}
         networks={props.networks}
@@ -904,11 +922,16 @@ function TeamView(props: Common & { teamId: string }) {
         onThread={openThread}
         onChat={() => setPage(undefined)}
         onBack={() => setPage("about")}
-      />
+        />
+      </BelowBar>
     );
   if (page === "workflows") {
     const only = props.chat ? chatKey(props.chat) : `teamId/${teamId}`;
-    return <WorkflowsPage only={only} onBack={() => setPage(undefined)} />;
+    return (
+      <BelowBar>
+        <WorkflowsPage only={only} onBack={() => setPage(undefined)} />
+      </BelowBar>
+    );
   }
   return (
     <WithThread
@@ -936,6 +959,7 @@ function TeamView(props: Common & { teamId: string }) {
         {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
+      <OfflineBar networks={nets} />
       {places.length > 1 && (
         <Filters>
           {places.map((x) => (
@@ -963,6 +987,8 @@ function TeamView(props: Common & { teamId: string }) {
             hasMore={data.hasMore}
             onMore={more}
             older={older}
+            outbox={outbox}
+            onStop={(undo) => setPut({ undo })}
             writers={<TypingBubble chats={[teamId, ...teams.map((x) => x.id)]} />}
             networks={props.networks}
             placeOf={places.length > 1 ? placeOf : undefined}
@@ -1021,7 +1047,14 @@ function TeamView(props: Common & { teamId: string }) {
           filterKey={filterKey}
           put={put}
           messages={data?.messages}
-          onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
+          onSend={({ target, files, ...m }) => {
+            const place = places.find((x) => x.id === target);
+            return sendOrWait({
+              ...{ key: teamId, chat: teamId, to: "", target, files, network: place?.network ?? "" },
+              way: place?.people ? `to ${place.people} people` : `by ${label(place?.network ?? "")}`,
+              team: { teamId: target, ...m },
+            });
+          }}
           onDraft={
             canDraft
               ? async (target, draft) =>

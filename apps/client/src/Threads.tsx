@@ -39,12 +39,14 @@ import { Bubble, threadFailed } from "./Messages";
 import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
 import { names } from "./names";
+import { sendOrWait, useOutbox } from "./outbox";
 import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { accountName, networksOf, othersFor, wayOfPlaces } from "./targets";
 import { spaces, useTheme } from "./theme";
 import { whenShort } from "./time";
+import { Outbox, type Stopped } from "./Waiting";
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
@@ -74,6 +76,7 @@ function ThreadMessages(props: {
   networks: Network[];
   onMore?: () => void;
   onUnread?: (m: Message) => void;
+  onStop: (x: Stopped) => void;
 }) {
   const { messages } = props.thread;
   const [forward, setForward] = useState<Message[]>();
@@ -102,6 +105,7 @@ function ThreadMessages(props: {
               others={(m) => othersFor(others, m)}
               onForward={(m) => setForward([m])}
               onUnread={props.onUnread}
+              onUndo={(message) => props.onStop({ message, target: message.teamId || message.network })}
             />
             {i === 0 && missing > 0 && (
               <View style={{ alignItems: "flex-start", paddingTop: 14, paddingLeft: 18 }}>
@@ -189,37 +193,63 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
 const hasLeft = (m: Message) =>
   !m.deleted && !m.held && m.deliveries.every((d) => d.status === DeliveryStatus.SENT);
 
+/** What goes in the field: a message that the user stopped, until the page gives something newer. */
+function usePut(given?: Put): [Put | undefined, (x: Stopped) => void] {
+  const [stopped, setStopped] = useState<{ put: Put; after?: Put }>();
+  const put = stopped && stopped.after === given ? stopped.put : given;
+  return [put, (undo) => setStopped({ put: { undo }, after: given })];
+}
+
 function ThreadComposer(props: {
   thread: GetThreadResponse;
   reply: ReturnType<typeof useReply>;
   put?: Put;
+  onStop: (x: Stopped) => void;
   inCard?: boolean;
 }) {
   const { thread, reply } = props;
   const { repliesInChat } = usePrefs();
   const { replyTo } = reply;
   const root = thread.messages[0];
+  const key = root ? draftKey(root) : "";
+  const outbox = useOutbox(key);
   if (!root) return null;
   return (
-    <Composer
-      inCard={props.inCard}
-      draftKey={draftKey(root)}
-      to={thread.title}
-      targets={[reply.target]}
-      defaultTarget={reply.ready ? reply.target.id : undefined}
-      filterKey=""
-      put={props.put}
-      thread={{
-        alsoIn: reply.canShowInChat && !repliesInChat ? thread.title : undefined,
-        chat: reply.chat,
-      }}
-      sender={reply.sender}
-      onSend={({ target: to, receivers, mentions, ...m }) =>
-        root.teamId
-          ? api.sendTeamMessage({ ...m, receivers, mentions, teamId: to, replyTo })
-          : api.sendMessage({ ...m, personId: thread.chat.value ?? "", network: to, replyTo })
-      }
-    />
+    <>
+      <View style={{ paddingHorizontal: props.inCard ? 0 : 28 }}>
+        <Outbox list={outbox} onStop={props.onStop} />
+      </View>
+      <Composer
+        inCard={props.inCard}
+        draftKey={key}
+        to={thread.title}
+        targets={[reply.target]}
+        defaultTarget={reply.ready ? reply.target.id : undefined}
+        filterKey=""
+        put={props.put}
+        thread={{
+          alsoIn: reply.canShowInChat && !repliesInChat ? thread.title : undefined,
+          chat: reply.chat,
+        }}
+        sender={reply.sender}
+        onSend={({ target: to, receivers, mentions, files, ...m }) => {
+          const { network, label } = reply.target;
+          const letter = {
+            key,
+            chat: reply.chat ?? "",
+            target: to,
+            files,
+            network,
+            to: root.teamId ? "" : thread.title,
+            way: network ? `by ${label}` : "to all the networks",
+          };
+          if (root.teamId)
+            return sendOrWait({ ...letter, team: { ...m, receivers, mentions, teamId: to, replyTo } });
+          const person = { ...m, personId: thread.chat.value ?? "", network: to, replyTo };
+          return sendOrWait({ ...letter, account: root.accountId, person });
+        }}
+      />
+    </>
   );
 }
 
@@ -235,6 +265,7 @@ export function ThreadPanel(props: {
     hub.getThread({ messageId: props.messageId }),
   );
   const root = data?.messages[0];
+  const [put, onStop] = usePut(props.put);
   const { run, error: unreadError } = useAction();
   const stopReading = useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
   const count = (data?.messages.length ?? 1) - 1;
@@ -284,6 +315,7 @@ export function ThreadPanel(props: {
           <ThreadMessages
             thread={data}
             networks={props.networks}
+            onStop={onStop}
             onUnread={(m) => {
               stopReading();
               void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onClose());
@@ -291,14 +323,19 @@ export function ThreadPanel(props: {
           />
         )}
       </ScrollView>
-      {data && <PanelComposer thread={data} networks={props.networks} put={props.put} />}
+      {data && <PanelComposer thread={data} networks={props.networks} put={put} onStop={onStop} />}
     </View>
   );
 }
 
-function PanelComposer(props: { thread: GetThreadResponse; networks: Network[]; put?: Put }) {
+function PanelComposer(props: {
+  thread: GetThreadResponse;
+  networks: Network[];
+  put?: Put;
+  onStop: (x: Stopped) => void;
+}) {
   const reply = useReply(props.thread, props.networks);
-  return <ThreadComposer thread={props.thread} reply={reply} put={props.put} />;
+  return <ThreadComposer thread={props.thread} reply={reply} put={props.put} onStop={props.onStop} />;
 }
 
 type Filter = { label: string; count: number; ask: MessageInitShape<typeof ListThreadsRequestSchema> };
@@ -503,6 +540,11 @@ function ThreadCard(props: {
   const reply = useReply(thread, props.networks);
   // It stays open when a different thread becomes the newest one.
   const [writes, setWrites] = useState(props.ready || (root && hasDraft(draftKey(root))));
+  const [put, putBack] = usePut();
+  const onStop = (x: Stopped) => {
+    putBack(x);
+    setWrites(true);
+  };
   return (
     <View role="region" aria-label={`Thread in ${thread.title}`} style={{ gap: 10 }}>
       <Tap
@@ -550,10 +592,11 @@ function ThreadCard(props: {
             thread={thread}
             networks={props.networks}
             onMore={mail ? props.onChat : props.onOpen}
+            onStop={onStop}
           />
         </View>
         {writes ? (
-          <ThreadComposer inCard thread={thread} reply={reply} />
+          <ThreadComposer inCard thread={thread} reply={reply} put={put} onStop={onStop} />
         ) : (
           <ClosedField reply={reply} onPress={() => setWrites(true)} />
         )}

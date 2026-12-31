@@ -79,7 +79,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Open Tutti on: start last chat activity",
     "Send with: enter key",
     "Undo send: cancel seconds",
-    "If sending fails: error retry",
+    "If sending fails: error retry, try again by itself",
     "Reply by: network ask",
     "Email from the main chat",
     "Reply to an email with several people: all",

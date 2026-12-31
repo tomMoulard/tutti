@@ -93,6 +93,17 @@ const undoText = (n: number) => (n === 0 ? "Off" : `${n} s`);
 export const undoOptions = (now: number) =>
   [...new Set([...undoTimes, now])].toSorted((a, b) => a - b).map((n) => ({ label: undoText(n), value: n }));
 
+/** What happens after a failure. Tutti tries again only when it is certain that nothing left. */
+export const failNote = "Only when it is certain that the message did not leave";
+export const failOptions = (now: number) =>
+  [...new Set([0, 1, 3, 5, now])]
+    .toSorted((a, b) => a - b)
+    .map((n) => ({
+      label:
+        n === 0 ? "Keep it here and ask me" : `Try again by itself, ${n === 1 ? "1 time" : `${n} times`}`,
+      value: n,
+    }));
+
 /** The languages that Tutti knows, and the one that the user wrote as text. */
 const replyLanguages = (now: string) =>
   [...new Set([...languages.map((l) => l.name), ...(now ? [now] : [])])].map((l) => ({ label: l, value: l }));
@@ -119,7 +130,7 @@ export function withRule(s: Settings, network: string, change: Partial<NetworkRu
 }
 
 const hasPageRule = (r: NetworkRules) =>
-  r.hideInComposer || r.signature !== "" || r.importDays !== 0 || r.smallPhotos;
+  r.sendTries !== undefined || r.hideInComposer || r.signature !== "" || r.importDays !== 0 || r.smallPhotos;
 const isSaved = (r: NetworkRules) => r.saveFiles !== SaveFiles.UNSPECIFIED || r.cameraRoll !== undefined;
 const isSignal = (r: NetworkRules) => r.readReceipts !== undefined || r.typingSignal !== undefined;
 
@@ -143,6 +154,7 @@ export const clearNetworkPage = (s: Settings) => ({
     signature: "",
     importDays: 0,
     smallPhotos: false,
+    sendTries: undefined,
     saveFiles: SaveFiles.UNSPECIFIED,
     cameraRoll: undefined,
     readReceipts: undefined,

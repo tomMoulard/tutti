@@ -101,6 +101,9 @@ export function dayTime(ts: Timestamp | undefined): string {
   return `${d.toLocaleDateString([], { weekday: "long" })}, ${hours(d)}`;
 }
 
+/** After a word such as "since": "09:41", "yesterday, 16:20", or "Sunday, 17:05". */
+export const pastTime = (ts: Timestamp | undefined) => dayTime(ts).replace("Yesterday", "yesterday");
+
 /** For the middle of a sentence: "today at 08:15", or "Monday 3 May at 08:15". */
 export function dayAt(ts: Timestamp | undefined): string {
   const name = day(ts);

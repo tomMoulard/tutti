@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { hasUnkept } from "./drafts";
+import { hasUnkeptMessage } from "./outbox";
 
 const scriptsOf = (page: Document) =>
   [...page.querySelectorAll("script[src]")].map((s) => s.getAttribute("src")).join();
@@ -84,7 +85,11 @@ async function ask(): Promise<Found | undefined> {
 
 /** True while a reload can lose something that the user wrote. */
 function isBusy() {
-  if (hasUnkept() || document.querySelector('[role="dialog"], [role="menu"], [aria-label="Recording"]'))
+  if (
+    hasUnkept() ||
+    hasUnkeptMessage() ||
+    document.querySelector('[role="dialog"], [role="menu"], [aria-label="Recording"]')
+  )
     return true;
   const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
   return [...fields].some((f) => f.value !== "");

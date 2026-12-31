@@ -123,6 +123,20 @@ export const Chats = path(
   "M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 3v-3A1.5 1.5 0 0 1 3 12.5z",
 );
 export const Calendar = path("M4 5h12v11H4zM4 9h12M7 3v3M13 3v3");
+export const NoSignal = path("M3 7.5a10 10 0 0 1 14 0M5.5 10.5a6.5 6.5 0 0 1 9 0M10 14.5h.01M3 3l14 14");
+export const NoServer = path("M3 4.5h14v8.5H3zM7 16.5h6M10 13v3.5M8 7l4 4M12 7l-4 4");
+export const AddToCalendar = icon(
+  <>
+    <Rect x={3.5} y={4.5} width={13} height={12} rx={2} />
+    <Path d="M3.5 8.5h13M7 3v3M13 3v3" />
+  </>,
+);
+export const Alarm = icon(
+  <>
+    <Circle cx={10} cy={11} r={6} />
+    <Path d="M10 8v3l2 1.5M3 5.5l2.5-2M17 5.5l-2.5-2" />
+  </>,
+);
 export const Check = path("M4 10.5l4 4 8-9");
 export const Clock = icon(
   <>
