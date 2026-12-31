@@ -834,12 +834,25 @@ func (w *whatsApp) translate(ctx context.Context, raw any) []connector.Event {
 
 func (w *whatsApp) receipt(ctx context.Context, e *events.Receipt) []connector.Event {
 	own := e.IsFromMe && e.Type == types.ReceiptTypeRead || e.Type == types.ReceiptTypeReadSelf
-	if !own && e.Type != types.ReceiptTypeRead {
+	arrived := e.Type == types.ReceiptTypeDelivered && !e.IsFromMe
+	if !own && !arrived && e.Type != types.ReceiptTypeRead {
 		return nil
 	}
 	chat := w.person(ctx, e.Chat, e.RecipientAlt)
 	if !own && !e.IsGroup {
 		chat = w.person(ctx, e.Chat, e.SenderAlt)
+	}
+	var from *connector.Contact
+	if !own && e.IsGroup {
+		member := w.contact(ctx, w.person(ctx, e.Sender, e.SenderAlt), "")
+		from = &member
+	}
+	if arrived {
+		var out []connector.Event
+		for _, id := range e.MessageIDs {
+			out = append(out, connector.MessagesArrived{ConversationID: chat.String(), ExternalID: id, Only: true, From: from, At: e.Timestamp})
+		}
+		return out
 	}
 	var last entry
 	for _, id := range e.MessageIDs {
@@ -853,7 +866,7 @@ func (w *whatsApp) receipt(ctx context.Context, e *events.Receipt) []connector.E
 	if own {
 		_ = w.history.markSeen(ctx, chat, last.at)
 	}
-	return []connector.Event{connector.MessagesRead{ConversationID: chat.String(), ExternalID: last.id, ByOwner: own, At: e.Timestamp}}
+	return []connector.Event{connector.MessagesRead{ConversationID: chat.String(), ExternalID: last.id, From: from, ByOwner: own, At: e.Timestamp}}
 }
 
 // old gives the messages that the phone sends after the login. It sends them one

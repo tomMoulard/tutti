@@ -99,6 +99,7 @@ type syncMessage struct {
 
 type receiptMessage struct {
 	When       int64
+	IsDelivery bool
 	IsRead     bool
 	Timestamps []int64
 }
@@ -117,12 +118,8 @@ func (s *signal) translate(ctx context.Context, e envelope) []connector.Event {
 		return s.edit(ctx, source, source, e.EditMessage)
 	case e.DataMessage != nil:
 		return s.message(ctx, source, source, e.DataMessage)
-	case e.ReceiptMessage != nil && e.ReceiptMessage.IsRead:
-		var ids []string
-		for _, t := range e.ReceiptMessage.Timestamps {
-			ids = append(ids, idOf(s.own, t))
-		}
-		return s.read(ctx, ids, false, e.ReceiptMessage.When)
+	case e.ReceiptMessage != nil:
+		return s.receipt(ctx, source, e.ReceiptMessage)
 	case e.TypingMessage != nil && e.TypingMessage.Action == "STARTED" && time.Since(time.UnixMilli(e.Timestamp)) < 15*time.Second:
 		chat := source
 		if e.TypingMessage.GroupID != "" {
@@ -154,11 +151,34 @@ func (s *signal) sync(ctx context.Context, m *syncMessage, at int64) []connector
 	for _, r := range m.ReadMessages {
 		ids = append(ids, idOf(cmp.Or(r.SenderUUID, r.SenderNumber), r.Timestamp))
 	}
-	return s.read(ctx, ids, true, at)
+	return s.read(ctx, ids, nil, at)
 }
 
-// read finds the latest of the messages in each chat.
-func (s *signal) read(ctx context.Context, ids []string, byOwner bool, at int64) []connector.Event {
+// receipt translates what another person did with the messages of the owner.
+func (s *signal) receipt(ctx context.Context, source string, r *receiptMessage) []connector.Event {
+	from := s.contact(ctx, source)
+	var ids []string
+	for _, t := range r.Timestamps {
+		ids = append(ids, idOf(s.own, t))
+	}
+	if r.IsRead {
+		return s.read(ctx, ids, &from, r.When)
+	}
+	if !r.IsDelivery {
+		return nil
+	}
+	var out []connector.Event
+	for _, id := range ids {
+		if m, ok := s.store.get(ctx, s.store.original(ctx, id)); ok {
+			out = append(out, connector.MessagesArrived{ConversationID: m.chat, ExternalID: m.id, Only: true, From: &from, At: time.UnixMilli(r.When)})
+		}
+	}
+	return out
+}
+
+// read finds the latest of the messages in each chat. from is nil when the
+// owner read them.
+func (s *signal) read(ctx context.Context, ids []string, from *connector.Contact, at int64) []connector.Event {
 	last := map[string]entry{}
 	for _, id := range ids {
 		if m, ok := s.store.get(ctx, s.store.original(ctx, id)); ok && !m.at.Before(last[m.chat].at) {
@@ -167,10 +187,10 @@ func (s *signal) read(ctx context.Context, ids []string, byOwner bool, at int64)
 	}
 	var out []connector.Event
 	for chat, m := range last {
-		if byOwner {
+		if from == nil {
 			_ = s.store.markSeen(ctx, chat, m.at) // Without it, a person gets the receipt again.
 		}
-		out = append(out, connector.MessagesRead{ConversationID: chat, ExternalID: m.id, ByOwner: byOwner, At: time.UnixMilli(at)})
+		out = append(out, connector.MessagesRead{ConversationID: chat, ExternalID: m.id, From: from, ByOwner: from == nil, At: time.UnixMilli(at)})
 	}
 	return out
 }

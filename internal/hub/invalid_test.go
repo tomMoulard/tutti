@@ -190,6 +190,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"deletion too early":  {notNow, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: waiting})},
 		"star too early":      {notNow, run1(h.StarMessage, &v1.StarMessageRequest{MessageId: waiting, Starred: true})},
 		"pin of nothing":      {unknown, run1(h.PinMessage, &v1.PinMessageRequest{MessageId: missing, Pinned: true})},
+		"receipts of nothing": {unknown, run1(h.ListReceipts, &v1.ListReceiptsRequest{MessageId: missing})},
 		"unread of nothing":   {unknown, run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: missing})},
 		"forward of nothing":  {unknown, forward(&v1.ForwardMessageRequest{MessageId: missing, Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
 

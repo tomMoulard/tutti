@@ -190,7 +190,15 @@ func (s *FakeService) ReadReceived(_ context.Context, r *tuttiv1.ReadReceivedReq
 	if err != nil {
 		return nil, err
 	}
-	n.Emit(connector.MessagesRead{ConversationID: r.ConversationId, ExternalID: r.ExternalId, At: time.Now()})
+	var from *connector.Contact
+	if r.FromAddress != "" {
+		from = &connector.Contact{Address: r.FromAddress}
+	}
+	if r.OnlyReceived {
+		n.Emit(connector.MessagesArrived{ConversationID: r.ConversationId, ExternalID: r.ExternalId, From: from, At: time.Now()})
+	} else {
+		n.Emit(connector.MessagesRead{ConversationID: r.ConversationId, ExternalID: r.ExternalId, From: from, At: time.Now()})
+	}
 	return &tuttiv1.ReadReceivedResponse{}, nil
 }
 

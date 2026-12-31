@@ -112,7 +112,7 @@ func (*Connector) Network() string { return "telegram" }
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
-		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
+		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
 		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true,
 	}
 }

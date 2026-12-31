@@ -40,7 +40,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			Id: r.ID, Network: r.Network, AccountId: r.AccountID, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
 			TopicId: r.Topic, TopicIsManual: r.TopicIsManual, SentAt: timestamppb.New(r.SentAt), Notice: r.Notice,
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
-			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
+			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
 			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
 			Place: protoPlace(storedPlace(r.Place)),
@@ -118,7 +118,8 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 		}
 		m := byID[r.MessageID]
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
-			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: deliveryStatus[r.Status], Error: r.Error, ReadAt: timestamp(r.ReadAt),
+			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: deliveryStatus[r.Status], Error: r.Error,
+			SentAt: timestamp(r.SentAt), ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt),
 		})
 	}
 	for id, m := range byID {

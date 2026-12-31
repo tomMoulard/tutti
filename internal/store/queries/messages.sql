@@ -492,17 +492,81 @@ UPDATE message SET unread = false, expires_at = coalesce(expires_at, CASE WHEN t
 WHERE owner_id = $1 AND conversation_id = $2 AND unread AND sent_at <= $3
 RETURNING id;
 
--- name: MarkDeliveriesRead :exec
--- The other person read the conversation until a message.
-UPDATE delivery d SET read_at = @at::timestamptz FROM message m
-WHERE m.id = d.message_id AND d.conversation_id = @conversation_id AND d.status = 'sent' AND d.read_at IS NULL
-  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id);
+-- name: ListReached :many
+-- The messages of the owner that a new receipt is about: one, or all of them
+-- until this one.
+SELECT own.id FROM (
+    SELECT m.id, m.sent_at, d.received_at, d.read_at FROM delivery d JOIN message m ON m.id = d.message_id
+    WHERE d.conversation_id = @conversation_id AND d.status = 'sent'
+    UNION ALL
+    SELECT m.id, m.sent_at, m.received_at, m.read_at FROM message m
+    WHERE m.conversation_id = @conversation_id AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL
+) own JOIN message l ON l.id = @last_message_id
+WHERE (own.id = l.id OR (NOT @only::boolean AND own.sent_at <= l.sent_at)) AND own.sent_at >= @since::timestamptz
+  AND CASE WHEN @is_read::boolean THEN own.read_at ELSE own.received_at END IS NULL;
 
--- name: MarkNativeRead :exec
+-- name: StoreReceipts :exec
+-- The receipts of one member of a group. The first time stays.
+INSERT INTO message_receipt AS old (owner_id, message_id, identity_id, received_at, read_at)
+SELECT @owner_id, id, @identity_id, CASE WHEN NOT @is_read::boolean THEN @at::timestamptz END, CASE WHEN @is_read::boolean THEN @at::timestamptz END
+FROM unnest(@message_ids::text[]) id
+ON CONFLICT (message_id, identity_id) DO UPDATE
+SET received_at = coalesce(old.received_at, excluded.received_at), read_at = coalesce(old.read_at, excluded.read_at)
+WHERE (old.received_at IS NULL AND excluded.received_at IS NOT NULL) OR (old.read_at IS NULL AND excluded.read_at IS NOT NULL);
+
+-- name: ListReachedByAll :many
+-- The messages that each member of the group received, or read. A person who
+-- read a message also received it.
+WITH member AS (
+    SELECT DISTINCT i.id FROM team_leg l
+    JOIN conversation c ON c.id = l.conversation_id
+    JOIN team_member tm ON tm.team_id = l.team_id
+    JOIN identity i ON i.id = tm.identity_id AND i.network = c.network
+    WHERE l.conversation_id = @conversation_id
+)
+SELECT r.message_id FROM message_receipt r JOIN member ON member.id = r.identity_id
+WHERE r.message_id = ANY (@message_ids::text[]) AND (r.read_at IS NOT NULL OR NOT @is_read::boolean)
+GROUP BY r.message_id HAVING count(*) = (SELECT count(*) FROM member);
+
+-- name: MarkDeliveriesReached :exec
+UPDATE delivery SET received_at = CASE WHEN @is_read::boolean THEN received_at ELSE coalesce(received_at, @at::timestamptz) END,
+                    read_at = CASE WHEN @is_read::boolean THEN coalesce(read_at, @at::timestamptz) ELSE read_at END
+WHERE conversation_id = @conversation_id AND message_id = ANY (@message_ids::text[]);
+
+-- name: MarkNativeReached :exec
 -- The same for the messages that the owner wrote in the native app.
-UPDATE message m SET read_at = @at::timestamptz
-WHERE m.conversation_id = @conversation_id AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL AND m.read_at IS NULL
-  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id);
+UPDATE message SET received_at = CASE WHEN @is_read::boolean THEN received_at ELSE coalesce(received_at, @at::timestamptz) END,
+                   read_at = CASE WHEN @is_read::boolean THEN coalesce(read_at, @at::timestamptz) ELSE read_at END
+WHERE conversation_id = @conversation_id AND id = ANY (@message_ids::text[]) AND external_id IS NOT NULL;
+
+-- name: ListReceipts :many
+-- One row for each person that a message of the owner went to. When a network
+-- tells that a group read a message, but not who, its members are not here.
+WITH copy AS (
+    SELECT d.conversation_id, d.status, coalesce(d.sent_at, m.sent_at)::timestamptz AS sent_at, d.received_at, d.read_at
+    FROM delivery d JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = @owner_id AND d.message_id = @message_id
+    UNION ALL
+    SELECT m.conversation_id, 'sent', m.sent_at, m.received_at, m.read_at
+    FROM message m
+    WHERE m.owner_id = @owner_id AND m.id = @message_id AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL
+), told AS (
+    SELECT r.identity_id, i.network, r.received_at, r.read_at
+    FROM message_receipt r JOIN identity i ON i.id = r.identity_id WHERE r.message_id = @message_id
+    UNION ALL
+    SELECT c.identity_id, c.network, copy.received_at, copy.read_at
+    FROM copy JOIN conversation c ON c.id = copy.conversation_id WHERE c.identity_id IS NOT NULL
+)
+SELECT i.display_name AS name, c.network, copy.status, copy.sent_at, told.received_at, told.read_at
+FROM copy
+JOIN conversation c ON c.id = copy.conversation_id
+LEFT JOIN team_leg l ON l.conversation_id = c.id AND c.identity_id IS NULL
+LEFT JOIN team_member tm ON tm.team_id = l.team_id
+JOIN identity i ON i.id = coalesce(c.identity_id, tm.identity_id) AND i.network = c.network
+LEFT JOIN told ON told.identity_id = i.id
+WHERE (copy.received_at IS NULL AND copy.read_at IS NULL)
+   OR EXISTS (SELECT 1 FROM told x WHERE x.network = c.network)
+ORDER BY i.display_name, i.id;
 
 -- name: ListReadPlaces :many
 -- The last of these messages in each conversation.
@@ -627,7 +691,7 @@ INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)
 VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, d.read_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
+SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -650,7 +714,8 @@ WHERE d.id = $1;
 UPDATE delivery SET status = 'sending' WHERE id = $1 AND status = 'queued';
 
 -- name: FinishDelivery :exec
-UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5 WHERE id = $1;
+UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5,
+    sent_at = CASE WHEN $2 = 'sent' THEN now() END WHERE id = $1;
 
 -- name: FailUnfinishedDelivery :execrows
 -- The hub could not store the result of the send, so it is unknown.

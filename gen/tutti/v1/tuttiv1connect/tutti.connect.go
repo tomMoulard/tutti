@@ -122,6 +122,9 @@ const (
 	TuttiServiceGetProfileProcedure = "/tutti.v1.TuttiService/GetProfile"
 	// TuttiServiceSetProfileProcedure is the fully-qualified name of the TuttiService's SetProfile RPC.
 	TuttiServiceSetProfileProcedure = "/tutti.v1.TuttiService/SetProfile"
+	// TuttiServiceListReceiptsProcedure is the fully-qualified name of the TuttiService's ListReceipts
+	// RPC.
+	TuttiServiceListReceiptsProcedure = "/tutti.v1.TuttiService/ListReceipts"
 	// TuttiServiceGetLinkPreviewProcedure is the fully-qualified name of the TuttiService's
 	// GetLinkPreview RPC.
 	TuttiServiceGetLinkPreviewProcedure = "/tutti.v1.TuttiService/GetLinkPreview"
@@ -498,6 +501,8 @@ type TuttiServiceClient interface {
 	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
 	// SetProfile changes them. The people on the network see the change.
 	SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error)
+	// ListReceipts tells which persons received and read your message.
+	ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// The messages with a file or a link that you and a person exchanged.
@@ -917,6 +922,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceSetProfileProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		listReceipts: connect.NewClient[v1.ListReceiptsRequest, v1.ListReceiptsResponse](
+			httpClient,
+			baseURL+TuttiServiceListReceiptsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListReceipts")),
 			connect.WithClientOptions(opts...),
 		),
 		getLinkPreview: connect.NewClient[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse](
@@ -1647,6 +1658,7 @@ type tuttiServiceClient struct {
 	getPresence            *connect.Client[v1.GetPresenceRequest, v1.GetPresenceResponse]
 	getProfile             *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
 	setProfile             *connect.Client[v1.SetProfileRequest, v1.SetProfileResponse]
+	listReceipts           *connect.Client[v1.ListReceiptsRequest, v1.ListReceiptsResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
@@ -2055,6 +2067,15 @@ func (c *tuttiServiceClient) GetProfile(ctx context.Context, req *v1.GetProfileR
 // SetProfile calls tutti.v1.TuttiService.SetProfile.
 func (c *tuttiServiceClient) SetProfile(ctx context.Context, req *v1.SetProfileRequest) (*v1.SetProfileResponse, error) {
 	response, err := c.setProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListReceipts calls tutti.v1.TuttiService.ListReceipts.
+func (c *tuttiServiceClient) ListReceipts(ctx context.Context, req *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error) {
+	response, err := c.listReceipts.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3166,6 +3187,8 @@ type TuttiServiceHandler interface {
 	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
 	// SetProfile changes them. The people on the network see the change.
 	SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error)
+	// ListReceipts tells which persons received and read your message.
+	ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// The messages with a file or a link that you and a person exchanged.
@@ -3581,6 +3604,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceSetProfileProcedure,
 		svc.SetProfile,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListReceiptsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListReceiptsProcedure,
+		svc.ListReceipts,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListReceipts")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetLinkPreviewHandler := connect.NewUnaryHandlerSimple(
@@ -4341,6 +4370,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetProfileHandler.ServeHTTP(w, r)
 		case TuttiServiceSetProfileProcedure:
 			tuttiServiceSetProfileHandler.ServeHTTP(w, r)
+		case TuttiServiceListReceiptsProcedure:
+			tuttiServiceListReceiptsHandler.ServeHTTP(w, r)
 		case TuttiServiceGetLinkPreviewProcedure:
 			tuttiServiceGetLinkPreviewHandler.ServeHTTP(w, r)
 		case TuttiServiceListFilesProcedure:
@@ -4710,6 +4741,10 @@ func (UnimplementedTuttiServiceHandler) GetProfile(context.Context, *v1.GetProfi
 
 func (UnimplementedTuttiServiceHandler) SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetProfile is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListReceipts is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {

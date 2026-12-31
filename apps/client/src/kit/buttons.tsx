@@ -104,6 +104,8 @@ export function IconButton(props: {
   active?: boolean;
   /** A small button beside a title. Its icon is as strong as the title. */
   quiet?: boolean;
+  /** For a button that opens something below it. */
+  expanded?: boolean;
   /** Runs after a long press. */
   onHold?: () => void;
 }) {
@@ -116,6 +118,7 @@ export function IconButton(props: {
     <Touch
       role="button"
       aria-label={props.label}
+      aria-expanded={props.expanded}
       disabled={disabled}
       onPress={props.onPress}
       onLongPress={props.onHold}

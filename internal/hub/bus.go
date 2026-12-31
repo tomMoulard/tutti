@@ -57,9 +57,9 @@ func (b *bus) chat(personID, teamID string) {
 }
 
 // typingEnds tells that a message arrived, so its author does not write now.
-func (b *bus) typingEnds(personID, teamID string) {
+func (b *bus) typingEnds(personID, teamID, identityID string) {
 	b.publish(&tuttiv1.SubscribeResponse{
-		Kind: tuttiv1.ChangeKind_CHANGE_KIND_TYPING, PersonId: personID, TeamId: teamID, Typing: &tuttiv1.Typing{},
+		Kind: tuttiv1.ChangeKind_CHANGE_KIND_TYPING, PersonId: personID, TeamId: teamID, Typing: &tuttiv1.Typing{IdentityId: identityID},
 	})
 }
 

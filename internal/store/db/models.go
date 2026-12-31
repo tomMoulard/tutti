@@ -147,6 +147,8 @@ type Delivery struct {
 	ExternalID     *string
 	ReadAt         *time.Time
 	Unsure         bool
+	SentAt         *time.Time
+	ReceivedAt     *time.Time
 }
 
 type Identity struct {
@@ -241,6 +243,15 @@ type Message struct {
 	ExpiresAt        *time.Time
 	Kept             bool
 	Place            []byte
+	ReceivedAt       *time.Time
+}
+
+type MessageReceipt struct {
+	OwnerID    string
+	MessageID  string
+	IdentityID string
+	ReceivedAt *time.Time
+	ReadAt     *time.Time
 }
 
 type MessageReceiver struct {

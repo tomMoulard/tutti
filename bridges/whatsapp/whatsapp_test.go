@@ -689,9 +689,22 @@ func TestReceipts(t *testing.T) {
 	if e := one[connector.MessagesRead](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{id}, Type: types.ReceiptTypeRead})); e.ByOwner || e.ConversationID != alice.String() || e.ExternalID != id {
 		t.Errorf("read = %+v", e)
 	}
+	if e := one[connector.MessagesArrived](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{id}})); e.ConversationID != alice.String() || e.ExternalID != id || !e.Only || e.From != nil {
+		t.Errorf("arrived = %+v", e)
+	}
+	source = types.MessageSource{Chat: group, Sender: alice, IsGroup: true}
+	if e := one[connector.MessagesArrived](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{"mine"}})); e.ConversationID != group.String() || e.From.Address != "+33600000001" {
+		t.Errorf("arrived in a group = %+v", e)
+	}
+	if e := one[connector.MessagesRead](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{"G2"}, Type: types.ReceiptTypeRead})); e.ByOwner || e.From.Address != "+33600000001" {
+		t.Errorf("read in a group = %+v", e)
+	}
 	source = types.MessageSource{Chat: group, Sender: me, IsFromMe: true, IsGroup: true}
 	if e := one[connector.MessagesRead](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{"G2"}, Type: types.ReceiptTypeRead})); !e.ByOwner {
 		t.Errorf("read on the phone = %+v", e)
+	}
+	if got := w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{"G2"}}); len(got) != 0 {
+		t.Errorf("the other device of the owner got it: %+v", got)
 	}
 }
 

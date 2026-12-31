@@ -487,6 +487,8 @@ func text(all []connector.Event) string {
 			out = append(out, "deleted "+e.ExternalID)
 		case connector.ReactionChanged:
 			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed, " on ", e.ExternalID))
+		case connector.MessagesArrived:
+			out = append(out, fmt.Sprint("arrived ", e.ExternalID, " for ", who(e.From), " ", e.Only))
 		case connector.MessagesRead:
 			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
 		case connector.Typing:
@@ -520,6 +522,7 @@ func TestEvents(t *testing.T) {
 		{&table.LSTable{LSDeleteReaction: []*table.LSDeleteReaction{{ThreadKey: bob, MessageId: "mid.a", ActorId: bob}}}, "Bob ❤️ false on mid.a"},
 		{&table.LSTable{LSDeleteReaction: []*table.LSDeleteReaction{{ThreadKey: 5}}, LSDeleteMessage: []*table.LSDeleteMessage{{ThreadKey: 5}}, LSUpsertReaction: []*table.LSUpsertReaction{{ThreadKey: 5}}}, ""},
 		{&table.LSTable{LSUpdateReadReceipt: []*table.LSUpdateReadReceipt{{ThreadKey: bob, ContactId: bob, ReadWatermarkTimestampMs: ms(-time.Second)}, {ThreadKey: bob, ContactId: bob, ReadWatermarkTimestampMs: ms(time.Hour)}, {ThreadKey: 5}}}, "read mid.b false"},
+		{&table.LSTable{LSUpdateDeliveryReceipt: []*table.LSUpdateDeliveryReceipt{{ThreadKey: bob, ContactId: bob, DeliveredWatermarkTimestampMs: ms(-time.Second)}, {ThreadKey: bob, ContactId: me, DeliveredWatermarkTimestampMs: ms(-time.Second)}, {ThreadKey: 5}}}, "arrived mid.b for Bob false"},
 		{&table.LSTable{LSMarkThreadReadV2: []*table.LSMarkThreadReadV2{{ThreadKey: bob, LastReadWatermarkTimestampMs: ms(-time.Second)}}}, "read mid.b true"},
 		{&table.LSTable{LSUpdateTypingIndicator: []*table.LSUpdateTypingIndicator{{ThreadKey: bob, SenderId: bob, IsTyping: true}, {ThreadKey: bob, SenderId: bob}, {ThreadKey: bob, SenderId: me, IsTyping: true}}}, "Bob types in 21"},
 		{&table.LSTable{LSDeleteMessage: []*table.LSDeleteMessage{{ThreadKey: bob, MessageId: "mid.a"}}, LSDeleteThenInsertMessage: []*table.LSDeleteThenInsertMessage{{ThreadKey: bob, MessageId: "mid.b", IsUnsent: true}, {ThreadKey: bob, MessageId: "mid.c"}}}, "deleted mid.a | deleted mid.b"},
@@ -1459,7 +1462,7 @@ func TestStoreProblems(t *testing.T) {
 		"message": second(g.table(t.Context(), said(line("a", bob, bob, "x")), true)), "edit": second(g.table(t.Context(), &table.LSTable{LSEditMessage: []*table.LSEditMessage{{MessageID: "mid.a"}}}, true)),
 		"read":    second(g.table(t.Context(), &table.LSTable{LSMarkThreadReadV2: []*table.LSMarkThreadReadV2{{ThreadKey: bob, LastReadWatermarkTimestampMs: 5}}}, true)),
 		"move":    second(g.table(t.Context(), &table.LSTable{LSMoveThreadToE2EECutoverFolder: []*table.LSMoveThreadToE2EECutoverFolder{{ThreadKey: bob}}}, true)),
-		"receipt": second(g.secretEvent(t.Context(), &events.Receipt{Type: watypes.ReceiptTypeRead, MessageIDs: []string{"1"}})), "secret": second(g.secretEvent(t.Context(), received(alice, alice, "1", say("x")))),
+		"arrival": second(g.secretEvent(t.Context(), &events.Receipt{MessageIDs: []string{"1"}})), "receipt": second(g.secretEvent(t.Context(), &events.Receipt{Type: watypes.ReceiptTypeRead, MessageIDs: []string{"1"}})), "secret": second(g.secretEvent(t.Context(), received(alice, alice, "1", say("x")))),
 		"late": g.store.addLate(t.Context(), "1"), "is late": second(g.store.isLate(t.Context(), "1")), "register": g.register(t.Context(), time.Time{}), "device": g.forgetDevice(t.Context()), "keys": func() error { _, _, err := g.openSecret(t.Context()); return err }(), "seen": g.MarkRead(t.Context(), "21", "mid.$cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
 		"load": func() error { _, _, err := g.store.load(t.Context()); return err }(),
 	} {

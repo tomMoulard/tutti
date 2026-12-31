@@ -1666,8 +1666,12 @@ type ReadReceivedRequest struct {
 	Network        string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
 	ConversationId string                 `protobuf:"bytes,2,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	ExternalId     string                 `protobuf:"bytes,3,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The member of a group who read it. Empty when the network does not tell it.
+	FromAddress string `protobuf:"bytes,2090,opt,name=from_address,json=fromAddress,proto3" json:"from_address,omitempty"`
+	// The message is on the device of the person, who did not read it.
+	OnlyReceived  bool `protobuf:"varint,2091,opt,name=only_received,json=onlyReceived,proto3" json:"only_received,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReadReceivedRequest) Reset() {
@@ -1719,6 +1723,20 @@ func (x *ReadReceivedRequest) GetExternalId() string {
 		return x.ExternalId
 	}
 	return ""
+}
+
+func (x *ReadReceivedRequest) GetFromAddress() string {
+	if x != nil {
+		return x.FromAddress
+	}
+	return ""
+}
+
+func (x *ReadReceivedRequest) GetOnlyReceived() bool {
+	if x != nil {
+		return x.OnlyReceived
+	}
+	return false
 }
 
 type ReadReceivedResponse struct {
@@ -2462,12 +2480,14 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1b\n" +
 	"\tfrom_name\x18\x03 \x01(\tR\bfromName\".\n" +
 	"\x13ReceiveCallResponse\x12\x17\n" +
-	"\acall_id\x18\x01 \x01(\tR\x06callId\"y\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\"\xc3\x01\n" +
 	"\x13ReadReceivedRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x1f\n" +
 	"\vexternal_id\x18\x03 \x01(\tR\n" +
-	"externalId\"\x16\n" +
+	"externalId\x12\"\n" +
+	"\ffrom_address\x18\xaa\x10 \x01(\tR\vfromAddress\x12$\n" +
+	"\ronly_received\x18\xab\x10 \x01(\bR\fonlyReceived\"\x16\n" +
 	"\x14ReadReceivedResponse\"m\n" +
 	"\x13TypeReceivedRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12!\n" +

@@ -440,6 +440,16 @@ func TestOtherDevices(t *testing.T) {
 	if read = one[connector.MessagesRead](t, s.line(t, `{"sourceUuid":"`+alice+`","receiptMessage":{"when":3000,"isRead":true,"timestamps":[1500]}}`)); read.ByOwner || read.ConversationID != alice || read.ExternalID != "1500/"+me {
 		t.Errorf("read by the other person = %+v", read)
 	}
+	if read.From.Name != "Alice" {
+		t.Errorf("the reader is %+v", read.From)
+	}
+	arrival := `{"sourceUuid":"` + alice + `","receiptMessage":{"when":2500,"%s":true,"timestamps":[1500,1]}}`
+	if e := one[connector.MessagesArrived](t, s.line(t, fmt.Sprintf(arrival, "isDelivery"))); e.ConversationID != alice || e.ExternalID != "1500/"+me || !e.Only || e.From.Name != "Alice" || !e.At.Equal(time.UnixMilli(2500)) {
+		t.Errorf("arrived = %+v", e)
+	}
+	if got := s.line(t, fmt.Sprintf(arrival, "isViewed")); len(got) != 0 {
+		t.Errorf("a viewed photo = %+v", got)
+	}
 	if got := sync(`{"type":"CONTACTS_SYNC"}`); len(got) != 0 || len(s.people) != 0 {
 		t.Errorf("contacts = %v, %v", got, s.people)
 	}

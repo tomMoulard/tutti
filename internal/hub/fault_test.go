@@ -204,6 +204,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"UseModel":               run1(h.UseModel, &v1.UseModelRequest{ModelId: w.model}),
 		"SetReminder":            run1(h.SetReminder, &v1.SetReminderRequest{MessageId: w.question, At: soon}),
 		"StarMessage":            run1(h.StarMessage, &v1.StarMessageRequest{MessageId: w.question, Starred: true}),
+		"ListReceipts":           run1(h.ListReceipts, &v1.ListReceiptsRequest{MessageId: w.question}),
 		"PinMessage":             run1(h.PinMessage, &v1.PinMessageRequest{MessageId: w.question, Pinned: true}),
 		"MarkUnread":             run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: w.question}),
 		"MarkUnread in a group":  run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: w.groupMessage}),
@@ -591,6 +592,9 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 		"a receipt": {network: "whatsapp", event: func() connector.Event {
 			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: own, At: time.Now()}
 		}},
+		"a receipt in a group": {network: "slack", event: func() connector.Event {
+			return connector.MessagesArrived{ConversationID: w.groupConv, ExternalID: external(w.office()), From: &people[0], At: time.Now()}
+		}},
 		"read on my phone": {network: "whatsapp", event: func() connector.Event {
 			m, _ := receive(t, w.Env, alice("unread"))
 			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: external(m), ByOwner: true}
@@ -613,7 +617,7 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 		}, hidden: []string{"FindConversation", "FindIdentity", "ListChatFlags", "GetSettings", "ListClosedAccounts"}}, // Not important enough for a second try.
 		"typing in a group": {network: "slack", event: func() connector.Event {
 			return connector.Typing{ConversationID: w.groupConv, From: people[0]}
-		}, hidden: []string{"FindConversation", "ListTeamsOfConversation", "ListChatFlags", "GetSettings", "ListClosedAccounts"}},
+		}, hidden: []string{"FindConversation", "FindIdentity", "ListTeamsOfConversation", "ListChatFlags", "GetSettings", "ListClosedAccounts"}},
 		"a call": {network: "whatsapp", event: func() connector.Event {
 			return connector.CallReceived{CallID: unique("call"), From: *peer}
 		}},

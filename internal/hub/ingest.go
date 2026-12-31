@@ -61,8 +61,13 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return h.ingestPosition(ctx, x, e)
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, x, e, false)
+	case connector.MessagesArrived:
+		return h.ingestReceipt(ctx, x, receipt{conversationID: e.ConversationID, externalID: e.ExternalID, only: e.Only, from: e.From, at: orNow(e.At)})
 	case connector.MessagesRead:
-		return h.ingestRead(ctx, x, e)
+		if e.ByOwner {
+			return h.ingestOwnRead(ctx, x, e)
+		}
+		return h.ingestReceipt(ctx, x, receipt{conversationID: e.ConversationID, externalID: e.ExternalID, read: true, from: e.From, at: orNow(e.At), sentAt: e.SentAt})
 	case connector.Typing:
 		return h.ingestTyping(ctx, x, e)
 	case connector.TimerChanged:
@@ -111,7 +116,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()
 	}
-	var personID, teamID, writerID string
+	var personID, teamID, senderID, writerID string
 	var isNew, noted, answered bool
 	var read []string
 	var timed *db.Conversation // The timer of the chat, or of a message of Tutti, changed.
@@ -175,7 +180,8 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 					return err
 				}
 			}
-			msg.SenderIdentityID, senderName, writerID = &sender.ID, sender.DisplayName, sender.PersonID
+			senderID, senderName, writerID = sender.ID, sender.DisplayName, sender.PersonID
+			msg.SenderIdentityID = &senderID
 			msg.Unread = !e.Seen && !history
 		}
 		team, err := h.findMailTeam(ctx, q, x, conv, e)
@@ -289,8 +295,8 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 	}
 	if err == nil && isNew && !history {
 		h.bus.chat(personID, teamID)
-		if e.Sender != nil {
-			h.bus.typingEnds(personID, teamID)
+		if senderID != "" {
+			h.bus.typingEnds(personID, teamID, senderID)
 		}
 		h.lines.read(read)
 		if noted {

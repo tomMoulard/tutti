@@ -38,11 +38,11 @@ test("the chat shows who writes, and who read a message", async ({ page, hub }) 
   // A person who writes in a different chat does not show here.
   await hub.call("TypeReceived", { network: "sms", fromAddress: "+33600000003" });
   await hub.call("TypeReceived", { network: "telegram", fromAddress: "@dan" });
-  await expect(page.getByText("Dan Okafor is typing")).toBeVisible();
+  await expect(page.getByText("Dan is typing")).toBeVisible();
   await expect(page.getByText(/is typing$/)).toHaveCount(1);
   await hub.call("Receive", { network: "telegram", fromAddress: "@dan", body: "At eight?" });
   await expect(messages(page)).toContainText("At eight?");
-  await expect(page.getByText("Dan Okafor is typing")).toHaveCount(0);
+  await expect(page.getByText("Dan is typing")).toHaveCount(0);
 
   await page.getByLabel(field, { exact: true }).fill("Yes, at eight");
   await button(page, "Send by Telegram").click();
@@ -54,7 +54,7 @@ test("the chat shows who writes, and who read a message", async ({ page, hub }) 
     conversationId: sent.conversationId,
     externalId: sent.externalId,
   });
-  await expect(mine).toContainText("read");
+  await expect(mine).toHaveAccessibleName(/^You, .*, read$/);
 });
 
 test("a link shows its page, and the option turns it off", async ({ page, hub }) => {

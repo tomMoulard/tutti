@@ -320,7 +320,7 @@ func text(all []connector.Event) string {
 		case connector.ReactionChanged:
 			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed, " on ", e.ExternalID))
 		case connector.MessagesRead:
-			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
+			out = append(out, fmt.Sprint("read ", e.ExternalID, " by ", e.From.Name, " ", e.ByOwner))
 		case connector.Typing:
 			out = append(out, e.From.Name+" types in "+e.ConversationID)
 		case connector.PhotoChanged:
@@ -372,10 +372,10 @@ func TestEvents(t *testing.T) {
 		{in("short", &slidetypes.DeleteReactionEvent{MessageID: "none"}), ""},
 		{in("short", &slidetypes.CreateReactionEvent{MessageID: "a", Reaction: slidetypes.Reaction{Reaction: "👍", SenderFBID: me, ReactionTimestampMS: at(0)}}), "me 👍 true on a"},
 		{in("short", &slidetypes.DeleteMessageEvent{MessageID: "a"}), "deleted a"},
-		{in("short", receipt(alice, 0)), "read d false"},
-		{in("short", receipt(me, 0)), "read d true"},
+		{in("short", receipt(alice, 0)), "read d by Alice false"},
+		{in("short", receipt(me, 0)), "read d by Me true"},
 		{in("short", receipt(alice, time.Hour)), ""},
-		{in("short", &slidetypes.MarkReadEvent{ReadTimestampMS: at(0)}), "read d true"},
+		{in("short", &slidetypes.MarkReadEvent{ReadTimestampMS: at(0)}), "read d by Me true"},
 		{in("short", &slidetypes.AdminMessageEvent{}), ""},
 		{in("short", &slidetypes.AdminMessageEvent{Message: &slidetypes.Message{ID: "e", Content: slidetypes.MessageContentWrapper{Content: &slidetypes.MessageContentAdminText{}}}}), ""},
 		{in("300", received(message("f", 21, "x"), func(m *slidetypes.Message) { m.Mentions = slidetypes.MentionList{{UserFBID: me}} })), "@bob to Instagram group of 2: x false mentioned"},
@@ -518,7 +518,7 @@ func TestHistory(t *testing.T) {
 		}
 		return nil
 	})
-	one := "Alice to Alice: 1 true | Alice to Alice: 0 false | read 1 false"
+	one := "Alice to Alice: 1 true | Alice to Alice: 0 false | read 1 by Alice false"
 	if text(got) != one+" | "+one || err == nil || err.Error() != "no disk" || strings.Contains(strings.Join(s.calls, " "), "old") {
 		t.Errorf("history = %q, %v, calls %v", text(got), err, s.calls)
 	}

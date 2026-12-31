@@ -640,7 +640,7 @@ func (g *instagram) open(ctx context.Context, thread string) ([]connector.Event,
 	}
 	for _, r := range t.SlideReadReceipts {
 		if r.ParticipantFBID != g.me {
-			out = append(out, c.read(r.WatermarkTimestampMS.Time, false)...)
+			out = append(out, g.read(c, r.WatermarkTimestampMS.Time, r.ParticipantFBID)...)
 		}
 	}
 	return out, nil

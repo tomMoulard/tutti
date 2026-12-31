@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -58,17 +59,19 @@ func (h *Hub) sendReceipts(ctx context.Context, ids []string) {
 	}
 }
 
-// ingestRead stores a receipt of another person, or marks messages as read when
-// the owner read them in the native app.
-func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead) error {
+// reach finds the last message of a receipt, and gives it to change with its
+// conversation. The clients load the chat again when change says so.
+func (h *Hub) reach(ctx context.Context, x *link, conversationID, externalID string, sentAt time.Time,
+	change func(q *db.Queries, conv db.Conversation, m db.FindMessageByExternalIDRow) (bool, error),
+) error {
 	var personID, teamID string
-	var read []string
+	var changed bool
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ConversationID})
+		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: conversationID})
 		if err != nil {
 			return err
 		}
-		m, err := h.lastRead(ctx, q, conv.ID, e)
+		m, err := h.lastRead(ctx, q, conv.ID, externalID, sentAt)
 		if err != nil {
 			return err
 		}
@@ -80,38 +83,105 @@ func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead)
 			}
 			personID = target.PersonID
 		}
-		at := orNow(e.At)
-		if e.ByOwner {
-			read, err = q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: m.SentAt})
-			if err != nil {
-				return err
-			}
-			return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(read)})
-		}
-		if err := q.MarkDeliveriesRead(ctx, db.MarkDeliveriesReadParams{At: at, ConversationID: conv.ID, LastMessageID: m.ID}); err != nil {
-			return err
-		}
-		return q.MarkNativeRead(ctx, db.MarkNativeReadParams{At: at, ConversationID: &conv.ID, LastMessageID: m.ID})
+		changed, err = change(q, conv, m)
+		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // Tutti does not have this message.
+		return nil // Tutti does not have this message, or this person.
 	}
-	if err != nil {
-		return err
+	if err == nil && changed {
+		h.bus.chat(personID, teamID)
 	}
-	h.bus.chat(personID, teamID)
-	if e.ByOwner {
+	return err
+}
+
+// ingestOwnRead marks messages as read when the owner read them in the native
+// app.
+func (h *Hub) ingestOwnRead(ctx context.Context, x *link, e connector.MessagesRead) error {
+	var read []string
+	err := h.reach(ctx, x, e.ConversationID, e.ExternalID, e.SentAt, func(q *db.Queries, conv db.Conversation, m db.FindMessageByExternalIDRow) (bool, error) {
+		var err error
+		read, err = q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: m.SentAt})
+		if err != nil {
+			return false, err
+		}
+		return true, q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(read)})
+	})
+	if err == nil {
 		h.timersChanged()
 		h.bus.activity()
 		h.lines.read(read)
 	}
-	return nil
+	return err
+}
+
+// receipt tells that a person got the messages of the owner, or read them, up
+// to a message.
+type receipt struct {
+	conversationID, externalID string
+	read                       bool
+	only                       bool               // It is about this message alone.
+	from                       *connector.Contact // The member of a group.
+	at                         time.Time
+	sentAt                     time.Time // The time of the message, when the network tells it.
+}
+
+// ingestReceipt stores a receipt of another person. A message in a group is
+// received or read when it is so for each member.
+func (h *Hub) ingestReceipt(ctx context.Context, x *link, e receipt) error {
+	return h.reach(ctx, x, e.conversationID, e.externalID, e.sentAt, func(q *db.Queries, conv db.Conversation, m db.FindMessageByExternalIDRow) (bool, error) {
+		ofMember := conv.IdentityID == nil && e.from != nil
+		var since time.Time
+		if ofMember { // Each member has a row for each message, so the old ones stay as they are.
+			since = m.SentAt.Add(-oldAge)
+		}
+		ids, err := q.ListReached(ctx, db.ListReachedParams{ConversationID: conv.ID, LastMessageID: m.ID, Only: e.only, IsRead: e.read, Since: since})
+		if err == nil && ofMember {
+			ids, err = h.reachedByAll(ctx, q, x.network, conv.ID, ids, e)
+		}
+		if err != nil || len(ids) == 0 {
+			return false, err
+		}
+		if err := q.MarkDeliveriesReached(ctx, db.MarkDeliveriesReachedParams{ConversationID: conv.ID, MessageIds: ids, IsRead: e.read, At: e.at}); err != nil {
+			return false, err
+		}
+		return true, q.MarkNativeReached(ctx, db.MarkNativeReachedParams{ConversationID: &conv.ID, MessageIds: ids, IsRead: e.read, At: e.at})
+	})
+}
+
+// reachedByAll stores the receipt of one member of a group, and returns the
+// messages that wait for no other member.
+func (h *Hub) reachedByAll(ctx context.Context, q *db.Queries, network, conversationID string, ids []string, e receipt) ([]string, error) {
+	member, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: e.from.Address})
+	if err != nil {
+		return nil, err
+	}
+	if err := q.StoreReceipts(ctx, db.StoreReceiptsParams{OwnerID: h.ownerID, IdentityID: member.ID, MessageIds: list(ids), IsRead: e.read, At: e.at}); err != nil {
+		return nil, err
+	}
+	return q.ListReachedByAll(ctx, db.ListReachedByAllParams{ConversationID: conversationID, MessageIds: list(ids), IsRead: e.read})
+}
+
+// ListReceipts implements the API.
+func (h *Hub) ListReceipts(ctx context.Context, r *tuttiv1.ListReceiptsRequest) (*tuttiv1.ListReceiptsResponse, error) {
+	if _, err := h.visibleMessage(ctx, r.MessageId); err != nil {
+		return nil, err
+	}
+	rows, err := h.q.ListReceipts(ctx, db.ListReceiptsParams{OwnerID: h.ownerID, MessageID: r.MessageId})
+	res := &tuttiv1.ListReceiptsResponse{}
+	for _, x := range rows {
+		res.Receipts = append(res.Receipts, &tuttiv1.Receipt{
+			Name: x.Name, Network: x.Network, Status: deliveryStatus[x.Status],
+			SentAt: timestamppb.New(x.SentAt), ReceivedAt: timestamp(x.ReceivedAt), ReadAt: timestamp(x.ReadAt),
+		})
+	}
+	return res, err
 }
 
 // lastRead returns the message of a receipt, or the last one before it when
 // Tutti does not have this message.
-func (h *Hub) lastRead(ctx context.Context, q *db.Queries, conversationID string, e connector.MessagesRead) (db.FindMessageByExternalIDRow, error) {
-	m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conversationID, ExternalID: e.ExternalID})
+func (h *Hub) lastRead(ctx context.Context, q *db.Queries, conversationID, externalID string, sentAt time.Time) (db.FindMessageByExternalIDRow, error) {
+	m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conversationID, ExternalID: externalID})
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return m, err
 	}
@@ -123,7 +193,7 @@ func (h *Hub) lastRead(ctx context.Context, q *db.Queries, conversationID string
 	if busy {
 		return m, errors.New("a send is in progress in this conversation")
 	}
-	last, err := q.FindLastMessageAt(ctx, db.FindLastMessageAtParams{OwnerID: h.ownerID, ConversationID: &conversationID, At: e.SentAt})
+	last, err := q.FindLastMessageAt(ctx, db.FindLastMessageAtParams{OwnerID: h.ownerID, ConversationID: &conversationID, At: sentAt})
 	return db.FindMessageByExternalIDRow(last), err
 }
 
@@ -136,14 +206,16 @@ func (h *Hub) ingestTyping(ctx context.Context, x *link, e connector.Typing) err
 		if err != nil {
 			return err
 		}
-		out := &tuttiv1.SubscribeResponse{Kind: tuttiv1.ChangeKind_CHANGE_KIND_TYPING, Typing: &tuttiv1.Typing{Name: e.From.Name, Network: network}}
+		identity, err := h.q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: e.From.Address})
+		if err != nil {
+			return err
+		}
+		out := &tuttiv1.SubscribeResponse{
+			Kind: tuttiv1.ChangeKind_CHANGE_KIND_TYPING, Typing: &tuttiv1.Typing{Name: e.From.Name, Network: network, IdentityId: identity.ID},
+		}
 		if conv.IdentityID != nil {
 			// In a direct conversation, the text is private until it has the
 			// tag of a team. Thus the signal is only in the chat of the person.
-			identity, err := h.q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: e.From.Address})
-			if err != nil {
-				return err
-			}
 			out.PersonId = identity.PersonID
 		} else {
 			teams, err := h.q.ListTeamsOfConversation(ctx, db.ListTeamsOfConversationParams{OwnerID: h.ownerID, ConversationID: conv.ID})

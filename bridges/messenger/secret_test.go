@@ -152,13 +152,14 @@ func TestSecretEvents(t *testing.T) {
 	do(answer, "Alice to Messenger group of 0: @Ada and @Bob false mentioned")
 
 	receipt := func(kind watypes.ReceiptType, own bool, ids ...string) *events.Receipt {
-		return &events.Receipt{Type: kind, MessageIDs: ids, Timestamp: time.Now(), MessageSource: watypes.MessageSource{Chat: jid(alice), IsFromMe: own}}
+		return &events.Receipt{Type: kind, MessageIDs: ids, Timestamp: time.Now(), MessageSource: watypes.MessageSource{Chat: jid(alice), Sender: jid(alice), IsFromMe: own}}
 	}
 	do(receipt(watypes.ReceiptTypeRead, false, "2", "none"), "read 2 false")
 	do(receipt(watypes.ReceiptTypeReadSelf, true, "1"), "read 1 true")
 	do(receipt(watypes.ReceiptTypeRead, false, "none"), "")
 	do(receipt(watypes.ReceiptTypeRead, false), "")
-	do(receipt(watypes.ReceiptTypeDelivered, false, "2"), "")
+	do(receipt(watypes.ReceiptTypeDelivered, false, "2", "none"), "arrived 2 for Alice true")
+	do(receipt(watypes.ReceiptTypeDelivered, true, "2"), "")
 	do(&events.GroupInfo{JID: jid(5)}, "")
 
 	// The second copy of a message can arrive before or after the line of Tutti.

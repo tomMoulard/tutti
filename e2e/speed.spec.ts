@@ -139,7 +139,7 @@ test("many events while the hub answers give one more load, and only for their c
 
   // The open chat still follows its own events.
   await hub.call("TypeReceived", bob);
-  await expect(page.getByText("Bob Chen is typing")).toBeVisible();
+  await expect(page.getByText("Bob is typing")).toBeVisible();
   await hub.call("Receive", { ...bob, body: "I am there." });
   await expect(bubble(page, "I am there.")).toBeVisible();
   expect(chats()).toBeGreaterThan(0);

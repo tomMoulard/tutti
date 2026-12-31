@@ -351,12 +351,27 @@ func (g *messenger) changes(ctx context.Context, t *table.LSTable) ([]connector.
 			remove(x.ThreadKey, x.MessageId)
 		}
 	}
-	read := func(thread, ms int64, byOwner bool) error {
+	// until gives an event for the last message before a time.
+	until := func(thread, ms, person int64, event func(c *chat, last string, from connector.Contact, at time.Time) connector.Event) error {
 		c, at := g.shown(thread), time.UnixMilli(ms)
 		if c == nil || ms == 0 {
 			return nil
 		}
-		if byOwner {
+		e, err := g.store.before(ctx, c.key, at)
+		if errors.Is(err, errUnknown) {
+			return nil
+		}
+		out = append(out, event(c, e.id, g.contact(person), at))
+		return err
+	}
+	read := func(c *chat, last string, from connector.Contact, at time.Time) connector.Event {
+		return connector.MessagesRead{ConversationID: number(c.key), ExternalID: last, From: &from, ByOwner: from.Address == number(g.me), At: at}
+	}
+	arrived := func(c *chat, last string, from connector.Contact, at time.Time) connector.Event {
+		return connector.MessagesArrived{ConversationID: number(c.key), ExternalID: last, From: &from, At: at}
+	}
+	ownRead := func(thread, ms int64) error {
+		if c, at := g.shown(thread), time.UnixMilli(ms); c != nil && ms != 0 {
 			if at.After(c.seen) {
 				c.seen = at
 			}
@@ -364,20 +379,29 @@ func (g *messenger) changes(ctx context.Context, t *table.LSTable) ([]connector.
 				return err
 			}
 		}
-		e, err := g.store.before(ctx, c.key, at)
-		if errors.Is(err, errUnknown) {
-			return nil
+		return until(thread, ms, g.me, read)
+	}
+	for _, x := range t.LSUpdateDeliveryReceipt {
+		if x.ContactId == g.me {
+			continue
 		}
-		out = append(out, connector.MessagesRead{ConversationID: number(c.key), ExternalID: e.id, ByOwner: byOwner, At: at})
-		return err
+		if err := until(x.ThreadKey, x.DeliveredWatermarkTimestampMs, x.ContactId, arrived); err != nil {
+			return nil, err
+		}
 	}
 	for _, x := range t.LSUpdateReadReceipt {
-		if err := read(x.ThreadKey, x.ReadWatermarkTimestampMs, x.ContactId == g.me); err != nil {
+		var err error
+		if x.ContactId == g.me {
+			err = ownRead(x.ThreadKey, x.ReadWatermarkTimestampMs)
+		} else {
+			err = until(x.ThreadKey, x.ReadWatermarkTimestampMs, x.ContactId, read)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
 	for _, x := range t.LSMarkThreadReadV2 {
-		if err := read(x.ThreadKey, x.LastReadWatermarkTimestampMs, true); err != nil {
+		if err := ownRead(x.ThreadKey, x.LastReadWatermarkTimestampMs); err != nil {
 			return nil, err
 		}
 	}

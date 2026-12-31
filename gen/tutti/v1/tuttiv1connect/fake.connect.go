@@ -97,7 +97,8 @@ type FakeServiceClient interface {
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
-	// ReadReceived simulates a person who reads your messages, up to one message.
+	// ReadReceived simulates a person who gets or reads your messages, up to one
+	// message.
 	ReadReceived(context.Context, *v1.ReadReceivedRequest) (*v1.ReadReceivedResponse, error)
 	// TypeReceived simulates a person who writes to you.
 	TypeReceived(context.Context, *v1.TypeReceivedRequest) (*v1.TypeReceivedResponse, error)
@@ -439,7 +440,8 @@ type FakeServiceHandler interface {
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
-	// ReadReceived simulates a person who reads your messages, up to one message.
+	// ReadReceived simulates a person who gets or reads your messages, up to one
+	// message.
 	ReadReceived(context.Context, *v1.ReadReceivedRequest) (*v1.ReadReceivedResponse, error)
 	// TypeReceived simulates a person who writes to you.
 	TypeReceived(context.Context, *v1.TypeReceivedRequest) (*v1.TypeReceivedResponse, error)
