@@ -539,6 +539,7 @@ test("a file leads to its message that the user can still stop", async ({ page, 
   await change(hub, { undoSendSeconds: 60 });
   await vic(hub, "the first");
   await open(page, "Vic");
+  await expect(bubble(page, "the first")).toBeVisible(); // Before that, Enter has no target.
   await paste(page, "mine.png", await disc(page, "red", "white"));
   await page.getByLabel("Message", { exact: true }).fill("Not sent yet");
   await page.getByLabel("Message", { exact: true }).press("Enter");
