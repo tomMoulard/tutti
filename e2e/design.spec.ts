@@ -711,8 +711,8 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   const style = (name: string) =>
     messages(page)
       .getByRole("article")
-      .first()
-      .getByText(/\w/)
+      // A sentence is what a person wrote, and not a name or a time.
+      .getByText(/[.?!]$/)
       .first()
       .evaluate((e, n) => getComputedStyle(e).getPropertyValue(n), name);
   await openMerged(page, "Sam Rivera");
