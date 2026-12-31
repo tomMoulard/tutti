@@ -303,13 +303,12 @@ test.describe("with a finger", () => {
       await expect(dialog(page)).toBeVisible({ timeout: 500 });
     }).toPass();
     await page.keyboard.press("Escape");
-    await change(hub, { pullDown: "PULL_ACTION_REFRESH" });
-    await expect(async () => {
-      const again = page.waitForResponse((r) => r.url().endsWith("/ListChats"), { timeout: 500 });
-      await touch(cdp, down);
-      await again;
-      await expect(dialog(page)).toHaveCount(0);
-    }).toPass();
+    await expect(dialog(page)).toHaveCount(0);
+    await changeHere(page, hub, { pullDown: "PULL_ACTION_REFRESH" });
+    const again = page.waitForResponse((r) => r.url().endsWith("/ListChats"));
+    await touch(cdp, down);
+    await again;
+    await expect(dialog(page)).toHaveCount(0);
   });
 
   test("the gestures on a message", async ({ page, context, hub }) => {
