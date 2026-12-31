@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { useState } from "react";
 import { api } from "./api";
 import { ClosedSpace, type Settings, type Space, SpaceSchema } from "./gen/tutti/v1/tutti_pb";
+import { aboutSpace, HoursCard, spacesWithHours } from "./Hours";
 import {
   Button,
   Card,
@@ -19,8 +20,9 @@ import {
   T,
 } from "./kit";
 import { nameOf, useAccounts } from "./NetworksPage";
+import { useReach } from "./Reach";
 import type { SetOptions } from "./Settings";
-import { countOf, editSpaces, SpaceChoice, useSpaces } from "./Spaces";
+import { editSpaces, SpaceChoice, useSpaces } from "./Spaces";
 
 const marks = [
   { label: "Nothing", value: ClosedSpace.UNSPECIFIED },
@@ -34,6 +36,9 @@ export function SpacesPage(props: { settings: Settings; set: SetOptions; error?:
   const { networks } = useAccounts();
   const [edit, setEdit] = useState<Space>();
   const accounts = networks.flatMap((n) => n.accounts);
+  const reach = useReach();
+  const save = (id: string, edit: (x: Space) => Partial<Space>) =>
+    change(() => editSpaces((x) => (x.id === id ? { ...x, ...edit(x) } : x)));
   return (
     <>
       <Column>
@@ -44,7 +49,13 @@ export function SpacesPage(props: { settings: Settings; set: SetOptions; error?:
         >
           <Card>
             {spaces.map((x) => (
-              <ListRow key={x.id} title={x.name} subtitle={countOf(x)} opens onPress={() => setEdit(x)} />
+              <ListRow
+                key={x.id}
+                title={x.name}
+                subtitle={aboutSpace(x, spaces)}
+                opens
+                onPress={() => setEdit(x)}
+              />
             ))}
             <ListRow title="Add a space" onPress={() => setEdit(create(SpaceSchema))} />
           </Card>
@@ -73,27 +84,44 @@ export function SpacesPage(props: { settings: Settings; set: SetOptions; error?:
       </Column>
       {spaces.length > 0 && (
         <Column>
+          {spacesWithHours(spaces).map((x) => (
+            <Section key={x.id} title={`Hours of ${x.name}`}>
+              <HoursCard
+                name={x.name}
+                hours={x.hours}
+                onChange={(edit) => save(x.id, ({ hours }) => ({ hours: edit(hours) }))}
+              />
+            </Section>
+          ))}
           <Section title="When a space is closed">
             <Card>
-              <OptionRow
-                title="New messages"
-                subtitle="What you see of a space that is closed. Its messages still arrive."
-                name="New messages of a closed space"
-              >
+              <OptionRow below title="Outside its hours">
                 <Segments
+                  fill
                   options={marks}
                   value={s.closedSpace}
                   onChange={(closedSpace) => set({ closedSpace })}
                 />
+                <T size={14} muted>
+                  What you see of a space that is closed. Its messages still arrive.
+                </T>
               </OptionRow>
+              <ListRow
+                title="Who can still reach you"
+                subtitle="In every space"
+                right={
+                  <T size={14} muted lines={2} style={{ maxWidth: 180 }}>
+                    {reach.names}
+                  </T>
+                }
+                onPress={reach.change}
+              />
               {spaces.map((x) => (
                 <SwitchRow
                   key={x.id}
                   title={`Ask for my passkey to open ${x.name}`}
                   on={x.askPasskey}
-                  onChange={(askPasskey) =>
-                    change(() => editSpaces((s) => (s.id === x.id ? { ...s, askPasskey } : s)))
-                  }
+                  onChange={(askPasskey) => save(x.id, () => ({ askPasskey }))}
                 />
               ))}
               <SwitchRow
@@ -106,22 +134,24 @@ export function SpacesPage(props: { settings: Settings; set: SetOptions; error?:
           </Section>
         </Column>
       )}
+      {reach.sheet}
       {edit && <SpaceSheet space={edit} onClose={() => setEdit(undefined)} />}
     </>
   );
 }
 
-/** The name of a space. A space without an ID is new. */
+/** The name and the hours of a space. A space without an ID is new. */
 function SpaceSheet(props: { space: Space; onClose: () => void }) {
   const { space, onClose } = props;
   const { change, error } = useSpaces();
   const [name, setName] = useState(space.name);
+  const [hours, setHours] = useState(space.hours);
   const save = () =>
     change(
       () =>
         space.id
-          ? editSpaces((s) => (s.id === space.id ? { ...s, name } : s))
-          : api.saveSpace({ space: { ...space, name } }),
+          ? editSpaces((s) => (s.id === space.id ? { ...s, name, hours } : s))
+          : api.saveSpace({ space: { ...space, name, hours } }),
       onClose,
     );
   return (
@@ -135,6 +165,7 @@ function SpaceSheet(props: { space: Space; onClose: () => void }) {
         onChangeText={setName}
         onSubmitEditing={() => name.trim() && save()}
       />
+      <HoursCard name={name.trim() || "the space"} hours={hours} onChange={setHours} />
       <ErrorText text={error} />
       <Row end>
         {space.id !== "" && (

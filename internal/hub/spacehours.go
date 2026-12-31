@@ -86,7 +86,8 @@ func (h *Hub) switched(ctx context.Context, spaces []db.Space) (*tuttiv1.SpaceSw
 		return nil, err
 	}
 	out := &tuttiv1.SpaceSwitch{FromSpaceId: spaces[left].ID, At: timestamppb.New(row.SpaceSince)}
-	if next := coreHours(protoHours(spaces[left])).Next(time.Now().In(location(s))); !next.IsZero() {
+	hours, now := coreHours(protoHours(spaces[left])), time.Now().In(location(s))
+	if next := hours.Next(now); !next.IsZero() && !hours.Contains(now) {
 		out.QuietUntil = timestamppb.New(next)
 	}
 	return out, nil

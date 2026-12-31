@@ -9,6 +9,7 @@ import {
   messages,
   openNetwork,
   openSettings,
+  select,
   startMailServer,
   test,
 } from "./hub.ts";
@@ -67,7 +68,7 @@ test("the user makes the spaces, and gives them the accounts", async ({ page, hu
   await expect(slack.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "false");
   await expect(button(page, "Work").first()).toContainText("1 account");
 
-  await page.getByRole("group", { name: "New messages of a closed space" }).getByText("A number").click();
+  await page.getByRole("group", { name: "Outside its hours" }).getByText("A number").click();
   await page.getByRole("switch", { name: "Show “Everything” in the menu" }).click();
   const saved = async () => (await hub.call("GetSettings")).settings;
   await expect.poll(saved).toMatchObject({ closedSpace: "CLOSED_SPACE_NUMBER", hideEverything: true });
@@ -120,7 +121,7 @@ test("a space shows only its accounts, and the menu changes it", async ({ page, 
   await title(page, "Private").click();
   await expect(dialog(page)).toContainText("Everything");
   await page.screenshot({ path: info.outputPath("menu-phone.png"), animations: "disabled" });
-  await button(page, "Accounts").click();
+  await button(page, "Accounts and hours").click();
   await expect(page.getByText("Your spaces", { exact: true })).toBeVisible();
 });
 
@@ -366,4 +367,184 @@ test.describe("with real accounts", () => {
       server.stop();
     }
   });
+});
+
+/** The time of the hub some minutes from now, as the clock of the page shows it. */
+const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+const text = (d: Date) => d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+const minuteOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
+const everyDay = [0, 1, 2, 3, 4, 5, 6];
+
+test("the user gives a space its hours", async ({ page, hub }, info) => {
+  const { work } = await twoSpaces(hub);
+  await openSettings(page, "Notifications");
+  await expect(button(page, "Hours of Work")).toContainText("No hours yet");
+  await button(page, "Hours of Work").click();
+  const days = page.getByRole("group", { name: "Days of Work" });
+  await expect(page.getByRole("switch", { name: "Switch by itself" })).toHaveCount(0);
+  for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])
+    await days.getByRole("button", { name: day }).click();
+  await expect(button(page, "Work").first()).toContainText("2 accounts, weekdays 09:00 to 18:00");
+  await expect(button(page, "Private").first()).toContainText("3 accounts, the rest of the time");
+  await select(page, "To, Work", "17:30");
+  await page.getByRole("switch", { name: "Switch by itself" }).click();
+  const saved = async () => (await hub.call("ListSpaces")).spaces[0].hours;
+  await expect
+    .poll(saved)
+    .toEqual({ weekdays: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1050, switches: true });
+  await page.screenshot({ path: info.outputPath("hours.png"), animations: "disabled" });
+  await page.setViewportSize(small);
+  await page.screenshot({ path: info.outputPath("hours-phone.png"), animations: "disabled", fullPage: true });
+  await page.setViewportSize(large);
+
+  // Each space can have hours. The form of a space has them too.
+  await button(page, "Private").first().click();
+  await dialog(page).getByRole("button", { name: "Saturday" }).click();
+  await select(page, "From, Private", "10:00");
+  await button(page, "Save").click();
+  await expect(button(page, "Private").first()).toContainText("3 accounts, Sat 10:00 to 18:00");
+  await expect(page.getByText("Hours of Private", { exact: true })).toBeVisible();
+  await button(page, "Add a space").click();
+  await dialog(page).getByLabel("Name").fill("Club");
+  await dialog(page).getByLabel("Name").press("Enter");
+  await expect(button(page, "Club").first()).toContainText("No accounts, the rest of the time");
+  await button(page, "Add a space").click();
+  await dialog(page).getByLabel("Name").fill("Side");
+  await dialog(page).getByLabel("Name").press("Enter");
+  await expect(button(page, "Side").first()).toContainText("No accounts, no hours yet");
+
+  await button(page, "Chats").click();
+  await title(page, "Private").click();
+  await expect(button(page, "Work")).toHaveText("Work2 accounts. Weekdays, 09:00 to 17:30");
+  expect(work.hours?.weekdays ?? []).toEqual([]);
+});
+
+/** Work ended some minutes ago, and it opens again tomorrow. Private is open now. */
+async function workEnded(hub: Hub) {
+  const { work, home } = await twoSpaces(hub);
+  const [start, end] = [inMinutes(-120), inMinutes(-5)];
+  const hours = {
+    weekdays: everyDay,
+    startMinute: minuteOf(start),
+    endMinute: minuteOf(end),
+    switches: true,
+  };
+  await hub.call("SaveSpace", { space: { ...work, hours } });
+  await hub.call("OpenSpace", { spaceId: work.id });
+  await hub.sql("UPDATE settings SET space_since = now() - interval '1 hour'");
+  await hub.call("SetTimeZone", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  return { work, home, start, end };
+}
+
+test("at the end of its hours a space closes, and the user can stay", async ({ page, hub }, info) => {
+  const { start, end } = await workEnded(hub);
+  const bar = page.getByRole("status").filter({ hasText: "You are in" });
+  await expect(title(page, "Private")).toBeVisible();
+  await expect(bar).toContainText(`${text(end)}. You are in Private now.`);
+  await expect(bar).toContainText(`Work is quiet until tomorrow, ${text(start)}.`);
+  await page.screenshot({ path: info.outputPath("bar.png"), animations: "disabled" });
+  await page.setViewportSize(small);
+  await page.screenshot({ path: info.outputPath("bar-phone.png"), animations: "disabled" });
+  await chat(page, "Bob Chen").click();
+  await expect(bar).toHaveCount(0); // It does not cover the text field of a chat.
+  await page.setViewportSize(large);
+  await bar.getByRole("button", { name: "Stay in Work" }).click();
+  await expect(title(page, "Work")).toBeVisible();
+  await expect(bar).toHaveCount(0);
+
+  await workEnded(hub);
+  await button(page, "Fold the chat list").click();
+  await bar.getByRole("button", { name: "OK" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(button(page, "Space: Private. Change")).toBeVisible();
+});
+
+test("a space opens at the start of its hours", async ({ page, hub }) => {
+  const { work } = await twoSpaces(hub);
+  const [start, end] = [inMinutes(-5), inMinutes(120)];
+  const hours = {
+    weekdays: everyDay,
+    startMinute: minuteOf(start),
+    endMinute: minuteOf(end),
+    switches: true,
+  };
+  await hub.call("SaveSpace", { space: { ...work, hours } });
+  await hub.sql("UPDATE settings SET space_since = now() - interval '1 hour'");
+  await hub.call("SetTimeZone", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const bar = page.getByRole("status").filter({ hasText: "You are in" });
+  await expect(bar).toContainText(`${text(start)}. You are in Work now.`);
+  await expect(bar).toContainText(`Work ends at ${text(end)}.`);
+  await expect(bar.getByRole("button", { name: "Stay in Private" })).toBeVisible();
+});
+
+test("a forward to the other space asks each time", async ({ page, hub }, info) => {
+  await twoSpaces(hub);
+  await change(page, "Private", "Work");
+  await chat(page, "Carol Diaz").click();
+  const message = messages(page).getByRole("article").filter({ hasText: "mockups" }).first();
+  await message.hover();
+  await message.getByRole("button", { name: "Forward" }).click();
+  const sheet = dialog(page);
+  await expect(sheet.getByRole("checkbox", { name: /^Bob Chen/ })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Send to Private" }).click();
+  await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
+  const send = sheet.getByRole("button", { name: "Forward the message" });
+  await send.click();
+  const question = sheet.getByRole("alert", { name: "Send this from Private?" });
+  await expect(question).toContainText(/The message is from Work\. Bob Chen gets it by \w+\./);
+  await page.screenshot({ path: info.outputPath("forward.png"), animations: "disabled" });
+  const before = (await hub.call("ListSent")).messages?.length ?? 0;
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await send.click();
+  await question.getByRole("button", { name: "Send" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(async () => (await hub.call("ListSent")).messages?.length ?? 0).toBe(before + 1);
+});
+
+test("a person who can always reach the user tells in each space", async ({ page, hub }) => {
+  const { work } = await twoSpaces(hub);
+  await page.addInitScript(() => {
+    const shown: unknown[] = [];
+    Object.assign(window, { shown });
+    document.hasFocus = () => false;
+    // This browser never permits a notification.
+    Object.defineProperty(Notification, "permission", { get: () => "granted" });
+    ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+      shown.push({ title, ...options });
+    };
+  });
+  const { settings } = await hub.call("GetSettings");
+  const notifications = { buttons: ["BANNER_BUTTON_REPLY", "BANNER_BUTTON_ARCHIVE"] };
+  await hub.call("UpdateSettings", { settings: { ...settings, notifications } });
+  await page.reload();
+  await openSettings(page, "Spaces");
+  await button(page, /^Who can still reach you/).click();
+  // Carol is in Work, and Private is open.
+  await dialog(page).getByRole("button", { name: "Carol Diaz", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await expect(button(page, /^Who can still reach you/)).toContainText("Carol Diaz");
+
+  await button(page, "Chats").click();
+  await hub.call("Receive", { network: "slack", fromAddress: "U0CAROL", body: "It is urgent." });
+  // biome-ignore lint/suspicious/noExplicitAny: The test adds this list to the page.
+  const shown = (): Promise<Json[]> => page.evaluate(() => (window as any).shown);
+  await expect.poll(async () => (await shown()).length).toBe(1);
+  const [banner] = await shown();
+  expect(banner).toMatchObject({
+    title: "Carol Diaz",
+    body: "It is urgent.",
+    actions: [{ action: "reply" }],
+  });
+  expect(banner.data.target).toMatch(new RegExp(`^personId/[^/]+/${work.id}$`));
+  await expect(title(page, "Private")).toBeVisible();
+  await page.evaluate(
+    (target) =>
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent("message", { data: { target, button: "reply" } }),
+      ),
+    banner.data.target,
+  );
+  await expect(title(page, "Work")).toBeVisible();
+  await expect(messages(page)).toContainText("It is urgent.");
+  await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
 });

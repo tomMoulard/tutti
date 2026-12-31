@@ -696,14 +696,14 @@ func (h *Hub) spaceTells(ctx context.Context, n news, reaches bool) (tells, *str
 	switch {
 	case isClosed && n.kind == core.NewsFailed:
 		return tellsNotSent, nil, nil
-	case isClosed && !(reaches && n.isFromPerson()):
-		return tellsNothing, nil, nil
-	case isClosed:
+	case isClosed && reaches && n.isFromPerson():
 		other, shows, err := h.spaceWithNews(ctx, n)
 		if err != nil || !shows {
 			return tellsNoName, nil, err
 		}
 		return tellsAll, &other, nil
+	case isClosed:
+		return tellsNothing, nil, nil
 	}
 	locked, err := h.closedIn(ctx, space, false)
 	if err != nil {

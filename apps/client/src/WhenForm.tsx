@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import type { Network } from "./gen/tutti/v1/tutti_pb";
+import { DayChips, days, flipDay } from "./Hours";
 import { Chip, Field, Row, Segments, Select, T } from "./kit";
 import { Labeled } from "./StepForm";
 
@@ -15,12 +16,6 @@ export type At = {
   month: number;
 };
 
-const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(
-  (label, i) => ({
-    label,
-    value: (i + 1) % 7,
-  }),
-);
 const months = [
   "January",
   "February",
@@ -80,23 +75,7 @@ export function SetTimeForm(props: { at: At; onChange: (at: At) => void }) {
         </Row>
       ) : (
         <View style={{ gap: 8 }}>
-          <Row>
-            {days.map((d) => (
-              <Chip
-                key={d.value}
-                label={d.label.slice(0, 3)}
-                hint={d.label}
-                selected={at.days.includes(d.value)}
-                onPress={() =>
-                  set({
-                    days: at.days.includes(d.value)
-                      ? at.days.filter((x) => x !== d.value)
-                      : [...at.days, d.value].sort(),
-                  })
-                }
-              />
-            ))}
-          </Row>
+          <DayChips days={at.days} onFlip={(day) => set({ days: flipDay(at.days, day) })} />
           <T size={13} muted>
             Without a day, it is each day.
           </T>

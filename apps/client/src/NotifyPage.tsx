@@ -17,9 +17,9 @@ import {
   type WordRule,
   WordRuleSchema,
 } from "./gen/tutti/v1/tutti_pb";
+import { hasHours, spacesWithHours } from "./Hours";
 import { Bell, Mute, Plus } from "./icons";
 import {
-  Avatar,
   Button,
   Card,
   CheckBox,
@@ -28,6 +28,7 @@ import {
   ErrorText,
   Field,
   IconButton,
+  ListRow,
   MenuRow,
   Net,
   OptionRow,
@@ -40,10 +41,11 @@ import {
   Tap,
 } from "./kit";
 import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
-import { firstOnes } from "./order";
 import { changeChat, chatKey } from "./prefs";
 import { canPush, hasPush, pushWay, setPush, startPush, usablePushes, wantsPush } from "./push";
+import { ChatsSheet, useReach } from "./Reach";
 import { type Common, notifications, QuietSelect } from "./Rules";
+import { useSpaces } from "./Spaces";
 import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
 import { useTheme } from "./theme";
 import { clock, time, whenLater } from "./time";
@@ -261,45 +263,6 @@ function WordSheet(props: {
   );
 }
 
-/** Selects some chats, for an option that each of them has. */
-function ChatsSheet(props: {
-  title: string;
-  text: string;
-  chats: Chat[];
-  isOn: (c: Chat) => boolean;
-  onChange: (c: Chat, on: boolean) => Promise<unknown>;
-  onClose: () => void;
-}) {
-  const { isOn } = props;
-  const { run, error } = useAction();
-  const [search, setSearch] = useState("");
-  // The rows keep their place while the user changes them.
-  const [first] = useState(() => new Set(props.chats.filter(isOn).map(chatKey)));
-  const found = firstOnes(
-    props.chats.filter((c) => c.title.toLowerCase().includes(search.trim().toLowerCase())),
-    (c) => first.has(chatKey(c)),
-  );
-  return (
-    <Sheet title={props.title} onClose={props.onClose}>
-      <T muted>{props.text}</T>
-      <ErrorText text={error} />
-      <Field label="Search" hideLabel placeholder="Search" value={search} onChangeText={setSearch} />
-      <Card>
-        {found.slice(0, 50).map((c) => (
-          <MenuRow
-            key={chatKey(c)}
-            label={c.title}
-            left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={30} />}
-            selected={isOn(c)}
-            onPress={() => void run(() => props.onChange(c, !isOn(c)))}
-          />
-        ))}
-      </Card>
-    </Sheet>
-  );
-}
-
-const alwaysTells = (c: Chat) => c.options?.alwaysNotify ?? false;
 const writtenByVip = "Tutti always tells you when they write, also in a team.";
 
 /** The VIPs, and when they can tell the user. */
@@ -442,14 +405,17 @@ const isIPhonePage = () =>
   typeof navigator !== "undefined" && /iphone|ipad/i.test(navigator.userAgent) && notifyState() === "none";
 
 /** The page "Notifications". */
-export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[]; error: string }) {
+export function NotifyPage(
+  props: Common & { chats: Chat[]; networks: Network[]; error: string; onSpaces: () => void },
+) {
   const { settings: s, chats, networks } = props;
   const n = notifications(s);
   const [permission, setPermission] = useState(notifyState());
-  const [sheet, setSheet] = useState<"reach" | "vips" | "activity" | { word: number }>();
+  const [sheet, setSheet] = useState<"vips" | "activity" | { word: number }>();
   const set = (change: Partial<NotificationSettings>) =>
     props.set((now) => ({ notifications: { ...notifications(now), ...change } as NotificationSettings }));
-  const reach = chats.filter(alwaysTells).map((c) => c.title);
+  const reach = useReach();
+  const { spaces } = useSpaces();
   const shown = kindNames.filter((k) => !s.activityHidden.includes(k.kind)).map((k) => k.label);
   const saveWord = (at: number, rule?: WordRule) =>
     set({
@@ -516,6 +482,15 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
         />
         <Section title="Quiet hours" note="A message that you could not send always tells you.">
           <Card>
+            {spacesWithHours(spaces).map((x) => (
+              <ListRow
+                key={x.id}
+                title={`Hours of ${x.name}`}
+                subtitle={hasHours(x) ? `Outside them, ${x.name} sends no notifications` : "No hours yet"}
+                opens
+                onPress={props.onSpaces}
+              />
+            ))}
             <SwitchRow
               title="Follow Do Not Disturb and Focus"
               subtitle="From this device"
@@ -542,12 +517,12 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
               on={n.quietWhenBusy}
               onChange={(quietWhenBusy) => set({ quietWhenBusy })}
             />
-            <OptionRow title="Who can still reach you" subtitle={reach.join(", ") || "Nobody"}>
+            <OptionRow title="Who can still reach you" subtitle={reach.names}>
               <Button
                 kind="quiet"
                 label="Change"
                 hint="Change who can still reach you"
-                onPress={() => setSheet("reach")}
+                onPress={reach.change}
               />
             </OptionRow>
           </Card>
@@ -694,16 +669,7 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
           </Card>
         </Section>
       </Column>
-      {sheet === "reach" && (
-        <ChatsSheet
-          title="Who can still reach you"
-          text="These chats tell you also in the quiet hours."
-          chats={chats}
-          isOn={alwaysTells}
-          onChange={(c, alwaysNotify) => changeChat(c, { alwaysNotify })}
-          onClose={close}
-        />
-      )}
+      {reach.sheet}
       {sheet === "vips" && (
         <ChatsSheet
           title="VIPs"

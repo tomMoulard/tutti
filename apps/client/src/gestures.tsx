@@ -50,7 +50,7 @@ export const twoFingers = "twofingers";
 export function targetOfWindow(): string | undefined {
   if (typeof location === "undefined") return undefined;
   const text = new URLSearchParams(location.search).get(windowName) ?? "";
-  if (!/^(activity|(personId|teamId)\/[^/]+)$/.test(text)) return undefined;
+  if (!/^(activity|(personId|teamId)\/[^/]+(\/[^/]*)?)$/.test(text)) return undefined;
   history.replaceState(null, "", location.pathname);
   return text;
 }

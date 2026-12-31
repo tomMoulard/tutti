@@ -1,0 +1,146 @@
+import { create } from "@bufbuild/protobuf";
+import { type Space, type SpaceHours, SpaceHoursSchema } from "./gen/tutti/v1/tutti_pb";
+import { Card, Chip, OptionRow, Row, Select, SwitchRow } from "./kit";
+import { clock } from "./time";
+
+/** The days of a week. The value of Sunday is 0. */
+export const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(
+  (label, i) => ({ label, short: label.slice(0, 3), value: (i + 1) % 7 }),
+);
+const workDays = [1, 2, 3, 4, 5];
+const isSame = (a: number[], b: number[]) => a.length === b.length && b.every((d) => a.includes(d));
+
+/** Adds a day to a list, or removes it. */
+export const flipDay = (list: number[], day: number) =>
+  list.includes(day) ? list.filter((d) => d !== day) : [...list, day].sort();
+
+/** Selects some days of a week. */
+export function DayChips(props: { days: number[]; block?: boolean; onFlip: (day: number) => void }) {
+  return (
+    <Row gap={props.block ? 6 : undefined}>
+      {days.map((d) => (
+        <Chip
+          key={d.value}
+          block={props.block}
+          label={d.short}
+          hint={d.label}
+          selected={props.days.includes(d.value)}
+          onPress={() => props.onFlip(d.value)}
+        />
+      ))}
+    </Row>
+  );
+}
+
+export const hasHours = (s: Space) => (s.hours?.weekdays.length ?? 0) > 0;
+
+/** The spaces with hours, or the first space when none has hours yet. */
+export const spacesWithHours = (spaces: Space[]) =>
+  spaces.some(hasHours) ? spaces.filter(hasHours) : spaces.slice(0, 1);
+
+/** For example ["weekdays", "09:00 to 18:00"], or ["the rest of the time"]. Empty when no space has hours. */
+function hoursWords(space: Space, spaces: Space[]): string[] {
+  const { hours } = space;
+  if (hours && hasHours(space)) {
+    const names = days.filter((d) => hours.weekdays.includes(d.value)).map((d) => d.short);
+    const on = isSame(hours.weekdays, workDays)
+      ? "weekdays"
+      : names.length === 7
+        ? "every day"
+        : names.join(" ");
+    return [on, `${clock(hours.startMinute)} to ${clock(hours.endMinute)}`];
+  }
+  if (!spaces.some(hasHours)) return [];
+  return [space === spaces.find((s) => !hasHours(s)) ? "the rest of the time" : "no hours yet"];
+}
+
+function countOf(space: Space): string {
+  const n = space.accountIds.length;
+  return n === 0 ? "No accounts" : `${n} ${n === 1 ? "account" : "accounts"}`;
+}
+
+/** For a list: "4 accounts, weekdays 09:00 to 18:00". */
+export const aboutSpace = (space: Space, spaces: Space[]) =>
+  [countOf(space), hoursWords(space, spaces).join(" ")].filter(Boolean).join(", ");
+
+/** For the menu: "4 accounts. Weekdays, 09:00 to 18:00". */
+export function menuTextOf(space: Space, spaces: Space[]): string {
+  const words = hoursWords(space, spaces).join(", ");
+  return words ? `${countOf(space)}. ${words.slice(0, 1).toUpperCase()}${words.slice(1)}` : countOf(space);
+}
+
+const halfHours = Array.from({ length: 48 }, (_, i) => i * 30);
+
+function TimeRow(props: { title: string; of: string; value: number; onChange: (minute: number) => void }) {
+  const minutes = [...new Set([...halfHours, props.value])].sort((a, b) => a - b);
+  return (
+    <OptionRow title={props.title}>
+      <Select
+        look="quiet"
+        label={`${props.title}, ${props.of}`}
+        value={props.value}
+        onChange={props.onChange}
+        options={minutes.map((value) => ({ label: clock(value), value }))}
+      />
+    </OptionRow>
+  );
+}
+
+const usualHours = create(SpaceHoursSchema, { startMinute: 9 * 60, endMinute: 18 * 60 });
+
+type EditHours = (hours?: SpaceHours) => SpaceHours;
+
+/** The days and the times of a space. The first day gives it the usual times. */
+export function HoursCard(props: {
+  name: string;
+  hours?: SpaceHours;
+  /** Edits the last hours, because the values on the screen can be older than the last save. */
+  onChange: (edit: EditHours) => void;
+}) {
+  const { name } = props;
+  const hours = props.hours?.weekdays.length ? props.hours : undefined;
+  const edit = (change: (now: SpaceHours) => Partial<SpaceHours>) =>
+    props.onChange((last) => {
+      const now = last?.weekdays.length ? last : usualHours;
+      return { ...now, ...change(now) };
+    });
+  return (
+    <Card>
+      <OptionRow
+        below
+        title="Days"
+        name={`Days of ${name}`}
+        subtitle={hours ? undefined : "Without a day, there are no hours"}
+      >
+        <DayChips
+          block
+          days={hours?.weekdays ?? []}
+          onFlip={(day) => edit((now) => ({ weekdays: flipDay(now.weekdays, day) }))}
+        />
+      </OptionRow>
+      {hours && [
+        <TimeRow
+          key="from"
+          title="From"
+          of={name}
+          value={hours.startMinute}
+          onChange={(startMinute) => edit(() => ({ startMinute }))}
+        />,
+        <TimeRow
+          key="to"
+          title="To"
+          of={name}
+          value={hours.endMinute}
+          onChange={(endMinute) => edit(() => ({ endMinute }))}
+        />,
+        <SwitchRow
+          key="switches"
+          title="Switch by itself"
+          subtitle="Tutti tells you, and you can stay"
+          on={hours.switches}
+          onChange={(switches) => edit(() => ({ switches }))}
+        />,
+      ]}
+    </Card>
+  );
+}

@@ -120,7 +120,8 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         id: "spaces",
         title: "Spaces",
         text: "Work and private, apart",
-        words: "work private account separate everything passkey lock dot number switch",
+        words:
+          "work private account separate everything passkey lock dot number switch hours days weekdays reach",
         icon: Grid,
       },
       {
@@ -682,7 +683,14 @@ export function SettingsPage(props: {
             canTranscribe={props.current.canTranscribe}
           />
         ) : tab === "notifications" ? (
-          <NotifyPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+          <NotifyPage
+            settings={s}
+            set={set}
+            chats={props.chats}
+            networks={props.networks}
+            error={error}
+            onSpaces={() => props.onTab("spaces")}
+          />
         ) : tab === "spaces" ? (
           <SpacesPage settings={s} set={set} error={error} />
         ) : tab === "gestures" ? (

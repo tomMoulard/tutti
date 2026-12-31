@@ -197,7 +197,7 @@ test("the reset of the networks asks before it deletes messages", async ({ page,
 /** Opens the hidden options too, so that each page shows all its rows. */
 async function setAll(page: Page, hub: Hub) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "granted" }));
-  await hub.call("SaveSpace", { space: { name: "Work" } });
+  await hub.call("SaveSpace", { space: { name: "Work", hours: { weekdays: [1], endMinute: 60 } } });
   await hub.call("AddCalendar", { name: "Work", url: `${hub.url}/fake/calendar.ics` });
   await page.reload();
   await openSettings(page, "Privacy and data");

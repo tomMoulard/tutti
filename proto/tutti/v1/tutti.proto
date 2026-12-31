@@ -1022,7 +1022,7 @@ message SpaceHours {
 message SpaceSwitch {
   string from_space_id = 1;
   google.protobuf.Timestamp at = 2;
-  // The next start of the space that closed. Empty when it has no hours.
+  // The next start of the space that closed. Empty when it is not quiet now.
   google.protobuf.Timestamp quiet_until = 3;
 }
 message ListSpacesRequest {}

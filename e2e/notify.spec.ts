@@ -3,17 +3,11 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, openSettings, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, openSettings, select, test } from "./hub.ts";
 import { pushKeys, readBody } from "./push.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: The answers of the hub have no types here.
 type Json = any;
-
-async function select(page: Page, label: string, option: string) {
-  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
-  await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
-  await expect(button(page, `${label}: ${option}`)).toBeVisible();
-}
 
 const news = async (hub: Hub): Promise<Json> => (await hub.call("GetSettings")).settings.notifications ?? {};
 const change = async (hub: Hub, notifications: Json) => {

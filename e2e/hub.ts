@@ -465,3 +465,10 @@ export function recording(level: number): Buffer {
   for (let at = 44; at < wav.length; at += 2) wav.writeInt16LE(Math.round(level * 32767), at);
   return wav;
 }
+
+/** Selects a value in a menu of the settings. */
+export async function select(page: Page, label: string, option: string) {
+  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+  await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
+  await expect(button(page, `${label}: ${option}`)).toBeVisible();
+}

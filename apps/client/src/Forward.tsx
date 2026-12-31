@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { aboutMessage, FileLine } from "./files";
-import { ChangeKind, type Chat, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Chat, type Message, type Network, type OtherSpace } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
 import {
   Avatar,
@@ -15,6 +15,7 @@ import {
   MediaCard,
   Net,
   OptionRow,
+  Row,
   Segments,
   Select,
   Sheet,
@@ -23,6 +24,7 @@ import {
 } from "./kit";
 import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
+import { useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
@@ -49,6 +51,55 @@ export function useChatSearch(chats: Chat[]) {
   return { shown, field };
 }
 
+/** For example "The photo is", or "The 3 messages are". */
+function whatIs(messages: Message[]): string {
+  if (messages.length > 1) return `The ${messages.length} messages are`;
+  const files = messages[0]?.attachments ?? [];
+  if (files.length === 0) return "The message is";
+  if (files.length > 1) return `The ${files.length} files are`;
+  return files[0]?.mediaType.startsWith("image/") ? "The photo is" : "The file is";
+}
+
+/** The chats and the networks of a space that can get a copy. The page has the ones of the open space. */
+function useReceivers(spaceId: string, onPage: Network[]) {
+  const isOpen = spaceId === "";
+  const { data: chats } = useLive(
+    `forward-chats/${spaceId}`,
+    [ChangeKind.CHAT, ChangeKind.DIRECTORY],
+    (hub) => hub.listChats({ spaceId }),
+  );
+  const { data: networks } = useLive(`forward-networks/${spaceId}`, [ChangeKind.ACCOUNT], async (hub) =>
+    isOpen ? undefined : hub.listNetworks({ spaceId }),
+  );
+  return { chats: chats?.chats ?? [], networks: isOpen ? onPage : (networks?.networks ?? []) };
+}
+
+/** Asks before a copy leaves its space. */
+function OtherSpaceQuestion(props: {
+  asks: OtherSpace;
+  messages: Message[];
+  text: string;
+  busy: boolean;
+  onSend: () => void;
+  onCancel: () => void;
+}) {
+  const { spaces } = useSpaces();
+  const nameOf = (id: string) => spaces.find((s) => s.id === id)?.name ?? "Everything";
+  const title = `Send this from ${nameOf(props.asks.toSpaceId)}?`;
+  return (
+    <View role="alert" aria-label={title} style={{ gap: 10 }}>
+      <T bold>{title}</T>
+      <T>
+        {whatIs(props.messages)} from {nameOf(props.asks.fromSpaceId)}. {props.text}
+      </T>
+      <Row>
+        <Button kind="solid" label="Send" disabled={props.busy} onPress={props.onSend} />
+        <Button label="Cancel" onPress={props.onCancel} />
+      </Row>
+    </View>
+  );
+}
+
 /** Sends a copy of one message or more to other chats. */
 export function ForwardSheet(props: {
   messages: Message[];
@@ -57,11 +108,14 @@ export function ForwardSheet(props: {
   onSent?: () => void;
 }) {
   const t = useTheme();
-  const { messages, networks } = props;
+  const { messages } = props;
+  const { spaces, open, unlock } = useSpaces();
+  // Empty for the open space.
+  const [spaceId, setSpaceId] = useState("");
+  const { chats, networks } = useReceivers(spaceId, props.networks);
   // The messages of the start. The chat can change below the sheet.
   const [all] = useState(messages);
   const others = [...new Set(all.filter((m) => !m.fromMe).map((m) => m.senderName))];
-  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
   const { forwardSilent, askForward } = usePrefs();
@@ -75,7 +129,6 @@ export function ForwardSheet(props: {
   const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
   const usable = (c: Chat) => carriers(c, networks, files);
-  const chats = data?.chats ?? [];
   const { shown, field } = useChatSearch(chats);
   const chosen = chats.filter((c) => to[chatKey(c)] !== undefined);
   // A chat that the user selected stays visible during a search.
@@ -95,13 +148,17 @@ export function ForwardSheet(props: {
     setTo(next);
   };
   const secret = /hidden chat: confirm/.test(error);
-  const send = (fromHidden = false) =>
-    void run(() =>
-      api.forwardMessage({
+  const [asks, setAsks] = useState<{ other: OtherSpace; fromHidden: boolean }>();
+  const send = (fromHidden = false, toOtherSpace = false) => {
+    let other: OtherSpace | undefined;
+    void run(async () => {
+      const answer = await api.forwardMessage({
+        fromHidden,
+        toOtherSpace,
+        spaceId,
         messageId: all[0]?.id,
         moreMessageIds: all.slice(1).map((m) => m.id),
         sayAuthor,
-        fromHidden,
         comment: comment.trim(),
         clientId,
         targets: chosen.map((c) =>
@@ -109,12 +166,21 @@ export function ForwardSheet(props: {
             ? { teamId: c.target.value }
             : { personId: c.target.value, network: to[chatKey(c)] },
         ),
-      }),
-    ).then((ok) => {
-      if (!ok) return;
+      });
+      other = answer.otherSpace;
+    }).then((ok) => {
+      setAsks(other && { other, fromHidden });
+      if (!ok || other) return;
       props.onSent?.();
       props.onClose();
     });
+  };
+  const [first] = chosen;
+  const network = first && to[chatKey(first)];
+  const whoGets =
+    first && chosen.length === 1
+      ? `${first.title} gets it${network ? ` by ${label(network)}` : ""}.`
+      : `${chosen.map(place).join(", ")} get it.`;
   const count = chosen.length === 1 ? "1 chat" : `${chosen.length} chats`;
   return (
     <Sheet
@@ -122,40 +188,51 @@ export function ForwardSheet(props: {
       width={500}
       onClose={props.onClose}
       footer={
-        <View style={{ gap: 8 }}>
-          {secret ? (
-            <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <T size={14} style={{ flex: 1 }}>
-                This comes from a hidden chat. The copy is not hidden.
-              </T>
-              <Button label="Forward anyway" disabled={busy} onPress={() => send(true)} />
+        asks ? (
+          <OtherSpaceQuestion
+            asks={asks.other}
+            messages={all}
+            text={whoGets}
+            busy={busy}
+            onSend={() => send(asks.fromHidden, true)}
+            onCancel={() => setAsks(undefined)}
+          />
+        ) : (
+          <View style={{ gap: 8 }}>
+            {secret ? (
+              <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <T size={14} style={{ flex: 1 }}>
+                  This comes from a hidden chat. The copy is not hidden.
+                </T>
+                <Button label="Forward anyway" disabled={busy} onPress={() => send(true)} />
+              </View>
+            ) : (
+              <ErrorText text={error} />
+            )}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T size={14} weight="medium">
+                  {chosen.length === 0
+                    ? "Select one chat or more"
+                    : sayAuthor === undefined
+                      ? "Answer the question about the author"
+                      : `Forward to ${count}`}
+                </T>
+                <T size={13} muted lines={2}>
+                  {chosen.map(place).join(", ")}
+                </T>
+              </View>
+              <IconButton
+                solid
+                round
+                label={all.length > 1 ? "Forward the messages" : "Forward the message"}
+                icon={Send}
+                disabled={busy || chosen.length === 0 || sayAuthor === undefined}
+                onPress={() => send()}
+              />
             </View>
-          ) : (
-            <ErrorText text={error} />
-          )}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T size={14} weight="medium">
-                {chosen.length === 0
-                  ? "Select one chat or more"
-                  : sayAuthor === undefined
-                    ? "Answer the question about the author"
-                    : `Forward to ${count}`}
-              </T>
-              <T size={13} muted lines={2}>
-                {chosen.map(place).join(", ")}
-              </T>
-            </View>
-            <IconButton
-              solid
-              round
-              label={all.length > 1 ? "Forward the messages" : "Forward the message"}
-              icon={Send}
-              disabled={busy || chosen.length === 0 || sayAuthor === undefined}
-              onPress={() => send()}
-            />
           </View>
-        </View>
+        )
       }
     >
       {all.slice(0, 3).map((m) => (
@@ -184,6 +261,20 @@ export function ForwardSheet(props: {
         <T size={14} muted>
           And {all.length - 3} more
         </T>
+      )}
+      {open && spaces.length > 1 && (
+        <Segments
+          fill
+          options={spaces.map((s) => ({ label: s.name, hint: `Send to ${s.name}`, value: s.id }))}
+          value={spaceId || open.id}
+          onChange={(id) =>
+            unlock(id, () => {
+              setSpaceId(id === open.id ? "" : id);
+              setTo({});
+              setAsks(undefined);
+            })
+          }
+        />
       )}
       {field}
       <Card>

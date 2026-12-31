@@ -271,6 +271,31 @@ export function Notice(props: {
   );
 }
 
+/** A button on a bar of ink. */
+function InkButton(props: { label: string; hint?: string; soft?: boolean; onPress?: () => void }) {
+  const t = useTheme();
+  return (
+    <Touch
+      role="button"
+      aria-label={props.hint ?? props.label}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        minHeight: sizes.touch,
+        justifyContent: "center",
+        paddingHorizontal: props.soft ? 14 : spaces.near,
+        borderRadius: props.soft ? corners.control : corners.inner,
+        // The usual color of the focus is the color of the bar.
+        outlineColor: t.onInk,
+        backgroundColor: mix(t.ink, t.onInk, pressed ? 0.32 : hovered ? 0.23 : 0.13),
+      })}
+    >
+      <T size={sizes.text.second} weight="medium" color={t.onInk}>
+        {props.label}
+      </T>
+    </Touch>
+  );
+}
+
 /** Tells what the user did, or what is open now, with the one way to end it when there is one. */
 export function ActionBar(props: {
   text: string;
@@ -298,26 +323,40 @@ export function ActionBar(props: {
       <T size={sizes.text.second} color={t.onInk} style={{ flexGrow: 1, flexShrink: 1 }}>
         {props.text}
       </T>
-      {props.action && (
-        <Touch
-          role="button"
-          aria-label={props.hint ?? props.action}
-          onPress={props.onPress}
-          style={({ pressed, hovered }) => ({
-            minHeight: sizes.touch,
-            justifyContent: "center",
-            paddingHorizontal: spaces.near,
-            borderRadius: corners.inner,
-            // The usual color of the focus is the color of the bar.
-            outlineColor: t.onInk,
-            backgroundColor: mix(t.ink, t.onInk, pressed ? 0.32 : hovered ? 0.23 : 0.13),
-          })}
-        >
-          <T size={sizes.text.second} weight="medium" color={t.onInk}>
-            {props.action}
-          </T>
-        </Touch>
-      )}
+      {props.action && <InkButton label={props.action} hint={props.hint} onPress={props.onPress} />}
+    </View>
+  );
+}
+
+/** Tells what Tutti did by itself, with the answers of the user. */
+export function AnswerBar(props: {
+  title: string;
+  text?: string;
+  answers: { label: string; onPress: () => void }[];
+}) {
+  const t = useTheme();
+  return (
+    <View
+      role="status"
+      style={{
+        gap: 10,
+        paddingHorizontal: spaces.side,
+        paddingVertical: 14,
+        borderRadius: 18,
+        backgroundColor: t.ink,
+      }}
+    >
+      <View>
+        <T weight="semibold" color={t.onInk}>
+          {props.title}
+        </T>
+        {props.text && <T color={t.onInk}>{props.text}</T>}
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {props.answers.map((a) => (
+          <InkButton key={a.label} soft {...a} />
+        ))}
+      </View>
     </View>
   );
 }

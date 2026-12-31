@@ -128,6 +128,17 @@ export function whenLater(d: Date): string {
   return `${date} ${time}`;
 }
 
+/** In a sentence about the next days: "today, 18:00", "tomorrow, 09:00", or "Monday, 09:00". */
+export function soonTime(ts: Timestamp): string {
+  const d = timestampDate(ts);
+  const isOn = (days: number) => d.toDateString() === at(days, 0).toDateString();
+  const name = isOn(0) ? "today" : isOn(1) ? "tomorrow" : d.toLocaleDateString([], { weekday: "long" });
+  return `${name}, ${hours(d)}`;
+}
+
+/** The time of a minute of the day, for a text beside other times. */
+export const minuteTime = (minute: number) => hours(new Date(2000, 0, 1, 0, minute));
+
 /** For a list of times: "18:00" for today, and "Tue 29 Dec, 08:00" for each other day. */
 export function whenFull(d: Date): string {
   const time = hours(d);

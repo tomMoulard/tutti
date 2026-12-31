@@ -35,7 +35,11 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Send photos in full quality: small",
     "Signature",
   ],
-  spaces: ["New messages of a closed space: dot number nothing", "Show “Everything” in the menu: both all"],
+  spaces: [
+    "Switch by itself: hours days weekdays of work open close",
+    "Outside its hours: closed dot number nothing",
+    "Show “Everything” in the menu: both all",
+  ],
   look: [
     "Follow this device: system automatic",
     "Theme: dark light black",

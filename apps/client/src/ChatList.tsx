@@ -71,7 +71,7 @@ import { Keys } from "./Palette";
 import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
-import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, useSpaces } from "./Spaces";
+import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, SwitchBar, useSpaces } from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { plural } from "./Topics";
 import { corners, type Theme, useTheme } from "./theme";
@@ -499,7 +499,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   });
   const order = orderOf(props.sections);
   const moreCome = isComing(props.imports) && !text && !view;
-  const { open, isLocked } = useSpaces();
+  const { open, isLocked, switched } = useSpaces();
   // A row draws again only when its chat changes. So its functions stay the
   // same for ever, and call what the list has now.
   const now = useRef({ grabOf, onSelect: props.onSelect, onAction: props.onAction });
@@ -734,7 +734,13 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       </ScrollView>
       <SpaceQuestion />
       <NotSentElsewhere />
-      {!text && <MergeCard networks={props.networks} />}
+      {switched ? (
+        <View style={{ margin: 12 }}>
+          <SwitchBar />
+        </View>
+      ) : (
+        !text && <MergeCard networks={props.networks} />
+      )}
       {props.lock === "open" && (
         <View style={{ margin: 8 }}>
           <ActionBar

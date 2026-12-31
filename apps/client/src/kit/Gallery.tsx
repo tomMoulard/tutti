@@ -19,6 +19,7 @@ import {
 import { corners, installWebStyles, makeTheme, sizes, spaces, ThemeContext, useTheme } from "../theme";
 import {
   ActionBar,
+  AnswerBar,
   AssistantMark,
   Avatar,
   Badge,
@@ -481,6 +482,10 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="With a network">
             <Chip label="WhatsApp" network="whatsapp" selected={false} onPress={nothing} />
           </Shown>
+          <Shown name="Block">
+            <Chip block label="Mon" selected onPress={nothing} />
+            <Chip block label="Sat" selected={false} onPress={nothing} />
+          </Shown>
         </>
       ),
       LineTab: () => (
@@ -674,6 +679,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="With an icon" wide>
             <OptionRow left={<Net network="sms" />} title="SMS" subtitle="+33 6 55 50 41 18">
+              <SelectExample />
+            </OptionRow>
+          </Shown>
+          <Shown name="Control below" wide>
+            <OptionRow below title="Size">
               <SelectExample />
             </OptionRow>
           </Shown>
@@ -1008,6 +1018,18 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <ActionBar text="Work: 3 messages marked as read" />
           </Shown>
         </>
+      ),
+      AnswerBar: () => (
+        <Presses wide>
+          <AnswerBar
+            title="18:00. You are in Private now."
+            text="Work is quiet until tomorrow, 09:00."
+            answers={[
+              { label: "Stay in Work", onPress: nothing },
+              { label: "OK", onPress: nothing },
+            ]}
+          />
+        </Presses>
       ),
       Progress: () => (
         <>

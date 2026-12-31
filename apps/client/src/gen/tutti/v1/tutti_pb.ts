@@ -2491,7 +2491,7 @@ export type SpaceSwitch = Message$1<"tutti.v1.SpaceSwitch"> & {
   at?: Timestamp | undefined;
 
   /**
-   * The next start of the space that closed. Empty when it has no hours.
+   * The next start of the space that closed. Empty when it is not quiet now.
    *
    * @generated from field: google.protobuf.Timestamp quiet_until = 3;
    */

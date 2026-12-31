@@ -183,6 +183,8 @@ export function OptionRow(props: {
   /** Read by a screen reader when the title alone is not clear. */
   name?: string;
   left?: ReactNode;
+  /** Puts a wide control below the title. */
+  below?: boolean;
   children: ReactNode;
 }) {
   const phone = useWindowDimensions().width < 600;
@@ -197,9 +199,9 @@ export function OptionRow(props: {
         alignContent: "center",
         alignItems: "center",
         columnGap: spaces.near,
-        rowGap: spaces.gap,
+        rowGap: props.below ? 10 : spaces.gap,
         paddingHorizontal: spaces.side,
-        paddingVertical: spaces.gap,
+        paddingVertical: props.below ? 14 : spaces.gap,
       }}
     >
       {props.left}
@@ -212,7 +214,11 @@ export function OptionRow(props: {
           </T>
         )}
       </View>
-      <Below value={phone}>{props.children}</Below>
+      {props.below ? (
+        <View style={{ width: "100%", gap: 10 }}>{props.children}</View>
+      ) : (
+        <Below value={phone}>{props.children}</Below>
+      )}
     </View>
   );
 }

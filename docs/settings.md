@@ -66,7 +66,7 @@ Tutti also has these options for people who use it all day:
 | A VIP always tells you, also in a team, a muted chat, and the quiet hours. The quiet hours can win | Nobody is a VIP |
 | Follow Do Not Disturb and Focus. A browser does not tell Tutti about it, so the device then plays the sound | On |
 | Words that always tell you, for all the networks or for some, and until a day | None |
-| Chats that tell you also in the quiet hours | None |
+| Chats that tell you in every space, and also in the quiet hours. A click opens the space of the chat | None |
 | One summary of the messages that did not tell you, at fixed times. The assistant can write it, from the chats that it can read | Never, a list of names |
 | Sound: as the device, a short tone, or none. A different pitch for each network | Same as the device, off |
 | Text of a banner: also on a locked phone, or never | Same as the device |
@@ -96,6 +96,8 @@ Tutti also has these options for people who use it all day:
 | Name of the network beside the time | Off |
 | Icon of the network beside a message: always, never, or while the mouse is on the message | Always |
 | Spaces such as Work and Private: each one shows only the chats, calls, activity, and numbers of its accounts. An account can be in more than one. Each space has its own sections and pins | None, so Tutti shows all the accounts |
+| Hours of a space: its days, and a start and an end in the time zone of the user. Outside them, its accounts send no notifications, as in the quiet hours | None |
+| Switch by itself: a space opens at the start of its hours. At the end, the first space without hours opens. A bar tells it, and "Stay" stops the switches until you open a space | Off |
 | What you see of a closed space: nothing, a dot, or a number. A message that was not sent always shows | Nothing |
 | A space asks for the passkey. It opens together with the hidden chats | Off |
 | "Everything" in the menu of the spaces | On |

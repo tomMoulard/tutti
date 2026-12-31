@@ -50,7 +50,7 @@ import { SearchPage } from "./SearchPage";
 import { useGroups, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
-import { Spaces } from "./Spaces";
+import { everything, Spaces, SwitchBar, useSpaces } from "./Spaces";
 import { useCameraRoll } from "./saving";
 import { useShared, useShell } from "./shell";
 import { possibleVoice } from "./speech";
@@ -176,6 +176,7 @@ function Main(props: {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= 820;
+  const spaces = useSpaces();
   const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
   const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], (hub) => hub.listTopics({}));
   const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
@@ -359,8 +360,10 @@ function Main(props: {
   });
   /** A click on a notification, or on one of its buttons. */
   const openTarget = (text: string) => {
-    const { kind, value, button } = readTarget(text);
+    const { kind, value, space, button } = readTarget(text);
     if (kind === "activity") return go("activity");
+    if (space !== undefined && space !== (spaces.open?.id ?? everything))
+      return spaces.go(space, () => openTarget(text.replace(/\/[^/#]*(?=#|$)/, "")));
     // The hub does it, also when this page has no list or an old one.
     if (keepPress(text)) return gestures.presses();
     // A draft needs its chat. At the start of the app, the chats are not here yet.
@@ -657,6 +660,11 @@ function Main(props: {
           {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? page : side}
           {!deep && <NavBar place={place} waiting={waiting} news={news} onPlace={go} />}
         </>
+      )}
+      {wide && folded && (
+        <View style={{ position: "absolute", left: 12, bottom: 76, width: 320 }}>
+          <SwitchBar />
+        </View>
       )}
       {gestures.view}
       <BackSwipe />

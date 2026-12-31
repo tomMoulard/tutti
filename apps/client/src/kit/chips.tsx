@@ -15,8 +15,11 @@ export function Chip(props: {
   onPress: () => void;
   network?: string;
   icon?: Icon;
+  /** Has the shape of a button, for a short word such as a day. */
+  block?: boolean;
 }) {
   const t = useTheme();
+  const { block } = props;
   const Mark = props.icon;
   return (
     <Touch
@@ -29,12 +32,22 @@ export function Chip(props: {
         maxWidth: 260,
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
+        minWidth: sizes.touch,
         gap: 7,
-        paddingHorizontal: 14,
-        borderRadius: sizes.touch / 2,
+        paddingHorizontal: block ? 8 : 14,
+        borderRadius: block ? corners.control : sizes.touch / 2,
         borderWidth: 1,
-        borderColor: props.selected ? t.ink : t.edge,
-        backgroundColor: props.selected ? t.ink : pressed ? t.pressed : hovered ? t.soft : t.surface,
+        borderColor: props.selected ? t.ink : block ? t.soft : t.edge,
+        backgroundColor: props.selected
+          ? t.ink
+          : pressed
+            ? t.pressed
+            : hovered
+              ? t.selected
+              : block
+                ? t.soft
+                : t.surface,
       })}
     >
       {props.network !== undefined && <Net network={props.network} size={20} />}

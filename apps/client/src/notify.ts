@@ -103,28 +103,32 @@ export const buttons = [
 /**
  * What a click on a notification wants: "personId/1", or "personId/1#archive".
  * A press can wait on the phone, so the phone also gives the time of the
- * notification: "personId/1#read@1767225600000".
+ * notification: "personId/1#read@1767225600000". A chat that the open space does
+ * not show has its space: "personId/1/2", or "personId/1/" for "Everything".
  */
 export function readTarget(text: string) {
   const [target = "", press = ""] = text.split("#");
-  const [kind = "", value = ""] = target.split("/");
+  const [kind = "", value = "", space] = target.split("/");
   const [button, at] = press.split("@");
   return {
     kind,
     value,
+    space,
     button: buttons.find((b) => b.id === button)?.value,
     at: at ? Number(at) : undefined,
   };
 }
 
-const targetOf = (e: SubscribeResponse) =>
-  e.notification?.summary
-    ? "activity"
-    : e.personId
-      ? `personId/${e.personId}`
-      : e.teamId
-        ? `teamId/${e.teamId}`
-        : "";
+function targetOf(e: SubscribeResponse): string {
+  if (e.notification?.summary) return "activity";
+  const chat = e.personId ? `personId/${e.personId}` : e.teamId ? `teamId/${e.teamId}` : "";
+  const space = e.notification?.spaceId;
+  return space === undefined ? chat : `${chat}/${space}`;
+}
+
+/** In a different space only "Reply" works, because it opens the chat. The hub has the same rule. */
+const canPress = (button: BannerButton, spaceId?: string) =>
+  spaceId === undefined || button === BannerButton.REPLY;
 
 /** Shows a notification that can have buttons. It returns false when the browser cannot. */
 async function showWithWorker(title: string, options: NotificationOptions, shown: typeof buttons) {
@@ -176,7 +180,9 @@ export function startNotifications(
     const target = targetOf(e);
     const silent = own || !n.sound;
     // A hidden chat has no target, and so it has no buttons.
-    const shown = buttons.filter((b) => target.includes("/") && s?.buttons.includes(b.value));
+    const shown = buttons.filter(
+      (b) => target.includes("/") && s?.buttons.includes(b.value) && canPress(b.value, n.spaceId),
+    );
     if (app?.notifyWith) {
       const at = n.at ? `@${timestampMs(n.at)}` : "";
       const options = {

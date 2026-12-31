@@ -10,11 +10,14 @@ import {
   ClosedSpace,
   type NotSent,
   type Space,
+  type SpaceSwitch,
 } from "./gen/tutti/v1/tutti_pb";
 import { UnlockSheet } from "./Hidden";
+import { menuTextOf } from "./Hours";
 import { Down, Grid, Lock, Next } from "./icons";
 import { keptName } from "./kept";
 import {
+  AnswerBar,
   Badge,
   Button,
   Card,
@@ -33,6 +36,7 @@ import {
 import { nameOf, useAccounts } from "./NetworksPage";
 import { PrefsContext } from "./prefs";
 import { sizes, useTheme } from "./theme";
+import { minuteTime, soonTime, time } from "./time";
 
 /** The view of all the accounts. */
 export const everything = "";
@@ -49,6 +53,10 @@ type SpacesNow = {
   unlock: (spaceId: string, act: () => void) => void;
   /** Opens a space on all the devices, after the unlock that it needs. */
   go: (spaceId: string, then?: () => void) => void;
+  /** Opens a space until the user changes it. Its hours do not close it. */
+  stay: (spaceId: string) => void;
+  /** Set until the user saw that the hours opened a different space. */
+  switched?: SpaceSwitch;
   /** Changes the spaces, after the unlock that they need. */
   change: (run: () => Promise<unknown>, then?: () => void) => void;
 };
@@ -60,6 +68,7 @@ const SpacesContext = createContext<SpacesNow>({
   isLocked: () => false,
   unlock: () => undefined,
   go: () => undefined,
+  stay: () => undefined,
   change: () => undefined,
 });
 export const useSpaces = () => useContext(SpacesContext);
@@ -80,6 +89,8 @@ export function Spaces(props: { unlocked: boolean; minutes: number; children: Re
     const space = spaces.find((s) => s.id === spaceId);
     behind(`Open ${space?.name}`, isLocked(space), act);
   };
+  const openSpace = (spaceId: string, stay: boolean, then?: () => void) =>
+    unlock(spaceId, () => void run(() => api.openSpace({ spaceId, stay })).then((ok) => ok && then?.()));
   const now: SpacesNow = {
     spaces,
     open: spaces.find((s) => s.id === data?.openSpaceId),
@@ -87,8 +98,9 @@ export function Spaces(props: { unlocked: boolean; minutes: number; children: Re
     error,
     isLocked,
     unlock,
-    go: (spaceId, then) =>
-      unlock(spaceId, () => void run(() => api.openSpace({ spaceId })).then((ok) => ok && then?.())),
+    go: (spaceId, then) => openSpace(spaceId, false, then),
+    stay: (spaceId) => openSpace(spaceId, true),
+    switched: data?.switched,
     change: (save, then) =>
       behind(
         "Change your spaces",
@@ -139,10 +151,6 @@ export async function putInSpace(accounts: Account[], name: string) {
   for (const { id } of accounts) await putAccount(id, (s) => s.name === name);
 }
 
-export const countOf = (space: Space) => {
-  const n = space.accountIds.length;
-  return n === 0 ? "No accounts" : `${n} ${n === 1 ? "account" : "accounts"}`;
-};
 const together = (spaces: Space[]) => (spaces.length === 2 ? "Both together" : "All together");
 
 /** What the user sees of the messages in a closed space: nothing, a dot, or a number. */
@@ -187,7 +195,7 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
         <MenuRow
           key={s.id}
           label={s.name}
-          detail={countOf(s)}
+          detail={menuTextOf(s, spaces)}
           selected={s === open}
           right={isLocked(s) ? <Lock color={t.muted} /> : <ClosedMark unread={s.unread} />}
           onPress={then(() => go(s.id))}
@@ -202,7 +210,11 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
         />
       )}
       <View style={{ height: 1, marginHorizontal: 10, marginVertical: 6, backgroundColor: t.line }} />
-      <MenuRow label="Accounts" right={phone && <Next color={t.ink} />} onPress={then(props.onSettings)} />
+      <MenuRow
+        label="Accounts and hours"
+        right={phone && <Next color={t.ink} />}
+        onPress={then(props.onSettings)}
+      />
     </View>
   );
   return (
@@ -249,6 +261,26 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
           </Popover>
         ))}
     </View>
+  );
+}
+
+/** Tells that the hours opened a different space, until the user answers. */
+export function SwitchBar() {
+  const { spaces, open, switched, go, stay } = useSpaces();
+  const left = spaces.find((s) => s.id === switched?.fromSpaceId);
+  if (!open || !switched || !left) return null;
+  const ends = open.hours?.weekdays.length
+    ? `${open.name} ends at ${minuteTime(open.hours.endMinute)}.`
+    : undefined;
+  return (
+    <AnswerBar
+      title={`${time(switched.at)}. You are in ${open.name} now.`}
+      text={switched.quietUntil ? `${left.name} is quiet until ${soonTime(switched.quietUntil)}.` : ends}
+      answers={[
+        { label: `Stay in ${left.name}`, onPress: () => stay(left.id) },
+        { label: "OK", onPress: () => go(open.id) },
+      ]}
+    />
   );
 }
 

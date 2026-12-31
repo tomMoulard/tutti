@@ -6780,7 +6780,7 @@ type SpaceSwitch struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	FromSpaceId string                 `protobuf:"bytes,1,opt,name=from_space_id,json=fromSpaceId,proto3" json:"from_space_id,omitempty"`
 	At          *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
-	// The next start of the space that closed. Empty when it has no hours.
+	// The next start of the space that closed. Empty when it is not quiet now.
 	QuietUntil    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=quiet_until,json=quietUntil,proto3" json:"quiet_until,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

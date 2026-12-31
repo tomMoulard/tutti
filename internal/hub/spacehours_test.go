@@ -18,11 +18,11 @@ func everyDay(start, end time.Time) *v1.SpaceHours {
 	return &v1.SpaceHours{Weekdays: []int32{0, 1, 2, 3, 4, 5, 6}, StartMinute: minute(start), EndMinute: minute(end), Switches: true}
 }
 
-// openAgo acts as if the user opened the space at this time before, and starts
+// openEarlier acts as if the user opened the space two hours ago, and starts
 // the next look at the hours.
-func openAgo(t *testing.T, e *Env, ago time.Duration) {
+func openEarlier(t *testing.T, e *Env) {
 	t.Helper()
-	if _, err := e.Pool.Exec(t.Context(), "UPDATE settings SET space_since = $1 WHERE owner_id = 'me'", time.Now().Add(-ago)); err != nil {
+	if _, err := e.Pool.Exec(t.Context(), "UPDATE settings SET space_since = $1 WHERE owner_id = 'me'", time.Now().Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	Must(e.SetTimeZone(t.Context(), &v1.SetTimeZoneRequest{TimeZone: "UTC"}))(t)
@@ -44,7 +44,7 @@ func TestHoursOpenAndCloseASpace(t *testing.T) {
 		return spaces(ctx, t, e).Switched
 	}
 
-	openAgo(t, e, 2*time.Hour)
+	openEarlier(t, e)
 	end := now.Add(-time.Hour).Truncate(time.Minute)
 	x := opens(private.Id)
 	if x.GetFromSpaceId() != work.Id || !x.At.AsTime().Equal(end) || !x.QuietUntil.AsTime().Equal(end.Add(17*time.Hour)) {
@@ -58,7 +58,7 @@ func TestHoursOpenAndCloseASpace(t *testing.T) {
 
 	// "Stay" holds until the user opens a space again.
 	Must(e.OpenSpace(ctx, &v1.OpenSpaceRequest{SpaceId: work.Id, Stay: true}))(t)
-	openAgo(t, e, 2*time.Hour)
+	openEarlier(t, e)
 	time.Sleep(200 * time.Millisecond)
 	if s := spaces(ctx, t, e); s.OpenSpaceId != work.Id || s.Switched != nil {
 		t.Errorf("after Stay: %v", s)
@@ -68,13 +68,13 @@ func TestHoursOpenAndCloseASpace(t *testing.T) {
 	work.Hours = everyDay(now.Add(-time.Hour), now.Add(3*time.Hour))
 	saveSpace(ctx, t, e, work)
 	openSpace(ctx, t, e, private.Id)
-	openAgo(t, e, 2*time.Hour)
+	openEarlier(t, e)
 	if x := opens(work.Id); x.GetFromSpaceId() != private.Id || x.QuietUntil != nil {
 		t.Errorf("switch at the start = %v", x)
 	}
 	// New hours do not act for the time that is over, but "Everything" never closes.
 	openSpace(ctx, t, e, "")
-	openAgo(t, e, 2*time.Hour)
+	openEarlier(t, e)
 	time.Sleep(200 * time.Millisecond)
 	if s := spaces(ctx, t, e); s.OpenSpaceId != "" {
 		t.Errorf("the hours closed Everything: %v", s)

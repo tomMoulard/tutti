@@ -14,6 +14,7 @@ import type {
   GetPersonChatResponse,
   GetTeamChatRequest,
   ListChatsRequest,
+  ListNetworksRequest,
   ListNetworksResponse,
   Message,
 } from "./gen/tutti/v1/tutti_pb";
@@ -140,6 +141,7 @@ export const asksOpenSpace = (r: ListChatsRequest) => !r.allSpaces && !r.spaceId
 function keyOf(schema: DescMessage, method: string, input: Proto, writes: boolean): string | undefined {
   // The answer to a search has the chats of the closed spaces.
   if (method === "ListChats" && !asksOpenSpace(input as ListChatsRequest)) return undefined;
+  if (method === "ListNetworks" && (input as ListNetworksRequest).spaceId) return undefined;
   if (plain.has(method)) return `${method}/${toJsonString(schema, input)}`;
   if (method === "GetPersonChat") {
     const r = input as GetPersonChatRequest;
