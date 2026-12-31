@@ -19,6 +19,12 @@ SET endpoint = EXCLUDED.endpoint, public_key = EXCLUDED.public_key, auth = EXCLU
 SELECT d.* FROM push_device d JOIN session s ON s.token_hash = d.session_hash
 WHERE d.owner_id = $1 AND s.created_at > @after::timestamptz;
 
+-- name: FindDirectDevice :one
+-- The app that opens a connection shows only its address, so this query finds the
+-- owner. The endpoint of such an app is the hash of its address.
+SELECT d.session_hash, d.owner_id FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.service = 'direct' AND d.endpoint = $1 AND s.created_at > @after::timestamptz;
+
 -- name: DeletePushDevice :exec
 DELETE FROM push_device WHERE owner_id = $1 AND session_hash = $2;
 

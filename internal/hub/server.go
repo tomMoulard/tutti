@@ -64,6 +64,9 @@ type ServerConfig struct {
 	Apple *apple.Sender
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
+	// SignOfLife is the time between two signs of life to an Android app that
+	// keeps a connection. Zero is the normal time. A test makes it shorter.
+	SignOfLife time.Duration
 	// Site has the addresses of a hub on the internet, or is zero at home.
 	Site Site
 }
@@ -78,6 +81,8 @@ type Server struct {
 	devices devices
 	// googleVisits are the logins on the page of Google.
 	googleVisits googleVisits
+	// strangers slows down the connections with an address that nobody has.
+	strangers guesses
 	// simulated is true when the users have no real network.
 	simulated bool
 
@@ -277,14 +282,16 @@ type devices struct {
 
 type device struct {
 	session []byte
-	cancel  context.CancelFunc
+	// page is false for the connection of an app that is closed.
+	page   bool
+	cancel context.CancelFunc
 }
 
 // add must run before the search of the session in the database. Then a
 // session that ends at the same time is either not found, or stopped by end.
-func (d *devices) add(ctx context.Context, session []byte) (context.Context, func()) {
+func (d *devices) add(ctx context.Context, session []byte, page bool) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	x := &device{session, cancel}
+	x := &device{session, page, cancel}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.open == nil {
@@ -310,12 +317,14 @@ func (d *devices) end(sessions ...[]byte) {
 	}
 }
 
-// sessions returns the sessions of the requests that run now.
+// sessions returns the sessions whose pages send a request now.
 func (d *devices) sessions() (all [][]byte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for x := range d.open {
-		all = append(all, x.session)
+		if x.page {
+			all = append(all, x.session)
+		}
 	}
 	return all
 }

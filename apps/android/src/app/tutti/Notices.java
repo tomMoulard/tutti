@@ -12,12 +12,12 @@ import java.util.Deque;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** The notifications of Tutti: from the page (Shell), and from Firebase (Push). */
+/** The notifications of Tutti: from the page (Shell), and from the server while it is closed (Inbox). */
 final class Notices {
   private static final String CHANNEL = "messages";
   private static final String SILENT = "silent";
 
-  /** The last notifications. The page and Firebase can both bring the same one. */
+  /** The last notifications. The page and Inbox can both bring the same one. */
   private static final Deque<String> shown = new ArrayDeque<>();
 
   private Notices() {}

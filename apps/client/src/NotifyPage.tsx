@@ -21,9 +21,9 @@ import {
 import { Bell, Mute, Plus } from "./icons";
 import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
 import { chatKey } from "./prefs";
-import { canPush, hasPush, serverCanPush, setPush, startPush, wantsPush } from "./push";
+import { canPush, hasPush, pushWay, setPush, startPush, usablePushes, wantsPush } from "./push";
 import { type Common, notifications, QuietSelect } from "./Rules";
-import { phonePush, shell } from "./shell";
+import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
 import { useTheme } from "./theme";
 import { clock, time, whenLater } from "./time";
 import {
@@ -323,34 +323,42 @@ const buttonSets = [
   { label: "Read", value: [READ] },
 ];
 
+const wayNotes: Record<PhonePush["by"], string> = {
+  Apple: "The notifications go through Apple. It cannot read them.",
+  Firebase: "The notifications go through Firebase, a service of Google. It cannot read them.",
+  connection:
+    "The app keeps a connection to your server. Android shows a small notification for it. No other service is in between.",
+};
+
 /** The choice of this device for the time when no page of Tutti is open. */
 function WhenClosed() {
   const [on, setOn] = useState(wantsPush() && hasPush());
-  const by = phonePush()?.by;
-  const [server, setServer] = useState(true);
+  const isPhone = phonePushes().length > 0;
+  const [usable, setUsable] = useState(phonePushes);
   const { run, error, busy } = useAction();
   useEffect(() => {
     void startPush().then(() => setOn(hasPush()));
-    void serverCanPush().then(setServer, () => undefined);
+    void usablePushes().then(setUsable, () => undefined);
   }, []);
-  if (!server)
+  if (isPhone && usable.length === 0)
     return (
       <Section title="This device">
         <Card padded>
           <T>
-            {by === "Apple"
+            {phonePushes()[0]?.by === "Apple"
               ? "This server has no key of Apple, so nothing arrives after the iPhone stops Tutti. The person who operates the server can add it."
-              : "This server has no Firebase, so nothing arrives after Android stops Tutti. The person who operates the server can add it. Until then, open Tutti in Chrome and permit its notifications."}
+              : "This server has no Firebase, and this app is too old to keep its own connection. So nothing arrives after Android stops Tutti. Install the new version of the app, or open Tutti in Chrome and permit its notifications."}
           </T>
         </Card>
       </Section>
     );
+  const way = pushWay() ?? usable[0]?.by;
   return (
     <Section
       title="This device"
       note={
-        by
-          ? `The notifications go through ${by === "Apple" ? "Apple" : "Firebase, a service of Google"}. It cannot read them.`
+        way
+          ? wayNotes[way]
           : "The notifications go through the service of your browser, for example Google or Apple. It cannot read them."
       }
     >
@@ -363,7 +371,26 @@ function WhenClosed() {
           onChange={(wanted) => !busy && void run(() => setPush(wanted)).then(() => setOn(hasPush()))}
         />
       </Card>
+      {on && way === "connection" && <StayAwake />}
     </Section>
+  );
+}
+
+/** Android gives a connection to an app only at times while the phone sleeps, if the user does not permit more. */
+function StayAwake() {
+  const [sleeps, setSleeps] = useState(() => shell()?.directSleeps?.() ?? false);
+  if (!sleeps) return null;
+  const ask = () => askToStayAwake().then(() => setSleeps(shell()?.directSleeps?.() ?? false));
+  return (
+    <Card padded>
+      <T>
+        To save the battery, Android can hold your messages back while the phone sleeps. Permit Tutti to run
+        in the background, and they arrive at once.
+      </T>
+      <Row>
+        <Button label="Permit it" onPress={() => void ask()} />
+      </Row>
+    </Card>
   );
 }
 

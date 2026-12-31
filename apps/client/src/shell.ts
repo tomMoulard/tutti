@@ -21,6 +21,19 @@ export type Shell = {
   pushStart?: () => void;
   /** Ends this address. */
   pushStop?: () => void;
+  /**
+   * The address of this phone for its own connection to the hub, with its keys, as JSON. The
+   * connection brings the notifications while Tutti is closed, without Firebase.
+   */
+  directAddress?: () => string;
+  /** The hub knows the address now, so the app connects. */
+  directStart?: () => void;
+  /** Ends the connection, and forgets the address. */
+  directStop?: () => void;
+  /** True when Android can hold the connection back while the phone sleeps. */
+  directSleeps?: () => boolean;
+  /** Asks the user to permit the connection at all times. tuttiBattery tells the end of the question. */
+  askToStayAwake?: () => void;
   /** True while Do Not Disturb is on. */
   isQuiet?: () => boolean;
   /**
@@ -68,7 +81,7 @@ export type DeviceContact = { name: string; phones: string[]; emails: string[]; 
 export type DeviceBook = { region: string; contacts: DeviceContact[] };
 type BookAnswer = Partial<DeviceBook> & { error?: string };
 
-/** The address of this phone at Firebase or at Apple. The key and the secret are base64. */
+/** The address of this phone, which the hub needs to send to it. The key and the secret are base64. */
 type PushAnswer = { id?: string; key?: string; auth?: string; error?: string };
 
 type Signed = { publicKey?: string; signature?: string; error?: string };
@@ -81,6 +94,7 @@ type Hooks = {
   tuttiConfirmed?: (ok: boolean) => void;
   tuttiSigned?: (answer: Signed) => void;
   tuttiPush?: (answer: PushAnswer) => void;
+  tuttiBattery?: () => void;
   tuttiContacts?: (answer: BookAnswer) => void;
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
@@ -185,31 +199,51 @@ export function askShellToNotify(app: Shell): Promise<string> {
 
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-/** The service that brings the notifications to an app of a phone while Tutti is closed. */
+/** A way for the notifications to the app of a phone while Tutti is closed. */
 export type PhonePush = {
-  by: "Firebase" | "Apple";
+  by: "Firebase" | "Apple" | "connection";
   /** What the hub needs to send to this phone. */
   start: () => Promise<{ id: string; key: Uint8Array<ArrayBuffer>; auth: Uint8Array<ArrayBuffer> }>;
+  /** The hub has the address, and uses only this way now. */
+  saved?: () => void;
   stop: () => void;
 };
 
-/** Undefined in a browser, and in an app that has no such service. */
-export function phonePush(): PhonePush | undefined {
+/** The ways of this app, the best one first. A browser has none. */
+export function phonePushes(): PhonePush[] {
   const app = shell();
   const apple = hooks.tuttiApplePush;
-  if (!app?.pushStart && !apple) return undefined;
-  const ask = (): Promise<PushAnswer> =>
-    apple?.start() ??
-    new Promise((done) => {
-      hooks.tuttiPush = done;
-      app?.pushStart?.();
-    });
-  const start = async () => {
+  const start = (ask: () => Promise<PushAnswer>) => async () => {
     const { id = "", key = "", auth = "", error } = await ask();
     if (error) throw new Error(error);
     return { id, key: fromBase64(key), auth: fromBase64(auth) };
   };
-  return { by: apple ? "Apple" : "Firebase", start, stop: () => (apple ? apple.stop() : app?.pushStop?.()) };
+  if (apple) return [{ by: "Apple", start: start(apple.start), stop: apple.stop }];
+  const ways: PhonePush[] = [];
+  if (app?.pushStart) {
+    const ask = () =>
+      new Promise<PushAnswer>((done) => {
+        hooks.tuttiPush = done;
+        app.pushStart?.();
+      });
+    ways.push({ by: "Firebase", start: start(ask), saved: endConnection, stop: () => app.pushStop?.() });
+  }
+  if (app?.directAddress) {
+    const ask = async () => JSON.parse(app.directAddress?.() ?? "{}");
+    ways.push({ by: "connection", start: start(ask), saved: () => app.directStart?.(), stop: endConnection });
+  }
+  return ways;
+}
+
+/** The app ends its own connection to the hub. */
+export const endConnection = () => shell()?.directStop?.();
+
+/** Asks Android to let the connection live while the phone sleeps. */
+export function askToStayAwake(): Promise<void> {
+  return new Promise((done) => {
+    hooks.tuttiBattery = done;
+    shell()?.askToStayAwake?.();
+  });
 }
 
 export function confirmOnPhone(app: Shell): Promise<void> {

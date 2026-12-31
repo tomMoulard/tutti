@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/webpush"
 )
 
 func TestNameAndTypeOfAFile(t *testing.T) {
@@ -183,4 +186,41 @@ func TestDownloadsThatStartTogether(t *testing.T) {
 		t.Fatal("a download that nobody can stop still runs")
 	}
 	l.start(core.LocalModels[0], func(context.Context, *download) { t.Error("a download after the end") })
+}
+
+// The memory of the hub holds a small number of letters, for one day at most.
+func TestLettersForAPhoneThatIsAway(t *testing.T) {
+	t.Parallel()
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l lines
+	d := webpush.Device{Endpoint: "one", Key: key.PublicKey().Bytes(), Auth: make([]byte, 16)}
+	send := func(session string) {
+		t.Helper()
+		if err := l.send([]byte(session), d, []byte("text")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range maxLetters + 10 {
+		send("away")
+	}
+	if n := len(l.by["away"].letters); n != maxLetters {
+		t.Errorf("%d letters wait", n)
+	}
+	send("open")
+	c := l.open(t.Context(), []byte("open"), "one")
+	l.dropOld(time.Now().Add(letterTime + time.Minute))
+	if len(l.by) != 1 || len(c.after("")) != 0 {
+		t.Errorf("after one day: %+v", l.by)
+	}
+	c.end()
+	if l.dropOld(time.Now()); len(l.by) != 0 {
+		t.Errorf("without a connection: %+v", l.by)
+	}
+	d.Key = nil
+	if l.send([]byte("away"), d, nil) == nil {
+		t.Error("a phone without a key gets a letter")
+	}
 }

@@ -16,7 +16,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |
 | 4 | Join the Apple Developer Program and create the signing certificates. |
-| 4 | Create a Firebase project for the notifications of the Android app while it is closed. See "Firebase for the Android app" below. Without it, the app shows notifications only until Android stops it. Chrome on the phone gets them without this step. |
+| 4 | Optional: create a Firebase project for the notifications of the Android app while it is closed. See "Firebase for the Android app" below. Without it, the app keeps its own connection to the server, and Android shows a small permanent notification for it. |
 | 4 | The versions of GitHub: the secret `ANDROID_KEYSTORE` of the repository holds the key of the Android app, as base64. Without it, a version has no Android app. A lost key means that each phone removes Tutti and installs it again. To make a new one: `keytool -genkeypair -keystore key -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Tutti`, then `base64 < key \| gh secret set ANDROID_KEYSTORE`. |
 | 4 | The image of the server: after the first version, open the package `tutti` in "Packages" of the GitHub account and make it public. Without this step, the server needs `docker login ghcr.io`. |
 | 5 | Slack: create the Slack app with the button in the settings, then copy its two tokens. |
@@ -93,6 +93,8 @@ The job `ios` of GitHub sends each commit of `main` that passes the tests. Witho
 
 ## Firebase for the Android app
 
+This is optional. Without Firebase, the app keeps its own connection to the server, and the notifications arrive without a service of Google. With Firebase, there is no permanent notification, and the phone needs less of its battery. The app changes to Firebase by itself when the server and the app have it.
+
 The person who operates the hub does these steps one time. Firebase is a service of Google, and this part of it is free. It carries the notifications to the phone, and it cannot read them. It sees the address of the phone, the time, and the size of each notification.
 
 There are two values. The app and the server must use the same project.
@@ -114,7 +116,7 @@ There are two values. The app and the server must use the same project.
 ### Give the value to the app
 
 1. For a build on your computer (`make android`), copy `google-services.json` to `apps/android/google-services.json` in the repository. Git ignores this file.
-2. For the builds of GitHub, run `gh secret set ANDROID_FIREBASE < google-services.json` in the repository. Without this secret, the build works, and its app has no Firebase.
+2. For the builds of GitHub, run `gh secret set ANDROID_FIREBASE < google-services.json` in the repository. Without this secret, the build works, and its app keeps its own connection.
 3. Build the app again, and install it on the phone. A phone keeps its old app until you install the new one.
 
 ### Give the value to the server
@@ -131,6 +133,6 @@ The hub does not start with a value that is wrong, and it tells the reason in it
 ### Test it
 
 1. Open the app on the phone, then Settings, Notifications. Permit the notifications.
-2. The switch "Also when Tutti is closed" must be on. If the page tells that the server has no Firebase, the server does not have its value. If the page tells that the app has no Firebase, the app does not have its value.
+2. The switch "Also when Tutti is closed" must be on. The text below it must tell that the notifications go through Firebase. If it tells that the app keeps a connection, then the server or the app does not have its value, or the phone has no services of Google.
 3. Remove Tutti from the list of the open apps. Do not use "Force stop" in the settings of the phone, because Android then gives nothing to an app until you open it again.
 4. Ask a person to write to you.

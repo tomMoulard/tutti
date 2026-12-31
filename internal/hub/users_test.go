@@ -548,7 +548,7 @@ func TestEachQueryHasAnOwner(t *testing.T) {
 		CreateBlob GetBlob DeleteOldUploads DeleteUnusedBlobs SetAttachmentBlob DeleteAttachments GetLinkPreview SaveLinkPreview
 		CreateContactPoints SetNextRun SetRunSteps LockDueWorkflow HasNewerMessage MarkDeliveriesRead MarkNativeRead ListReadPlaces
 		IsFollowedThread GetDelivery ClaimDelivery FinishDelivery FailUnfinishedDelivery LockScheduled UpdateScheduled ReleaseScheduled
-		DeleteBlobs SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage ForgetPushAddress`) {
+		DeleteBlobs SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage ForgetPushAddress FindDirectDevice`) {
 		internal[name] = true
 	}
 	files := Must(filepath.Glob("../store/queries/*.sql"))(t)

@@ -43,6 +43,7 @@ public final class Main extends Activity {
   private static final int MICROPHONE = 2;
   private static final int FILES = 3;
   static final int CONTACTS = 4;
+  static final int BATTERY = 5;
   private static final int LIGHT_BARS =
       WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -240,6 +241,7 @@ public final class Main extends Activity {
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == BATTERY) batteryAnswered();
     if (request != FILES || wantsFiles == null) return;
     Uri[] files = null;
     ClipData many = data == null ? null : data.getClipData();
@@ -275,6 +277,10 @@ public final class Main extends Activity {
 
   void permissionAnswered() {
     call("tuttiPermission");
+  }
+
+  void batteryAnswered() {
+    call("tuttiBattery");
   }
 
   void signed(JSONObject answer) {
@@ -384,6 +390,7 @@ public final class Main extends Activity {
     visible = true;
     if (page != null) page.onResume();
     shell.clearNotifications();
+    Direct.resume(this); // Android can refuse it while the app is closed.
     if (failed) open();
   }
 

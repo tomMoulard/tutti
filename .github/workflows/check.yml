@@ -174,7 +174,8 @@ jobs:
       # with a different key. docs/human-steps.md tells how to add it.
       ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
       # The file google-services.json of the Firebase project, for the
-      # notifications while the app is closed. The build works without it.
+      # notifications while the app is closed. Without it, the app keeps its
+      # own connection to the server for them.
       ANDROID_FIREBASE: ${{ secrets.ANDROID_FIREBASE }}
     steps:
       - uses: actions/checkout@v7

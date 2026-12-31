@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, messages, openSettings, test, user } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openSettings, test, user } from "./hub.ts";
 import { pushKeys } from "./push.ts";
 
 type Calls = { name: string; args: unknown[] }[];
@@ -802,8 +802,163 @@ test("the home screen of a phone gets a name and an icon", async ({ page, hub })
     expect((await page.request.get(hub.url + src)).headers()["content-type"]).toBe("image/png");
 });
 
+/**
+ * Gives the app of useShell its own connection to the hub, which is the real
+ * one. It lives outside of the page, so it stays after a new start of the page.
+ */
+async function useOwnConnection(page: Page, hub: Hub) {
+  const keys = pushKeys();
+  const id = "0a".repeat(32);
+  const phone = { shown: [] as Json[], open: 0, asked: 0 };
+  let line = new AbortController();
+  const connect = async () => {
+    line.abort();
+    line = new AbortController();
+    const headers = { Authorization: `Bearer ${id}` };
+    const res = await fetch(`${hub.url}/phone`, { headers, signal: line.signal });
+    if (!res.ok) return;
+    phone.open++;
+    let text = "";
+    try {
+      for await (const part of res.body ?? []) {
+        text += Buffer.from(part).toString();
+        const events = text.split("\n\n");
+        text = events.pop() ?? "";
+        for (const e of events) {
+          const data = e.split("data: ")[1];
+          if (data) phone.shown.push(JSON.parse(keys.read(Buffer.from(data, "base64"))));
+        }
+      }
+    } catch {
+      // The phone or the hub ended it.
+    }
+    phone.open--;
+  };
+  await page.exposeFunction("phoneStart", () => void connect());
+  await page.exposeFunction("phoneStop", () => line.abort());
+  await page.exposeFunction("phoneAsked", () => void phone.asked++);
+  const address = { id, key: keys.key.toString("base64"), auth: keys.auth.toString("base64") };
+  await page.addInitScript((address) => {
+    const g = globalThis as Json;
+    let sleeps = true;
+    g.TuttiShell.notifyState = () => "granted";
+    Object.assign(g.TuttiShell, {
+      directAddress: () => JSON.stringify(address),
+      directStart: () => void g.phoneStart(),
+      directStop: () => void g.phoneStop(),
+      directSleeps: () => sleeps,
+      askToStayAwake: () => {
+        sleeps = false;
+        g.phoneAsked();
+        setTimeout(() => g.tuttiBattery());
+      },
+    });
+  }, address);
+  await page.reload();
+  return phone;
+}
+
+const closedChoice = (page: Page) => page.getByRole("switch", { name: "Also when Tutti is closed" });
+const ownConnection = "The app keeps a connection to your server. Android shows a small notification for it.";
+
+test("without Firebase, the phone app keeps its own connection for the notifications", async ({
+  page,
+  hub,
+}) => {
+  await useShell(page);
+  const phone = await useOwnConnection(page, hub);
+  const write = (body: string) =>
+    hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
+  await openSettings(page, "Notifications");
+  await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText(ownConnection)).toBeVisible();
+  await expect(page.getByText("no Firebase")).toHaveCount(0);
+  await expect.poll(() => phone.open).toBe(1);
+  await write("are you there?");
+  await expect.poll(() => phone.shown.length).toBe(1);
+  expect(phone.shown[0]).toMatchObject({ title: "Bob Chen", body: "are you there?", silent: false });
+
+  // Android can hold the messages back. The page tells why it asks, one time.
+  await expect(page.getByText("To save the battery")).toBeVisible();
+  expect(phone.asked).toBe(0);
+  await button(page, "Permit it").click();
+  await expect(page.getByText("To save the battery")).toHaveCount(0);
+  expect(phone.asked).toBe(1);
+
+  await closedChoice(page).click();
+  await expect(closedChoice(page)).toHaveAttribute("aria-checked", "false");
+  await expect.poll(() => phone.open).toBe(0);
+  await write("nobody hears this");
+  await closedChoice(page).click();
+  await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => phone.open).toBe(1);
+  await write("and now?");
+  await expect.poll(() => phone.shown.length).toBe(2);
+  expect(phone.shown[1]).toMatchObject({ body: "and now?" });
+
+  await openSettings(page, "Your account");
+  await button(page, "Log out").click();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+  await expect.poll(() => phone.open).toBe(0);
+});
+
 test.describe("with Firebase", () => {
   test.use({ withFirebase: true });
+
+  test("the phone app follows the server to Firebase and back, without a word of the user", async ({
+    page,
+    hub,
+    firebase,
+  }) => {
+    let hasFirebase = false;
+    await page.route("**/GetPushKey", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), firebase: hasFirebase } });
+    });
+    const keys = pushKeys();
+    await useShell(page, [], {
+      id: "installation-ID_1",
+      key: keys.key.toString("base64"),
+      auth: keys.auth.toString("base64"),
+    });
+    const phone = await useOwnConnection(page, hub);
+    const visit = async () => {
+      await button(page, "Chats").click();
+      await openSettings(page, "Notifications");
+    };
+    const write = (body: string) =>
+      hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+    await visit();
+    await expect(page.getByText(ownConnection)).toBeVisible();
+    await expect.poll(() => phone.open).toBe(1);
+
+    hasFirebase = true;
+    await visit();
+    await expect.poll(() => phone.open).toBe(0);
+    await write("with Firebase");
+    await expect.poll(() => firebase?.messages.length).toBe(1);
+    await visit();
+    await expect(page.getByText("The notifications go through Firebase")).toBeVisible();
+
+    hasFirebase = false;
+    await visit();
+    await expect.poll(() => phone.open).toBe(1);
+    await write("without Firebase");
+    await expect.poll(() => phone.shown.at(-1)?.body).toBe("without Firebase");
+
+    // This phone has no services of Google, so Firebase does not work on it.
+    hasFirebase = true;
+    await page.addInitScript(() => {
+      (globalThis as Json).answer = { error: "The phone has no Google Play services." };
+    });
+    await page.reload();
+    await visit();
+    await expect(page.getByText(ownConnection)).toBeVisible();
+    await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
+    await write("without Google");
+    await expect.poll(() => phone.shown.at(-1)?.body).toBe("without Google");
+    expect(firebase?.messages).toHaveLength(1);
+  });
 
   test("the phone app gets the notifications while it is closed", async ({ page, hub, firebase }) => {
     const keys = pushKeys();
@@ -859,7 +1014,7 @@ test.describe("with Firebase", () => {
   });
 });
 
-test("the phone app tells that the server has no Firebase", async ({ page }) => {
+test("an old phone app tells that the server has no Firebase", async ({ page }) => {
   await useShell(page, [], { error: "unused" });
   await openSettings(page, "Notifications");
   await expect(page.getByText("This server has no Firebase")).toBeVisible();

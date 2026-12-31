@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Builds bin/Tutti.apk with the tools of the Android SDK only. There is no
-# Gradle. The only libraries are the ones of Firebase, for the notifications
-# while Tutti is closed. apps/android/libraries.txt has their checksums, and
+# Gradle. The only libraries are the ones of Firebase, which can bring the
+# notifications while Tutti is closed. apps/android/libraries.txt has their checksums, and
 # scripts/list-android-libraries.mjs writes this list.
 #   SERVER  the only address that the app opens. For a test on a phone with a cable:
 #           SERVER=http://localhost:7800, and "adb reverse tcp:7800 tcp:7800"
 #   OUT     the file to write, from the root of the repository
 #   DEBUG   not empty: a computer can inspect the page
 #   FIREBASE  the file google-services.json of the Firebase project. The start value
-#           is apps/android/google-services.json. Without the file, the app works, and
-#           no notification arrives while it is closed. docs/human-steps.md explains it.
+#           is apps/android/google-services.json. Without the file, the app keeps its own
+#           connection to the server for them. docs/human-steps.md explains it.
 set -euo pipefail
 firebase=${FIREBASE:+$(cd "$(dirname "$FIREBASE")" && pwd)/$(basename "$FIREBASE")}
 cd "$(dirname "$0")/../apps/android"
@@ -71,7 +71,7 @@ if [ -f "$firebase" ]; then
     console.log(`<resources>${lines.join("")}</resources>`);
   ' "$firebase" > "$out/values/firebase.xml"
 else
-  echo "There is no $firebase, so no notification arrives while the app is closed." >&2
+  echo "There is no $firebase, so the app keeps its own connection for the notifications." >&2
 fi
 
 # An AAR file holds the classes, the resources, the rules for R8, and a manifest.

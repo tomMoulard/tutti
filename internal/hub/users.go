@@ -149,7 +149,7 @@ func protoUser(id, name string) *tuttiv1.User {
 // forUser gives a request to the hub of its user.
 func (s *Server) forUser(w http.ResponseWriter, r *http.Request) {
 	token := visitorOf(r.Context()).token
-	ctx, done := s.devices.add(r.Context(), hashToken(token))
+	ctx, done := s.devices.add(r.Context(), hashToken(token), true)
 	defer done()
 	user, err := s.session(ctx, token)
 	var u *userHub

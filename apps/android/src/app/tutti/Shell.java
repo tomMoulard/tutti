@@ -3,6 +3,7 @@ package app.tutti;
 import android.Manifest;
 import android.app.ComponentCaller;
 import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -17,6 +18,7 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Environment;
 import android.os.FileUtils;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.ContactsContract;
 import android.provider.ContactsContract.CommonDataKinds.Email;
@@ -24,6 +26,7 @@ import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.Data;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
@@ -187,6 +190,46 @@ final class Shell {
   @JavascriptInterface
   public void pushStop() {
     Push.stop(main);
+  }
+
+  /** Gives the address of this phone for its own connection to the server, with its keys, as JSON. */
+  @JavascriptInterface
+  public String directAddress() {
+    return Direct.describe(main).toString();
+  }
+
+  /** The server knows the address now, so the connection can start. */
+  @JavascriptInterface
+  public void directStart() {
+    Direct.start(main);
+  }
+
+  /** Ends the connection and forgets its address. */
+  @JavascriptInterface
+  public void directStop() {
+    Direct.stop(main);
+  }
+
+  /** True when Android can hold the connection back while the phone sleeps, to save the battery. */
+  @JavascriptInterface
+  public boolean directSleeps() {
+    return !main.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(main.getPackageName());
+  }
+
+  /** Asks the user to permit the connection at all times. */
+  @JavascriptInterface
+  public void askToStayAwake() {
+    Uri app = Uri.fromParts("package", main.getPackageName(), null);
+    Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app);
+    main.runOnUiThread(
+        () -> {
+          try {
+            main.startActivityForResult(ask, Main.BATTERY);
+          } catch (ActivityNotFoundException e) {
+            say("This phone has no such question. Look for Tutti in its battery settings.");
+            main.batteryAnswered();
+          }
+        });
   }
 
   void clearNotifications() {

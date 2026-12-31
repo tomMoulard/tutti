@@ -16,7 +16,22 @@ The build uses the tools of the SDK and not Gradle. The only libraries are the o
 
 ## Notifications while the app is closed
 
-Android stops the page some time after the user leaves the app. Firebase Cloud Messaging then brings the notifications, as the push service of a browser does (`internal/firebase/` and `Push.java`). It is optional: without the values of a project, the app and the server work as before, and the page tells what is missing.
+Android stops the page some time after the user leaves the app. There are two ways for the notifications after that. The app uses Firebase when the server has an account there, the app has the values of the same project, and the phone has the services of Google. In each other case, it keeps its own connection to the server. The page selects the way at each start and after each new connection, so a phone follows a server that gets Firebase later or loses it. The hub has one way for each phone, so nothing arrives two times. The page tells the way that it uses.
+
+### The own connection
+
+- Android lets the connection live as long as a small permanent notification shows (a "foreground service"). Its channel has the importance "low". With a lower one, Android shows its own, larger notification.
+- The app makes its address: a secret of 32 bytes. The page gives it to the hub after the login, and the hub keeps only its hash. The connection (`GET /phone`) has no cookie: the address is the proof. The hub accepts it only while the session of the login is good. A log out, the removal of the device, and the switch end the connection. The hub then answers "gone", and the app stops.
+- The text is encrypted as for Firebase, although no other service is in between. Thus the app reads both in the same way (`Inbox.java`).
+- A phone has one connection, and the newest one wins. A device that tries unknown addresses must wait, as with wrong passwords.
+- The hub sends a sign of life each 4 minutes, because many networks drop a connection that is silent for 5 minutes. The app connects again after 5 minutes of silence. An alarm does the same after 6 minutes, because a phone that sleeps does not count the time. A proxy in front of the hub must permit an answer that is silent for 4 minutes. If it does not, the app connects again each time, which needs more of the battery.
+- After a problem, the app waits 1 second, then 2, then 4, and 5 minutes at most. When the network comes back or changes, it connects at once. It also starts after a restart of the phone and after an update of the app.
+- The hub keeps the last 50 notifications of a phone for 24 hours, in memory only. The app tells the last one that it has, and gets the ones after it. So nothing is lost when the phone changes its network. A restart of the hub forgets the ones that wait. The messages are still in Tutti.
+- Without the permission of the user, Android holds the connection back while the phone sleeps, for some minutes or more. The page tells this and has a button for the question of Android. It shows only for this way, after the user turned it on, and only while the permission is missing.
+
+### Firebase
+
+Firebase Cloud Messaging brings the notifications as the push service of a browser does (`internal/firebase/` and `Push.java`).
 
 - Google cannot read a notification. The app creates a key, and the hub encrypts the text for it as for a browser (RFC 8291). Firebase sees the address of the phone, the time, and the size.
 - The hub sends the same text as to a browser, but at most 2900 bytes, because Firebase takes 4096 bytes after the encryption. A longer message is shorter in the notification.
@@ -37,7 +52,7 @@ A native app gives faster gestures, but each screen then needs its work and its 
 ## Consequences
 
 - The app works only while the phone can reach the hub.
-- Without Firebase, no notification arrives after Android stops the page.
+- Without Firebase, a small notification of Tutti always shows, and the connection needs some of the battery. The user can turn both off with the switch "Also when Tutti is closed". Then no notification arrives after Android stops the page.
 - A notification stays on the screen after Android stopped the page. The buttons "Archive" and "Mark as read" then still take the press (`Buttons.java`, on Android 13 and newer): the notification goes away, the press waits on the phone, and the page does it at its next start. The page keeps the press until the hub did it. "Mark as read" reads the messages up to the time of the notification, and the later ones stay unread.
 - The app does not open a hub at home. Use the browser of the phone for that.
 - A change in `apps/android/` needs a new install. The build signs each version with the debug key of this computer, because Android refuses an update with a different key.

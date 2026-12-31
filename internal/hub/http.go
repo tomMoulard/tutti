@@ -99,6 +99,8 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 			pages.ServeHTTP(w, r)
 		})
 	}
+	// The Android app knows only the address of the page.
+	client.HandleFunc("GET "+directPath, s.serveDirect)
 	client.HandleFunc("GET /tutti.apk", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 		http.ServeFile(w, r, androidApp)
