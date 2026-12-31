@@ -233,6 +233,24 @@ func reactIn(t *testing.T, e *Env, network string, to *v1.ReceiveResponse, from 
 	}
 }
 
+// A person who reacts from two addresses counts one time after the merge.
+func TestReactionsOfAMergedPerson(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, message := receive(t, e, carol("The van is booked"))
+	carol := personOf(t, e, "Carol")
+	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL2", Name: "Carol at work"}, "👍", false)
+	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL3", Name: "Carol at home"}, "👍", false)
+	people := last(t, e, carol).Reactions[0].People
+	if len(people) != 2 {
+		t.Fatalf("people = %v", people)
+	}
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: people[0].PersonId, MergePersonId: people[1].PersonId}))(t)
+	if after := last(t, e, carol).Reactions[0].People; len(after) != 1 {
+		t.Errorf("people = %v", after)
+	}
+}
+
 // The user has one reaction on a message, also on a network that permits many.
 // The reactions of the other people stay.
 func TestOneReactionOfTheUser(t *testing.T) {

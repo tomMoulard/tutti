@@ -161,9 +161,12 @@ func (h *Hub) addReactions(ctx context.Context, ids []string, byID map[string]*t
 	}
 	for _, r := range rows {
 		x := reactionWith(byID[r.MessageID], r.Emoji)
-		if r.IdentityID == nil {
+		// A person with two addresses is still one person.
+		known := slices.ContainsFunc(x.People, func(p *tuttiv1.Reactor) bool { return p.PersonId == r.PersonID })
+		switch {
+		case r.IdentityID == nil:
 			x.Mine = true
-		} else {
+		case !known:
 			x.People = append(x.People, &tuttiv1.Reactor{PersonId: r.PersonID, Name: r.Name})
 		}
 	}
