@@ -31,6 +31,7 @@ import {
   Button,
   Card,
   CheckBox,
+  type Choice,
   Column,
   ErrorText,
   Field,
@@ -341,23 +342,25 @@ const timesText = (minutes: number[]) =>
     ? "Never"
     : [minutes.slice(0, -1).map(clock).join(", "), clock(minutes.at(-1) ?? 0)].filter(Boolean).join(" and ");
 
-const sounds: { label: string; value: NotifySound }[] = [
+const sounds: Choice<NotifySound>[] = [
   { label: "Same as device", value: Sounds.UNSPECIFIED },
-  { label: "Two tones", value: Sounds.TONES },
-  { label: "Soft", value: Sounds.SOFT },
-  { label: "Bell", value: Sounds.BELL },
-  { label: "Knock", value: Sounds.KNOCK },
+  { label: "Short tone", value: Sounds.TONES },
+  { label: "None", value: Sounds.NONE },
+  { label: "Soft", value: Sounds.SOFT, old: true },
+  { label: "Bell", value: Sounds.BELL, old: true },
+  { label: "Knock", value: Sounds.KNOCK, old: true },
 ];
 
-const { DRAFT, ARCHIVE, READ } = BannerButton;
-const buttonSets = [
-  { label: "None", value: [] as BannerButton[] },
+const { DRAFT, REPLY, ARCHIVE, READ } = BannerButton;
+const buttonSets: Choice<BannerButton[]>[] = [
   { label: "Draft, Archive", value: [DRAFT, ARCHIVE] },
-  { label: "Draft, Read", value: [DRAFT, READ] },
-  { label: "Read, Archive", value: [READ, ARCHIVE] },
-  { label: "Draft", value: [DRAFT] },
-  { label: "Archive", value: [ARCHIVE] },
-  { label: "Read", value: [READ] },
+  { label: "Reply, Archive", value: [REPLY, ARCHIVE] },
+  { label: "None", value: [] },
+  { label: "Draft, Read", value: [DRAFT, READ], old: true },
+  { label: "Read, Archive", value: [READ, ARCHIVE], old: true },
+  { label: "Draft", value: [DRAFT], old: true },
+  { label: "Archive", value: [ARCHIVE], old: true },
+  { label: "Read", value: [READ], old: true },
 ];
 
 const wayNotes: Record<PhonePush["by"], string> = {
@@ -586,11 +589,14 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
             <OptionRow title="Clear the dot">
               <Select
                 label="Clear the dot"
-                value={s.activityDotByLine}
-                onChange={(activityDotByLine) => props.set({ activityDotByLine })}
+                value={s.activityDotByAnswer ? "answer" : s.activityDotByLine ? "line" : "open"}
+                onChange={(v) =>
+                  props.set({ activityDotByAnswer: v === "answer", activityDotByLine: v === "line" })
+                }
                 options={[
-                  { label: "When I open it", value: false },
-                  { label: "When I read each line", value: true },
+                  { label: "When I open it", value: "open" },
+                  { label: "When I answer it", value: "answer" },
+                  { label: "When I read each line", value: "line", old: true },
                 ]}
               />
             </OptionRow>
@@ -668,17 +674,18 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
                 label="Buttons on the banner"
                 value={n.buttons.join()}
                 onChange={(v) => set({ buttons: buttonSets.find((x) => x.value.join() === v)?.value ?? [] })}
-                options={buttonSets.map((x) => ({ label: x.label, value: x.value.join() }))}
+                options={buttonSets.map((x) => ({ ...x, value: x.value.join() }))}
               />
             </OptionRow>
             <OptionRow title="Badge counts">
               <Select
                 label="Badge counts"
-                value={n.badgeCountsMessages}
-                onChange={(badgeCountsMessages) => set({ badgeCountsMessages })}
+                value={n.noBadge ? "nothing" : n.badgeCountsMessages ? "messages" : "people"}
+                onChange={(v) => set({ noBadge: v === "nothing", badgeCountsMessages: v === "messages" })}
                 options={[
-                  { label: "People, not messages", value: false },
-                  { label: "Each message", value: true },
+                  { label: "People, not messages", value: "people" },
+                  { label: "Messages", value: "messages" },
+                  { label: "Nothing", value: "nothing" },
                 ]}
               />
             </OptionRow>

@@ -10,9 +10,10 @@ export function setClock(c: Clock, style = DateStyle.UNSPECIFIED) {
 }
 const hours = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle });
 
-/** A date in the style of the user. "sv" writes 2026-12-28. */
+/** A date in the style of the user. "sv" writes 2026-12-28, and "en-GB" 28/12/2026. */
 function dateText(d: Date, form: Intl.DateTimeFormatOptions): string {
   if (dates === DateStyle.ISO) return d.toLocaleDateString("sv");
+  if (dates === DateStyle.NUMBERS) return d.toLocaleDateString("en-GB");
   const place = dates === DateStyle.DAY_FIRST ? "en-GB" : dates === DateStyle.MONTH_FIRST ? "en-US" : [];
   return d.toLocaleDateString(place, form);
 }

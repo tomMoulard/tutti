@@ -15,6 +15,13 @@ const settle = (page: Page) =>
     () =>
       new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))),
   );
+/** Changes the options, and waits until the page has them. */
+const changeHere = async (page: Page, hub: Hub, values: Json) => {
+  const seen = page.waitForResponse((r) => r.url().endsWith("/GetSettings"));
+  await change(hub, values);
+  await (await seen).finished();
+  await settle(page);
+};
 const flags = async (hub: Hub, title: string) =>
   (await hub.call("ListChats")).chats.find((c: Json) => c.title === title).flags ?? {};
 
@@ -132,7 +139,7 @@ test("two fingers on the trackpad archive a chat", async ({ page }) => {
 test("a chat that waits above another one merges with it", async ({ page, hub }) => {
   // The complete list has a place, so it does not scroll during a move.
   await page.setViewportSize({ width: 1280, height: 1400 });
-  const drag = async (wait: number) => {
+  const drag = async (wait: number, words = "Merge with") => {
     const from = await middle(page, "Bob Chen");
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -141,13 +148,22 @@ test("a chat that waits above another one merges with it", async ({ page, hub })
     const to = await middle(page, "Dan Okafor");
     // The two leave together, because a slow computer waits between them.
     const over = page.mouse.move(to.x, to.y, { steps: wait ? 6 : 1 });
-    if (wait) await over.then(() => expect(page.getByText("Merge with Dan Okafor")).toBeVisible());
+    if (wait) await over.then(() => expect(page.getByText(`${words} Dan Okafor`)).toBeVisible());
     await Promise.all([over, page.mouse.up()]);
   };
   await drag(0);
   await expect(dialog(page)).toHaveCount(0);
   await drag(1);
   await expect(page.getByRole("dialog", { name: "Merge with Dan Okafor" })).toContainText("Bob Chen");
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  // The same move can make a team.
+  await changeHere(page, hub, { dragMakesTeam: true });
+  await drag(1, "Make a team with");
+  await expect(page.getByRole("heading", { name: "New team" })).toBeVisible();
+  for (const name of ["Network for Bob Chen: SMS", "Network for Dan Okafor: Telegram"])
+    await expect(button(page, name)).toBeVisible();
+  await changeHere(page, hub, { dragMakesTeam: false });
+  await drag(1);
   await button(page, "Merge 2 chats").click();
   await expect(chat(page, "Bob Chen")).toHaveCount(0);
   expect((await hub.call("ListMerges")).merges).toHaveLength(1);
@@ -172,6 +188,17 @@ test("a file that falls on a chat waits in its field", async ({ page, hub }) => 
       },
       { ...at, type },
     );
+  await changeHere(page, hub, { askOnDrop: true });
+  await drop("dragover");
+  await drop("drop");
+  await expect(dialog(page)).toHaveAccessibleName("1 file for Alice Martin");
+  await expect(dialog(page)).toContainText("plan.txt");
+  await button(page, "Attach, do not send").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByText("plan.txt")).toBeVisible();
+  await button(page, "Remove plan.txt").click();
+  await expect(page.getByText("plan.txt")).toHaveCount(0);
+  await changeHere(page, hub, { askOnDrop: false });
   await drop("dragover");
   await drop("dragleave");
   await drop("dragover");
@@ -179,6 +206,15 @@ test("a file that falls on a chat waits in its field", async ({ page, hub }) => 
   await expect(page.getByText("plan.txt")).toBeVisible();
   await expect(button(page, "Send by WhatsApp")).toBeEnabled();
   expect(await hub.sent()).toEqual([]);
+});
+
+test("a middle click can open the chat here", async ({ page, hub }) => {
+  await change(hub, { middleClick: "CHAT_ACTION_OPEN" });
+  await openSettings(page, "Gestures");
+  await expect(button(page, "Middle click: Open here")).toBeVisible();
+  await button(page, "Chats").click();
+  await chat(page, "Bob Chen").click({ button: "middle" });
+  await expect(messages(page)).toContainText("in the train");
 });
 
 test("a long press on the send button opens Send later", async ({ page, hub }) => {
@@ -265,6 +301,14 @@ test.describe("with a finger", () => {
       if (await page.getByLabel("Search everything").isVisible()) await button(page, "Back").click();
       await touch(cdp, down);
       await expect(dialog(page)).toBeVisible({ timeout: 500 });
+    }).toPass();
+    await page.keyboard.press("Escape");
+    await change(hub, { pullDown: "PULL_ACTION_REFRESH" });
+    await expect(async () => {
+      const again = page.waitForResponse((r) => r.url().endsWith("/ListChats"), { timeout: 500 });
+      await touch(cdp, down);
+      await again;
+      await expect(dialog(page)).toHaveCount(0);
     }).toPass();
   });
 

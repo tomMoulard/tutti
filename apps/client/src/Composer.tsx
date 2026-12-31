@@ -158,6 +158,7 @@ type Waiting = { date?: Date; spot?: Spot };
 
 const noDraft: Saved = { text: "", files: [] };
 
+const selectNetwork = "Select a network";
 const sendLabel = (x: Target, verb = "Send") =>
   x.people ? `${verb} to ${x.people} people` : `${verb} by ${x.label}`;
 /** Where a message goes. Your own address comes first, because only you select it. */
@@ -224,6 +225,8 @@ export function Composer(props: {
   };
   /** The address of the person that this answers, in an email. */
   sender?: string;
+  /** The user selects the network of each message. An answer has the one of its question. */
+  asksNetwork?: boolean;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
   /** Opens the options of the messages that delete themselves. */
@@ -406,8 +409,8 @@ export function Composer(props: {
   // A draft fixes its target. If a message from another network arrives while
   // you type, the text must not go to that network.
   useEffect(() => {
-    if (hasDraft && defaultTarget) setPicked((p) => p ?? defaultTarget);
-  }, [hasDraft, defaultTarget]);
+    if (hasDraft && defaultTarget && !props.asksNetwork) setPicked((p) => p ?? defaultTarget);
+  }, [hasDraft, defaultTarget, props.asksNetwork]);
 
   const target = props.targets.find((x) => x.id === (picked ?? defaultTarget));
   const fullQuality = hasFullQuality(target?.id);
@@ -415,7 +418,9 @@ export function Composer(props: {
     // Nothing changes in a message that waits for its files.
     if (!onWay) uploads.follow(fullQuality);
   }, [fullQuality, onWay]);
-  const mail = useMailReply(target?.mail, props.sender, receivers, setReceivers);
+  const many = props.targets.length > 1;
+  const noNetwork = Boolean(props.asksNetwork) && many && picked === undefined;
+  const mail = useMailReply(noNetwork ? undefined : target?.mail, props.sender, receivers, setReceivers);
   const people = useAnchor();
   const [warns, setWarns] = useState<Waiting>();
   const noFiles = leaves.length > 0 && target !== undefined && !target.files;
@@ -437,6 +442,10 @@ export function Composer(props: {
 
   const send = async (date?: Date, sure = false, spot?: Spot) => {
     if (!(spot ? canLeave : ready) || !target) return;
+    if (noNetwork) {
+      setLater(false);
+      return void menu.open();
+    }
     setAttach(false);
     setLocates(undefined);
     if (askFirst && target.first && !sure) {
@@ -677,7 +686,6 @@ export function Composer(props: {
     const to = props.targets[(at + by + props.targets.length) % props.targets.length];
     if (to) pick(to.id);
   };
-  const many = props.targets.length > 1;
   useActions([
     { id: "write", run: () => input.current?.focus() },
     ...(many && !onWay ? [{ id: "next-target", run: () => nextTarget(1) }] : []),
@@ -698,9 +706,13 @@ export function Composer(props: {
   const phone = useWindowDimensions().width < 600;
   // A person who wrote to you there is no surprise, also before your first answer.
   const first = Boolean(target?.first) && !props.messages?.some((m) => m.network === target?.network);
-  const place = target ? placeWords({ ...target, first }, props.targets, props.to, noFiles) : "";
+  const place = noNetwork
+    ? selectNetwork
+    : target
+      ? placeWords({ ...target, first }, props.targets, props.to, noFiles)
+      : "";
   // A pointer on the icon tells the address, which the menu also shows.
-  const tip = target ? [target.label, route(target)].filter(Boolean).join(". ") : "";
+  const tip = target && !noNetwork ? [target.label, route(target)].filter(Boolean).join(". ") : "";
   useEffect(() => {
     const el = menu.ref.current as unknown as HTMLElement | null;
     if (el) el.title = tip;
@@ -717,7 +729,7 @@ export function Composer(props: {
           ref={menu.ref}
           role="button"
           aria-haspopup="menu"
-          aria-label={`Next message: ${target.label}`}
+          aria-label={`Next message: ${noNetwork ? selectNetwork : target.label}`}
           onPress={menu.open}
           style={({ pressed, hovered }: Press) => ({
             maxWidth: "100%",
@@ -734,18 +746,20 @@ export function Composer(props: {
           })}
         >
           {/* The people of an email are above the text, with the icon of the next message. */}
-          {mark(target, !mail)}
+          {mark(target, !mail && !noNetwork)}
           {complete ? (
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-                  {sendLabel(target, props.thread && "Reply")}
+                  {noNetwork ? selectNetwork : sendLabel(target, props.thread && "Reply")}
                 </T>
                 <Down size={16} color={t.ink} />
               </View>
-              <T size={13} muted={!noFiles} danger={noFiles} lines={target.from ? 2 : 1}>
-                {noFiles ? place : route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
-              </T>
+              {!noNetwork && (
+                <T size={13} muted={!noFiles} danger={noFiles} lines={target.from ? 2 : 1}>
+                  {noFiles ? place : route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
+                </T>
+              )}
             </View>
           ) : (
             place !== "" && (
@@ -764,11 +778,13 @@ export function Composer(props: {
     target && (
       <ReplyLine reply={mail} anchor={place.behind ? undefined : people.ref} open={people.open} {...place} />
     );
-  const sendText = mail?.ready
-    ? `Send by email to ${mail.who}`
-    : target && !mail
-      ? sendLabel(target, props.thread ? "Reply" : voice && voiceText ? sendVoice[how] : undefined)
-      : "Send";
+  const sendText = noNetwork
+    ? selectNetwork
+    : mail?.ready
+      ? `Send by email to ${mail.who}`
+      : target && !mail
+        ? sendLabel(target, props.thread ? "Reply" : voice && voiceText ? sendVoice[how] : undefined)
+        : "Send";
   const sendButton = (label: string) => (
     <IconButton
       solid
@@ -1173,7 +1189,7 @@ export function Composer(props: {
                 <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton(!phone)}</View>
               )}
               {sendButton(
-                target && !mail && hasFiles
+                target && !mail && !noNetwork && hasFiles
                   ? sendLabel(target, `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`)
                   : sendText,
               )}
@@ -1191,11 +1207,11 @@ export function Composer(props: {
               ref={menu.ref}
               role="button"
               aria-haspopup="menu"
-              aria-label={`Goes by ${target.label}. Change`}
+              aria-label={noNetwork ? selectNetwork : `Goes by ${target.label}. Change`}
               onPress={menu.open}
               style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
             >
-              {mark(target, true)}
+              {mark(target, !noNetwork)}
             </Pressable>
           }
           onSend={(spot) => void send(undefined, false, spot)}
@@ -1210,8 +1226,8 @@ export function Composer(props: {
               label={x.label}
               hint={x.from ? `Send with ${x.label} from ${x.from}` : `Send with ${x.label}`}
               detail={route(x)}
-              left={mark(x, x.id === target.id)}
-              selected={x.id === target.id}
+              left={mark(x, x.id === target.id && !noNetwork)}
+              selected={x.id === target.id && !noNetwork}
               onPress={() => {
                 menu.close();
                 pick(x.id);

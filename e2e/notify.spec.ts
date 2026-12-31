@@ -37,13 +37,13 @@ test("each option of the notifications stays", async ({ page, hub }, info) => {
   await page.getByRole("switch", { name: "Follow Do Not Disturb and Focus" }).click();
   await select(page, "Put quiet chats in one summary", "08:00 and 18:00");
   await select(page, "Written by", "The assistant");
-  await select(page, "Clear the dot", "When I read each line");
-  await select(page, "Sound", "Bell");
-  await select(page, "Sound", "Knock");
+  await select(page, "Clear the dot", "When I answer it");
+  await select(page, "Sound", "None");
+  await select(page, "Sound", "Short tone");
   await page.getByRole("switch", { name: "Different sound for each network" }).click();
   await select(page, "Show the text", "Always");
   await select(page, "Buttons on the banner", "Draft, Archive");
-  await select(page, "Badge counts", "Each message");
+  await select(page, "Badge counts", "Messages");
 
   await button(page, "Change what the activity shows").click();
   await dialog(page).getByRole("button", { name: "Reactions" }).click();
@@ -68,14 +68,14 @@ test("each option of the notifications stays", async ({ page, hub }, info) => {
     ignoreDeviceQuiet: true,
     summaryMinutes: [480, 1080],
     summaryByAssistant: true,
-    sound: "NOTIFY_SOUND_KNOCK",
+    sound: "NOTIFY_SOUND_TONES",
     soundByNetwork: true,
     showWhenLocked: true,
     buttons: ["BANNER_BUTTON_DRAFT", "BANNER_BUTTON_ARCHIVE"],
     badgeCountsMessages: true,
   });
   const { settings } = await hub.call("GetSettings");
-  expect(settings).toMatchObject({ activityDotByLine: true, activityHidden: ["ACTIVITY_KIND_REACTION"] });
+  expect(settings).toMatchObject({ activityDotByAnswer: true, activityHidden: ["ACTIVITY_KIND_REACTION"] });
 
   await change(hub, { summaryMinutes: [61] });
   await expect(button(page, "Put quiet chats in one summary: 01:01")).toBeVisible();
@@ -136,6 +136,10 @@ test("the badge counts the chats, or the messages, of the events of the table", 
   const { unread } = await chat(hub, "Bob Chen");
   await change(hub, { ways: others, badgeCountsMessages: true });
   await expect(page).toHaveTitle(`(${unread}) Tutti`);
+  await change(hub, { ways: others, noBadge: true });
+  await expect(page).toHaveTitle("Tutti");
+  await change(hub, { ways: others });
+  await expect(page).not.toHaveTitle("Tutti");
   await change(hub, { ways: { ...others, person: off } });
   await expect(page).toHaveTitle("Tutti");
 });
@@ -151,7 +155,9 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
       shown.push({ title, ...options });
     };
   });
-  await change(hub, { buttons: ["BANNER_BUTTON_DRAFT", "BANNER_BUTTON_ARCHIVE", "BANNER_BUTTON_READ"] });
+  await change(hub, {
+    buttons: ["BANNER_BUTTON_DRAFT", "BANNER_BUTTON_REPLY", "BANNER_BUTTON_ARCHIVE", "BANNER_BUTTON_READ"],
+  });
   await page.reload();
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
   await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "are you there?" });
@@ -162,7 +168,7 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
     title: "Bob Chen",
     body: "are you there?",
     data: { target: `personId/${personId}` },
-    actions: [{ action: "draft" }, { action: "archive" }, { action: "read" }],
+    actions: [{ action: "draft" }, { action: "reply" }, { action: "archive" }, { action: "read" }],
   });
   const click = (action: string) =>
     page.evaluate(
@@ -176,6 +182,9 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
   await expect.poll(async () => (await chat(hub, "Bob Chen")).unread ?? 0).toBe(0);
   await click("archive");
   await expect.poll(async () => (await chat(hub, "Bob Chen")).flags?.archived).toBe(true);
+  await click("reply");
+  await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
+  await button(page, "Settings").click();
   await click("draft");
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
   await page.evaluate(() =>

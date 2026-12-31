@@ -316,9 +316,10 @@ function StateRow(props: {
 
 const periods = [
   { label: "1 month", value: 0 },
-  { label: "3 months", value: 90 },
   { label: "1 year", value: 365 },
-  { label: "5 years", value: 5 * 365 },
+  { label: "Everything", value: 100 * 365 },
+  { label: "3 months", value: 90, old: true },
+  { label: "5 years", value: 5 * 365, old: true },
 ];
 
 /** One network: its problems, its accounts, and its options. */

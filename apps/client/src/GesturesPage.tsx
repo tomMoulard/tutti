@@ -26,7 +26,20 @@ import type { SetOptions } from "./Settings";
 import { Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
 import { time } from "./time";
-import { Avatar, Card, Column, ErrorText, Net, OptionRow, Section, Select, Slider, SwitchRow, T } from "./ui";
+import {
+  Avatar,
+  Card,
+  type Choice,
+  Column,
+  ErrorText,
+  Net,
+  OptionRow,
+  Section,
+  Select,
+  Slider,
+  SwitchRow,
+  T,
+} from "./ui";
 
 type Option<V> = { label: string; value: V; icon?: Icon };
 
@@ -43,6 +56,15 @@ const onChat: Option<ChatAction>[] = [
     ChatAction.NEW_WINDOW,
   ].map((value) => ({ label: looks[value]?.label ?? "", icon: looks[value]?.icon, value })),
   { label: "Nothing", value: ChatAction.NONE, icon: Close },
+];
+
+const middleClicks: Choice<ChatAction>[] = [
+  { label: "Open in a new window", value: ChatAction.NEW_WINDOW },
+  { label: "Open here", value: ChatAction.OPEN },
+  { label: "Nothing", value: ChatAction.NONE },
+  ...onChat
+    .filter((o) => ![ChatAction.NEW_WINDOW, ChatAction.NONE].includes(o.value))
+    .map((o) => ({ ...o, old: true })),
 ];
 
 const onMessage: Option<MessageAction>[] = [
@@ -251,7 +273,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                 label="Vibrate"
                 options={[
                   { label: "Same as device", value: false },
-                  { label: "Never", value: true },
+                  { label: "Off", value: true },
                 ]}
                 value={s.noVibration}
                 onChange={(noVibration) => set({ noVibration })}
@@ -262,8 +284,8 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                 label="Double tap and hold speed"
                 options={[
                   { label: "Same as device", value: TapSpeed.UNSPECIFIED },
-                  { label: "Fast", value: TapSpeed.FAST },
                   { label: "Slow", value: TapSpeed.SLOW },
+                  { label: "Fast", value: TapSpeed.FAST },
                 ]}
                 value={s.tapSpeed}
                 onChange={(tapSpeed) => set({ tapSpeed })}
@@ -291,7 +313,8 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
           <Card>
             <OnOff
               title="Two-finger swipe on a chat"
-              on="Same as a short swipe"
+              on="Same as touch"
+              off="Off"
               no={s.noTrackpadSwipe}
               onChange={(noTrackpadSwipe) => set({ noTrackpadSwipe })}
             />
@@ -299,24 +322,35 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
               <Select
                 hideIcon
                 label="Middle click"
-                options={onChat}
+                options={middleClicks}
                 value={chat.middle}
                 onChange={(middleClick) => set({ middleClick })}
               />
             </OptionRow>
-            <OnOff
-              title="Drag a chat onto another"
-              subtitle="Hold it there for a moment"
-              on="Merge them"
-              no={s.noDragMerge}
-              onChange={(noDragMerge) => set({ noDragMerge })}
-            />
-            <OnOff
-              title="Drop a file on a chat"
-              on="Attach, do not send"
-              no={s.noDropFiles}
-              onChange={(noDropFiles) => set({ noDropFiles })}
-            />
+            <OptionRow title="Drag a chat onto another" subtitle="Hold it there for a moment">
+              <Select
+                label="Drag a chat onto another"
+                value={s.noDragMerge ? "nothing" : s.dragMakesTeam ? "team" : "merge"}
+                onChange={(v) => set({ noDragMerge: v === "nothing", dragMakesTeam: v === "team" })}
+                options={[
+                  { label: "Merge them", value: "merge" },
+                  { label: "Make a team", value: "team" },
+                  { label: "Nothing", value: "nothing" },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Drop a file on a chat">
+              <Select
+                label="Drop a file on a chat"
+                value={s.noDropFiles ? "nothing" : s.askOnDrop ? "ask" : "attach"}
+                onChange={(v) => set({ noDropFiles: v === "nothing", askOnDrop: v === "ask" })}
+                options={[
+                  { label: "Attach, do not send", value: "attach" },
+                  { label: "Ask what to do", value: "ask" },
+                  { label: "Nothing", value: "nothing", old: true },
+                ]}
+              />
+            </OptionRow>
             <OnOff
               title="Point at a chat"
               on="Show Archive, Pin, Draft"
@@ -345,8 +379,9 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                 label="Pull down on the list"
                 options={[
                   { label: "Search", value: PullAction.UNSPECIFIED },
-                  { label: "Quick access", value: PullAction.QUICK_ACCESS },
+                  { label: "Refresh", value: PullAction.REFRESH },
                   { label: "Nothing", value: PullAction.NONE },
+                  { label: "Quick access", value: PullAction.QUICK_ACCESS, old: true },
                 ]}
                 value={s.pullDown}
                 onChange={(pullDown) => set({ pullDown })}
@@ -364,6 +399,7 @@ function OnOff(props: {
   title: string;
   subtitle?: string;
   on: string;
+  off?: string;
   no: boolean;
   onChange: (no: boolean) => void;
 }) {
@@ -373,7 +409,7 @@ function OnOff(props: {
         label={props.title}
         options={[
           { label: props.on, value: false },
-          { label: "Nothing", value: true },
+          { label: props.off ?? "Nothing", value: true },
         ]}
         value={props.no}
         onChange={props.onChange}

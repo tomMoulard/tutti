@@ -35,6 +35,8 @@ export function opened() {
 function touched() {
   if (typeof localStorage !== "undefined") localStorage.setItem(keptName(name), String(Date.now()));
 }
+/** The value of the option for a lock as soon as the user leaves. */
+const atOnce = -1;
 const quietFor = () =>
   typeof localStorage === "undefined" ? 0 : Date.now() - Number(localStorage.getItem(keptName(name)) ?? 0);
 
@@ -70,6 +72,8 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
   useEffect(() => {
     if (locked || typeof document === "undefined") return;
     const look = () => {
+      // All the windows lock, and the lock stays when the user closes this one.
+      if (minutes === atOnce && document.visibilityState === "hidden") lockApp();
       if (!isLate()) return;
       setUnlockToken("");
       setTarget("");
@@ -95,7 +99,7 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
     };
   }, [minutes, locked]);
   // Without a passphrase, nobody can open the lock.
-  if (locked && hasPassphrase && (minutes > 0 || isWanted()))
+  if (locked && hasPassphrase && (minutes !== 0 || isWanted()))
     return (
       <Page plain>
         <LockScreen

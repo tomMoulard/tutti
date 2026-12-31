@@ -163,6 +163,9 @@ function notify(kind: ChangeKind, personId = "", teamId = "") {
 export const changesPerson = (personId: string) => (c: Change) =>
   c.kind !== ChangeKind.CHAT || c.teamId !== "" || c.personId === "" || c.personId === personId;
 
+/** Loads all that the screen shows again. */
+export const refresh = () => notify(ChangeKind.READY);
+
 const lockListeners = new Set<() => void>();
 /** Runs when the hidden chats lock, to forget their content. */
 export const onLock = (forget: () => void) => void lockListeners.add(forget);
@@ -170,7 +173,7 @@ export const onLock = (forget: () => void) => void lockListeners.add(forget);
 export function setUnlockToken(token: string) {
   unlockToken = token;
   if (!token) for (const forget of lockListeners) forget();
-  notify(ChangeKind.READY);
+  refresh();
 }
 
 let lastSave: Promise<unknown> = Promise.resolve();

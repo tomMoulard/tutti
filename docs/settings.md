@@ -55,8 +55,8 @@ Tutti also has these options for people who use it all day:
 | Vibrate, and the speed of a double tap and of a hold | Same as the device |
 | Undo after a gesture | 5 s |
 | Swap left and right | Off |
-| Mouse: swipe with two fingers, middle click, drag a chat onto another, drop a file, point at a chat | On, new window, merge, attach, on |
-| Hold the send button, pull down on the list | Send later, search |
+| Mouse: swipe with two fingers, middle click, drag a chat onto another, drop a file, point at a chat. The two chats can also become a team, and a file can wait for a question | On, new window, merge, attach, on |
+| Hold the send button. Pull down on the list for the search, or for new messages | Send later, search |
 | Undo send: hold each message for a time | Off |
 | Who gets a reply to an email with several people: everyone, the sender, or a question each time | Everyone |
 | Warn before a reply to many people, or to a new person outside your company | More than 10 people |
@@ -68,11 +68,11 @@ Tutti also has these options for people who use it all day:
 | Words that always tell you, for all the networks or for some, and until a day | None |
 | Chats that tell you also in the quiet hours | None |
 | One summary of the messages that did not tell you, at fixed times. The assistant can write it, from the chats that it can read | Never, a list of names |
-| Sound, and a different pitch for each network | Same as the device, off |
+| Sound: as the device, a short tone, or none. A different pitch for each network | Same as the device, off |
 | Text of a banner: also on a locked phone, or never | Same as the device |
-| Buttons on a banner: draft a reply, archive, mark as read. No button sends a message | None |
-| The badge counts the chats, or each message | The chats |
-| What the activity shows, and when its dot goes away | All, when you open it |
+| Buttons on a banner: draft a reply or write one, and archive. No button sends a message | None |
+| The badge counts the chats, each message, or nothing | The chats |
+| What the activity shows, and when its dot goes away: when you open it, or when you answered each message of the last week | All, when you open it |
 | Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |
 | Remind me: a message comes back in the activity at a later time | |
 | Quick reactions: the five emoji that a message offers first. The mouse shows the first three | 👌 ❤️ 👀 😂 👍 |
@@ -92,7 +92,8 @@ Tutti also has these options for people who use it all day:
 | Density: compact, standard, roomy | Standard |
 | Messages as bubbles or as lines | Bubbles |
 | Contact photo: the photo of the address book, then of the network, or only the initials | Photo, or initials |
-| Name of the network beside the time, icon only when the network changes | Off |
+| Name of the network beside the time | Off |
+| Icon of the network beside a message: always, never, or while the mouse is on the message | Always |
 | Spaces such as Work and Private: each one shows only the chats, calls, activity, and numbers of its accounts. An account can be in more than one. Each space has its own sections and pins | None, so Tutti shows all the accounts |
 | What you see of a closed space: nothing, a dot, or a number. A message that was not sent always shows | Nothing |
 | A space asks for the passkey. It opens together with the hidden chats | Off |
@@ -107,20 +108,24 @@ Tutti also has these options for people who use it all day:
 | Quiet chats go to the archived ones after a number of days. A new message brings them back | Never |
 | A mark on each chat with a message in its field | On |
 | Question before the first message to a person on a network | Off |
-| The next message starts on the network of the last message, or on the one that you used last | Last message |
+| The next message starts on the network of the last message, or on the one that you use most, or you select it each time | Last message |
 | An email from the chat answers the newest thread, or starts a new one | Newest thread |
 | Markdown in the messages: bold, lists, and code | On |
 | Remove the place from a JPEG photo before it leaves | On |
 | Videos play by themselves, without sound | Off |
 | Lines of the last message: 0, 1, or 2 | 1 |
 | Your own tabs in the activity: a name, the kinds, the networks, only what is new | None |
-| Open the last chat at the start, `:)` into an emoji, no correction of the spelling | Off |
+| Tutti opens on the last chat, the chat list, or the activity | Chat list |
+| `:)` into an emoji | Off |
+| Correct spelling: as the device, on, or off | Same as the device |
+| Say who wrote a message that you forward: yes, no, or a question each time | Yes |
 | Speed of a voice message | 1x |
 | Order of the networks in the composer. The mouse drags a network in the list, and a finger drags its icon | The order of Tutti |
 | Show a network in the composer. A hidden network still answers its own messages | On |
 | Signature below each message that you write on a network. A forwarded message does not get it | None |
-| Import older messages of a network: 1 month, 3 months, 1 year, or 5 years. "Show older messages" in a chat asks the network for the messages from before | 1 month |
+| Import older messages of a network: 1 month, 1 year, or everything that the network gives. "Show older messages" in a chat asks the network for the messages from before | 1 month |
 | Name of an account, and the account that starts new chats | The address, the first account |
+| Language of the replies of the assistant, for all the networks | The language of the other person |
 | Different values for one network: read receipts, typing signal, messages that delete themselves, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
 | Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages, files, camera roll. A person wins over a network, and a network wins over everywhere | Same as everywhere |
 | The assistant sorts the messages of a person by topic, where it can read them by itself | On |
@@ -133,19 +138,20 @@ Tutti also has these options for people who use it all day:
 | Voice messages become text | On the server |
 | Save files by itself: never, photos only, or all | Never |
 | Save photos to the camera roll, in the Android app | Never |
-| Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |
+| Lock Tutti when you leave it, or after 1 minute to 1 hour without a touch or a key | Never |
+| Lock the hidden chats again when you leave Tutti, after 1 minute to 1 hour, or never | After 5 minutes |
 | Lock Tutti now, with a button or a key | `alt+shift+k` |
 | Open the locked screen: as the device does, or with the passphrase only | As the device does |
 | Keep a copy on this device, to open Tutti fast and without a connection. Each device has its own choice | On |
 | Blur Tutti in the app switcher | On |
 | Block screenshots in the Android app | Off |
-| Open hidden chats: in the main list, or in their own group | In the main list |
-| Forward from a hidden chat: ask first, always, or never | Ask first |
-| Notification of a hidden chat, without a name and a text | On |
+| Open hidden chats: in the main list, or in their own section | In the main list |
+| Forward from a hidden chat: ask first, allow, or never | Ask first |
+| Notification of a hidden chat: no name and no text, the name only, or none | No name and no text |
 | Search finds the hidden chats while they are open | On |
 | The photos of the hidden chats go to the camera roll while they are open | Off |
 | The assistant reads the hidden chats by itself while they are open | Off |
-| Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
+| Keep messages for 1 year or for 90 days. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
 | Keep messages that delete themselves, for all the networks, for one network, or for one chat | Off |
 | A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |
 | New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |

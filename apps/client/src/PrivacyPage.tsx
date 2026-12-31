@@ -46,9 +46,15 @@ import {
   T,
 } from "./ui";
 
-const times = [1, 5, 15, 60];
-const afterMinutes = (n: number) => `After ${minutesText(n)}`;
-const minuteOptions = times.map((value) => ({ label: afterMinutes(value), value }));
+/** The times before a lock. The two locks have their own numbers for the first and the last one. */
+const timesOf = (atOnce: number, never: number) => [
+  { label: "At once", value: atOnce },
+  ...[1, 5, 15, 60].map((n) => ({ label: `After ${minutesText(n)}`, value: n, old: n === 15 })),
+  { label: "Never", value: never },
+];
+const lockTimes = timesOf(-1, 0);
+const hiddenTimes = timesOf(0, -1);
+const idleText = (atOnce: boolean) => (atOnce ? "When you leave Tutti" : "Without a touch or a key");
 const names = (all: string[]) =>
   all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 
@@ -82,19 +88,19 @@ export function PrivacyPage(props: {
                   ? "Set a passphrase below first"
                   : locked
                     ? "Unlock the hidden chats to change it"
-                    : "Without a touch or a key"
+                    : idleText(s.lockMinutes === -1)
               }
             >
               {!hasPassphrase || locked ? (
                 <T size={14} muted style={{ textAlign: "right" }}>
-                  {s.lockMinutes ? afterMinutes(s.lockMinutes) : "Never"}
+                  {lockTimes.find((x) => x.value === s.lockMinutes)?.label}
                 </T>
               ) : (
                 <Select
                   label="Lock Tutti"
                   value={s.lockMinutes}
                   onChange={(lockMinutes) => set({ lockMinutes })}
-                  options={[{ label: "Never", value: 0 }, ...minuteOptions]}
+                  options={lockTimes}
                 />
               )}
             </OptionRow>
@@ -210,12 +216,12 @@ function HiddenChats(props: {
           <OptionRow title="Hidden now" subtitle={names(hidden) || "None"}>
             <Button label="Lock again" hint="Lock the hidden chats again" onPress={lockNow} />
           </OptionRow>
-          <OptionRow title="Lock again by itself" subtitle="Without a touch or a key">
+          <OptionRow title="Lock again by itself" subtitle={idleText(s.autoLockMinutes === 0)}>
             <Select
               label="Lock again by itself"
               value={s.autoLockMinutes}
               onChange={(autoLockMinutes) => set({ autoLockMinutes })}
-              options={minuteOptions}
+              options={hiddenTimes}
             />
           </OptionRow>
           <OptionRow title="When unlocked, show them">
@@ -225,7 +231,7 @@ function HiddenChats(props: {
               onChange={(hiddenApart) => set({ hiddenApart })}
               options={[
                 { label: "In the main list", value: false },
-                { label: "In their own group", value: true },
+                { label: "In their own section", value: true },
               ]}
             />
           </OptionRow>
@@ -236,28 +242,34 @@ function HiddenChats(props: {
               onChange={(hiddenForward) => set({ hiddenForward })}
               options={[
                 { label: "Ask first", value: HiddenForward.UNSPECIFIED },
-                { label: "Always", value: HiddenForward.ALWAYS },
+                { label: "Allow", value: HiddenForward.ALWAYS },
                 { label: "Never", value: HiddenForward.NEVER },
               ]}
             />
           </OptionRow>
-          <OptionRow title="Notifications" subtitle="No name and no text">
+          <OptionRow title="Notifications" subtitle={s.hiddenSilent ? undefined : "“New message”"}>
             <Select
               label="Notifications of hidden chats"
-              value={s.hiddenSilent}
-              onChange={(hiddenSilent) => set({ hiddenSilent })}
+              value={s.hiddenSilent ? "none" : s.hiddenNameOnly ? "name" : "nothing"}
+              onChange={(v) => set({ hiddenSilent: v === "none", hiddenNameOnly: v === "name" })}
               options={[
-                { label: "“New message”", value: false },
-                { label: "None", value: true },
+                { label: "No name and no text", value: "nothing" },
+                { label: "Name only", value: "name" },
+                { label: "None", value: "none" },
               ]}
             />
           </OptionRow>
-          <SwitchRow
-            title="Find them in search"
-            subtitle="Only while unlocked"
-            on={!s.hiddenNotInSearch}
-            onChange={(on) => set({ hiddenNotInSearch: !on })}
-          />
+          <OptionRow title="Find them in search">
+            <Select
+              label="Find them in search"
+              value={s.hiddenNotInSearch}
+              onChange={(hiddenNotInSearch) => set({ hiddenNotInSearch })}
+              options={[
+                { label: "Only while unlocked", value: false },
+                { label: "Never", value: true },
+              ]}
+            />
+          </OptionRow>
           <SwitchRow
             title="Their photos go to the camera roll"
             subtitle={`${rollNote()} Only while unlocked. Other apps see them there.`}

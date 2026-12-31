@@ -8,7 +8,9 @@ import {
   type Chat,
   ChatOptionsSchema,
   type Network,
+  ReplyBy,
   SaveFiles,
+  type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Bell, Globe, Hide, type Icon, Mute, Pin } from "./icons";
 import { KeepSelect } from "./Keep";
@@ -76,6 +78,13 @@ export function ChatOptionsSheet(props: {
   );
 }
 
+/** Tells which network a chat without its own choice uses. */
+function usualReply(s: Settings): string {
+  if (s.replyBy === ReplyBy.ASK) return "Tutti asks for the network of each message, as in the settings.";
+  if (s.replyBy === ReplyBy.MOST_USED) return "“As in settings” means the network that you use most.";
+  return `“Last used” means the network ${s.replyByLastUsed ? "that you used last" : "of the newest message"}.`;
+}
+
 type Run = (f: () => Promise<unknown>) => unknown;
 type Values = NonNullable<Chat["options"]>;
 
@@ -109,17 +118,11 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
       {person && mine.length > 1 && (
         <Choice
           title="Reply by"
-          note={
-            by
-              ? `A new message goes by ${by.label}.`
-              : app.replyByLastUsed
-                ? "“Last used” means the network that you used last."
-                : "“Last used” means the network of the newest message."
-          }
+          note={by ? `A new message goes by ${by.label}.` : usualReply(app)}
           value={now.replyBy}
           onChange={(replyBy) => set({ replyBy })}
           options={[
-            { label: "Last used", value: "" },
+            { label: app.replyBy ? "As in settings" : "Last used", value: "" },
             ...mine.map((n) => ({ label: n.label, value: n.id, network: n.id })),
           ]}
         />

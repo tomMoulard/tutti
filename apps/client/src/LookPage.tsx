@@ -10,6 +10,7 @@ import {
   Density,
   MessageSchema,
   type Network,
+  NetworkIcons,
   type Settings,
   TextSize,
   Theme,
@@ -30,10 +31,10 @@ const marks = [
   { name: "White", hex: "#FFFFFF" },
 ];
 const groups = [
-  { label: "Never", value: 0 },
+  { label: "Never", value: 0, old: true },
   { label: "1 minute", value: 1 },
   { label: "5 minutes", value: 5 },
-  { label: "15 minutes", value: 15 },
+  { label: "15 minutes", value: 15, old: true },
   { label: "1 hour", value: 60 },
 ];
 const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED;
@@ -192,7 +193,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
               onChange={(hideFoldedChats) => set({ hideFoldedChats })}
               options={[
                 { label: "Show faces", value: false },
-                { label: "Show no chats", value: true },
+                { label: "Hide it", value: true },
               ]}
             />
           </OptionRow>
@@ -239,13 +240,15 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
             />
           </OptionRow>
           <OptionRow title="Network icon" subtitle="Beside the messages">
-            <Select
+            <Select<NetworkIcons | "change">
               label="Network icon"
-              value={s.networkOnChange}
-              onChange={(networkOnChange) => set({ networkOnChange })}
+              value={s.networkIcons || (s.networkOnChange ? "change" : NetworkIcons.UNSPECIFIED)}
+              onChange={(v) => v !== "change" && set({ networkIcons: v, networkOnChange: false })}
               options={[
-                { label: "Always", value: false },
-                { label: "When it changes", value: true },
+                { label: "Always", value: NetworkIcons.UNSPECIFIED },
+                { label: "Never", value: NetworkIcons.NEVER },
+                { label: "When I point", value: NetworkIcons.ON_POINT },
+                { label: "When it changes", value: "change", old: true },
               ]}
             />
           </OptionRow>
@@ -294,9 +297,10 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
               onChange={(dates) => set({ dates })}
               options={[
                 { label: "Same as device", value: DateStyle.UNSPECIFIED },
-                { label: "28 Dec", value: DateStyle.DAY_FIRST },
-                { label: "Dec 28", value: DateStyle.MONTH_FIRST },
-                { label: "2026-12-28", value: DateStyle.ISO },
+                { label: "31 December", value: DateStyle.DAY_FIRST },
+                { label: "31/12/2026", value: DateStyle.NUMBERS },
+                { label: "2026-12-31", value: DateStyle.ISO },
+                { label: "December 31", value: DateStyle.MONTH_FIRST, old: true },
               ]}
             />
           </OptionRow>

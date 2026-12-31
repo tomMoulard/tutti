@@ -88,10 +88,14 @@ export function QuietSelect(props: {
 
 const filesText = (v: SaveFiles) => fileChoices.find((f) => f.value === v)?.label ?? "";
 
-const undoTimes = [0, 5, 10, 30, 60];
+const undoTimes = [0, 5, 10, 30];
 const undoText = (n: number) => (n === 0 ? "Off" : `${n} s`);
 export const undoOptions = (now: number) =>
   [...new Set([...undoTimes, now])].toSorted((a, b) => a - b).map((n) => ({ label: undoText(n), value: n }));
+
+/** The languages that Tutti knows, and the one that the user wrote as text. */
+const replyLanguages = (now: string) =>
+  [...new Set([...languages.map((l) => l.name), ...(now ? [now] : [])])].map((l) => ({ label: l, value: l }));
 
 /** Changes the values of one network, and removes the entry when it is empty. */
 export function withRule(s: Settings, network: string, change: Partial<NetworkRules>) {
@@ -176,8 +180,9 @@ export const hasAssistant = (s: Settings) =>
 
 /** True when a network has a rule of the page "Rules by network". */
 export const hasRules = (s: Settings) =>
+  s.replyLanguage !== "" ||
   Object.keys(change(s, { hideInComposer: false, signature: "", importDays: 0, smallPhotos: false })).length >
-  0;
+    0;
 
 const onOff = [
   { label: "Off", value: false },
@@ -414,7 +419,16 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
     },
     {
       title: "Reply language",
-      now: "Theirs",
+      now: s.replyLanguage || "Theirs",
+      all: (look) => (
+        <Select
+          {...look}
+          label="Reply language everywhere"
+          value={s.replyLanguage}
+          onChange={(replyLanguage) => set({ replyLanguage })}
+          options={[{ label: "Theirs", value: "" }, ...replyLanguages(s.replyLanguage)]}
+        />
+      ),
       one: (n, same, look) => {
         const now = rule(n)?.replyLanguage ?? "";
         return (
@@ -423,13 +437,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
             label={`Reply language for ${n.label}`}
             value={now}
             onChange={(replyLanguage) => change(n, { replyLanguage })}
-            options={[
-              { label: same, value: "" },
-              ...[...new Set([...languages.map((l) => l.name), ...(now ? [now] : [])])].map((l) => ({
-                label: l,
-                value: l,
-              })),
-            ]}
+            options={[{ label: same, value: "" }, ...replyLanguages(now)]}
           />
         );
       },

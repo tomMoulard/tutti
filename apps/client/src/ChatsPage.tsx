@@ -9,6 +9,7 @@ import {
   FollowThreads,
   MailReply,
   type Network,
+  ReplyBy,
   SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
@@ -106,7 +107,7 @@ export function ChatsPage(props: {
                 onChange={(repliesInChat) => set({ repliesInChat })}
                 options={[
                   { label: "Under the first message", value: false },
-                  { label: "Also as messages of the chat", value: true },
+                  { label: "In the chat", value: true },
                 ]}
               />
             </OptionRow>
@@ -164,11 +165,12 @@ export function ChatsPage(props: {
             <OptionRow title="Open Tutti on">
               <Select
                 label="Open Tutti on"
-                value={s.openLastChat}
-                onChange={(openLastChat) => set({ openLastChat })}
+                value={s.openActivity ? "activity" : s.openLastChat ? "chat" : "list"}
+                onChange={(on) => set({ openActivity: on === "activity", openLastChat: on === "chat" })}
                 options={[
-                  { label: "Chat list", value: false },
-                  { label: "Last chat", value: true },
+                  { label: "Last chat", value: "chat" },
+                  { label: "Chat list", value: "list" },
+                  { label: "Activity", value: "activity" },
                 ]}
               />
             </OptionRow>
@@ -230,7 +232,7 @@ export function ChatsPage(props: {
               <Slider
                 label="Undo send"
                 from={0}
-                to={60}
+                to={30}
                 step={5}
                 value={s.undoSendSeconds}
                 text={(n) => (n ? `${n} s` : "Off")}
@@ -241,13 +243,15 @@ export function ChatsPage(props: {
               <T muted>Keep it here and ask me</T>
             </OptionRow>
             <OptionRow title="Reply by">
-              <Select
+              <Select<ReplyBy | "used">
                 label="Reply by"
-                value={s.replyByLastUsed}
-                onChange={(replyByLastUsed) => set({ replyByLastUsed })}
+                value={s.replyBy || (s.replyByLastUsed ? "used" : ReplyBy.UNSPECIFIED)}
+                onChange={(v) => v !== "used" && set({ replyBy: v, replyByLastUsed: false })}
                 options={[
-                  { label: "Network of the last message", value: false },
-                  { label: "Network that I used last", value: true },
+                  { label: "Network of the last message", value: ReplyBy.UNSPECIFIED },
+                  { label: "The one I use most", value: ReplyBy.MOST_USED },
+                  { label: "Ask each time", value: ReplyBy.ASK },
+                  { label: "Network that I used last", value: "used", old: true },
                 ]}
               />
             </OptionRow>
@@ -302,11 +306,12 @@ export function ChatsPage(props: {
             <OptionRow title="Correct spelling">
               <Select
                 label="Correct spelling"
-                value={s.noSpelling}
-                onChange={(noSpelling) => set({ noSpelling })}
+                value={s.noSpelling ? "off" : s.alwaysSpelling ? "on" : "device"}
+                onChange={(v) => set({ noSpelling: v === "off", alwaysSpelling: v === "on" })}
                 options={[
-                  { label: "Same as device", value: false },
-                  { label: "Off", value: true },
+                  { label: "Same as device", value: "device" },
+                  { label: "On", value: "on" },
+                  { label: "Off", value: "off" },
                 ]}
               />
             </OptionRow>
@@ -344,11 +349,12 @@ export function ChatsPage(props: {
             <OptionRow title="When you forward, say who wrote it">
               <Select
                 label="When you forward, say who wrote it"
-                value={s.forwardSilent}
-                onChange={(forwardSilent) => set({ forwardSilent })}
+                value={s.askForward ? "ask" : s.forwardSilent ? "no" : "yes"}
+                onChange={(v) => set({ askForward: v === "ask", forwardSilent: v === "no" })}
                 options={[
-                  { label: "Yes", value: false },
-                  { label: "No", value: true },
+                  { label: "Yes", value: "yes" },
+                  { label: "No", value: "no" },
+                  { label: "Ask each time", value: "ask" },
                 ]}
               />
             </OptionRow>
@@ -427,14 +433,14 @@ export function ChatsPage(props: {
               on={!s.hideLinkPreviews}
               onChange={(on) => set({ hideLinkPreviews: !on })}
             />
-            <OptionRow title="Play videos">
+            <OptionRow title="Play videos and GIFs" subtitle={s.autoplay ? "Without sound" : undefined}>
               <Select
-                label="Play videos"
+                label="Play videos and GIFs"
                 value={s.autoplay}
                 onChange={(autoplay) => set({ autoplay })}
                 options={[
                   { label: "When I click", value: false },
-                  { label: "By themselves, without sound", value: true },
+                  { label: "By themselves", value: true },
                 ]}
               />
             </OptionRow>

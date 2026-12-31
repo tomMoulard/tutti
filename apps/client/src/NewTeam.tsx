@@ -47,13 +47,17 @@ const labelOf = (networks: Network[], id: string) => networks.find((n) => n.id =
 
 export function NewTeamPage(props: {
   networks: Network[];
+  /** The IDs of the people that are in it at the start. */
+  people: string[];
   onBack: () => void;
   onCreated: (teamId: string) => void;
 }) {
   const people = usePeople();
   const [name, setName] = useState("");
   // The key is a person ID. The value is a network, or empty for automatic.
-  const [members, setMembers] = useState<Record<string, string>>({});
+  const [members, setMembers] = useState<Record<string, string>>(() =>
+    Object.fromEntries(props.people.map((id) => [id, ""])),
+  );
   const [sheet, setSheet] = useState<"people" | "notices">();
   const { run, error, busy } = useAction();
   const input = {

@@ -36,25 +36,25 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await page.setViewportSize({ width: 1360, height: 1500 });
   await page.screenshot({ path: info.outputPath("privacy.png"), fullPage: true });
   await openPrivacy(page, hub);
-  await select(page, "Lock Tutti", "After 15 minutes");
+  await select(page, "Lock Tutti", "After 5 minutes");
   await select(page, "Open with", "Passphrase only");
   await select(page, "Lock again by itself", "After 1 hour");
-  await select(page, "When unlocked, show them", "In their own group");
+  await select(page, "When unlocked, show them", "In their own section");
   await select(page, "Forward from hidden chats", "Never");
-  await select(page, "Notifications of hidden chats", "None");
-  await flip(page, "Find them in search");
+  await select(page, "Notifications of hidden chats", "Name only");
+  await select(page, "Find them in search", "Never");
   await flip(page, "Their photos go to the camera roll");
   await flip(page, "The assistant can read them by itself");
   await page.screenshot({ path: info.outputPath("privacy-open.png"), fullPage: true });
   expect(await options(hub)).toMatchObject({
     showInSwitcher: true,
     blockScreenshots: true,
-    lockMinutes: 15,
+    lockMinutes: 5,
     lockPassphraseOnly: true,
     autoLockMinutes: 60,
     hiddenApart: true,
     hiddenForward: "HIDDEN_FORWARD_NEVER",
-    hiddenSilent: true,
+    hiddenNameOnly: true,
     hiddenNotInSearch: true,
     assistantReadsHidden: true,
     hiddenCameraRoll: true,
@@ -113,6 +113,41 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await page.keyboard.press("Enter");
   await expect(row(page, "Bob Chen")).toBeVisible();
   await hub.logIn(context);
+});
+
+/** Hides or shows the page, as a change of the tab does. */
+const setVisible = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((now) => {
+    Object.defineProperty(document, "visibilityState", { value: now, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+
+test("a lock can come as soon as the user leaves, or never", async ({ page, hub }) => {
+  await openPrivacy(page, hub);
+  await select(page, "Lock again by itself", "Never");
+  await setVisible(page, "hidden");
+  await setVisible(page, "visible");
+  await expect(button(page, lockAgain)).toBeVisible();
+  await select(page, "Lock again by itself", "At once");
+  await button(page, "Chats").click();
+  await expect(page.getByText("Hidden chats are visible until you leave Tutti")).toBeVisible();
+  await setVisible(page, "hidden");
+  await expect(button(page, "Show hidden chats")).toBeVisible();
+  await button(page, "Show hidden chats").click();
+  await expect(dialog(page)).toContainText("They stay visible until you leave Tutti.");
+  await page.keyboard.press("Escape");
+
+  await button(page, "Settings").click();
+  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await button(page, "Unlock").click();
+  await setVisible(page, "visible");
+  await select(page, "Lock Tutti", "At once");
+  await setVisible(page, "hidden");
+  await expect(lock(page)).toBeVisible();
+  // The lock stays when the user comes back, and in a new page.
+  await setVisible(page, "visible");
+  await page.reload();
+  await expect(lock(page)).toBeVisible();
 });
 
 test("the phone opens the locked screen, and a notification opens its chat after that", async ({
@@ -192,7 +227,7 @@ test("the page is not clear while a different tab is in front", async ({ page, h
 
 test("the hidden chats have their group, and a forward asks first", async ({ page, hub }) => {
   await openPrivacy(page, hub);
-  await select(page, "When unlocked, show them", "In their own group");
+  await select(page, "When unlocked, show them", "In their own section");
   await button(page, "Chats").click();
   await row(page, "Bob Chen").click();
   await button(page, "More").click();

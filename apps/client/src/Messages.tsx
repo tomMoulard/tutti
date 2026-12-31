@@ -25,6 +25,7 @@ import {
   MessageAction,
   MessageSchema,
   type Network,
+  NetworkIcons,
   NetworkSchema,
   type Team,
   TeamSchema,
@@ -279,7 +280,7 @@ export function MessageList(
   const common = useFixed(props);
   // The times of a message name the day, so a new day draws them again.
   const today = new Date().toDateString();
-  const { groupMinutes, networkOnChange } = usePrefs();
+  const { groupMinutes, networkOnChange, networkIcons } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
@@ -455,7 +456,10 @@ export function MessageList(
                     message={m}
                     first={first}
                     flat={picks}
-                    noMark={networkOnChange && before?.network === m.network && !before.notice}
+                    noMark={
+                      networkIcons === NetworkIcons.NEVER ||
+                      (networkOnChange && before?.network === m.network && !before.notice)
+                    }
                     // A message with its own state shows it, also inside a group.
                     last={
                       !sameGroup(m, next, groupMinutes) ||
@@ -647,7 +651,7 @@ type BubbleProps = Common & {
   last: boolean;
   /** The place around it gives the space above it. */
   flat?: boolean;
-  /** The network is the same as above, and the user does not want to see it again. */
+  /** The user does not want to see the network, or not again below the same one. */
   noMark?: boolean;
   /** The result of a search. */
   found?: boolean;
@@ -698,6 +702,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     translateOnDevice,
     lines,
     lineWidth,
+    networkIcons,
     networkNames,
     plainText,
     quickReactions,
@@ -928,6 +933,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         }}
       >
         <View
+          {...(networkIcons === NetworkIcons.ON_POINT && { dataSet: { reveal: "" } })}
           style={{
             width: markWidth(m),
             alignItems: "center",

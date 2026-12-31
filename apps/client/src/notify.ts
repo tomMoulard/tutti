@@ -67,6 +67,7 @@ const tones: Record<NotifySound, { pitches: number[]; time: number; type?: Oscil
   [NotifySound.TONES]: { pitches: [660, 880], time: 0.12 },
   [NotifySound.SOFT]: { pitches: [440], time: 0.35 },
   [NotifySound.BELL]: { pitches: [1320, 1056], time: 0.45 },
+  [NotifySound.NONE]: { pitches: [], time: 0 },
   [NotifySound.KNOCK]: { pitches: [180, 180], time: 0.07, type: "triangle" },
 };
 
@@ -94,6 +95,7 @@ export function play(sound: NotifySound, network = "") {
 
 export const buttons = [
   { value: BannerButton.DRAFT, id: "draft", label: "Draft a reply", opens: true },
+  { value: BannerButton.REPLY, id: "reply", label: "Reply", opens: true },
   { value: BannerButton.ARCHIVE, id: "archive", label: "Archive", opens: false },
   { value: BannerButton.READ, id: "read", label: "Mark as read", opens: false },
 ];
@@ -248,6 +250,7 @@ export function countBadge(
     add(key);
   }
   if (waiting > 0 && uses(n, "assistant", "badge")) add("assistant", waiting);
+  if (n?.noBadge) return 0;
   return n?.badgeCountsMessages ? [...counts.values()].reduce((a, b) => a + b, 0) : counts.size;
 }
 

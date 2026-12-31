@@ -28,7 +28,7 @@ import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
 import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
-import { chatKey, toggleFlag } from "./prefs";
+import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { PresenceLine } from "./Safety";
 import { SelectionBar, useSelection } from "./Selection";
@@ -203,6 +203,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
   const [page, setPage] = useState<"person" | "workflows">();
   const [timing, setTiming] = useState(false);
+  const { asksNetwork } = usePrefs();
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error, old, reload } = useLive(
     `${personId}/${filterKey}`,
@@ -485,6 +486,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
         }
         filterKey={filterKey}
+        // The user already selected the network of this chat, or of this filter.
+        asksNetwork={asksNetwork && networks.length === 0 && !data?.options?.replyBy}
         put={put}
         messages={data?.messages}
         onSend={({ target, receivers: _r, mentions: _m, ...m }) =>

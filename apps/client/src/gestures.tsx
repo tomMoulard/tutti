@@ -109,6 +109,7 @@ export function useChatGestures(props: {
       });
     }
     if (action === ChatAction.PREVIEW) setPeek(chat);
+    if (action === ChatAction.OPEN) props.onOpen(chat.target);
     if (action === ChatAction.CALL) {
       props.onOpen(chat.target, place);
       runSoon("call");

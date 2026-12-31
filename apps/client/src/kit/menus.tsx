@@ -230,11 +230,21 @@ export function Picker(
   );
 }
 
+export type Choice<V> = {
+  label: string;
+  hint?: string;
+  value: V;
+  network?: string;
+  icon?: Icon;
+  /** A choice from before. The menu has it only for a user who already has this value. */
+  old?: boolean;
+};
+
 /** One choice of a longer list. The button shows the present choice. */
 export function Select<V>(
   props: PickerLook & {
     label: string;
-    options: { label: string; hint?: string; value: V; network?: string; icon?: Icon }[];
+    options: Choice<V>[];
     value: V;
     onChange: (v: V) => void;
     /** Uses the complete width of its place. */
@@ -248,7 +258,8 @@ export function Select<V>(
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
   const { look, cell, tight, roomy, shown, hideIcon } = props;
-  const now = props.options.find((o) => o.value === props.value);
+  const options = props.options.filter((o) => !o.old || o.value === props.value);
+  const now = options.find((o) => o.value === props.value);
   return (
     <>
       <Picker
@@ -264,7 +275,7 @@ export function Select<V>(
       />
       {anchor && (
         <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>
-          {props.options.map((o) => (
+          {options.map((o) => (
             <MenuRow
               key={o.label}
               label={o.label}

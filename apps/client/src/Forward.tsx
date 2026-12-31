@@ -16,6 +16,8 @@ import {
   Field,
   IconButton,
   Net,
+  OptionRow,
+  Segments,
   Select,
   Sheet,
   SwitchRow,
@@ -61,8 +63,11 @@ export function ForwardSheet(props: {
   const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
-  const { forwardSilent } = usePrefs();
-  const [sayAuthor, setSayAuthor] = useState(others.length > 0 && !forwardSilent);
+  const { forwardSilent, askForward } = usePrefs();
+  // Undefined until the user answers.
+  const [sayAuthor, setSayAuthor] = useState(
+    others.length > 0 && askForward ? undefined : others.length > 0 && !forwardSilent,
+  );
   const [comment, setComment] = useState("");
   const [clientId] = useState(() => `forward-${all[0]?.id}-${Date.now().toString(36)}`);
   // The row below the mouse. The gray covers its network button too.
@@ -132,7 +137,11 @@ export function ForwardSheet(props: {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14} weight="medium">
-                {chosen.length > 0 ? `Forward to ${count}` : "Select one chat or more"}
+                {chosen.length === 0
+                  ? "Select one chat or more"
+                  : sayAuthor === undefined
+                    ? "Answer the question about the author"
+                    : `Forward to ${count}`}
               </T>
               <T size={13} muted lines={2}>
                 {chosen.map(place).join(", ")}
@@ -143,7 +152,7 @@ export function ForwardSheet(props: {
               round
               label={all.length > 1 ? "Forward the messages" : "Forward the message"}
               icon={Send}
-              disabled={busy || chosen.length === 0}
+              disabled={busy || chosen.length === 0 || sayAuthor === undefined}
               onPress={() => send()}
             />
           </View>
@@ -258,12 +267,25 @@ export function ForwardSheet(props: {
       </Card>
       {others.length > 0 && (
         <Card>
-          <SwitchRow
-            title={`Say that ${others.join(" and ")} wrote it`}
-            subtitle="Off: it looks like your own message"
-            on={sayAuthor}
-            onChange={setSayAuthor}
-          />
+          {askForward ? (
+            <OptionRow title={`Say that ${others.join(" and ")} wrote it?`}>
+              <Segments
+                value={sayAuthor}
+                onChange={setSayAuthor}
+                options={[
+                  { label: "Yes", value: true },
+                  { label: "No", value: false },
+                ]}
+              />
+            </OptionRow>
+          ) : (
+            <SwitchRow
+              title={`Say that ${others.join(" and ")} wrote it`}
+              subtitle="Off: it looks like your own message"
+              on={sayAuthor === true}
+              onChange={setSayAuthor}
+            />
+          )}
         </Card>
       )}
       <Field

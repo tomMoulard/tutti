@@ -8,7 +8,7 @@ import { AnalysisPage } from "./Analyze";
 import { AppLock, lockApp, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
-import { actionList, useActions, useShortcuts } from "./actions";
+import { actionList, runSoon, useActions, useShortcuts } from "./actions";
 import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive, useSame } from "./api";
 import { BackSwipe, goBack } from "./back";
 import { CallBar } from "./CallBar";
@@ -171,10 +171,18 @@ function FirstNetwork(props: { connected: boolean; onDone: () => void }) {
   );
 }
 
-/** Locks the hidden chats after a time without a touch or a key. */
+/**
+ * Locks the hidden chats after a time without a touch or a key. 0 minutes lock
+ * them when the user leaves, and -1 never.
+ */
 function useAutoLock(unlocked: boolean, minutes: number) {
   useEffect(() => {
-    if (!unlocked || typeof document === "undefined") return;
+    if (!unlocked || minutes < 0 || typeof document === "undefined") return;
+    if (minutes === 0) {
+      const onLeave = () => document.visibilityState === "hidden" && setUnlockToken("");
+      document.addEventListener("visibilitychange", onLeave);
+      return () => document.removeEventListener("visibilitychange", onLeave);
+    }
     let timer: ReturnType<typeof setTimeout>;
     const restart = () => {
       clearTimeout(timer);
@@ -214,6 +222,8 @@ function Main(props: {
   const sections = useSections();
   const [selected, setSelected] = useState<Chat["target"]>();
   const [place, setPlace] = useState<Place>("chats");
+  // The people that a new team starts with.
+  const [teamOf, setTeamOf] = useState<string[]>([]);
   // What to show first in the chat. The number makes the same place new again.
   const [focus, setFocus] = useState<Focus & { n: number }>({ n: 0 });
   // The thread beside the threads and the activity.
@@ -270,6 +280,7 @@ function Main(props: {
   }, [loaded?.spaceId]);
   const go = (to: Place) => {
     setPlace(to);
+    setTeamOf([]);
     setQuestion("");
     setThread(undefined);
     setEdit(undefined);
@@ -321,6 +332,7 @@ function Main(props: {
     const asked = props.target || targetOfWindow();
     for (const text of waits.current.splice(0)) openTarget(text);
     if (asked) openTarget(asked);
+    else if (settings.settings?.openActivity) go("activity");
     else if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
   }, [loaded]);
   // Each new list also comes after the hub was away, so a press that waits gets
@@ -386,8 +398,9 @@ function Main(props: {
     if (button !== undefined && !loaded) return void waits.current.push(text);
     const target = { case: kind as "personId" | "teamId", value };
     const chat = chats.find((c) => c.target.case === target.case && c.target.value === value);
-    if (button === BannerButton.DRAFT) gestures.act(ChatAction.DRAFT, chat);
-    else openChat(target);
+    if (button === BannerButton.DRAFT) return gestures.act(ChatAction.DRAFT, chat);
+    openChat(target);
+    if (button === BannerButton.REPLY) runSoon("write");
   };
   const latest = useRef({ openTarget, options });
   latest.current = { openTarget, options };
@@ -428,6 +441,10 @@ function Main(props: {
     },
     onAction: gestures.act,
     onFiles: (c: Chat, files: File[]) => openChat(c.target, { files }),
+    onTeam: (people: Chat[]) => {
+      go("team");
+      setTeamOf(people.map((c) => c.target.value ?? ""));
+    },
     onPlace: (to: Place) => (to === "new" ? newChat("") : to === "contact" ? editContact() : go(to)),
     onNumber: (phone: string) => newChat(phone),
     onFold: wide ? () => setFolded(!folded) : undefined,
@@ -531,6 +548,7 @@ function Main(props: {
       {place === "team" && (
         <NewTeamPage
           networks={nets}
+          people={teamOf}
           onBack={() => go("chats")}
           onCreated={(value) => openChat({ case: "teamId", value })}
         />

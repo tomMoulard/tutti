@@ -4,9 +4,11 @@ import {
   button,
   dialog,
   expect,
+  expectTarget,
   type Hub,
   type Json,
   messages,
+  openMerged,
   openSettings,
   sendWith,
   test,
@@ -406,4 +408,69 @@ test("a video plays in the chat, and opens on the complete screen", async ({ pag
   await expect(page.getByRole("dialog", { name: "bad.webm" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the network icon of a message shows below the mouse, or never", async ({ page, hub }) => {
+  await page.getByRole("button", { name: row("Bob Chen") }).click();
+  const message = messages(page).getByRole("article").first();
+  const icon = message.locator(":scope > div").first().locator("svg");
+  await expect(icon).toBeVisible();
+  const opacity = () => icon.evaluate((el) => getComputedStyle(el.closest("[data-reveal]") ?? el).opacity);
+  await change(hub, { networkIcons: "NETWORK_ICONS_ON_POINT" });
+  await page.mouse.move(5, 5);
+  await expect.poll(opacity).toBe("0");
+  await message.hover();
+  await expect.poll(opacity).toBe("1");
+  await change(hub, { networkIcons: "NETWORK_ICONS_NEVER" });
+  await expect(icon).toHaveCount(0);
+});
+
+test("Tutti opens on the activity, with the dates of the user", async ({ page, hub }) => {
+  await change(hub, { openActivity: true, dates: "DATE_STYLE_NUMBERS" });
+  await page.clock.setFixedTime(Date.now() + 10 * 24 * 3600 * 1000);
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
+  await expect(page.getByText(/^\d\d\/\d\d\/\d{4}$/).first()).toBeVisible();
+});
+
+test("the composer asks for the network of each message", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await change(hub, { replyBy: "REPLY_BY_ASK" });
+  await expectTarget(page, "Select a network");
+  const text = page.getByLabel(field, { exact: true });
+  const menu = page.getByRole("menu", { name: "Send with" });
+  for (const words of ["Hello Sam", "How are you?"]) {
+    await text.fill(words);
+    await button(page, "Select a network").click();
+    // No network is the next one before the user selects it.
+    await expect(menu.locator('[aria-pressed="true"]')).toHaveCount(0);
+    expect((await hub.sent()).some((m) => m.includes(words))).toBe(false);
+    await menu.getByRole("button", { name: "Send with WhatsApp" }).click();
+    await button(page, "Send by WhatsApp").click();
+    await expect.poll(hub.sent).toContain(`whatsapp:${words}`);
+    await expectTarget(page, "Select a network");
+  }
+  // A chat with its own network does not ask.
+  await button(page, "More").click();
+  await expect(dialog(page)).toContainText("Tutti asks for the network of each message, as in the settings.");
+  await dialog(page).getByRole("button", { name: "SMS", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await expectTarget(page, "SMS");
+});
+
+test("a forward asks if it says who wrote the message", async ({ page, hub }) => {
+  await change(hub, { askForward: true, alwaysSpelling: true });
+  await page.getByRole("button", { name: row("Bob Chen") }).click();
+  await expect(page.getByLabel(field, { exact: true })).toHaveAttribute("spellcheck", "true");
+  const message = messages(page).getByRole("article").first();
+  await message.hover();
+  await message.getByRole("button", { name: "Forward" }).click();
+  await dialog(page).getByRole("checkbox", { name: "Alice Martin, WhatsApp" }).click();
+  const send = button(page, "Forward the message");
+  await expect(send).toBeDisabled();
+  await expect(dialog(page)).toContainText("Answer the question about the author");
+  await dialog(page).getByRole("button", { name: "No", exact: true }).click();
+  await send.click();
+  await expect.poll(hub.sent).toHaveLength(1);
+  expect((await hub.sent())[0]).not.toContain("Bob");
 });

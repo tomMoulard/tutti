@@ -3,13 +3,13 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ScrollView, View, type ViewStyle } from "react-native";
 import { keyLabels, useActions } from "./actions";
-import { useAction } from "./api";
+import { refresh, useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
 import { type Chat, ChatAction, ChatSchema, Font, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
 import { chatActions, rowPrefix } from "./gestures";
-import { lockNow, minutesText } from "./Hidden";
+import { lockNow, openTime } from "./Hidden";
 import {
   Analysis,
   Bell,
@@ -36,6 +36,7 @@ import {
   ActionBar,
   Avatar,
   Badge,
+  Button,
   Chip,
   Count,
   ErrorText,
@@ -46,6 +47,8 @@ import {
   NavItem,
   Net,
   Popover,
+  Row,
+  Sheet,
   T,
   Tap,
   useAnchor,
@@ -61,6 +64,7 @@ import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
 import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, useSpaces } from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
+import { plural } from "./Topics";
 import { corners, type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
 import { LastOrTyping } from "./typing";
@@ -141,6 +145,8 @@ type ListProps = Nav & {
   onAction: (action: ChatAction, chat: Chat) => void;
   /** Puts files in the message field of a chat. Nothing leaves. */
   onFiles: (chat: Chat, files: File[]) => void;
+  /** Starts a new team with these people. */
+  onTeam: (people: Chat[]) => void;
   chats: Chat[];
   /** The same chats in their groups, in the order of the screen. */
   groups: Group[];
@@ -340,18 +346,20 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     ? props.chats.filter((c) => folded(named(c)).includes(folded(text)) && (findHidden || !c.flags?.hidden))
     : [];
   const test = view && readView(view.query).test;
-  const { dragMerges, dropFiles, onChat, pullDown } = usePrefs();
+  const { onDragChat, dropFiles, askOnDrop, onChat, pullDown } = usePrefs();
   const [drag, setDrag] = useState<{ chat: Chat; from: string; over?: string; merge?: Chat }>();
   const [merge, setMerge] = useState<{ from: Chat; into: Chat }>();
   // The mouse waits above a chat before a merge, because each place of a section has a chat.
   const waits = useRef<{ key?: string; timer?: ReturnType<typeof setTimeout>; into?: Chat }>({});
+  // The files that fell on a chat, before the user tells what to do.
+  const [dropped, setDropped] = useState<{ chat: Chat; files: File[] }>();
   const [filesOver, setFilesOver] = useState<string>();
   const [organise, setOrganise] = useState<string>();
   const ghost = useRef<ComponentRef<typeof View>>(null);
   const whole = useRef<ComponentRef<typeof View>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const top = useRef(0);
-  const doors = { props, onChat, dropFiles, pullDown };
+  const doors = { props, onChat, dropFiles, askOnDrop, pullDown };
   const latest = useRef(doors);
   latest.current = doors;
   useEffect(() => {
@@ -384,7 +392,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       if (!latest.current.dropFiles || files.length === 0) return;
       e.preventDefault();
       const chat = chatAt(e.clientX, e.clientY);
-      if (chat) latest.current.props.onFiles(chat, files);
+      if (chat && latest.current.askOnDrop) setDropped({ chat, files });
+      else if (chat) latest.current.props.onFiles(chat, files);
     };
     let from: Touch | undefined;
     const onStart = (e: TouchEvent) => {
@@ -397,7 +406,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       const pulled = down > 90 && down > 2 * Math.abs(to.clientX - from.clientX);
       from = undefined;
       if (!pulled || latest.current.pullDown === PullAction.NONE) return;
-      if (latest.current.pullDown === PullAction.QUICK_ACCESS) latest.current.props.onPalette();
+      if (latest.current.pullDown === PullAction.REFRESH) refresh();
+      else if (latest.current.pullDown === PullAction.QUICK_ACCESS) latest.current.props.onPalette();
       else if (field.current) field.current.focus();
       else latest.current.props.onSearch("");
     };
@@ -453,7 +463,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         waits.current = {
           key,
           timer:
-            dragMerges && people && other
+            onDragChat && people && other
               ? setTimeout(() => {
                   waits.current.into = into;
                   setDrag((now) => now && { ...now, merge: into });
@@ -469,7 +479,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       clearTimeout(timer);
       waits.current = {};
       setDrag(undefined);
-      if (at && into) setMerge({ from: chat, into });
+      if (at && into && onDragChat === "team") props.onTeam([chat, into]);
+      else if (at && into) setMerge({ from: chat, into });
       else if (to && to !== from) void run(() => putChat(chat, to));
     },
   });
@@ -708,7 +719,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       {props.lock === "open" && (
         <View style={{ margin: 8 }}>
           <ActionBar
-            text={`Hidden chats are visible for ${minutesText(props.minutes)}`}
+            text={`Hidden chats are visible ${openTime(props.minutes)}`}
             action="Lock now"
             onPress={lockNow}
           />
@@ -745,7 +756,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             size={32}
           />
           <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-            {drag.merge ? `Merge with ${drag.merge.title}` : drag.chat.title}
+            {drag.merge ? `${dragWords[onDragChat || "merge"]} ${drag.merge.title}` : drag.chat.title}
           </T>
         </View>
       )}
@@ -756,6 +767,29 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           networks={props.networks}
           onClose={() => setMerge(undefined)}
         />
+      )}
+      {dropped && (
+        <Sheet
+          title={`${plural(dropped.files.length, "file")} for ${dropped.chat.title}`}
+          width={420}
+          onClose={() => setDropped(undefined)}
+          footer={
+            <Row>
+              <Button
+                kind="solid"
+                label="Attach, do not send"
+                onPress={() => {
+                  setDropped(undefined);
+                  props.onFiles(dropped.chat, dropped.files);
+                }}
+              />
+              <Button kind="quiet" label="Cancel" onPress={() => setDropped(undefined)} />
+            </Row>
+          }
+        >
+          <T muted>{dropped.files.map((f) => f.name).join(", ")}</T>
+          <T>The files go in the field of the chat. You send them from there.</T>
+        </Sheet>
       )}
       {organise && (
         <SectionsSheet
@@ -902,6 +936,8 @@ export function ChatAvatar(props: { chat: Chat; size: number; selected: boolean 
 // A finger needs more place than a mouse.
 const rowHeight = (p: { compact: boolean; roomy: boolean }) =>
   p.compact ? (onlyTouch() ? 44 : 36) : p.roomy ? 82 : 66;
+
+const dragWords = { merge: "Merge with", team: "Make a team with" };
 
 type RowProps = {
   chat: Chat;

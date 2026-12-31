@@ -8,7 +8,7 @@ import { saveFile } from "./shell";
 import { onDate } from "./time";
 import { Button, ErrorText, type PickerLook, Row, Select, Sheet, T } from "./ui";
 
-const times = [0, 30, 90, 180, 365, 1095];
+const times = [0, 365, 90];
 const names: Record<number, string> = {
   0: "Always",
   30: "1 month",
@@ -19,7 +19,7 @@ const names: Record<number, string> = {
 export const keepText = (days: number) => names[days] ?? `${days} days`;
 const keepOptions = (now?: number) =>
   [...new Set([...times, now ?? 0])]
-    .toSorted((a, b) => (a || -1) - (b || -1))
+    .toSorted((a, b) => (b || Number.POSITIVE_INFINITY) - (a || Number.POSITIVE_INFINITY))
     .map((value) => ({ label: keepText(value), value: value as number | undefined }));
 
 /** The chat or the network of the rule. Without one, the rule is for all. */

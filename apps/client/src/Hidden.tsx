@@ -115,6 +115,14 @@ const Buttons = (props: { narrow?: boolean; children: ReactNode }) =>
 /** A number of minutes in words. */
 export const minutesText = (n: number) => (n === 60 ? "1 hour" : n === 1 ? "1 minute" : `${n} minutes`);
 
+/** How long the hidden chats stay open: "for 5 minutes", or until something happens. */
+export const openTime = (minutes: number) =>
+  minutes > 0
+    ? `for ${minutesText(minutes)}`
+    : minutes === 0
+      ? "until you leave Tutti"
+      : "until you lock them";
+
 export function UnlockSheet(props: {
   minutes: number;
   title?: string;
@@ -130,7 +138,9 @@ export function UnlockSheet(props: {
       <View style={{ gap: 6 }}>
         <T>{note}</T>
         <T size={14} muted>
-          They lock again after {minutesText(props.minutes)}, or when you close Tutti.
+          {props.minutes > 0
+            ? `They lock again after ${minutesText(props.minutes)}, or when you close Tutti.`
+            : `They stay visible ${openTime(props.minutes)}.`}
         </T>
       </View>
       <UnlockForm

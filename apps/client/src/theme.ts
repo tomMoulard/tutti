@@ -309,7 +309,7 @@ export function installWebStyles(t: Theme, still = false) {
     input:not([type="range"]):focus-visible, textarea:focus-visible { outline: none; }
     textarea { field-sizing: content; }
     * { scrollbar-width: thin; scrollbar-color: ${t.edge} transparent; }
-    /* The menu of a section. A touch screen always shows it. */
+    /* The menu of a section, and the network of a message. A touch screen always shows them. */
     @media (hover: hover) {
       [data-reveal] { opacity: 0; }
       *:hover > [data-reveal], [data-reveal]:focus-within { opacity: 1; }

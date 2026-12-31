@@ -105,15 +105,15 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await slide(page, "Corners", 0);
   await slide(page, "Chat list width", 400);
   await slide(page, "Longest line", 800);
-  await select(page, "When the chat list is folded", "Show no chats");
+  await select(page, "When the chat list is folded", "Hide it");
   await flip(page, "Fold it by itself");
   await press(page, "Lines");
   await select(page, "Contact photo", "Initials only");
-  await select(page, "Network icon", "When it changes");
+  await select(page, "Network icon", "When I point");
   await press(page, "Show");
-  await select(page, "Group messages sent within", "Never");
+  await select(page, "Group messages sent within", "1 hour");
   await flip(page, "Movement and animation");
-  await select(page, "Dates", "2026-12-28");
+  await select(page, "Dates", "2026-12-31");
   await button(page, "Destination color Blue").click();
   await expect(button(page, "Destination color Blue")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Chats and messages").click();
@@ -140,15 +140,15 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     await flip(page, name);
   }
   await select(page, "Order", "By name");
-  await select(page, "Show threads", "Also as messages of the chat");
+  await select(page, "Show threads", "In the chat");
   await select(page, "Follow a thread", "Never");
   await select(page, "Archive quiet chats", "After 90 days");
   await select(page, "Open Tutti on", "Last chat");
-  await select(page, "Reply by", "Network that I used last");
+  await select(page, "Reply by", "The one I use most");
   await select(page, "Email from the main chat", "As a new email");
   await select(page, "Correct spelling", "Off");
   await select(page, "When you forward, say who wrote it", "No");
-  await select(page, "Play videos", "By themselves, without sound");
+  await select(page, "Play videos and GIFs", "By themselves");
   await select(page, "Save files by itself", "Photos only");
   await select(page, "Save photos to the camera roll", "Always");
   await button(page, "Quick reaction 1, 👌").click();
@@ -172,18 +172,18 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Message press and hold", "Forward");
   await slide(page, "Swipe distance", 40);
   await slide(page, "Long swipe", 80);
-  await select(page, "Vibrate", "Never");
+  await select(page, "Vibrate", "Off");
   await select(page, "Double tap and hold speed", "Slow");
   await slide(page, "Undo after a gesture", 10);
   await flip(page, "Swap left and right");
-  for (const name of ["Two-finger swipe on a chat", "Drag a chat onto another", "Drop a file on a chat"]) {
-    await select(page, name, "Nothing");
-  }
-  await select(page, "Middle click", "Pin");
+  await select(page, "Two-finger swipe on a chat", "Off");
+  await select(page, "Drag a chat onto another", "Make a team");
+  await select(page, "Drop a file on a chat", "Ask what to do");
+  await select(page, "Middle click", "Open here");
   await select(page, "Point at a chat", "Nothing");
   await select(page, "Hold the send button", "Nothing");
   await select(page, "Swipe the network icon", "Next network");
-  await select(page, "Pull down on the list", "Quick access");
+  await select(page, "Pull down on the list", "Refresh");
   await select(page, "Swipe right on a page", "Nothing");
   const { settings } = await hub.call("GetSettings");
   expect(settings).toMatchObject({
@@ -194,11 +194,11 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     hideFoldedChats: true,
     autoFold: true,
     messageLines: true,
-    networkOnChange: true,
+    networkIcons: "NETWORK_ICONS_ON_POINT",
     networkIconsOneColor: true,
     initialsOnly: true,
     networkNames: true,
-    groupMinutes: 0,
+    groupMinutes: 60,
     noMotion: true,
     dates: "DATE_STYLE_ISO",
     contrast: "CONTRAST_HIGH",
@@ -211,7 +211,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     chatOrder: "CHAT_ORDER_NAME",
     followThreads: "FOLLOW_THREADS_NONE",
     archiveAfterDays: 90,
-    replyByLastUsed: true,
+    replyBy: "REPLY_BY_MOST_USED",
     newEmail: true,
     noSpelling: true,
     forwardSilent: true,
@@ -236,7 +236,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     chatDoubleTap: "CHAT_ACTION_NONE",
     chatHold: "CHAT_ACTION_CALL",
     twoFingersUp: "CHAT_ACTION_NONE",
-    middleClick: "CHAT_ACTION_PIN",
+    middleClick: "CHAT_ACTION_OPEN",
     messageLongRight: "MESSAGE_ACTION_COPY",
     messageSwipeLeft: "MESSAGE_ACTION_MENU",
     messageLongLeft: "MESSAGE_ACTION_REMIND",
@@ -248,11 +248,11 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     gestureUndoSeconds: 10,
     swapSides: true,
     noTrackpadSwipe: true,
-    noDragMerge: true,
-    noDropFiles: true,
+    dragMakesTeam: true,
+    askOnDrop: true,
     noHoverActions: true,
     noHoldSend: true,
-    pullDown: "PULL_ACTION_QUICK_ACCESS",
+    pullDown: "PULL_ACTION_REFRESH",
     noPageSwipe: true,
   });
   expect(settings.enterIsSend ?? false).toBe(false);

@@ -27,10 +27,10 @@ const optionsOf = async (hub: Hub, title: string) => {
 test("a person has values that win over the network", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 1360, height: 1200 });
   await openSettings(page, "Rules by network");
-  await select(page, "Keep messages for Slack", "3 years");
-  await expect(dialog(page)).toHaveAttribute("aria-label", "Keep messages for 3 years?");
-  await button(page, "Delete, then keep 3 years").click();
-  await expect(button(page, "Keep messages for Slack: 3 years")).toBeVisible();
+  await select(page, "Keep messages for Slack", "1 year");
+  await expect(dialog(page)).toHaveAttribute("aria-label", "Keep messages for 1 year?");
+  await button(page, "Delete, then keep 1 year").click();
+  await expect(button(page, "Keep messages for Slack: 1 year")).toBeVisible();
   await page.screenshot({ path: info.outputPath("rules.png") });
 
   await select(page, "Add a person or a team", "Bob Chen");
@@ -46,13 +46,13 @@ test("a person has values that win over the network", async ({ page, hub }, info
   await page.keyboard.press("Escape");
   await expect(button(page, "Reply language in this chat: French or German")).toBeVisible();
   // A longer time than the wider rule deletes nothing now, but later it does.
-  await select(page, "Keep messages in this chat", "1 month");
-  const question = page.getByRole("dialog", { name: "Keep messages for 1 month?" });
+  await select(page, "Keep messages in this chat", "90 days");
+  const question = page.getByRole("dialog", { name: "Keep messages for 90 days?" });
   const download = page.waitForEvent("download");
   await question.getByRole("button", { name: "Export everything first" }).click();
   expect((await download).suggestedFilename()).toMatch(/^tutti-.*\.zip$/);
-  await question.getByRole("button", { name: "Delete, then keep 1 month" }).click();
-  await expect(button(page, "Keep messages in this chat: 1 month")).toBeVisible();
+  await question.getByRole("button", { name: "Delete, then keep 90 days" }).click();
+  await expect(button(page, "Keep messages in this chat: 90 days")).toBeVisible();
   // "Always" deletes nothing, so it asks nothing.
   await select(page, "Keep messages in this chat", "Always");
   await expect(button(page, "Keep messages in this chat: Always")).toBeVisible();

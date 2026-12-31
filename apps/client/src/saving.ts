@@ -15,9 +15,9 @@ import { savePhoto, shell } from "./shell";
 
 /** The files that Tutti gets by itself. */
 export const fileChoices = [
-  { label: "Never", value: SaveFiles.NEVER },
-  { label: "Photos only", value: SaveFiles.PHOTOS },
   { label: "All", value: SaveFiles.ALL },
+  { label: "Photos only", value: SaveFiles.PHOTOS },
+  { label: "Never", value: SaveFiles.NEVER },
 ];
 
 /** Who puts the photos in the photos of a phone. A browser cannot do it. */
