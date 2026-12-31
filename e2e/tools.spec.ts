@@ -157,7 +157,7 @@ test("a reminder waits on the message, and a translation stays on the screen", a
   });
 });
 
-test("a filter is a tab above the chats", async ({ page }) => {
+test("a filter is a button above the chats", async ({ page }) => {
   await openSettings(page, "Chats and messages");
   await button(page, "New filter").click();
   await page.getByLabel("Name of the filter").fill("Office");
@@ -168,6 +168,7 @@ test("a filter is a tab above the chats", async ({ page }) => {
   await button(page, "Add the filter").click();
   await button(page, chats).click();
   const list = page.getByRole("list", { name: chats });
+  await page.getByLabel("Find a chat").focus();
   await button(page, "Office").click();
   await expect(list.getByRole("button", { name: row("Carol Diaz") })).toBeVisible();
   await expect(list.getByRole("button", { name: row("Bob Chen") })).toHaveCount(0);

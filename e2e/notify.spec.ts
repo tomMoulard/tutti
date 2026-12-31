@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, openSettings, select, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, openSettings, select, test, user } from "./hub.ts";
 import { pushKeys, readBody } from "./push.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: The answers of the hub have no types here.
@@ -257,6 +257,40 @@ test("a notification of the Mac app still acts after the page loaded again", asy
   await expect(page.getByRole("heading", { name: "Emma Rossi" })).toBeVisible();
 });
 
+test("the user tests and removes a different device", async ({ page, hub }, info) => {
+  const service = await pushService();
+  const { endpoint, p256dh, auth } = service.subscription;
+  const other = await page.context().browser()?.newContext();
+  const ask = async (method: string, data: object) => {
+    const res = await other?.request.post(`${hub.url}/tutti.v1.${method}`, {
+      data,
+      headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0" },
+    });
+    return res?.json();
+  };
+  const base64 = (bytes: number[]) => Buffer.from(bytes).toString("base64");
+  const save = (asked: boolean) =>
+    ask("TuttiService/SavePush", { endpoint, key: base64(p256dh), auth: base64(auth), asked });
+  await ask("UserService/LogIn", user);
+  await save(false);
+  await openSettings(page, "Notifications");
+  const remove = button(page, "Remove Firefox on Linux");
+  await expect(page.getByText(/^Last seen today, \d\d:\d\d/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("devices.png"), fullPage: true });
+  await button(page, "Test Firefox on Linux").click();
+  await expect(page.getByText("Test sent to Firefox on Linux.")).toBeVisible();
+  expect(JSON.parse(service.texts[0] ?? "")).toMatchObject({ title: "Tutti", test: true });
+  service.stop();
+  await button(page, "Test Firefox on Linux").click();
+  await expect(page.getByText("the service of this device did not take the test")).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  // Its next start does not bring it back, but its user can.
+  expect(await save(false)).toEqual({ removed: true });
+  expect(await save(true)).toEqual({});
+  await other?.close();
+});
+
 test("a notification arrives while Tutti is closed, and opens its chat", async ({ page, context, hub }) => {
   const service = await pushService();
   // The browser of a test has no push service, and no notifications without a screen.
@@ -293,29 +327,29 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   }, service.subscription);
   await page.reload();
   await openSettings(page, "Notifications");
-  const choice = page.getByRole("switch", { name: "Also when Tutti is closed" });
-  await expect(choice).toHaveAttribute("aria-checked", "true");
+  const add = button(page, "Add this device");
+  const here = page.getByText("You are here");
+  const remove = page.getByRole("button", { name: /^Remove / });
+  await expect(here).toBeVisible();
   const write = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
 
-  // The start of the page waits for the browser. The user turns the push on, and
-  // then off, while this start still waits: it goes off at once, and the start
-  // does not turn it on again.
+  // The start of the page waits for the browser. The user removes the device
+  // while this start still waits: it goes at once, and the start does not bring
+  // it back.
   await page.evaluate(() => sessionStorage.setItem("hold-push", "1"));
   await page.reload();
   await page.waitForFunction(() => !!(window as Json).freePush);
   await openSettings(page, "Notifications");
-  await expect(choice).toHaveAttribute("aria-checked", "false");
-  await choice.click();
-  await expect(choice).toHaveAttribute("aria-checked", "true");
+  await expect(here).toBeVisible();
   let saves = 0;
   const count = (r: { url: () => string }) => {
     if (r.url().endsWith("/SavePush")) saves++;
   };
   page.on("request", count);
   const removed = page.waitForResponse(/RemovePush/);
-  await choice.click();
+  await remove.click();
   await removed;
-  await expect(choice).toHaveAttribute("aria-checked", "false");
+  await expect(add).toBeVisible();
   await page.evaluate(() => (window as Json).freePush());
   await write("nobody hears this");
   await page.waitForTimeout(300); // Longer than a start that is free again.
@@ -323,17 +357,21 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   page.off("request", count);
   await page.reload();
   await openSettings(page, "Notifications");
-  await expect(choice).toHaveAttribute("aria-checked", "false");
+  await expect(add).toBeVisible();
   await page.evaluate(() => {
     (window as Json).noPush = true;
   });
-  await choice.click();
+  await add.click();
   await expect(page.getByText("no push service")).toBeVisible();
   await page.evaluate(() => {
     (window as Json).noPush = false;
   });
-  await choice.click();
-  await expect(choice).toHaveAttribute("aria-checked", "true");
+  await add.click();
+  await expect(here).toBeVisible();
+
+  await page.getByRole("button", { name: /^Test / }).click();
+  await expect(page.getByText(/^Test sent to /)).toBeVisible();
+  expect(JSON.parse(service.texts.splice(0)[0] ?? "")).toMatchObject({ title: "Tutti", test: true });
 
   await change(hub, { buttons: ["BANNER_BUTTON_READ"] });
   await write("are you there?");
@@ -456,8 +494,7 @@ test.describe("with a key of Apple", () => {
     const id = "0a".repeat(32);
     await useIPhone(page, { id, key: keys.key.toString("base64"), auth: keys.auth.toString("base64") });
     await openSettings(page, "Notifications");
-    const choice = page.getByRole("switch", { name: "Also when Tutti is closed" });
-    await expect(choice).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("You are here")).toBeVisible();
     await expect(page.getByText("The notifications go through Apple. It cannot read them.")).toBeVisible();
     const write = (body: string) =>
       hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
@@ -467,11 +504,11 @@ test.describe("with a key of Apple", () => {
     const text = JSON.parse(keys.read(Buffer.from(apple?.messages[0]?.text ?? "", "base64")));
     expect(text).toMatchObject({ title: "Bob Chen", body: "are you there?", silent: false });
 
-    await choice.click();
-    await expect(choice).toHaveAttribute("aria-checked", "false");
+    await page.getByRole("button", { name: /^Remove / }).click();
+    await expect(button(page, "Add this device")).toBeVisible();
     expect(await page.evaluate(() => (window as Json).sent)).toContain("pushStop");
     await write("nobody hears this");
-    await expect(page.getByRole("switch", { name: "Also when Tutti is closed" })).toBeVisible();
+    await expect(button(page, "Add this device")).toBeVisible();
     expect(apple?.messages).toHaveLength(1);
   });
 });
@@ -480,5 +517,5 @@ test("the iPhone app tells that the server has no key of Apple", async ({ page }
   await useIPhone(page, { error: "unused" });
   await openSettings(page, "Notifications");
   await expect(page.getByText("This server has no key of Apple")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Also when Tutti is closed" })).toHaveCount(0);
+  await expect(button(page, "Add this device")).toHaveCount(0);
 });

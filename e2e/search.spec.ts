@@ -71,7 +71,7 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
   await expect(page.getByText("You can also write")).toBeVisible();
   await expect(page.getByText("since:monday")).toBeVisible();
   // On a computer, quick access is only in the chat list.
-  await expect(button(page, "Quick access")).toHaveCount(1);
+  await expect(button(page, "Command palette")).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("help.png") });
 
   await field(page).fill("zebra");
@@ -287,7 +287,7 @@ test.describe("on a phone", () => {
     await page.screenshot({ path: info.outputPath("list.png") });
     await button(page, "Search").click();
     await expect(field(page)).toBeFocused();
-    await button(page, "Quick access").click();
+    await button(page, "Command palette").click();
     await expect(page.getByLabel("Find a person or an action")).toBeVisible();
     await page.keyboard.press("Escape");
     await field(page).fill("floor");

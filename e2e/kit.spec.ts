@@ -187,7 +187,7 @@ test.describe("the gallery of the parts", () => {
     await button(page, "Open the sheet").click();
     await dialog(page).getByRole("button", { name: "Merge" }).click();
     await button(page, "Open the top dialog").click();
-    await expect(dialog(page)).toHaveAccessibleName("Quick access");
+    await expect(dialog(page)).toHaveAccessibleName("Command palette");
     await page.mouse.click(5, 5);
     await expect(dialog(page)).toHaveCount(0);
     await button(page, "Open the top dialog").click();

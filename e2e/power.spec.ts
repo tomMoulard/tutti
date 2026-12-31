@@ -1,0 +1,341 @@
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import {
+  button,
+  dialog,
+  expect,
+  expectTarget,
+  type Hub,
+  type Json,
+  messages,
+  openMerged,
+  openSettings,
+  select,
+  test,
+} from "./hub.ts";
+
+// What people who use Tutti all day need: the shortcuts, the command palette,
+// the filters of the chat list, and the way back of each option.
+
+const settings = async (hub: Hub): Promise<Json> => (await hub.call("GetSettings")).settings;
+const change = async (hub: Hub, options: Json) =>
+  hub.call("UpdateSettings", { settings: { ...(await settings(hub)), ...options } });
+const keysOf = (page: Page, name: string) => button(page, `Change the keys of ${name}`);
+const palette = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
+const find = async (page: Page, text: string) => {
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByLabel("Find a person or an action").fill(text);
+};
+const chat = (page: Page, name: string) =>
+  page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
+/** A key outside a text goes to the shortcuts. */
+const outside = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+/** A model, and a workflow for Bob. The default one asks before it sends. */
+async function addWorkflow(hub: Hub, trigger: string) {
+  await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
+  await change(hub, { assistant: { level: "ASSISTANT_LEVEL_DRAFT" } });
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: Json) => c.title === "Bob Chen");
+  await hub.call("SaveWorkflow", {
+    workflow: {
+      name: "Meetings",
+      personId,
+      network: "sms",
+      instructions: "Say yes",
+      minInterval: "3600s",
+      maxInterval: "3600s",
+      windowStartMinute: 0,
+      windowEndMinute: 1440,
+      timeZone: "UTC",
+      enabled: true,
+      plan: { trigger },
+    },
+  });
+}
+
+test("the page of the shortcuts has groups, sets of keys, and the conflicts", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 1290 });
+  await openSettings(page, "Shortcuts");
+  await expect(page.getByText(/^\d+ commands\. Any of them can have a shortcut\.$/)).toBeVisible();
+  for (const name of ["Move around", "Chats", "Write and send", "Assistant"])
+    await expect(page.getByRole("heading", { name, exact: true }).last()).toBeVisible();
+  // Only the Mac app has keys for all the computer.
+  await expect(page.getByText("Everywhere on this computer")).toHaveCount(0);
+  await expect(keysOf(page, "Calls")).toHaveCount(0);
+  await button(page, /^All \d+$/).click();
+  await expect(keysOf(page, "Calls")).toBeVisible();
+  await button(page, /^All \d+$/).click();
+
+  // Two commands can share a key, and both tell it.
+  await keysOf(page, "Archive").click();
+  await expect(keysOf(page, "Archive")).toContainText("Backspace removes them. Escape keeps them.");
+  await page.keyboard.press("Enter"); // It presses buttons, so no command takes it.
+  await page.keyboard.press("e");
+  await expect(keysOf(page, "Archive")).toContainText("E is also React. Pick another key.");
+  await expect(keysOf(page, "React")).toContainText("E is also Archive. Pick another key.");
+  await page.screenshot({ path: info.outputPath("shortcuts.png") });
+
+  // The filters take all the digits, and nothing else.
+  await keysOf(page, "Go to filter 1 to 9").click();
+  await page.keyboard.press("Alt+k");
+  await page.keyboard.press("Alt+3");
+  await expect(keysOf(page, "Go to filter 1 to 9")).toContainText("1-9");
+  await expect.poll(async () => (await settings(hub)).shortcuts).toEqual({ archive: "e", filter: "alt+1-9" });
+
+  // The key of the message field is also the option "Send with".
+  await keysOf(page, "Send").click();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(async () => (await settings(hub)).enterIsSend).toBeFalsy();
+  await keysOf(page, "Send").click();
+  await page.keyboard.press("Alt+k");
+  await expect.poll(async () => (await settings(hub)).shortcuts.send).toBe("alt+k");
+  await keysOf(page, "Send").click();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await settings(hub)).enterIsSend).toBe(true);
+
+  await button(page, "Reset this page").click();
+  await select(page, "Key set", "Gmail keys");
+  await expect(keysOf(page, "Next chat")).toContainText("J");
+  await select(page, "Key set", "No keys");
+  await expect(keysOf(page, "Next chat")).toContainText("None");
+  await select(page, "Key set", "Slack keys");
+  await expect(keysOf(page, "React")).toContainText("R");
+  await button(page, "Reset this page").click();
+  await expect(keysOf(page, "React")).toContainText("E");
+});
+
+test("the keyboard acts on the messages of the open chat", async ({ page, hub }) => {
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "And now?" });
+  await chat(page, "Bob Chen").click();
+  await expect(messages(page).getByRole("article")).toHaveCount(2);
+  await outside(page);
+  // Without a pointer on a message, it is the newest one.
+  await page.mouse.move(2, 2);
+  await page.keyboard.press("e");
+  await expect(dialog(page)).toContainText("And now?");
+  await page.keyboard.press("Escape");
+  await messages(page).getByRole("article").first().hover();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(dialog(page)).toContainText("I am in the train");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("h");
+  await expect(dialog(page)).toContainText("Remind me");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+
+  await page.keyboard.press("Alt+Shift+e");
+  await expect(
+    page
+      .getByLabel("Search emoji")
+      .or(page.getByRole("dialog", { name: "Emoji" }))
+      .first(),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.getByLabel(/^Search/).first()).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  // Alice and the others still have unread messages.
+  await page.keyboard.press("Alt+Shift+ArrowDown");
+  await expect(page.getByRole("heading", { name: "Bob Chen", exact: true })).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a shortcut stops the assistant, with a way back", async ({ page, hub }) => {
+  await change(hub, { assistant: { level: "ASSISTANT_LEVEL_DRAFT" } });
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await outside(page);
+  await page.keyboard.press("ControlOrMeta+.");
+  await expect(page.getByText("The assistant is stopped")).toBeVisible();
+  expect((await settings(hub)).assistant.level).toBe("ASSISTANT_LEVEL_OFF");
+  await button(page, "Start the assistant again").click();
+  await expect.poll(async () => (await settings(hub)).assistant.level).toBe("ASSISTANT_LEVEL_DRAFT");
+});
+
+test("a message that waits leaves with the keyboard, only when it is alone", async ({ page, hub }) => {
+  await addWorkflow(hub, "TRIGGER_KIND_MESSAGE");
+  const ask = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+  await ask("Can we meet?");
+  await button(page, "Workflows").click();
+  const card = page.getByRole("region", { name: "Meetings waits" });
+  await expect(card).toHaveCount(1);
+  // In a text, the same keys never approve.
+  await card.getByRole("button", { name: "Edit" }).click();
+  await card.getByLabel("Proposed message").press("ControlOrMeta+Enter");
+  await page.waitForTimeout(200);
+  expect(await hub.sent()).toEqual([]);
+  await outside(page);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(card).toHaveCount(0);
+  await expect.poll(async () => (await hub.sent()).length).toBe(1);
+});
+
+test("the palette has the networks of a person, and what the user can do", async ({ page, hub }, info) => {
+  await openMerged(page, "Sam Rivera");
+  await expectTarget(page, "WhatsApp");
+  await chat(page, "Bob Chen").click();
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await find(page, "sám riv");
+  const sam = palette(page).getByRole("group", { name: "Sam Rivera" });
+  await expect(sam.getByRole("button")).toHaveText([
+    /^Send by WhatsApp\+33600000001/,
+    /^Send by SMS\+33600000001/,
+    /^Call/,
+    /^Archive this chat/,
+  ]);
+  await page.screenshot({ path: info.outputPath("palette.png") });
+  await sam.getByRole("button", { name: "Send by SMS" }).click();
+  await expectTarget(page, "SMS");
+  await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
+  await find(page, "Sam Rivera");
+  await sam.getByRole("button", { name: "Archive this chat" }).click();
+  await expect(page.getByText("Archived", { exact: true })).toBeVisible();
+  await find(page, "Sam Rivera");
+  await expect(sam.getByRole("button", { name: "Unarchive this chat" })).toBeVisible();
+  await sam.getByRole("button", { name: "Call" }).click();
+  await expect(page.getByRole("dialog", { name: "Call Sam Rivera" })).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("the palette drafts a reply, and starts a workflow of the person", async ({ page, hub }) => {
+  await addWorkflow(hub, "TRIGGER_KIND_UNSPECIFIED");
+  await find(page, "bob");
+  await palette(page).getByRole("button", { name: "Draft a reply" }).click();
+  const field = page.getByLabel("Message", { exact: true });
+  await expect(field).not.toHaveValue("");
+  await outside(page);
+  const drafts = page.waitForResponse(/DraftReply/);
+  await page.keyboard.press("ControlOrMeta+Shift+j");
+  await drafts;
+  await find(page, "bob");
+  await palette(page)
+    .getByRole("group", { name: "Workflows" })
+    .getByRole("button", { name: "Run Meetings now" })
+    .click();
+  await expect(page.getByText("Meetings runs now")).toBeVisible();
+  // It asks first.
+  await expect
+    .poll(async () => ((await hub.call("ListWorkflows")).workflows[0].recentRuns ?? []).length)
+    .toBe(1);
+  await page.route("**/RunWorkflow", (r) => r.abort());
+  await find(page, "meetings");
+  await palette(page).getByRole("button", { name: "Run Meetings now" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
+const views = [
+  { name: "Files", query: "has:file since:1st" },
+  { name: "Questions", query: "asks:me" },
+];
+
+test("the filters show while the search is open, and a digit selects one", async ({ page, hub }, info) => {
+  await change(hub, { views });
+  const filters = page.getByRole("group", { name: "Filters" });
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await expect(filters).toHaveCount(0);
+  await page.getByLabel("Find a chat").focus();
+  await expect(filters).toBeVisible();
+  await filters.getByRole("button", { name: "Files" }).click();
+  await expect(chat(page, "Emma Rossi")).toBeVisible();
+  await expect(chat(page, "Bob Chen")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("filters.png") });
+  // A filter that is on stays on the screen.
+  await page
+    .getByRole("heading", { name: "Select a chat" })
+    .or(page.getByText("Select a chat"))
+    .first()
+    .click();
+  await outside(page);
+  await expect(filters).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(chat(page, "Dan Okafor")).toBeVisible();
+  await expect(chat(page, "Emma Rossi")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+9"); // There is no such filter.
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await expect(filters).toHaveCount(0);
+});
+
+test("each changed option has its way back", async ({ page, hub }, info) => {
+  await change(hub, {
+    density: "DENSITY_COMPACT",
+    undoSendSeconds: 10,
+    shortcuts: { call: "alt+z" },
+    networkRules: { sms: { sendTries: 2 } },
+    notifications: { soundByNetwork: true },
+  });
+  await openSettings(page, "Appearance");
+  await button(page, "Changed by you, 5").click();
+  const sheet = page.getByRole("dialog", { name: "Changed by you" });
+  await expect(button(page, "Open Rules of SMS")).toBeVisible();
+  // The page of the rules asks before a network loses old messages.
+  await expect(button(page, "Reset Rules of SMS")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("changes.png") });
+  for (const name of ["Undo send", "Keys of Call", "Notifications", "Density"]) {
+    await button(page, `Reset ${name}`).click();
+    await expect(button(page, `Reset ${name}`)).toHaveCount(0);
+  }
+  await expect.poll(async () => (await settings(hub)).undoSendSeconds ?? 0).toBe(0);
+  await button(page, "Open Rules of SMS").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Rules by network" })).toBeVisible();
+  await change(hub, { networkRules: {} });
+  await expect(page.getByRole("button", { name: /^Changed by you/ })).toHaveCount(0);
+});
+
+test("the Mac app takes the keys that work everywhere", async ({ page, hub }, info) => {
+  const script = readFileSync(new URL("../apps/apple/page.js", import.meta.url), "utf8");
+  await page.addInitScript(`
+    var tuttiPermission = "granted";
+    window.sent = [];
+    window.webkit = { messageHandlers: { tutti: { postMessage: (m) => window.sent.push(m) } } };
+    ${script}`);
+  const keys = (): Promise<Json> =>
+    page.evaluate(() => (window as Json).sent.findLast((m: Json) => m.kind === "globalKeys")?.keys);
+  await page.reload();
+  await expect.poll(keys).toEqual({ "open-tutti": "alt+space", "quick-message": "alt+shift+space" });
+  await openSettings(page, "Shortcuts");
+  await expect(page.getByText("Everywhere on this computer")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("mac.png"), fullPage: true });
+  await keysOf(page, "Open Tutti").click();
+  await page.keyboard.press("o"); // Each app needs its letters.
+  await page.keyboard.press("Alt+Shift+o");
+  await expect.poll(async () => (await keys())["open-tutti"]).toBe("alt+shift+o");
+  await page.evaluate(() => (window as Json).tuttiGlobalKey("open-tutti"));
+  await page.evaluate(() => (window as Json).tuttiGlobalKey("quick-message"));
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await hub.sent()).toEqual([]);
+  await openSettings(page, "Your account");
+  await button(page, "Log out").click();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+  await expect.poll(keys).toEqual({});
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("the shortcuts and the filters have a place", async ({ page, hub }, info) => {
+    await change(hub, { views });
+    const filters = page.getByRole("group", { name: "Filters" });
+    await expect(chat(page, "Bob Chen")).toBeVisible();
+    await expect(filters).toHaveCount(0);
+    await button(page, "Search").click();
+    await filters.getByRole("button", { name: "Files" }).click();
+    await expect(chat(page, "Emma Rossi")).toBeVisible();
+    await expect(chat(page, "Bob Chen")).toHaveCount(0);
+    await filters.getByRole("button", { name: "All" }).click();
+    await expect(filters).toHaveCount(0);
+
+    await button(page, "Settings").click();
+    await button(page, /^Shortcuts/).click();
+    await expect(page.getByText("For a keyboard connected to this phone.")).toBeVisible();
+    await expect(keysOf(page, "Fold the chat list")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("shortcuts.png") });
+    await button(page, /^All \d+$/).click();
+    await expect(keysOf(page, "Calls")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});

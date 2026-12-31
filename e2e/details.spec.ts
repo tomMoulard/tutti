@@ -267,7 +267,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     noPageSwipe: true,
   });
   expect(settings.enterIsSend ?? false).toBe(false);
-  await expect(page.getByText(/^Changed by you, \d\d$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Changed by you, \d\d$/ })).toBeVisible();
   // One switch gives the look of the device back, and one button each default.
   await button(page, "Appearance").click();
   await flip(page, "Follow this device");
@@ -1326,6 +1326,7 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await hub.call("SetChatFlags", { personId: id("Dan Okafor"), flags: { pinned: true, muted: true } });
   await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
   await hub.call("SendMessage", { personId: id("Carol Diaz"), network: "slack", body: "Hello" });
+  await send("sms", "+33600000003", "Are you there?");
   await openSettings(page, "Chats and messages");
   await button(page, "New filter").click();
   const rule = page.getByLabel("Rule", { exact: true });
@@ -1341,8 +1342,16 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await count("section:close-friends dan", /^It shows 1 chat now/);
   await count("since:7d bob", /^It shows 1 chat now/);
   await count("since:soon", /^Tutti does not know "since:soon"/);
+  await count("unread dan or team", /^It shows 3 chats now/);
+  await count("team or", /^Write a rule on each side of "or"/);
+  await count("asks:me bob", /^It shows 1 chat now/);
+  await count("asks:you", /^Tutti does not know "asks:you"/);
+  await count("asks:me emma", /^It shows 0 chats now/);
+  await count("has:file emma", /^It shows 1 chat now/);
+  await count("has:file since:1st emma", /^It shows 1 chat now/);
+  await count("has:file bob", /^It shows 0 chats now/);
   await count("not:", /^Tutti does not know "not:"/);
-  await button(page, "Start with This week").click();
+  await button(page, "Start with Files this month").click();
   await button(page, "Add the filter").click();
   await expect(button(page, "Add the filter")).toHaveCount(0);
   await button(page, "New filter").click();
@@ -1357,7 +1366,7 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await expect(button(page, "Move Job up")).toHaveCount(0);
   await button(page, "Remove Job").click();
   await expect(button(page, "Edit Job")).toHaveCount(0);
-  await expect(button(page, "Edit This week")).toBeVisible();
+  await expect(button(page, "Edit Files this month")).toBeVisible();
 });
 
 test("the assistant answers an example, and forgets", async ({ page, hub }) => {
@@ -1518,12 +1527,13 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await page.getByLabel("Passphrase", { exact: true }).last().fill("open sesame");
   await dialog(page).getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(button(page, lockAgain)).toBeVisible();
-  await page.keyboard.press("Alt+Shift+L");
+  await page.keyboard.press("Alt+u");
   await expect(button(page, lockAgain)).toHaveCount(0);
 });
 
 test("the shortcuts can go back", async ({ page }) => {
   await openSettings(page, "Shortcuts");
+  await button(page, /^All \d+$/).click();
   const call = button(page, "Change the keys of Call");
   const change = async (key: string) => {
     await call.click();
@@ -1532,7 +1542,7 @@ test("the shortcuts can go back", async ({ page }) => {
     await expect(call).toHaveAttribute("aria-pressed", "false");
   };
   // Each command is on the page one time.
-  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(72);
+  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(84);
   await call.click();
   await expect(call).toContainText("Press the new keys");
   await expect(call).toContainText("Cancel");

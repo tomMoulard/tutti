@@ -99,10 +99,10 @@ test("the picture of a group follows the group", async ({ page, hub }, info) => 
 
   // Each avatar of the group has it, also outside of the list.
   await page.keyboard.press("ControlOrMeta+k");
-  const quick = page.getByRole("dialog", { name: "Quick access" });
+  const quick = page.getByRole("dialog", { name: "Command palette" });
   await page.getByLabel("Find a person or an action").fill("flat visit");
   await expectColor(quick.getByRole("button", { name: "Flat visit" }).first(), "blue");
-  await page.screenshot({ path: info.outputPath("quick-access.png") });
+  await page.screenshot({ path: info.outputPath("palette.png") });
   await page.keyboard.press("Escape");
 
   // The group changes its picture, and then removes it.

@@ -942,7 +942,9 @@ async function useOwnConnection(page: Page, hub: Hub) {
   return phone;
 }
 
-const closedChoice = (page: Page) => page.getByRole("switch", { name: "Also when Tutti is closed" });
+const thisPhone = (page: Page) => page.getByText("You are here");
+const addPhone = (page: Page) => button(page, "Add this device");
+const removePhone = (page: Page) => page.getByRole("button", { name: /^Remove (?!a )/ }).last();
 const ownConnection = "The app keeps a connection to your server. Android shows a small notification for it.";
 
 test("without Firebase, the phone app keeps its own connection for the notifications", async ({
@@ -954,7 +956,7 @@ test("without Firebase, the phone app keeps its own connection for the notificat
   const write = (body: string) =>
     hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
   await openSettings(page, "Notifications");
-  await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
+  await expect(thisPhone(page)).toBeVisible();
   await expect(page.getByText(ownConnection)).toBeVisible();
   await expect(page.getByText("no Firebase")).toHaveCount(0);
   await expect.poll(() => phone.open).toBe(1);
@@ -969,14 +971,14 @@ test("without Firebase, the phone app keeps its own connection for the notificat
   await expect(page.getByText("To save the battery")).toHaveCount(0);
   expect(phone.asked).toBe(1);
 
-  await closedChoice(page).click();
-  await expect(closedChoice(page)).toHaveAttribute("aria-checked", "false");
+  await removePhone(page).click();
+  await expect(addPhone(page)).toBeVisible();
   await expect.poll(() => phone.open).toBe(0);
   await write("nobody hears this");
   // The page shows it, so the hub is done with it.
   await expect.poll(async () => JSON.stringify(await calls(page, "notify"))).toContain("nobody hears this");
-  await closedChoice(page).click();
-  await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
+  await addPhone(page).click();
+  await expect(thisPhone(page)).toBeVisible();
   await expect.poll(() => phone.open).toBe(1);
   await write("and now?");
   await expect.poll(() => phone.shown.length).toBe(2);
@@ -1046,7 +1048,7 @@ test.describe("with Firebase", () => {
     await page.reload();
     await visit();
     await expect(page.getByText(ownConnection)).toBeVisible({ timeout: 15_000 });
-    await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
+    await expect(thisPhone(page)).toBeVisible();
     await write("without Google");
     await expect.poll(() => phone.shown.at(-1)?.body).toBe("without Google");
     expect(firebase?.messages).toHaveLength(1);
@@ -1086,8 +1088,7 @@ test.describe("with Firebase", () => {
 
     // The start of the page is sufficient, because the user wants it from the start.
     await openSettings(page, "Notifications");
-    const choice = page.getByRole("switch", { name: "Also when Tutti is closed" });
-    await expect(choice).toHaveAttribute("aria-checked", "true");
+    await expect(thisPhone(page)).toBeVisible();
     await expect(page.getByText("The notifications go through Firebase")).toBeVisible();
     await expect(page.getByText("Android stops Tutti")).toHaveCount(0);
     await write("are you there?");
@@ -1109,8 +1110,8 @@ test.describe("with Firebase", () => {
     expect(await calls(page, "pushStart")).toHaveLength(asked);
 
     // The user turns it off, and a problem of the phone shows when it comes back.
-    await choice.click();
-    await expect(choice).toHaveAttribute("aria-checked", "false");
+    await removePhone(page).click();
+    await expect(addPhone(page)).toBeVisible();
     expect(await calls(page, "pushStop")).toHaveLength(1);
     await write("nobody hears this");
     await page.evaluate(() => {
@@ -1118,9 +1119,9 @@ test.describe("with Firebase", () => {
         error: "The phone has no Google Play services.",
       };
     });
-    await choice.click();
+    await addPhone(page).click();
     await expect(page.getByText("The phone has no Google Play services.")).toBeVisible();
-    await expect(choice).toHaveAttribute("aria-checked", "false");
+    await expect(addPhone(page)).toBeVisible();
     expect(texts()).toHaveLength(2);
   });
 });
@@ -1140,7 +1141,7 @@ test("an old phone app tells that the server has no Firebase", async ({ page }) 
   await useShell(page, [], { error: "unused" });
   await openSettings(page, "Notifications");
   await expect(page.getByText("This server has no Firebase")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Also when Tutti is closed" })).toHaveCount(0);
+  await expect(addPhone(page)).toHaveCount(0);
   expect(await calls(page, "pushStart")).toEqual([]);
 });
 

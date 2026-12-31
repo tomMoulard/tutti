@@ -404,7 +404,7 @@ test("pin, archive, dark theme, and a phone screen", async ({ page }, info) => {
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
 });
 
-test("quick access opens a chat and runs an action", async ({ page }) => {
+test("the command palette opens a chat and runs an action", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Carol Diaz/ })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   const field = page.getByLabel("Find a person or an action");
@@ -415,7 +415,7 @@ test("quick access opens a chat and runs an action", async ({ page }) => {
   await field.fill("chat");
   await field.press("ArrowDown");
   await field.press("ArrowUp");
-  await field.fill("pin or");
+  await field.fill("pin");
   await field.press("Enter");
   await expect(page.getByRole("list", { name: "Chats" }).getByRole("listitem").first()).toContainText(
     "Carol Diaz",
@@ -436,9 +436,7 @@ test("shortcuts select the network, and the user can change them", async ({ page
 
   await page.keyboard.press("ControlOrMeta+,");
   await button(page, "Shortcuts").click();
-  await button(page, "Change the keys of Send with SMS").click();
-  await page.keyboard.press("Alt+1");
-  await expect(page.getByRole("alert")).toContainText('"Send with WhatsApp" uses these keys');
+  await button(page, /^All \d+$/).click();
   await button(page, "Change the keys of Send with SMS").click();
   await page.keyboard.press("Alt+k");
   await expect(button(page, "Reset this page")).toBeVisible();
