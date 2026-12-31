@@ -71,9 +71,10 @@ export function AddAccount(props: {
   const [done, setDone] = useState(false);
   const n = networks.find((x) => x.id === picked);
   const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
-  const hasSpaces = useSpaces().spaces.length > 0;
+  const { spaces } = useSpaces();
+  const hasSpaces = spaces.length > 0;
   useEffect(() => {
-    if (hasSpaces) rememberAccounts(networks.flatMap((x) => x.accounts.map((a) => a.id)));
+    if (hasSpaces) rememberAccounts(networks, spaces);
   }, [hasSpaces]);
   const close = useRef(onClose);
   close.current = onClose;

@@ -424,4 +424,5 @@ type WorkflowRun struct {
 	Network    string
 	MessageID  *string
 	Steps      []byte
+	Accounts   []string
 }

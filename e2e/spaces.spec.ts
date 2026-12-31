@@ -170,10 +170,10 @@ test("one press searches all the spaces", async ({ page, hub }) => {
   await expect(title(page, "Work")).toBeVisible();
   await expect(messages(page)).toContainText("I pushed the new mockups.");
 
-  // A chat opens too, in the view of all.
+  // A chat opens too, in its own space.
   await search.fill("bob");
   await chat(page, "Bob Chen").click();
-  await expect(title(page, "Everything")).toBeVisible();
+  await expect(title(page, "Private")).toBeVisible();
   await expect(messages(page)).toContainText("I am in the train");
 });
 
@@ -251,6 +251,25 @@ test("a draft stays while its space is closed", async ({ page, hub }) => {
   await expect(page.getByRole("textbox", { name: /^Message/ })).toHaveValue("I call you at six");
 });
 
+test("the draft of a chat that hides in its space leaves the disk", async ({ page, hub }) => {
+  const { work } = await twoSpaces(hub);
+  const disk = () => page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "");
+  await chat(page, "Bob Chen").click();
+  const { personId } = (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Bob Chen");
+  await page.getByRole("textbox", { name: /^Message/ }).fill("I call you at six");
+  await expect.poll(disk).toContain("I call you at six");
+  await hub.call("SetPassphrase", { new: "correct horse" });
+  // A different device hides the chat while this one is closed.
+  await page.goto("about:blank");
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await page.goto(hub.url);
+  await expect(title(page, "Private")).toBeVisible();
+  await expect.poll(disk).not.toContain("I call you at six");
+  await hub.call("OpenSpace", { spaceId: work.id });
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+  expect(await disk()).not.toContain("I call you at six");
+});
+
 test("a space without an account is not the first screen", async ({ page, hub }) => {
   const { space } = await hub.call("SaveSpace", { space: { name: "Later" } });
   await hub.call("OpenSpace", { spaceId: space.id });
@@ -274,6 +293,12 @@ test.describe("with real accounts", () => {
       await page.getByLabel("Password of the nickname").fill(server.password);
       await button(page, "Connect IRC").last().click();
       const question = page.getByRole("region", { name: "Where does this account go?" });
+      await button(page, "Chats").click();
+      await expect(question).toContainText("IRC, sam");
+      // The question waits also when the user looks at one more account.
+      await openSettings(page, "Networks");
+      await button(page, "Add an account").first().click();
+      await dialog(page).getByRole("button", { name: "Close" }).click();
       await button(page, "Chats").click();
       await expect(question).toContainText("IRC, sam");
       await page.screenshot({ path: info.outputPath("question.png"), animations: "disabled" });

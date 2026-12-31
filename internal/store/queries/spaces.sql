@@ -10,6 +10,9 @@ ON CONFLICT (id) DO UPDATE SET name = excluded.name, accounts = excluded.account
 WHERE space.owner_id = excluded.owner_id
 RETURNING *;
 
+-- name: StopSpaceWorkflows :exec
+UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND space_id = $2;
+
 -- name: DeleteSpace :execrows
 DELETE FROM space WHERE owner_id = $1 AND id = $2;
 
@@ -29,6 +32,14 @@ WHERE a.owner_id = @owner_id AND (
     (@space_id::text <> '' AND NOT EXISTS (SELECT 1 FROM space s WHERE s.id = @space_id::text AND a.id = ANY (s.accounts)))
     OR (NOT @unlocked::boolean AND coalesce((
         SELECT bool_and(s.ask_passkey) FROM space s WHERE s.owner_id = @owner_id AND a.id = ANY (s.accounts)), false)));
+
+-- name: ListChatAccounts :many
+-- The accounts that have a direct chat with a person on a network.
+SELECT DISTINCT c.account_id
+FROM identity i JOIN conversation c ON c.identity_id = i.id
+WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND c.network = @network
+  AND NOT c.account_id = ANY (@closed::text[])
+ORDER BY c.account_id;
 
 -- name: ListClosedTeams :many
 -- A team with one closed account is closed, because each message to it also

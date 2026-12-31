@@ -91,8 +91,8 @@ func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistan
 }
 
 const createRun = `-- name: CreateRun :one
-INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps
+INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps, accounts)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, accounts
 `
 
 type CreateRunParams struct {
@@ -107,6 +107,7 @@ type CreateRunParams struct {
 	Network    string
 	MessageID  *string
 	Steps      []byte
+	Accounts   []string
 }
 
 func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowRun, error) {
@@ -122,6 +123,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 		arg.Network,
 		arg.MessageID,
 		arg.Steps,
+		arg.Accounts,
 	)
 	var i WorkflowRun
 	err := row.Scan(
@@ -137,6 +139,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 		&i.Network,
 		&i.MessageID,
 		&i.Steps,
+		&i.Accounts,
 	)
 	return i, err
 }
@@ -144,7 +147,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 const decideRun = `-- name: DecideRun :one
 UPDATE workflow_run SET status = $3, body = CASE WHEN $4::text = '' THEN body ELSE $4::text END
 WHERE owner_id = $1 AND id = $2 AND status = 'waiting'
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, accounts
 `
 
 type DecideRunParams struct {
@@ -176,6 +179,7 @@ func (q *Queries) DecideRun(ctx context.Context, arg DecideRunParams) (WorkflowR
 		&i.Network,
 		&i.MessageID,
 		&i.Steps,
+		&i.Accounts,
 	)
 	return i, err
 }
@@ -258,7 +262,7 @@ func (q *Queries) GetModel(ctx context.Context, arg GetModelParams) (LlmModel, e
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps FROM workflow_run WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, accounts FROM workflow_run WHERE owner_id = $1 AND id = $2
 `
 
 type GetRunParams struct {
@@ -282,6 +286,7 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (WorkflowRun, er
 		&i.Network,
 		&i.MessageID,
 		&i.Steps,
+		&i.Accounts,
 	)
 	return i, err
 }
@@ -423,9 +428,9 @@ func (q *Queries) ListModels(ctx context.Context, ownerID string) ([]LlmModel, e
 }
 
 const listRecentRuns = `-- name: ListRecentRuns :many
-SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps FROM workflow w
+SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.accounts FROM workflow w
 CROSS JOIN LATERAL (
-    SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
+    SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, accounts FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
 ) r
 WHERE w.owner_id = $1
 ORDER BY r.id DESC
@@ -453,6 +458,7 @@ func (q *Queries) ListRecentRuns(ctx context.Context, ownerID string) ([]Workflo
 			&i.Network,
 			&i.MessageID,
 			&i.Steps,
+			&i.Accounts,
 		); err != nil {
 			return nil, err
 		}
@@ -469,11 +475,10 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps,
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
-       w.space_id, coalesce(c.account_id, '')::text AS account_id
+       w.space_id, r.accounts
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
-LEFT JOIN conversation c ON c.id = m.conversation_id
 WHERE r.owner_id = $1 AND (r.status = 'waiting' OR NOT $2::boolean)
 ORDER BY r.id DESC LIMIT 100
 `
@@ -497,7 +502,7 @@ type ListRunsRow struct {
 	Network      string
 	Source       string
 	SpaceID      *string
-	AccountID    string
+	Accounts     []string
 }
 
 // An old run has no target of its own, so the workflow gives it.
@@ -524,7 +529,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.Network,
 			&i.Source,
 			&i.SpaceID,
-			&i.AccountID,
+			&i.Accounts,
 		); err != nil {
 			return nil, err
 		}

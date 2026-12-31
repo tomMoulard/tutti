@@ -18,7 +18,20 @@ CREATE INDEX space_owner ON space (owner_id);
 ALTER TABLE settings ADD COLUMN open_space_id text REFERENCES space (id) ON DELETE SET NULL;
 ALTER TABLE section ADD COLUMN space_id text REFERENCES space (id) ON DELETE CASCADE;
 ALTER TABLE workflow ADD COLUMN space_id text REFERENCES space (id) ON DELETE SET NULL;
-ALTER TABLE assistant_message ADD COLUMN space_id text REFERENCES space (id) ON DELETE SET NULL;
+ALTER TABLE assistant_message ADD COLUMN space_id text REFERENCES space (id) ON DELETE CASCADE;
+
+-- The accounts of the messages that a run read, and the one that it writes from.
+-- An old run gets each account that has a chat with its person.
+ALTER TABLE workflow_run ADD COLUMN accounts text[] NOT NULL DEFAULT '{}';
+UPDATE workflow_run r SET accounts = ARRAY(
+    SELECT DISTINCT c.account_id
+    FROM workflow_run old
+    LEFT JOIN workflow w ON w.id = old.workflow_id
+    JOIN person p ON p.id = coalesce(old.person_id, w.person_id)
+    JOIN identity i ON i.person_id = coalesce(p.merged_into, p.id)
+    JOIN conversation c ON c.identity_id = i.id AND c.network = coalesce(nullif(old.network, ''), w.network)
+    WHERE old.id = r.id
+);
 
 -- The pin and the section of a chat in one space. chat_flags has the ones of
 -- "Everything". chat_id is a person ID or a team ID.
@@ -34,6 +47,7 @@ CREATE TABLE space_chat (
 
 -- +goose Down
 DROP TABLE space_chat;
+ALTER TABLE workflow_run DROP COLUMN accounts;
 ALTER TABLE assistant_message DROP COLUMN space_id;
 ALTER TABLE workflow DROP COLUMN space_id;
 ALTER TABLE section DROP COLUMN space_id;

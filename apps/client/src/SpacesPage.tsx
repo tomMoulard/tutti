@@ -148,7 +148,8 @@ function SpaceSheet(props: { space: Space; onClose: () => void }) {
       </Row>
       {space.id !== "" && (
         <T size={14} muted>
-          Without the space, its accounts and their chats stay in Tutti.
+          Without the space, its accounts and their chats stay in Tutti. Its workflows stop, and its
+          conversation with the assistant goes.
         </T>
       )}
     </Sheet>

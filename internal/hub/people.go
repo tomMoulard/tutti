@@ -113,6 +113,13 @@ func (h *Hub) listMergeSuggestions(ctx context.Context, only string) (*tuttiv1.L
 	if err != nil {
 		return nil, err
 	}
+	if err := h.openPersons(ctx, persons); err != nil {
+		return nil, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return persons[id] == nil })
+	if only != "" && persons[only] == nil {
+		return &tuttiv1.ListMergeSuggestionsResponse{}, nil
+	}
 	pairs, err := h.samePerson(ctx, ids, persons, only)
 	if err != nil {
 		return nil, err
@@ -155,6 +162,9 @@ func (h *Hub) samePerson(ctx context.Context, ids []string, persons map[string]*
 	}
 	var strong, medium, weak []pair
 	for _, r := range rows {
+		if !hasPoint(persons[r.KeepID], r.Phone, r.Email) || !hasPoint(persons[r.MergeID], r.Phone, r.Email) {
+			continue // The open space does not show the reason.
+		}
 		switch {
 		case r.Phone != "":
 			strong = append(strong, pair{r.KeepID, r.MergeID, "same phone number: " + r.Phone})
@@ -183,6 +193,14 @@ func (h *Hub) samePerson(ctx context.Context, ids []string, persons map[string]*
 	return slices.Concat(strong, medium, wrote, weak), nil
 }
 
+// hasPoint tells if an address of a person has this phone number and this email
+// address. An empty value fits each address.
+func hasPoint(p *tuttiv1.Person, phone, email string) bool {
+	return slices.ContainsFunc(p.GetIdentities(), func(i *tuttiv1.Identity) bool {
+		return (phone == "" || i.Phone == phone) && (email == "" || i.Email == email)
+	})
+}
+
 func addresses(p *tuttiv1.Person) []string {
 	out := make([]string, len(p.Identities))
 	for i, x := range p.Identities {
@@ -208,7 +226,11 @@ func (h *Hub) wroteName(ctx context.Context, ids []string, persons map[string]*t
 			named = append(named, id)
 		}
 	}
-	rows, err := h.q.ListFirstMessages(ctx, db.ListFirstMessagesParams{OwnerID: h.ownerID, PersonIds: list(unknown)})
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.q.ListFirstMessages(ctx, db.ListFirstMessagesParams{OwnerID: h.ownerID, PersonIds: list(unknown), Closed: closed.accounts})
 	if err != nil {
 		return nil, err
 	}

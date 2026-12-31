@@ -89,6 +89,9 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	Must(e.Fake.MissCall(ctx, &v1.MissCallRequest{Network: "whatsapp", CallId: call}))(t)
 	Must(e.Fake.ReceiveCall(ctx, &v1.ReceiveCallRequest{Network: "whatsapp", FromAddress: "+33600000007", FromName: "plum caller"}))(t)
 
+	e.Receive("whatsapp", "+33600000011", "plum twin", "one")
+	e.Receive("sms", "+33600000012", "plum twin", "two")
+
 	work, private := newSpaces(t, e)
 	openSpace(ctx, t, e, private.Id)
 	Must(e.AskAssistant(ctx, &v1.AskAssistantRequest{Body: "plum?"}))(t)
@@ -114,6 +117,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 		"ListWorkflows":         read1(ctx, e.ListWorkflows, &v1.ListWorkflowsRequest{}),
 		"ListRuns":              read1(ctx, e.ListRuns, &v1.ListRunsRequest{}),
 		"ListAssistantMessages": read1(ctx, e.ListAssistantMessages, &v1.ListAssistantMessagesRequest{}),
+		"ListMergeSuggestions":  read1(ctx, e.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 	}
 	for name, read := range answers {
 		if text := Must(read())(t); !strings.Contains(text, "plum") {
@@ -151,6 +155,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 		"TranslateMessage":    run1(e.TranslateMessage, &v1.TranslateMessageRequest{MessageId: id}),
 		"RunWorkflow":         run1(e.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: flow}),
 		"ApproveRun":          run1(e.ApproveRun, &v1.ApproveRunRequest{RunId: run}),
+		"DismissRun":          run1(e.DismissRun, &v1.DismissRunRequest{RunId: run}),
 	}
 	for name, call := range refused {
 		if err := call(ctx); err == nil || !strings.Contains(err.Error(), "another space") {
@@ -166,6 +171,11 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	every := Must(e.ListChats(ctx, &v1.ListChatsRequest{AllSpaces: true}))(t)
 	if here.SpaceId == "" || every.SpaceId != "" || len(every.Chats) <= len(here.Chats) {
 		t.Errorf("the space %q has %d chats, and all have %d", here.SpaceId, len(here.Chats), len(every.Chats))
+	}
+	for _, c := range every.Chats {
+		if want := map[string]string{"Carol": work.Id, "Alice": private.Id, "plum trip": private.Id}[c.Title]; want != "" && c.SpaceId != want {
+			t.Errorf("%s is in the space %q", c.Title, c.SpaceId)
+		}
 	}
 	if len(e.Sent()) != 1 {
 		t.Errorf("sent %v", e.Sent())
@@ -387,6 +397,187 @@ func TestSpaceThatAsksForThePasskey(t *testing.T) {
 	}
 }
 
+// askPasskey makes a space wait for the passkey.
+func askPasskey(t *testing.T, e *Env, s *v1.Space) {
+	t.Helper()
+	Must(e.SetPassphrase(t.Context(), &v1.SetPassphraseRequest{New: passphrase}))(t)
+	s.AskPasskey = true
+	saveSpace(t.Context(), t, e, s)
+}
+
+// "Everything" shows no text that comes from a space with the passkey, also not
+// the text that a workflow or the assistant wrote before the lock.
+func TestLockedSpaceIsNotInTheWorkOfEverything(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	receive(t, e, carol("hello"))
+	receive(t, e, alice("open"))
+	person := personOf(t, e, "Carol")
+	x := workflow(person, false, "answer")
+	x.Network, x.WindowStartMinute, x.WindowEndMinute = "slack", 0, 24*60
+	x.Plan = &v1.WorkflowPlan{Trigger: v1.TriggerKind_TRIGGER_KIND_MESSAGE}
+	flow := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: x}))(t).Workflow.Id
+	work, _ := newSpaces(t, e)
+	askPasskey(t, e, work)
+	unlocked := unlock(t, e)
+	runs := func(ctx context.Context) []*v1.WorkflowRun {
+		return Must(e.ListRuns(ctx, &v1.ListRunsRequest{}))(t).Runs
+	}
+	recent := func(ctx context.Context) []*v1.WorkflowRun {
+		return Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0].RecentRuns
+	}
+	receive(t, e, carol("secret"))
+	e.Eventually("the run", func() bool { return len(runs(unlocked)) == 1 })
+	Must(e.RunWorkflow(unlocked, &v1.RunWorkflowRequest{WorkflowId: flow}))(t) // This run has no source message.
+	if a, b := runs(ctx), recent(ctx); len(a) != 0 || len(b) != 0 {
+		t.Errorf("without the passkey, runs = %v, recent runs = %v", a, b)
+	}
+	if a, b := runs(unlocked), recent(unlocked); len(a) != 2 || len(b) != 2 {
+		t.Errorf("with the passkey, runs = %v, recent runs = %v", a, b)
+	}
+	waits := runs(unlocked)[0].Id
+	for name, call := range map[string]func(context.Context) error{
+		"RunWorkflow": run1(e.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: flow}),
+		"ApproveRun":  run1(e.ApproveRun, &v1.ApproveRunRequest{RunId: waits}),
+		"DismissRun":  run1(e.DismissRun, &v1.DismissRunRequest{RunId: waits}),
+	} {
+		wantCode(t, call(ctx), connect.CodeFailedPrecondition)
+		if len(runs(unlocked)) != 2 {
+			t.Errorf("%s worked without the passkey", name)
+		}
+	}
+
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	Must(e.AskAssistant(unlocked, &v1.AskAssistantRequest{Body: "What did Carol say?"}))(t)
+	answers := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages
+	if len(answers) != 2 || answers[1].Body != "Fake answer from 1 messages." {
+		t.Errorf("the assistant of Everything read a space with the passkey: %v", answers)
+	}
+	openSpace(unlocked, t, e, work.Id)
+	Must(e.AskAssistant(unlocked, &v1.AskAssistantRequest{Body: "What did Carol say?"}))(t)
+	answers = Must(e.ListAssistantMessages(unlocked, &v1.ListAssistantMessagesRequest{}))(t).Messages
+	if len(answers) != 2 || answers[1].Body != "Fake answer from 2 messages." {
+		t.Errorf("the assistant of Work does not read Work: %v", answers)
+	}
+}
+
+// A suggestion gives an address and a quote of a message, so it obeys the space.
+func TestSuggestionsOfASpace(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	unknown := e.Receive("slack", "U0NEW", "", "It is Noor.")
+	noor := e.Receive("whatsapp", "+33600000008", "Noor Haddad", "hey")
+	quote := "Noor Haddad < U0NEW: wrote: \"It is Noor.\""
+	if got := pairs(t, e, ""); got != quote {
+		t.Fatalf("Everything = %q", got)
+	}
+	// The network Slack gives the phone number of Sam, and only WhatsApp shows it.
+	receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0SAM", FromName: "Sam", FromPhone: "+33600000001", Body: "a"})
+	e.Receive("whatsapp", "+33600000001", "Sam R", "b")
+	work, private := newSpaces(t, e)
+	openSpace(ctx, t, e, private.Id)
+	for _, person := range []string{"", noor, unknown} {
+		if got := pairs(t, e, person); got != "" {
+			t.Errorf("Private tells %q", got)
+		}
+	}
+	// With SMS, Sam has an address in Private, but the reason is still in Work.
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000077", FromName: "Sammy", Body: "c"})
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: personOf(t, e, "Sammy"), MergePersonId: inEverything(t, e, "Sam")}))(t)
+	if got := pairs(t, e, ""); got != "" {
+		t.Errorf("Private tells a number of Work: %q", got)
+	}
+	openSpace(ctx, t, e, "")
+	if got := pairs(t, e, ""); !strings.Contains(got, "+33600000001") || !strings.Contains(got, quote) {
+		t.Errorf("Everything = %q", got)
+	}
+	openSpace(ctx, t, e, work.Id)
+	if got := pairs(t, e, unknown); got != "" {
+		t.Errorf("Work tells %q", got)
+	}
+}
+
+// inEverything returns the person of a chat in any space.
+func inEverything(t *testing.T, e *Env, title string) string {
+	t.Helper()
+	for _, c := range Must(e.ListChats(t.Context(), &v1.ListChatsRequest{AllSpaces: true}))(t).Chats {
+		if c.Title == title {
+			return c.GetPersonId()
+		}
+	}
+	t.Fatalf("no chat %q", title)
+	return ""
+}
+
+// Without its space, a workflow can write from more accounts, and everybody can
+// read what the assistant told.
+func TestDeletedSpaceStopsItsWork(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	receive(t, e, carol("hello"))
+	person := personOf(t, e, "Carol")
+	save := func(name string) {
+		x := workflow(person, true, "say hi")
+		x.Name, x.Network = name, "slack"
+		Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: x}))(t)
+	}
+	save("of Everything")
+	work, _ := newSpaces(t, e)
+	openSpace(ctx, t, e, work.Id)
+	save("of Work")
+	Must(e.AskAssistant(ctx, &v1.AskAssistantRequest{Body: "What did Carol say?"}))(t)
+	Must(e.DeleteSpace(ctx, &v1.DeleteSpaceRequest{SpaceId: work.Id}))(t)
+	flows := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows
+	if len(flows) != 2 {
+		t.Fatalf("workflows = %v", flows)
+	}
+	for _, w := range flows {
+		if on := w.Name == "of Everything"; w.Enabled != on || (w.NextRunAt != nil) != on {
+			t.Errorf("after the deletion, %s = %v", w.Name, w)
+		}
+	}
+	if m := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages; len(m) != 0 {
+		t.Errorf("Everything has the conversation of the space: %v", m)
+	}
+}
+
+// An answer of the assistant leaves from the account that got the question.
+func TestAnswerLeavesFromItsSpace(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	Must(e.Fake.AddAccount(ctx, &v1.AddAccountRequest{Network: "email", Address: "me@work.example"}))(t)
+	saveSpace(ctx, t, e, &v1.Space{Name: "Work", AccountIds: []string{accountOf(t, e, "email", "me@work.example")}})
+	private := saveSpace(ctx, t, e, &v1.Space{Name: "Private", AccountIds: []string{accountOf(t, e, "email", "")}})
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ASK})
+	receive(t, e, eve(work, "to work"))
+	e.Eventually("the answer", func() bool { return len(waiting(t, e)) == 1 })
+	run := waiting(t, e)[0].Id
+	setAssistant(t, e, &v1.AssistantSettings{})
+	receive(t, e, eve("email", "to home"))
+
+	openSpace(ctx, t, e, private.Id)
+	_, err := e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: run})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	openSpace(ctx, t, e, "")
+	Must(e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: run}))(t)
+	var sent []*v1.SentMessage
+	e.Eventually("the send", func() bool {
+		sent = Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+		return len(sent) == 1
+	})
+	if sent[0].Network != work {
+		t.Errorf("the answer left from %q", sent[0].Network)
+	}
+}
+
 func TestInvalidSpaces(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -428,6 +619,8 @@ func TestSpacesTellADatabaseProblem(t *testing.T) {
 		"SaveSpace":             run1(h.SaveSpace, &v1.SaveSpaceRequest{Space: work}),
 		"OpenSpace":             run1(h.OpenSpace, &v1.OpenSpaceRequest{SpaceId: open.Id}),
 		"ListChats":             run1(h.ListChats, &v1.ListChatsRequest{}),
+		"ListChats of all":      run1(h.ListChats, &v1.ListChatsRequest{AllSpaces: true}),
+		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"ListNetworks":          run1(h.ListNetworks, &v1.ListNetworksRequest{}),
 		"GetPersonChat":         run1(h.GetPersonChat, &v1.GetPersonChatRequest{PersonId: w.sam}),
 		"SearchMessages":        run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "Hello", AllSpaces: true}),

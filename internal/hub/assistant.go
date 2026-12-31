@@ -165,11 +165,12 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 		return err
 	}
 	// The passkey of a space closes its chats for the model too.
-	if closed, err := h.closedIn(ctx, space, false); err != nil || closed.has(m.AccountId, "") {
+	place := view{space, alwaysShut}
+	if closed, err := h.closed(withView(ctx, place)); err != nil || closed.has(m.AccountId, "") {
 		return err
 	}
 	_, err = h.runTask(ctx, task{
-		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s), space: space,
+		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s), place: place,
 		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
 			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
 		autoSend: level == core.LevelAlone,
@@ -368,6 +369,9 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
+	if ctx, err = h.talkIn(ctx); err != nil {
+		return nil, err
+	}
 	known, chats, err := h.assistantView(ctx, s)
 	if err != nil {
 		return nil, err
@@ -426,9 +430,9 @@ func connectMessage(err error) string {
 	return err.Error()
 }
 
-// assistantView writes the chats that the assistant can read. It has no
-// hidden chat without the option of the user, because the conversation with the
-// assistant is always visible.
+// assistantView writes the chats that the assistant can read in the context of
+// talkIn. It has no hidden chat without the option of the user, because the
+// conversation with the assistant is always visible.
 func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {

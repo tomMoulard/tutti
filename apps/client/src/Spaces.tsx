@@ -99,7 +99,8 @@ export function Spaces(props: { unlocked: boolean; minutes: number; children: Re
       {door && (
         <UnlockSheet
           minutes={props.minutes}
-          space={door.title}
+          title={door.title}
+          note="This also shows your hidden chats."
           onDone={door.act}
           onClose={() => setDoor(undefined)}
         />
@@ -267,10 +268,15 @@ export function SpaceChoice(props: { account: Account }) {
 }
 
 const before = () => keptName("accounts-before");
-/** Remembers the accounts before the user adds one, to know which one is new. */
-export function rememberAccounts(ids: string[]) {
-  localStorage.setItem(before(), JSON.stringify(ids));
+/**
+ * Remembers the accounts before the user adds one, to know which one is new. An
+ * account that still waits for its space stays new.
+ */
+export function rememberAccounts(networks: { accounts: Account[] }[], spaces: Space[]) {
+  const known = networks.flatMap((n) => n.accounts).filter((a) => !isNew(a) || hasSpace(a, spaces));
+  localStorage.setItem(before(), JSON.stringify(known.map((a) => a.id)));
 }
+const hasSpace = (a: Account, spaces: Space[]) => spaces.some((s) => s.accountIds.includes(a.id));
 function isNew(a: Account): boolean {
   const known = localStorage.getItem(before());
   return known !== null && !(JSON.parse(known) as string[]).includes(a.id);
@@ -284,9 +290,7 @@ export function SpaceQuestion() {
 function Question() {
   const { spaces, change } = useSpaces();
   const { networks } = useAccounts();
-  const account = networks
-    .flatMap((n) => n.accounts)
-    .find((a) => isNew(a) && !spaces.some((s) => s.accountIds.includes(a.id)));
+  const account = networks.flatMap((n) => n.accounts).find((a) => isNew(a) && !hasSpace(a, spaces));
   if (!account) return null;
   const put = (isIn: (space: Space) => boolean) => () => change(() => putAccount(account.id, isIn));
   return (

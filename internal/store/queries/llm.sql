@@ -60,8 +60,8 @@ SELECT * FROM workflow WHERE id = $1 AND enabled AND next_run_at IS NOT NULL FOR
 UPDATE workflow SET next_run_at = $2 WHERE id = $1;
 
 -- name: CreateRun :one
-INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *;
+INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps, accounts)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *;
 
 -- name: ListRecentRuns :many
 SELECT r.* FROM workflow w
@@ -89,11 +89,10 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps,
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
-       w.space_id, coalesce(c.account_id, '')::text AS account_id
+       w.space_id, r.accounts
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
-LEFT JOIN conversation c ON c.id = m.conversation_id
 WHERE r.owner_id = $1 AND (r.status = 'waiting' OR NOT @only_waiting::boolean)
 ORDER BY r.id DESC LIMIT 100;
 

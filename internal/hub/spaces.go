@@ -26,22 +26,50 @@ const everything = ""
 
 type viewKey struct{}
 
+// door tells when a view shows the accounts that wait for the passkey.
+type door int
+
+const (
+	// opensByUnlock is for a request of the user.
+	opensByUnlock door = iota
+	// alwaysOpen is for a workflow. The user made it in its space, so it works
+	// there also while the space waits for the passkey.
+	alwaysOpen
+	// alwaysShut is for the assistant: nobody unlocks its work, and what it
+	// tells stays on the screen after the lock.
+	alwaysShut
+)
+
 // view is a space that a context sees in place of the one that the user opened.
 type view struct {
 	space string
-	// asked is true for a workflow. The user made it in this space, so it works
-	// there also while the space waits for the passkey.
-	asked bool
+	door  door
+}
+
+func withView(ctx context.Context, v view) context.Context {
+	return context.WithValue(ctx, viewKey{}, v)
+}
+
+// lookIn makes a context see a space.
+func lookIn(ctx context.Context, space string) context.Context {
+	return withView(ctx, view{space, opensByUnlock})
 }
 
 // everywhere makes a context see all the accounts.
-func everywhere(ctx context.Context) context.Context {
-	return context.WithValue(ctx, viewKey{}, view{space: everything})
-}
+func everywhere(ctx context.Context) context.Context { return lookIn(ctx, everything) }
 
-// workIn makes a context see the space of a workflow.
-func workIn(ctx context.Context, space string) context.Context {
-	return context.WithValue(ctx, viewKey{}, view{space, true})
+// workView is what a workflow reads and writes in.
+func workView(w db.Workflow) view { return view{value(w.SpaceID), alwaysOpen} }
+
+// talkIn makes a context see what a conversation with the assistant can tell.
+// The passkey of a space closes its conversation too, but the one of
+// "Everything" is always visible.
+func (h *Hub) talkIn(ctx context.Context) (context.Context, error) {
+	space, err := h.openSpace(ctx)
+	if err != nil || space != everything {
+		return ctx, err
+	}
+	return withView(ctx, view{space, alwaysShut}), nil
 }
 
 func (h *Hub) view(ctx context.Context) (view, error) {
@@ -67,6 +95,11 @@ func (h *Hub) userSpace(ctx context.Context) (string, error) {
 // shut is what a view does not show.
 type shut struct{ accounts, teams []string }
 
+// hasRun tells that a run used an account or a team that the view does not show.
+func (s shut) hasRun(accounts []string, teamID string) bool {
+	return s.has("", teamID) || slices.ContainsFunc(accounts, func(id string) bool { return s.has(id, "") })
+}
+
 func (s shut) has(accountID, teamID string) bool {
 	return slices.Contains(s.accounts, accountID) || slices.Contains(s.teams, teamID)
 }
@@ -84,11 +117,13 @@ func (h *Hub) closed(ctx context.Context) (shut, error) {
 			return known, nil
 		}
 	}
-	unlocked, err := h.unlocked(ctx)
-	if err != nil {
-		return shut{}, err
+	unlocked := v.door == alwaysOpen
+	if v.door == opensByUnlock {
+		if unlocked, err = h.unlocked(ctx); err != nil {
+			return shut{}, err
+		}
 	}
-	out, err := h.closedIn(ctx, v.space, unlocked || v.asked)
+	out, err := h.closedIn(ctx, v.space, unlocked)
 	if err == nil && k != nil {
 		if k.closed == nil {
 			k.closed = map[view]shut{}
@@ -149,6 +184,15 @@ func (h *Hub) guardSpace(ctx context.Context, accountID string, teamIDs ...strin
 		return errOtherSpace
 	}
 	return nil
+}
+
+// guardRun refuses a run that used what the open space does not show.
+func (h *Hub) guardRun(ctx context.Context, accounts []string, teamID string) error {
+	closed, err := h.closed(ctx)
+	if err == nil && closed.hasRun(accounts, teamID) {
+		err = errOtherSpace
+	}
+	return err
 }
 
 // guardFile refuses a file that this request must not see.
@@ -231,6 +275,18 @@ func (h *Hub) withoutClosed(ctx context.Context, persons map[string]*tuttiv1.Per
 	return nil
 }
 
+// openPersons removes what belongs to the closed accounts: the addresses, and
+// the persons that have no other one.
+func (h *Hub) openPersons(ctx context.Context, persons map[string]*tuttiv1.Person) error {
+	closed, err := h.closed(ctx)
+	if err != nil || len(closed.accounts) == 0 {
+		return err
+	}
+	err = h.withoutClosed(ctx, persons, "")
+	maps.DeleteFunc(persons, func(_ string, p *tuttiv1.Person) bool { return len(p.Identities) == 0 })
+	return err
+}
+
 // elsewhere tells where the other chats with a person are.
 func (h *Hub) elsewhere(ctx context.Context, personID string) ([]*tuttiv1.ChatElsewhere, error) {
 	closed, err := h.closed(ctx)
@@ -245,22 +301,25 @@ func (h *Hub) elsewhere(ctx context.Context, personID string) ([]*tuttiv1.ChatEl
 	return out, err
 }
 
-// spaceOf returns the first space of an account. The assistant answers there.
-func (h *Hub) spaceOf(ctx context.Context, accountID string) (string, error) {
+// spaceOf returns the first space that has all these accounts. The assistant
+// answers there.
+func (h *Hub) spaceOf(ctx context.Context, accounts ...string) (string, error) {
 	spaces, err := h.q.ListSpaces(ctx, h.ownerID)
-	return firstSpace(spaces, accountID), err
+	return firstSpace(spaces, accounts...), err
 }
 
-func firstSpace(spaces []db.Space, accountID string) string {
-	i := slices.IndexFunc(spaces, func(s db.Space) bool { return slices.Contains(s.Accounts, accountID) })
-	if i < 0 {
-		return everything
+func firstSpace(spaces []db.Space, accounts ...string) string {
+	for _, s := range spaces {
+		isOut := func(id string) bool { return !slices.Contains(s.Accounts, id) }
+		if len(accounts) > 0 && !slices.ContainsFunc(accounts, isOut) {
+			return s.ID
+		}
 	}
-	return spaces[i].ID
+	return everything
 }
 
-// showsWork tells which workflows and answers of the assistant this request can
-// see. Each one belongs to a space, and "Everything" shows all of them.
+// showsWork tells which workflows this request can see. Each one belongs to a
+// space, and "Everything" shows all of them.
 func (h *Hub) showsWork(ctx context.Context) (func(space *string) bool, error) {
 	open, err := h.openSpace(ctx)
 	if err != nil {
@@ -433,15 +492,22 @@ func (h *Hub) checkSpace(ctx context.Context, s *tuttiv1.Space) (db.SaveSpacePar
 	return p, err
 }
 
-// DeleteSpace implements the API.
+// DeleteSpace implements the API. A workflow of the space stops, because it can
+// read and write more in "Everything" than the user permitted.
 func (h *Hub) DeleteSpace(ctx context.Context, r *tuttiv1.DeleteSpaceRequest) (*tuttiv1.DeleteSpaceResponse, error) {
 	if err := h.guardSpaces(ctx); err != nil {
 		return nil, err
 	}
-	n, err := h.q.DeleteSpace(ctx, db.DeleteSpaceParams{OwnerID: h.ownerID, ID: r.SpaceId})
-	if err == nil && n == 0 {
-		err = found(pgx.ErrNoRows, "space")
-	}
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := q.StopSpaceWorkflows(ctx, db.StopSpaceWorkflowsParams{OwnerID: h.ownerID, SpaceID: &r.SpaceId}); err != nil {
+			return err
+		}
+		n, err := q.DeleteSpace(ctx, db.DeleteSpaceParams{OwnerID: h.ownerID, ID: r.SpaceId})
+		if err == nil && n == 0 {
+			err = found(pgx.ErrNoRows, "space")
+		}
+		return err
+	})
 	h.spacesChanged()
 	return &tuttiv1.DeleteSpaceResponse{}, err
 }

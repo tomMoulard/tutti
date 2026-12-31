@@ -373,13 +373,15 @@ CROSS JOIN LATERAL (
     SELECT m.id, m.body, m.sent_at
     FROM conversation c JOIN message m ON m.conversation_id = c.id
     WHERE c.identity_id = i.id AND m.sender_identity_id = i.id AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+      AND NOT c.account_id = ANY ($1::text[])
     ORDER BY m.sent_at, m.id LIMIT 20
 ) f
-WHERE i.owner_id = $1 AND i.person_id = ANY ($2::text[])
+WHERE i.owner_id = $2 AND i.person_id = ANY ($3::text[])
 ORDER BY f.sent_at, f.id
 `
 
 type ListFirstMessagesParams struct {
+	Closed    []string
 	OwnerID   string
 	PersonIds []string
 }
@@ -392,7 +394,7 @@ type ListFirstMessagesRow struct {
 // What persons wrote in their direct chats, the oldest first. The limit is for
 // each address, so a person with many messages does not hide a new one.
 func (q *Queries) ListFirstMessages(ctx context.Context, arg ListFirstMessagesParams) ([]ListFirstMessagesRow, error) {
-	rows, err := q.db.Query(ctx, listFirstMessages, arg.OwnerID, arg.PersonIds)
+	rows, err := q.db.Query(ctx, listFirstMessages, arg.Closed, arg.OwnerID, arg.PersonIds)
 	if err != nil {
 		return nil, err
 	}

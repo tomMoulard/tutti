@@ -40,9 +40,14 @@ export type Saved = {
   chat?: string;
   /** Stays in memory only, because its thread can be in a hidden chat. */
   secret?: boolean;
+  /** The last space that had the chat in its list. */
+  space?: string;
 };
 
-type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken" | "small" | "names" | "chat"> & {
+type Written = Pick<
+  Saved,
+  "text" | "picked" | "clientId" | "as" | "spoken" | "small" | "names" | "chat" | "space"
+> & {
   reply?: JsonValue;
   files?: JsonValue[];
   receivers?: { team: string; list: JsonValue[] };
@@ -54,17 +59,17 @@ const watchers = new Set<() => void>();
 const others = new Set<() => void>();
 const name = () => keptName("drafts");
 let hiddenChats = new Set<string>();
-// The chats of the last list of the hub. A chat that is not there can be hidden.
-let listed: Set<string> | undefined;
-// The list of a space has not all the chats. So there, only a chat that left
-// the list of the same space can be hidden.
+// The chats of the last list of each space, and the space of the newest list.
+const lists = new Map<string, Set<string>>();
 let listedSpace = "";
-const left = new Set<string>();
 
-function isSecret(key: string, d: { secret?: boolean; chat?: string }) {
-  const chat = key.startsWith("thread/") ? d.chat : key;
+const chatOf = (key: string, d: { chat?: string }) => (key.startsWith("thread/") ? d.chat : key);
+
+/** A chat that is not in the list of its space any more can be hidden. */
+function isSecret(key: string, d: { secret?: boolean; chat?: string; space?: string }) {
+  const chat = chatOf(key, d);
   if (d.secret || chat === undefined) return d.secret ?? false;
-  return hiddenChats.has(chat) || (listedSpace ? left.has(chat) : listed !== undefined && !listed.has(chat));
+  return hiddenChats.has(chat) || lists.get(d.space ?? "")?.has(chat) === false;
 }
 
 const toDisk = (d: Saved): Written => ({
@@ -85,6 +90,7 @@ const toDisk = (d: Saved): Written => ({
   },
   names: d.names,
   chat: d.chat,
+  space: d.space,
 });
 
 const fromDisk = (d: Written): Saved => ({
@@ -105,6 +111,7 @@ const fromDisk = (d: Written): Saved => ({
   },
   names: d.names,
   chat: d.chat,
+  space: d.space,
 });
 
 /** The drafts on the disk. All the windows of the browser share them. */
@@ -178,27 +185,27 @@ export const hasUnkept = () =>
   [...drafts].some(([key, d]) => isSecret(key, d) || d.files.some((p) => !p.file.id));
 
 export function keepDraft(key: string, value?: Saved) {
-  const before = drafts.has(key);
+  const old = drafts.get(key);
   // Without its chat, a thread can be in a hidden chat.
-  const secret = drafts.get(key)?.secret || (key.startsWith("thread/") && !value?.chat && isUnlocked());
-  if (value) drafts.set(key, { ...value, secret });
+  const secret = old?.secret || (key.startsWith("thread/") && !value?.chat && isUnlocked());
+  if (value) drafts.set(key, { ...value, secret, space: old?.space ?? listedSpace });
   else if (!drafts.delete(key)) return;
   write([key]);
-  if (before !== drafts.has(key)) for (const tell of watchers) tell();
+  if ((old !== undefined) !== drafts.has(key)) for (const tell of watchers) tell();
 }
 
 /**
  * Tells which chats the list of the hub has, and which of them are hidden when
  * the hidden chats are open. The draft of a hidden chat leaves the disk, and so
- * does the draft of a chat that left the list, because the user can hide a chat
+ * does the draft of a chat that left the list of its space, because the user can hide a chat
  * while the hidden chats are locked.
  */
 export function draftChatsAre(ids: string[], hidden?: string[], space = "") {
-  const now = new Set(ids);
-  if (space === listedSpace) for (const id of listed ?? []) if (!now.has(id)) left.add(id);
-  for (const id of ids) left.delete(id);
-  listed = now;
+  const list = new Set(ids);
+  lists.set(space, list);
   listedSpace = space;
+  // "Everything" has all the chats, so there a missing chat is always one that left.
+  for (const [key, d] of drafts) if (space === "" || list.has(chatOf(key, d) ?? "")) d.space = space;
   if (hidden) hiddenChats = new Set(hidden);
   write(drafts.keys(), true);
 }

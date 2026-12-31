@@ -551,7 +551,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const messages = useSearch(text, everywhere);
   const elsewhere = useOtherChats(everywhere, props.chats).filter((c) => named(c).includes(text));
   const openChat = (c: Chat) => {
-    if (elsewhere.includes(c)) go(everything, () => props.onSelect(c));
+    if (elsewhere.includes(c)) go(c.spaceId, () => props.onSelect(c));
     else props.onSelect(c);
   };
   const openMessage = (m: FoundMessage) => {

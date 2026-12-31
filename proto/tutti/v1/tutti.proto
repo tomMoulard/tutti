@@ -704,6 +704,9 @@ message Chat {
   repeated string people_ids = 220;
   // The addresses of a person. Empty for a team.
   repeated Identity identities = 270;
+  // The first space that shows the chat, in a list with all_spaces. Empty when
+  // only "Everything" shows it.
+  string space_id = 1040;
 }
 
 message ListChatsRequest {

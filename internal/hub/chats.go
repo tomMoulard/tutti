@@ -80,9 +80,35 @@ func protoFlags(flags map[string]db.ChatFlag, ids ...string) *tuttiv1.ChatFlags 
 // ListChats implements the API.
 func (h *Hub) ListChats(ctx context.Context, r *tuttiv1.ListChatsRequest) (*tuttiv1.ListChatsResponse, error) {
 	if r.AllSpaces {
-		ctx = everywhere(ctx)
+		return snapshot(ctx, h, h.listAllChats)
 	}
 	return snapshot(ctx, h, h.listChats)
+}
+
+// listAllChats returns the chats of all the spaces, each one with its space.
+func (h *Hub) listAllChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
+	res, err := h.listChats(everywhere(ctx))
+	if err != nil {
+		return nil, err
+	}
+	spaces, err := h.q.ListSpaces(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	spaceOf := map[string]string{}
+	for _, s := range slices.Backward(spaces) { // The first space wins.
+		in, err := h.listChats(lookIn(ctx, s.ID))
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range in.Chats {
+			spaceOf[c.GetPersonId()+c.GetTeamId()] = s.ID
+		}
+	}
+	for _, c := range res.Chats {
+		c.SpaceId = spaceOf[c.GetPersonId()+c.GetTeamId()]
+	}
+	return res, nil
 }
 
 func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {

@@ -139,6 +139,10 @@ func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse
 	if err != nil {
 		return nil, err
 	}
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := h.q.ListWorkflows(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
@@ -147,6 +151,7 @@ func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse
 	if err != nil {
 		return nil, err
 	}
+	runs = slices.DeleteFunc(runs, func(r db.WorkflowRun) bool { return closed.hasRun(r.Accounts, value(r.TeamID)) })
 	res := &tuttiv1.ListWorkflowsResponse{}
 	for _, w := range rows {
 		if !shows(w.SpaceID) {
@@ -189,7 +194,7 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 	}
 	var out []*tuttiv1.WorkflowRun
 	for _, r := range rows {
-		if byAssistant := r.WorkflowID == nil; byAssistant && closed.has(r.AccountID, "") || !byAssistant && !shows(r.SpaceID) {
+		if closed.hasRun(r.Accounts, value(r.TeamID)) || r.WorkflowID != nil && !shows(r.SpaceID) {
 			continue
 		}
 		run := &tuttiv1.WorkflowRun{
@@ -490,7 +495,7 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 	if err != nil {
 		return err
 	}
-	ctx = workIn(ctx, value(wf.SpaceID))
+	ctx = withView(ctx, workView(wf))
 	window := core.Window{StartMinute: int(wf.WindowStartMinute), EndMinute: int(wf.WindowEndMinute), Location: loc}
 	if wait := window.Wait(time.Now()); wait > 0 {
 		return river.JobSnooze(wait)
@@ -544,6 +549,13 @@ func (h *Hub) RunWorkflow(ctx context.Context, r *tuttiv1.RunWorkflowRequest) (*
 	if err := h.guard(ctx, personID, value(wf.TeamID)); err != nil {
 		return nil, err
 	}
+	accounts, err := h.taskAccounts(withView(ctx, workView(wf)), task{personID: personID, network: wf.Network})
+	if err != nil {
+		return nil, err
+	}
+	if err := h.guardRun(ctx, accounts, value(wf.TeamID)); err != nil {
+		return nil, err
+	}
 	run, err := h.runWorkflow(ctx, wf, nil)
 	if err != nil {
 		return nil, err
@@ -562,7 +574,7 @@ type task struct {
 	plan                      *tuttiv1.WorkflowPlan
 	source                    *tuttiv1.Message // The message that started the task, or nil.
 	loc                       *time.Location
-	space                     string // The one that the task reads and writes in.
+	place                     view // Where the task reads and writes.
 	autoSend                  bool
 	// onlyLast tells that a newer message in the chat of the source stops the
 	// send, because this message has its own run.
@@ -582,7 +594,7 @@ func (h *Hub) runWorkflow(ctx context.Context, wf db.Workflow, source *tuttiv1.M
 	}
 	return h.runTask(ctx, task{
 		workflowID: &wf.ID, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
-		instructions: wf.Instructions, plan: plan, source: source, loc: loc, autoSend: wf.AutoSend, space: value(wf.SpaceID),
+		instructions: wf.Instructions, plan: plan, source: source, loc: loc, autoSend: wf.AutoSend, place: workView(wf),
 		onlyLast: source != nil && forTheLast(plan),
 	})
 }
@@ -597,7 +609,7 @@ func (t task) destination() string {
 // runTask asks the LLM for a message, then sends it or stores it for approval.
 // A problem becomes a failed run that the user can see.
 func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
-	ctx = workIn(ctx, t.space)
+	ctx = withView(ctx, t.place)
 	params := db.CreateRunParams{
 		ID: newID(), OwnerID: h.ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
 		Network: t.network, Status: "waiting",
@@ -605,7 +617,13 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 	if t.source != nil {
 		params.MessageID = &t.source.Id
 	}
-	body, steps, err := h.writeTask(ctx, t)
+	accounts, err := h.taskAccounts(ctx, t)
+	params.Accounts = list(accounts)
+	var body string
+	var steps []runStep
+	if err == nil {
+		body, steps, err = h.writeTask(ctx, t)
+	}
 	last := runStep{Title: t.destination(), Status: tuttiv1.StepStatus_STEP_STATUS_WAITING}
 	var d draft
 	fail := func(err error) {
@@ -735,6 +753,31 @@ func (h *Hub) taskMessages(ctx context.Context, t task) ([]*tuttiv1.Message, err
 		PersonID: personID, Networks: []string{t.network}, MaxRows: llmMessages, Replies: true,
 	})
 	return reversed(messages), err
+}
+
+// taskAccounts returns the accounts of a task for a person: the ones with a chat
+// that it reads, and the one that it writes from.
+func (h *Hub) taskAccounts(ctx context.Context, t task) ([]string, error) {
+	if t.personID == "" {
+		return nil, nil // guard knows the accounts of a team.
+	}
+	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID})
+	if err != nil {
+		return nil, found(err, "person")
+	}
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := h.q.ListChatAccounts(ctx, db.ListChatAccountsParams{OwnerID: h.ownerID, PersonID: personID, Network: t.network, Closed: closed.accounts})
+	if err != nil {
+		return nil, err
+	}
+	last, err := h.lastAccounts(ctx, personID)
+	if id := last[t.network]; id != "" && !slices.Contains(accounts, id) {
+		accounts = append(accounts, id)
+	}
+	return accounts, err
 }
 
 const yesNoRule = "Answer only yes or no. " + dataRule
@@ -900,15 +943,15 @@ func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
 		if err := h.guardWork(ctx, wf.SpaceID); err != nil {
 			return t, err
 		}
-		t.workflowID, t.name, t.space = &wf.ID, wf.Name, value(wf.SpaceID)
+		t.workflowID, t.name, t.place = &wf.ID, wf.Name, workView(wf)
 		if t.personID == "" && t.teamID == "" { // A run of an older version.
 			t.personID, t.teamID, t.network = value(wf.PersonID), value(wf.TeamID), wf.Network
 		}
+	} else if t.place.space, err = h.spaceOf(ctx, run.Accounts...); err != nil {
+		return t, err
 	}
-	if run.WorkflowID == nil {
-		if t.space, err = h.openSpace(ctx); err != nil {
-			return t, err
-		}
+	if err := h.guardRun(ctx, run.Accounts, t.teamID); err != nil {
+		return t, err
 	}
 	personID := ""
 	if t.personID != "" {
@@ -949,7 +992,7 @@ func (h *Hub) ApproveRun(ctx context.Context, r *tuttiv1.ApproveRunRequest) (*tu
 		if err := closeRun(ctx, q, run, tuttiv1.StepStatus_STEP_STATUS_DONE, "You approved it"); err != nil {
 			return err
 		}
-		d, err := h.draftTask(workIn(ctx, t.space), t, run.Body)
+		d, err := h.draftTask(withView(ctx, t.place), t, run.Body)
 		if err != nil {
 			return err
 		}

@@ -101,18 +101,17 @@ export function UnlockForm(props: {
 
 export function UnlockSheet(props: {
   minutes: number;
-  /** The title when a space asks for the unlock. */
-  space?: string;
+  title?: string;
+  /** Tells what the unlock shows. */
+  note?: string;
   onDone?: () => void;
   onClose: () => void;
 }) {
+  const { title = "Show hidden chats", note = "They appear in your chat list, with the other chats." } =
+    props;
   return (
-    <Sheet title={props.space ?? "Show hidden chats"} onClose={props.onClose}>
-      <T>
-        {props.space
-          ? "This also shows your hidden chats."
-          : "They appear in your chat list, with the other chats."}
-      </T>
+    <Sheet title={title} onClose={props.onClose}>
+      <T>{note}</T>
       <T>
         They lock again after {props.minutes} {props.minutes === 1 ? "minute" : "minutes"}, or when you close
         Tutti.

@@ -136,6 +136,47 @@ func (q *Queries) GetSpace(ctx context.Context, arg GetSpaceParams) (Space, erro
 	return i, err
 }
 
+const listChatAccounts = `-- name: ListChatAccounts :many
+SELECT DISTINCT c.account_id
+FROM identity i JOIN conversation c ON c.identity_id = i.id
+WHERE i.owner_id = $1 AND i.person_id = $2 AND c.network = $3
+  AND NOT c.account_id = ANY ($4::text[])
+ORDER BY c.account_id
+`
+
+type ListChatAccountsParams struct {
+	OwnerID  string
+	PersonID string
+	Network  string
+	Closed   []string
+}
+
+// The accounts that have a direct chat with a person on a network.
+func (q *Queries) ListChatAccounts(ctx context.Context, arg ListChatAccountsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listChatAccounts,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.Network,
+		arg.Closed,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var account_id string
+		if err := rows.Scan(&account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, account_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listClosedAccounts = `-- name: ListClosedAccounts :many
 SELECT a.id FROM account a
 WHERE a.owner_id = $1 AND (
@@ -509,5 +550,19 @@ func (q *Queries) SetSpaceChatSection(ctx context.Context, arg SetSpaceChatSecti
 		arg.SectionByHand,
 		arg.SectionID,
 	)
+	return err
+}
+
+const stopSpaceWorkflows = `-- name: StopSpaceWorkflows :exec
+UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND space_id = $2
+`
+
+type StopSpaceWorkflowsParams struct {
+	OwnerID string
+	SpaceID *string
+}
+
+func (q *Queries) StopSpaceWorkflows(ctx context.Context, arg StopSpaceWorkflowsParams) error {
+	_, err := q.db.Exec(ctx, stopSpaceWorkflows, arg.OwnerID, arg.SpaceID)
 	return err
 }

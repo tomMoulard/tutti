@@ -4782,7 +4782,10 @@ type Chat struct {
 	// The person of each name in people, in the same order.
 	PeopleIds []string `protobuf:"bytes,220,rep,name=people_ids,json=peopleIds,proto3" json:"people_ids,omitempty"`
 	// The addresses of a person. Empty for a team.
-	Identities    []*Identity `protobuf:"bytes,270,rep,name=identities,proto3" json:"identities,omitempty"`
+	Identities []*Identity `protobuf:"bytes,270,rep,name=identities,proto3" json:"identities,omitempty"`
+	// The first space that shows the chat, in a list with all_spaces. Empty when
+	// only "Everything" shows it.
+	SpaceId       string `protobuf:"bytes,1040,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4959,6 +4962,13 @@ func (x *Chat) GetIdentities() []*Identity {
 		return x.Identities
 	}
 	return nil
+}
+
+func (x *Chat) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
 }
 
 type isChat_Target interface {
@@ -22589,7 +22599,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x13RetryAccountRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"\x16\n" +
-	"\x14RetryAccountResponse\"\x82\x05\n" +
+	"\x14RetryAccountResponse\"\x9e\x05\n" +
 	"\x04Chat\x12\x1d\n" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12\x14\n" +
@@ -22615,7 +22625,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"people_ids\x18\xdc\x01 \x03(\tR\tpeopleIds\x123\n" +
 	"\n" +
 	"identities\x18\x8e\x02 \x03(\v2\x12.tutti.v1.IdentityR\n" +
-	"identitiesB\b\n" +
+	"identities\x12\x1a\n" +
+	"\bspace_id\x18\x90\b \x01(\tR\aspaceIdB\b\n" +
 	"\x06target\"2\n" +
 	"\x10ListChatsRequest\x12\x1e\n" +
 	"\n" +

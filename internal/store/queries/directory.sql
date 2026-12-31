@@ -141,6 +141,7 @@ CROSS JOIN LATERAL (
     SELECT m.id, m.body, m.sent_at
     FROM conversation c JOIN message m ON m.conversation_id = c.id
     WHERE c.identity_id = i.id AND m.sender_identity_id = i.id AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+      AND NOT c.account_id = ANY (@closed::text[])
     ORDER BY m.sent_at, m.id LIMIT 20
 ) f
 WHERE i.owner_id = @owner_id AND i.person_id = ANY (@person_ids::text[])
