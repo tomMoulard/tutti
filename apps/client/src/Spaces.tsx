@@ -2,7 +2,6 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useActions } from "./actions";
 import { api, inOrder, useAction, useLive } from "./api";
-import { firstName } from "./files";
 import {
   type Account,
   ChangeKind,
@@ -34,6 +33,7 @@ import {
   useAnchor,
 } from "./kit";
 import { nameOf, useAccounts } from "./NetworksPage";
+import { firstName } from "./names";
 import { PrefsContext } from "./prefs";
 import { sizes, useTheme } from "./theme";
 import { minuteTime, soonTime, time } from "./time";

@@ -3,7 +3,7 @@ import { Image, Linking, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { type ChatId, idOf, useLive } from "./api";
 import { ForwardSheet } from "./Forward";
-import { AlbumContext, aboutMessage, Cover, isPdf, isPhoto, isSound, isVideo } from "./files";
+import { AlbumContext, aboutMessage, Cover, isClear, isPdf, isPhoto, isSound, isVideo } from "./files";
 import { type Attachment, ChangeKind, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Globe } from "./icons";
 import { Button, ErrorText, MediaTile, Section, T } from "./kit";
@@ -15,6 +15,7 @@ export function FilesAndLinks(props: {
   id: ChatId;
   networks: Network[];
   onReply: (m: Message, text?: string) => void;
+  onMessage: (m: Message) => void;
 }) {
   const { id } = props;
   const [limit, setLimit] = useState(12);
@@ -28,7 +29,7 @@ export function FilesAndLinks(props: {
       <Section title="Files and links">
         <ErrorText text={error} />
         {data && messages.length === 0 && <T muted>No files and no links yet.</T>}
-        <Album messages={messages}>
+        <Album messages={messages} onShow={props.onMessage}>
           <View
             role="list"
             aria-label="Files and links"
@@ -89,6 +90,7 @@ function FileTile(props: {
       role="button"
       label={`Open ${a.name}`}
       name={seen ? undefined : a.name}
+      clear={isClear(a)}
       onPress={() => album?.open(a.id)}
     >
       <Cover file={a} />

@@ -8,9 +8,11 @@ import {
   Contrast,
   DateStyle,
   Density,
+  type Message,
   MessageSchema,
   type Network,
   NetworkIcons,
+  PhotosInChats,
   type Settings,
   TextSize,
   Theme,
@@ -226,13 +228,50 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
       </Section>
       <Section title="Messages">
         <Card>
-          <OptionRow title="Message style">
+          <OptionRow title="Message style" subtitle="Compact puts each message on one line">
             <Segments
-              value={s.messageLines}
-              onChange={(messageLines) => set({ messageLines })}
+              value={s.compactMessages ? "compact" : s.messageLines ? "lines" : "bubbles"}
+              onChange={(style) =>
+                set({ messageLines: style === "lines", compactMessages: style === "compact" })
+              }
               options={[
-                { label: "Bubbles", value: false },
-                { label: "Lines", value: true },
+                { label: "Bubbles", value: "bubbles" },
+                { label: "Lines", value: "lines" },
+                { label: "Compact", value: "compact" },
+              ]}
+            />
+          </OptionRow>
+          <OptionRow title="Photos in chats" subtitle="Beside each message that you get">
+            <Segments
+              value={s.photosInChats}
+              onChange={(photosInChats) => set({ photosInChats })}
+              options={[
+                { label: "All chats", value: PhotosInChats.UNSPECIFIED },
+                { label: "Teams", value: PhotosInChats.TEAMS },
+                { label: "Off", value: PhotosInChats.OFF },
+              ]}
+            />
+          </OptionRow>
+          <OptionRow title="Name of the sender" subtitle="In teams, and in Lines and Compact">
+            <Segments
+              value={s.fullSenderNames}
+              onChange={(fullSenderNames) => set({ fullSenderNames })}
+              options={[
+                { label: "Full", value: true },
+                { label: "Short", value: false },
+              ]}
+            />
+          </OptionRow>
+          <OptionRow
+            title="Names in a mention"
+            subtitle="After the @. The network always gets the full name."
+          >
+            <Segments
+              value={s.shortMentions}
+              onChange={(shortMentions) => set({ shortMentions })}
+              options={[
+                { label: "Full", value: false },
+                { label: "Short", value: true },
               ]}
             />
           </OptionRow>
@@ -343,43 +382,31 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
 }
 
 const at = (hour: number, minute: number) => timestampFromDate(new Date(2027, 0, 5, hour, minute));
-const samples = [
+const onePerson = [
   create(MessageSchema, {
     id: "1",
     network: "whatsapp",
-    body: "The agent can show us the place at 18:00.",
+    body: "Can you send me the door code?",
     senderName: "Inès Carrel",
-    sentAt: at(9, 38),
+    sentAt: at(9, 42),
   }),
   create(MessageSchema, {
     id: "2",
     network: "whatsapp",
     fromMe: true,
-    body: "18:00 works for me.",
-    sentAt: at(9, 40),
-  }),
-  create(MessageSchema, {
-    id: "3",
-    network: "sms",
-    body: "Can you send me the door code?",
-    senderName: "Inès Carrel",
-    sentAt: at(9, 42),
-  }),
-];
-const twoSamples = [
-  create(MessageSchema, {
-    id: "4",
-    network: "whatsapp",
-    body: "Can you send me the door code?",
-    senderName: "Inès Carrel",
-    sentAt: at(9, 42),
-  }),
-  create(MessageSchema, {
-    id: "5",
-    network: "whatsapp",
-    fromMe: true,
     body: "Sure, at 17:30.",
     sentAt: at(9, 43),
+  }),
+];
+const team = [
+  create(MessageSchema, {
+    id: "3",
+    network: "slack",
+    teamId: "1",
+    body: "@Noor Haddad, is the van booked?",
+    mentions: [{ start: 0, length: 12 }],
+    senderName: "Theo Okafor",
+    sentAt: at(9, 44),
   }),
 ];
 const people = [
@@ -389,7 +416,7 @@ const people = [
 ];
 
 /** Two messages at the top of a small screen. They stay while the options below them scroll. */
-export function SampleStrip(props: { settings: Settings; networks: Network[] }) {
+export function SampleStrip(props: { networks: Network[] }) {
   const t = useTheme();
   return (
     <View
@@ -403,15 +430,8 @@ export function SampleStrip(props: { settings: Settings; networks: Network[] }) 
         backgroundColor: t.panel,
       }}
     >
-      {twoSamples.map((m) => (
-        <Bubble
-          key={m.id}
-          message={m}
-          first
-          last
-          networks={props.networks}
-          showSender={props.settings.messageLines}
-        />
+      {onePerson.map((m) => (
+        <Bubble key={m.id} message={m} first last networks={props.networks} />
       ))}
     </View>
   );
@@ -420,7 +440,7 @@ export function SampleStrip(props: { settings: Settings; networks: Network[] }) 
 /** A small chat list and a small chat that show each option immediately. */
 export function Sample(props: { settings: Settings; networks: Network[] }) {
   const t = useTheme();
-  const { density, messageLines } = props.settings;
+  const { density } = props.settings;
   const compact = density === Density.COMPACT;
   return (
     <View
@@ -469,12 +489,8 @@ export function Sample(props: { settings: Settings; networks: Network[] }) {
         ))}
       </View>
       <View style={{ height: 1, backgroundColor: t.line }} />
-      {/* A message has its own space above it. */}
-      <View style={{ marginTop: -14 }}>
-        {samples.map((m) => (
-          <Bubble key={m.id} message={m} first last networks={props.networks} showSender={messageLines} />
-        ))}
-      </View>
+      <SampleChat title="A chat with one person" messages={onePerson} networks={props.networks} />
+      <SampleChat title="A team" messages={team} networks={props.networks} />
       <View
         style={{
           flexDirection: "row",
@@ -501,6 +517,19 @@ export function Sample(props: { settings: Settings; networks: Network[] }) {
           <Send color={t.onMain} />
         </View>
       </View>
+    </View>
+  );
+}
+
+function SampleChat(props: { title: string; messages: Message[]; networks: Network[] }) {
+  return (
+    <View>
+      <T size={13} muted>
+        {props.title}
+      </T>
+      {props.messages.map((m) => (
+        <Bubble key={m.id} message={m} first last showSender={m.teamId !== ""} networks={props.networks} />
+      ))}
     </View>
   );
 }

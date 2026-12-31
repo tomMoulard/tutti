@@ -31,8 +31,8 @@ import {
   Sheet,
   T,
 } from "./kit";
-import { firstName } from "./Merge";
 import { Bubble } from "./Messages";
+import { firstName } from "./names";
 import { placeName } from "./targets";
 
 export type PersonChat = Chat & { target: { case: "personId"; value: string } };
@@ -190,7 +190,7 @@ function TeamPreview(props: {
   networks: Network[];
 }) {
   const { members } = props;
-  const name = (m: (typeof members)[number]) => firstName(m.name) || m.name;
+  const name = (m: (typeof members)[number]) => firstName(m.name);
   const places = [...new Set(members.map((m) => m.network))];
   const answers = [
     [members[1], "I can, from 8 to 12."],

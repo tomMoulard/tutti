@@ -266,7 +266,6 @@ test("a video plays in the chat, and opens on the complete screen", async ({ pag
   await small.click();
   const viewer = page.getByRole("dialog", { name: "clip.webm" });
   const video = viewer.getByLabel("clip.webm", { exact: true }).and(page.locator("video"));
-  await expect(video).toHaveJSProperty("controls", true);
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
   await page.screenshot({ path: info.outputPath("viewer.png") });
   const box = await video.boundingBox();
@@ -277,7 +276,8 @@ test("a video plays in the chat, and opens on the complete screen", async ({ pag
     await page.mouse.move(400, y, { steps: 8 });
     await page.mouse.up();
   };
-  await drag(box.y + box.height - 30); // The controls keep their own moves.
+  const bar = await viewer.getByRole("slider", { name: "Position in the video" }).boundingBox();
+  await drag(bar ? bar.y + bar.height / 2 : 0); // The bar keeps its own moves.
   await expect(viewer).toBeVisible();
   await drag(box.y + 100);
   await expect(page.getByRole("dialog", { name: "bad.webm" })).toBeVisible();

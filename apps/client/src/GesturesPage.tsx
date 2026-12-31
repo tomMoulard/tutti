@@ -359,6 +359,17 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             />
           </Card>
         </Section>
+        <Section title="On a picture or video, full screen" note="They work with the buttons hidden too.">
+          <Card>
+            {viewerGestures.map(([gesture, does]) => (
+              <OptionRow key={gesture} title={gesture}>
+                <T size={14} muted>
+                  {does}
+                </T>
+              </OptionRow>
+            ))}
+          </Card>
+        </Section>
         <Section title="Composer">
           <Card>
             <OnOff
@@ -393,6 +404,17 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
     </>
   );
 }
+
+/** The viewer always does the same, so there is nothing to select. */
+const viewerGestures = [
+  ["Tap once", "Hide or show the buttons"],
+  ["Double tap a picture", "Zoom in, then out"],
+  ["Double tap a video", "10 seconds back or on"],
+  ["Swipe left or right", "Next or previous"],
+  ["Swipe down", "Close"],
+  ["Two fingers", "Zoom"],
+  ["Press and hold", "All actions"],
+] as const;
 
 /** One action, or nothing. */
 function OnOff(props: {

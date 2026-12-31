@@ -91,7 +91,10 @@ Tutti also has these options for people who use it all day:
 | Theme: light, dark, or black. High contrast, 24-hour or 12-hour clock | Same as the device |
 | Size of the text in pixels, round corners, width of the chat list, longest line of a message | 15, 16, 344, 560 |
 | Density: compact, standard, roomy | Standard |
-| Messages as bubbles or as lines | Bubbles |
+| Messages as bubbles, as lines, or compact with one line for each message | Bubbles |
+| Photo of the sender beside the messages that you get, with the icon of the network on it: all chats, teams, or off | All chats |
+| Name of the sender above a message: full or short. Two people of a chat with the same first name keep their full names | Short |
+| Names in a mention: full or short. Only your screen changes, and the network always gets the full name | Full |
 | Contact photo: the photo of the address book, then of the network, or only the initials | Photo, or initials |
 | Update contacts by itself: once a day, when you open Tutti. Only from the device that gave its contacts last, or from the Mac of the server | On |
 | Name of the network beside the time | Off |

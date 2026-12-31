@@ -38,11 +38,12 @@ import {
 import { Bubble, threadFailed } from "./Messages";
 import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
-import { names } from "./names";
+import { firstName, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
 import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
+import { sharedFirstNames } from "./Sender";
 import { accountName, networksOf, othersFor, wayOfPlaces } from "./targets";
 import { spaces, useTheme } from "./theme";
 import { whenShort } from "./time";
@@ -81,6 +82,7 @@ function ThreadMessages(props: {
   const { messages } = props.thread;
   const [forward, setForward] = useState<Message[]>();
   const others = usePersonNetworks(props.thread, props.networks);
+  const shared = sharedFirstNames(messages);
   const total = messages[0]?.thread?.replies ?? 0;
   const missing = total - (messages.length - 1);
   const team = props.thread.chat.case === "teamId";
@@ -100,6 +102,7 @@ function ThreadMessages(props: {
               flat={i === 0 && props.onMore !== undefined}
               inThread
               showSender
+              fullName={shared.has(firstName(m.senderName))}
               networks={props.networks}
               canReact={reacts}
               others={(m) => othersFor(others, m)}

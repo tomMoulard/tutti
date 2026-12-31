@@ -23,7 +23,7 @@ export const sizes = {
   touch: 44,
   row: 60,
   text: { title: 26, header: 17, normal: 15, second: 14, small: 13 },
-  avatar: { page: 84, chat: 46, list: 40 },
+  avatar: { page: 84, chat: 46, list: 40, message: 36 },
 };
 
 // The interface is black, white, and gray. Two colors have one meaning each:
@@ -389,7 +389,7 @@ export function installWebStyles(t: Theme, still = false) {
     /* The menu of a section, and the network of a message. A touch screen always shows them. */
     @media (hover: hover) {
       [data-reveal] { opacity: 0; }
-      *:hover > [data-reveal], [data-reveal]:focus-within { opacity: 1; }
+      *:hover > [data-reveal], [role="article"]:hover [data-reveal], [data-reveal]:focus-within { opacity: 1; }
     }
     /* The toolbar of a message covers the message above it. */
     [role="toolbar"] { opacity: 0; pointer-events: none; }

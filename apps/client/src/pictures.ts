@@ -41,8 +41,16 @@ async function find(id: string): Promise<Stored | undefined> {
   return picture;
 }
 
-/** Makes a JPEG copy with a limit for its longest side. It has no place and no date of the photo. */
-export async function shrink(file: Blob, side: number, quality = 0.85, square = false): Promise<Blob> {
+/**
+ * Makes a JPEG copy with a limit for its longest side. It has no place and no
+ * date of the photo. With `clear`, a picture with clear parts becomes a PNG,
+ * because a JPEG has none.
+ */
+export async function shrink(
+  file: Blob,
+  side: number,
+  { quality = 0.85, square = false, clear = false } = {},
+): Promise<Blob> {
   const image = await createImageBitmap(file).catch(() => {
     throw new Error("Tutti cannot read this picture. Select a PNG, JPEG, GIF, WebP, or AVIF picture.");
   });
@@ -53,16 +61,27 @@ export async function shrink(file: Blob, side: number, quality = 0.85, square = 
   canvas.width = Math.max(1, Math.round(width * part));
   canvas.height = Math.max(1, Math.round(height * part));
   const pen = canvas.getContext("2d");
+  let type = "image/jpeg";
   if (pen) {
-    pen.fillStyle = "#FFFFFF"; // A JPEG has no transparent parts.
-    pen.fillRect(0, 0, canvas.width, canvas.height);
     const [x, y] = [(image.width - width) / 2, (image.height - height) / 2];
     pen.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
+    if (clear && hasClearParts(pen, canvas)) type = "image/png";
+    else {
+      pen.globalCompositeOperation = "destination-over";
+      pen.fillStyle = "#FFFFFF";
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+    }
   }
   image.close();
-  const copy = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
+  const copy = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, quality));
   if (!copy) throw new Error("Tutti cannot read this picture.");
   return copy;
+}
+
+function hasClearParts(pen: CanvasRenderingContext2D, { width, height }: HTMLCanvasElement): boolean {
+  const { data } = pen.getImageData(0, 0, width, height);
+  for (let i = 3; i < data.length; i += 4) if ((data[i] ?? 255) < 128) return true;
+  return false;
 }
 
 /** Keeps a picture on this device and returns its ID. The new copy fits on a screen. */

@@ -29,6 +29,7 @@ import {
   type Network,
   NetworkIcons,
   NotificationSettingsSchema,
+  PhotosInChats,
   PullAction,
   ReplyBy,
   SaveFiles,
@@ -424,6 +425,10 @@ const defaults: Partial<Record<Tab, Change>> = {
     autoFold: false,
     lineWidth: 0,
     messageLines: false,
+    compactMessages: false,
+    photosInChats: PhotosInChats.UNSPECIFIED,
+    fullSenderNames: false,
+    shortMentions: false,
     networkOnChange: false,
     networkIcons: NetworkIcons.UNSPECIFIED,
     networkIconsOneColor: false,
@@ -667,7 +672,7 @@ export function SettingsPage(props: {
       </Header>
       {loss && <KeepQuestion loss={loss} onClose={() => setLoss(undefined)} onAgree={clear} />}
       {resetsAll && <ResetAll onClose={() => setResetsAll(false)} />}
-      {tab === "look" && !beside && <SampleStrip settings={s} networks={props.networks} />}
+      {tab === "look" && !beside && <SampleStrip networks={props.networks} />}
       {/* The key puts each page at its top. */}
       <Page
         key={tab}

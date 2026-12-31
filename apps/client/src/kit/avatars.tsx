@@ -1,6 +1,7 @@
 import { Image, View } from "react-native";
 import { type Face, useFace, usePhoto } from "../photos";
 import { sizes, useTheme } from "../theme";
+import { Net } from "./networks";
 import { T } from "./text";
 
 function initials(name: string): string {
@@ -53,6 +54,39 @@ export function Avatar(props: {
         <T size={(props.letters ?? size * 0.3) / t.scale} bold>
           {props.short ?? initials(props.name)}
         </T>
+      )}
+    </View>
+  );
+}
+
+/** The photo of the person who wrote, with the sign of the network on its corner. */
+export function SenderPhoto(props: {
+  name: string;
+  of?: Face;
+  /** Without it, the photo has no sign. */
+  network?: string;
+  /** The sign shows only while the mouse is on the message. */
+  onPoint?: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <View>
+      <Avatar name={props.name} of={props.of} size={sizes.avatar.message} />
+      {props.network && (
+        <View
+          {...(props.onPoint && { dataSet: { reveal: "" } })}
+          style={{
+            position: "absolute",
+            right: -6,
+            bottom: -6,
+            borderWidth: 2,
+            borderColor: t.surface,
+            borderRadius: 7,
+            backgroundColor: t.surface,
+          }}
+        >
+          <Net network={props.network} size={18} />
+        </View>
       )}
     </View>
   );

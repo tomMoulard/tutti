@@ -6,13 +6,13 @@ import { api, useAction } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Button, ErrorText, Sheet, T } from "./kit";
 import { useNow } from "./live";
+import { firstName } from "./names";
 import { accuracyOf, directionsTo, distance, metersBetween, placeWords, timeLeft } from "./place";
 import { useTheme } from "./theme";
 import { howLong, time } from "./time";
 import { type Marker, WorldMap } from "./WorldMap";
 
 const quiet = 5 * 60_000;
-const firstName = (name: string) => name.split(" ")[0] ?? "";
 
 export const runs = (m: Message) => m.live !== undefined && !m.live.endedAt;
 

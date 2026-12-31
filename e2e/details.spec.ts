@@ -97,7 +97,10 @@ const stopLinks = async (page: Page) => {
 test("each option of the look, the chats, and the gestures stays", async ({ page, hub }) => {
   test.slow(); // It changes each option, and the computer of GitHub is slow.
   await openSettings(page, "Appearance");
-  await press(page, "Compact");
+  /** Selects a value that more than one option has. */
+  const choose = (option: string, value: string) =>
+    page.getByRole("group", { name: option }).getByRole("button", { name: value, exact: true }).click();
+  await choose("Density", "Compact");
   await press(page, "24 h");
   await select(page, "Network icons", "In one color");
   await select(page, "High contrast", "On");
@@ -109,6 +112,9 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "When the chat list is folded", "Hide it");
   await flip(page, "Fold it by itself");
   await press(page, "Lines");
+  await choose("Photos in chats", "Teams");
+  await choose("Name of the sender", "Full");
+  await choose("Names in a mention", "Short");
   await select(page, "Contact photo", "Initials only");
   await select(page, "Network icon", "When I point");
   await press(page, "Show");
@@ -195,6 +201,9 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     hideFoldedChats: true,
     autoFold: true,
     messageLines: true,
+    photosInChats: "PHOTOS_IN_CHATS_TEAMS",
+    fullSenderNames: true,
+    shortMentions: true,
     networkIcons: "NETWORK_ICONS_ON_POINT",
     networkIconsOneColor: true,
     initialsOnly: true,

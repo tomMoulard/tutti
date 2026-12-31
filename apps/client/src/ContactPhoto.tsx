@@ -117,7 +117,7 @@ function CameraMark() {
 }
 
 /** Selects the photo of a person. It changes nothing on a network. */
-export function ContactPhoto(props: { person: Person; onClose: () => void }) {
+export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClose: () => void }) {
   const { person } = props;
   const phone = useWindowDimensions().width < 600;
   const { data, error: missing } = useLive(

@@ -68,6 +68,8 @@ export function MediaFrame(props: {
   size: Pick<ViewStyle, "width" | "height" | "flexGrow" | "flexBasis">;
   /** Has the corners of a message. Many photos share the corners of their group. */
   round?: boolean;
+  /** Its content has no background, so it shows directly on the page. */
+  clear?: boolean;
   error?: string;
   onPress: () => void;
   children?: ReactNode;
@@ -82,10 +84,10 @@ export function MediaFrame(props: {
       style={() => ({
         ...props.size,
         borderRadius: props.round ? t.radius : 0,
-        overflow: "hidden",
+        overflow: props.clear ? "visible" : "hidden",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: t.tile,
+        backgroundColor: props.clear ? "transparent" : t.tile,
       })}
     >
       {props.children}
@@ -104,10 +106,13 @@ export function MediaTile(props: {
   role: "button" | "link";
   /** Below a tile that has no picture. */
   name?: string;
+  /** Its content has no background, so the tile has none. */
+  clear?: boolean;
   onPress: () => void;
   children: ReactNode;
 }) {
   const t = useTheme();
+  const { clear } = props;
   return (
     <Touch
       role={props.role}
@@ -117,9 +122,9 @@ export function MediaTile(props: {
         height: 92,
         borderRadius: corners.control,
         borderWidth: 1,
-        borderColor: t.line,
+        borderColor: clear ? "transparent" : t.line,
         overflow: "hidden",
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.panel,
+        backgroundColor: pressed ? t.pressed : hovered ? t.soft : clear ? "transparent" : t.panel,
       })}
     >
       <View style={{ flex: 1 }}>{props.children}</View>

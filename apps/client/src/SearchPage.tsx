@@ -319,7 +319,13 @@ export function SearchPage(props: {
               />
             )),
           )}
-          <Album messages={messagesOf(filesHere)}>
+          <Album
+            messages={messagesOf(filesHere)}
+            onShow={(m) => {
+              const file = filesHere.find((f) => f.found?.message?.id === m.id);
+              if (file?.found) openMessage(file.found);
+            }}
+          >
             {group(
               "files",
               "Files",

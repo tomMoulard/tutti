@@ -192,8 +192,13 @@ export function SidePane(props: {
 export function FullScreen(props: { title: string; onClose: () => void; children: ReactNode }) {
   const t = useTheme();
   return (
-    <Modal animationType="fade" onRequestClose={props.onClose}>
-      <View role="dialog" aria-label={props.title} style={{ flex: 1, backgroundColor: t.panel }}>
+    <Modal transparent animationType="none" onRequestClose={props.onClose}>
+      <View
+        {...{ dataSet: { sheet: "fade" } }}
+        role="dialog"
+        aria-label={props.title}
+        style={{ flex: 1, backgroundColor: t.panel }}
+      >
         {props.children}
       </View>
     </Modal>

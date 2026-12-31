@@ -69,6 +69,7 @@ import {
   Popover,
   Progress,
   QuoteBox,
+  Range,
   Reaction,
   Row,
   Section,
@@ -76,6 +77,7 @@ import {
   Select,
   SelectableRow,
   SendBox,
+  SenderPhoto,
   SendField,
   Separator,
   Sheet,
@@ -205,6 +207,14 @@ function PickListExample() {
       selected={[picked]}
       onPick={setPicked}
     />
+  );
+}
+
+function RangeExample() {
+  const [value, setValue] = useState(30);
+  const text = `${value} seconds`;
+  return (
+    <Range label="Position" text={text} value={value} from={0} to={60} width={200} onChange={setValue} />
   );
 }
 
@@ -636,6 +646,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <CodeText label="Part of a file" text={codeSample} />
         </Shown>
       ),
+      Range: () => (
+        <Presses wide>
+          <RangeExample />
+        </Presses>
+      ),
       Slider: () => (
         <Shown name="Rest">
           <SliderExample />
@@ -898,6 +913,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <>
           <Shown name="A photo that loads">
             <MediaFrame round label="Open Kitchen.jpg" size={photoSize} onPress={nothing} />
+          </Shown>
+          <Shown name="Without a background">
+            <MediaFrame round clear label="Open Flowers.png" size={photoSize} onPress={nothing}>
+              <CheckExample />
+            </MediaFrame>
           </Shown>
           <Shown name="Error">
             <MediaFrame
@@ -1236,6 +1256,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Selected">
             <Avatar name="Priya Raman" selected />
+          </Shown>
+        </>
+      ),
+      SenderPhoto: () => (
+        <>
+          <Shown name="Beside a message, 36">
+            <SenderPhoto name="Jonas Weber" network="teams" />
+          </Shown>
+          <Shown name="Without a network icon">
+            <SenderPhoto name="Jonas Weber" />
           </Shown>
         </>
       ),

@@ -34,6 +34,8 @@ type Common = {
 export type Ways = {
   /** Answers a message in the chat, with a text for the message field. */
   onReply: (m: Message, text?: string) => void;
+  /** Shows a message in the chat. */
+  onMessage: (m: Message) => void;
   onSearch: () => void;
   onThreads: () => void;
   onOptions: () => void;
@@ -89,7 +91,7 @@ export function AboutPage(
         <Column gap={gap}>
           {props.topics}
           <View style={{ gap: 10 }}>
-            <FilesAndLinks id={id} networks={networks} onReply={props.onReply} />
+            <FilesAndLinks id={id} networks={networks} onReply={props.onReply} onMessage={props.onMessage} />
             {chat && <RollCard chat={chat} networks={networks} run={run} />}
           </View>
           {phone && wayOut}

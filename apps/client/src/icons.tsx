@@ -243,6 +243,8 @@ export const Read = path("M2.5 10.5l3.5 3.5 7-8M9.5 13l1 1 7-8");
 export const Rows = path("M4 6h12M4 10h12M4 14h12");
 export const Redo = path("M4 10a6 6 0 0 1 10.3-4.2M14.8 3v3.2h-3.2M16 10a6 6 0 0 1-10.3 4.2M5.2 17v-3.2h3.2");
 export const Reply = path("M8 5L3.5 9.5 8 14M3.5 9.5H11a5 5 0 0 1 5 5");
+export const Sound = path("M4 8h2.5L10 5v10l-3.5-3H4zM12.5 8a3 3 0 0 1 0 4M14.5 6a6 6 0 0 1 0 8");
+export const SoundOff = path("M4 8h2.5L10 5v10l-3.5-3H4zM13 8l4 4M17 8l-4 4");
 export const Stop = icon(<Rect x={5.5} y={5.5} width={9} height={9} rx={1.5} />);
 export const Thread = path("M4 4.5h12v6.5H9l-3.5 3v-3H4zM9.5 14h4l2.5 2.2V11");
 export const Up = path("M5 12l5-5 5 5");

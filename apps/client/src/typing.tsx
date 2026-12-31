@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useWriters } from "./api";
 import { Net, T } from "./kit";
-import { firstName } from "./Merge";
-import { useTheme } from "./theme";
+import { firstName } from "./names";
+import { useHasPhotos } from "./Sender";
+import { sizes, useTheme } from "./theme";
 
 /** Three points that move. The styles of theme.ts move them. */
 function Dots(props: { color: string }) {
@@ -20,7 +21,7 @@ function whoTypes(all: string[]): string {
   // One person can write on two networks.
   const names = [...new Set(all)];
   if (names.length > 2) return "Several people are typing";
-  const short = names.map((name) => firstName(name) || name);
+  const short = names.map(firstName);
   return `${short.join(" and ")} ${short.length > 1 ? "are" : "is"} typing`;
 }
 
@@ -28,11 +29,12 @@ function whoTypes(all: string[]): string {
 export function TypingBubble(props: { chats: string[]; name?: string }) {
   const t = useTheme();
   const writers = useWriters(props.chats);
+  const photos = useHasPhotos(!props.name);
   return (
     <View aria-live="polite">
       {writers[0] && (
         <View style={{ flexDirection: "row", gap: 8, paddingTop: 14 }}>
-          <View style={{ width: 25, alignItems: "center", paddingTop: 12 }}>
+          <View style={{ width: photos ? sizes.avatar.message : 25, alignItems: "center", paddingTop: 12 }}>
             <Net network={writers[0].network} />
           </View>
           <View style={{ alignItems: "flex-start", gap: 5 }}>

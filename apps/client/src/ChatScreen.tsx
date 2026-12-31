@@ -240,6 +240,7 @@ function usePlaces(focus: Focus | undefined, shown: Message[] | undefined) {
       setPage(undefined);
       reply(m, text);
     },
+    onMessage: showMessage,
     onSearch: () => setPage("search"),
     onThreads: () => setPage("threads"),
     onOptions,

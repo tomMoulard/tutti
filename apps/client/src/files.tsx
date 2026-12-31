@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import {
   type ComponentRef,
+  type CSSProperties,
   createContext,
   createElement,
   type RefObject,
@@ -10,14 +11,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Image, Platform, View } from "react-native";
+import { Image, Platform, View, type ViewStyle } from "react-native";
 import { errorText, files, isUnlocked, onLock, upload } from "./api";
 import { openChooser } from "./device";
-import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
+import { type Attachment, AttachmentSchema, Clear, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Play, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
 import { Button, ErrorText, IconButton, LineLink, MediaCard, MediaFrame, PlayButton, T } from "./kit";
 import { languageName } from "./languages";
+import { firstName } from "./names";
 import { OnceCard } from "./Once";
 import { MissingLanguage } from "./onDevice";
 import { closePdf, drawPage, openPdf } from "./pdf";
@@ -39,6 +41,16 @@ export const isVideo = (a: Attachment) => /^video\/(mp4|webm)$/.test(a.mediaType
 export const isPdf = (a: Attachment) => a.mediaType === "application/pdf";
 export const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
 
+/** A picture or a video that shows directly on the page, because nothing is behind it. */
+export const isClear = (a: Attachment) => a.clear !== Clear.UNSPECIFIED;
+
+/** A thin line around a clear picture that the page hides. The ink is visible on each page. */
+export function useOutline(clear: Clear): ViewStyle | undefined {
+  const t = useTheme();
+  if (clear !== (t.dark ? Clear.DARK : Clear.LIGHT)) return;
+  return { filter: `drop-shadow(0 0 1px ${t.ink}) drop-shadow(0 0 1.5px ${t.ink})` } as ViewStyle;
+}
+
 export function sizeText(bytes: bigint | number): string {
   const n = Number(bytes);
   if (n < 1000) return `${n} B`;
@@ -54,7 +66,8 @@ const kindText = (a: Attachment) =>
 export const aboutFile = (a: Attachment) =>
   [kindText(a), a.size > 0n ? sizeText(a.size) : ""].filter(Boolean).join(", ");
 
-const length = (ms: number) => {
+/** For example "0:07". */
+export const lengthText = (ms: number) => {
   const s = Math.round(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
@@ -205,9 +218,6 @@ export type ViewerActions = {
   onReply?: (text?: string) => void;
 };
 
-/** The first name of a sender. A telephone number has spaces, but no first name. */
-export const firstName = (name: string) => (/\p{L}/u.test(name) ? name.split(" ")[0] : name);
-
 /** What the viewer tells about a message: who sent it, when, and where. */
 export const aboutMessage = (m: Message) => ({
   from: `${m.fromMe ? "You" : m.senderName}, ${dayAt(m.sentAt)}`,
@@ -238,12 +248,16 @@ export function Attachments(props: {
   const t = useTheme();
   const once = props.list.filter((a) => a.once);
   const list = props.list.filter((a) => !a.once);
-  const photos = list.filter(isPhoto);
+  const clear = list.filter((a) => isPhoto(a) && isClear(a));
+  const photos = list.filter((a) => isPhoto(a) && !isClear(a));
   const many = photos.length > 1;
   return (
     <>
       {once.map((a) => (
         <OnceCard key={a.id} file={a} network={viewer.network} from={viewer.from} />
+      ))}
+      {clear.map((a) => (
+        <Photo key={a.id} file={a} onPress={() => album?.open(a.id)} />
       ))}
       {photos.length > 0 && (
         <View
@@ -292,10 +306,11 @@ export function photoBox(shape: number | undefined) {
 /** One of many pictures: two equal cells in each row, and a last one alone takes the row. */
 const cell = { flexGrow: 1, flexBasis: "40%", height: 118 } as const;
 
-function Photo(props: { file: Attachment; cell: boolean; onPress: () => void }) {
+function Photo(props: { file: Attachment; cell?: boolean; onPress: () => void }) {
   const { id } = props.file;
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(id, place);
+  const clear = isClear(props.file);
   const [shape, setShape] = useState(shapes.get(id));
   useEffect(() => {
     if (!url || shapes.has(id)) return;
@@ -318,11 +333,26 @@ function Photo(props: { file: Attachment; cell: boolean; onPress: () => void }) 
       ref={place}
       label={`Open ${props.file.name}`}
       size={props.cell ? cell : photoBox(shape)}
+      clear={clear}
       error={error}
       onPress={props.onPress}
     >
-      {url && <Image source={{ uri: url }} resizeMode="cover" style={full} />}
+      {url && <Picture url={url} file={props.file} />}
     </MediaFrame>
+  );
+}
+
+/** Fills its box with a picture. All of a clear picture shows, because it has no edge. */
+function Picture(props: { url: string; file: Attachment }) {
+  const outline = useOutline(props.file.clear);
+  return (
+    <View style={[full, outline]}>
+      <Image
+        source={{ uri: props.url }}
+        resizeMode={isClear(props.file) ? "contain" : "cover"}
+        style={full}
+      />
+    </View>
   );
 }
 
@@ -332,10 +362,13 @@ function Video(props: { file: Attachment; onPress: () => void }) {
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(props.file.id, place);
   const { autoplay } = usePrefs();
+  const clear = isClear(props.file);
+  const outline = useOutline(props.file.clear);
   return (
     <MediaFrame
       ref={place}
       round
+      clear={clear}
       label={`Open ${props.file.name}`}
       size={{ width: 260, height: 180 }}
       error={error}
@@ -351,9 +384,15 @@ function Video(props: { file: Attachment; onPress: () => void }) {
           autoPlay: autoplay,
           muted: true, // A browser refuses a sound that nobody asked for.
           loop: true,
-          style: { position: "absolute", width: "100%", height: "100%", objectFit: "cover" },
+          style: {
+            position: "absolute",
+            width: "100%",
+            height: "100%",
+            objectFit: clear ? "contain" : "cover",
+            ...outline,
+          } as CSSProperties,
         })}
-      {!error && !autoplay && (
+      {!error && !autoplay && !clear && (
         <View
           style={{
             width: 48,
@@ -409,9 +448,9 @@ export function FileLine(props: { file: Attachment; note?: string; danger?: bool
           width: 60,
           height: 52,
           borderRadius: 9,
-          borderWidth: 1,
+          borderWidth: isClear(a) ? 0 : 1,
           borderColor: t.line,
-          backgroundColor: t.panel,
+          backgroundColor: isClear(a) ? "transparent" : t.panel,
           overflow: "hidden",
         }}
       >
@@ -456,15 +495,12 @@ const full = { width: "100%", height: "100%" } as const;
 
 function PhotoCover(props: { file: Attachment }) {
   const { url } = useFileUrl(props.file.id);
-  return url ? (
-    <Image source={{ uri: url }} resizeMode="cover" style={full} />
-  ) : (
-    <NoCover file={props.file} />
-  );
+  return url ? <Picture url={url} file={props.file} /> : <NoCover file={props.file} />;
 }
 
 function VideoCover(props: { file: Attachment }) {
   const { url } = useFileUrl(props.file.id);
+  const outline = useOutline(props.file.clear);
   if (!url) return <NoCover file={props.file} />;
   return createElement("video", {
     src: `${url}#t=0.001`,
@@ -473,7 +509,7 @@ function VideoCover(props: { file: Attachment }) {
     playsInline: true,
     preload: "metadata",
     muted: true,
-    style: { ...full, objectFit: "cover" },
+    style: { ...full, objectFit: isClear(props.file) ? "contain" : "cover", ...outline } as CSSProperties,
   });
 }
 
@@ -727,7 +763,7 @@ function PlayLine(props: {
         ))}
       </View>
       <T size={13} muted>
-        {length(plays || at > 0 ? at : total)}
+        {lengthText(plays || at > 0 ? at : total)}
       </T>
     </>
   );
@@ -860,7 +896,7 @@ export const canShrink = (list: Pending[]) => list.some(isLarge);
 
 /** A photo for a slow connection. The original stays when it is the smallest. */
 async function smaller(data: Blob): Promise<Blob> {
-  const copy = await shrink(data, 1600, 0.8).catch(() => data);
+  const copy = await shrink(data, 1600, { quality: 0.8, clear: true }).catch(() => data);
   return copy.size < data.size ? copy : data;
 }
 
@@ -871,7 +907,7 @@ function startJob(p: Pending, full: boolean): Job {
     end: (async () => {
       const original = p.data as Blob;
       const data = !full && isLarge(p) ? await smaller(original) : original;
-      const name = data === original ? p.file.name : p.file.name.replace(/(\.[^.]*)?$/, ".jpg");
+      const name = data.type === original.type ? p.file.name : p.file.name.replace(/(\.[^.]*)?$/, ".jpg");
       const query = new URLSearchParams({ name });
       if (p.file.voice) {
         query.set("voice", "true");
@@ -1069,7 +1105,7 @@ export function PendingLine(props: {
   noProgress?: boolean;
 }) {
   const { file: a, error, part = 0 } = props.pending;
-  const about = a.voice ? length(a.durationMs) : undefined;
+  const about = a.voice ? lengthText(a.durationMs) : undefined;
   return (
     <FileLine
       file={a}
@@ -1130,7 +1166,9 @@ export function Recorder(props: { onDone: (data?: Blob, ms?: number) => void }) 
       style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 8 }}
     >
       <Mic color={error ? t.muted : t.ink} />
-      <View style={{ flex: 1 }}>{error ? <ErrorText text={error} /> : <T>Recording, {length(ms)}</T>}</View>
+      <View style={{ flex: 1 }}>
+        {error ? <ErrorText text={error} /> : <T>Recording, {lengthText(ms)}</T>}
+      </View>
       <IconButton label="Cancel the recording" icon={Close} onPress={() => props.onDone()} />
       {!error && (
         <IconButton

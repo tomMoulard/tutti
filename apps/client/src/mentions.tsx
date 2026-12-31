@@ -5,6 +5,8 @@ import type { NamePick } from "./drafts";
 import type { Mention, MentionSchema, Network, Team } from "./gen/tutti/v1/tutti_pb";
 import { Group } from "./icons";
 import { Net, T, Tap } from "./kit";
+import { firstName } from "./names";
+import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 
 /** Somebody that a message can name. */
@@ -257,6 +259,7 @@ export const withNames = (text: string, names: Named[]) =>
 
 /** A text with its names. The name of the user is stronger. */
 export function ShowNames(props: { text: string; names: Named[]; color: string }) {
+  const { shortMentions } = usePrefs();
   return props.text.split(places).map((s, i) => {
     const name = props.names[s.charCodeAt(0) - area];
     return (
@@ -268,7 +271,7 @@ export function ShowNames(props: { text: string; names: Named[]; color: string }
             color={props.color}
             style={{ borderRadius: 5, backgroundColor: `${props.color}${name.me ? "3D" : "14"}` }}
           >
-            {name.text}
+            {shortMentions ? firstName(name.text) : name.text}
           </T>
         ) : (
           s

@@ -1,7 +1,16 @@
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
 import { timestampDate, timestampMs } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  memo,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, useAction } from "./api";
@@ -19,7 +28,6 @@ import {
   MessageAction,
   MessageSchema,
   type Network,
-  NetworkIcons,
   NetworkSchema,
   type Team,
   TeamSchema,
@@ -61,7 +69,6 @@ import {
   IconButton,
   ListRow,
   MessageBox,
-  Net,
   NewLine,
   QuoteBox,
   Reaction,
@@ -82,7 +89,7 @@ import { Backdrop } from "./look";
 import { AddedLine } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
-import { names } from "./names";
+import { firstName, names } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
 import type { Kept } from "./outbox";
@@ -90,6 +97,15 @@ import { PlaceCard, runs } from "./PlaceCard";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
+import {
+  Mark,
+  markWidth,
+  networkLabel,
+  placesOf,
+  SenderMark,
+  sharedFirstNames,
+  useHasPhotos,
+} from "./Sender";
 import { Suggestions } from "./Suggestions";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
@@ -206,6 +222,7 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     !a.flat === !b.flat &&
     !a.noMark === !b.noMark &&
     !a.found === !b.found &&
+    !a.fullName === !b.fullName &&
     a.today === b.today &&
     samePosition(a.ownLive, b.ownLive) &&
     a.showSender === b.showSender &&
@@ -242,6 +259,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
   return (
     a.fromMe === b.fromMe &&
     a.senderName === b.senderName &&
+    a.senderPersonId === b.senderPersonId &&
     a.network === b.network &&
     a.accountId === b.accountId &&
     a.teamId === b.teamId &&
@@ -299,6 +317,7 @@ export function MessageList(
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
+  const shared = useMemo(() => sharedFirstNames(messages), [messages]);
   const newLine = props.newFrom ?? firstNew;
   // The line stays until the user answers.
   const lastMine = messages.findLast((m) => m.fromMe)?.id;
@@ -311,6 +330,13 @@ export function MessageList(
   const [reached, setReached] = useState<string>();
   const [above, setAbove] = useState(false);
   const [found, setFound] = useState<{ id: string }>();
+  // The message of a file, after the viewer.
+  const [shownHere, setShownHere] = useState<string>();
+  const showHere = (id: string) => {
+    document.getElementById(`message-${id}`)?.scrollIntoView({ block: "center" });
+    setShownHere(id);
+  };
+  useEffect(() => setShownHere(undefined), [jump]);
   const jumpTo = found === jump ? undefined : jump?.id;
   // A change of the layout must not move the view, unless it is at the end.
   const atEnd = useRef(true);
@@ -476,7 +502,7 @@ export function MessageList(
             )}
           </View>
         )}
-        <Album messages={[...messages, ...held]}>
+        <Album messages={[...messages, ...held]} onShow={(m) => showHere(m.id)}>
           <View role="log" aria-label="Messages">
             <NearList scroll={scroll} onDraw={() => look.current()}>
               {messages.map((m, i) => {
@@ -498,7 +524,8 @@ export function MessageList(
                       m.edited ||
                       state(m) !== (next && state(next))
                     }
-                    found={m.id === found?.id}
+                    found={m.id === (shownHere ?? found?.id)}
+                    fullName={shared.has(firstName(m.senderName))}
                     after={next?.fromMe ? next.body : undefined}
                     today={today}
                     ownLive={m.live && !m.fromMe ? ownLive : undefined}
@@ -593,10 +620,6 @@ function Selectable(props: { message: Message; first: boolean; selection: Select
   );
 }
 
-function label(networks: Network[], id: string): string {
-  return networks.find((n) => n.id === id)?.label ?? id;
-}
-
 function kindOf(m: Message): BubbleKind {
   if (m.deleted) return "deleted";
   if (m.authorDeleted) return "kept";
@@ -606,29 +629,6 @@ function kindOf(m: Message): BubbleKind {
   if (moves(m)) return "waits";
   return m.onlyPersonId ? "private" : "mine";
 }
-
-/** The networks of a message. A relay has one or more. */
-const placesOf = (m: Message) =>
-  m.network ? [m.network] : [...new Set(m.deliveries.map((d) => d.network))].sort();
-
-function Mark(props: { message: Message; networks: Network[] }) {
-  const places = placesOf(props.message);
-  const many = places.length > 1;
-  return (
-    <View
-      role={many ? "img" : undefined}
-      aria-label={many ? places.map((n) => label(props.networks, n)).join(", ") : undefined}
-      style={{ flexDirection: "row", gap: 3 }}
-    >
-      {(places.length > 0 ? places : [""]).map((n) => (
-        <Net key={n} network={n} />
-      ))}
-    </View>
-  );
-}
-
-/** The messages below the first one keep the space of its icons. */
-const markWidth = (m: Message) => 28 * Math.max(placesOf(m).length, 1) - 3;
 
 const sides = {
   [MessageAction.QUOTE]: { label: "Reply", icon: Reply },
@@ -692,6 +692,8 @@ type BubbleProps = Common & {
   noMark?: boolean;
   /** The result of a search. */
   found?: boolean;
+  /** An other person of the chat has the same first name. */
+  fullName?: boolean;
   /** The next text of the user. Some networks get the words of a recording as a second message. */
   after?: string;
   /** Your live location in the same chat, when this is the one of the other person. */
@@ -738,15 +740,17 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     translateInto,
     translateOnDevice,
     lines,
+    oneLine,
     lineWidth,
-    networkIcons,
     networkNames,
+    fullSenderNames,
     plainText,
     quickReactions,
     quotesInChat,
   } = usePrefs();
   const { run, error, busy } = useAction();
   const user = useUser()?.name ?? "";
+  const photos = useHasPhotos(m.teamId !== "");
   const onTwoFingers = useRef(() => {});
   const onDoubleClick = useRef((_: number) => {});
   useEffect(() => {
@@ -770,7 +774,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const mine = m.fromMe;
   // The style with lines has all the messages on the left, below their names.
   const right = mine && !lines;
-  const named = first && (lines || (props.showSender && !mine));
+  const named = oneLine || (first && (lines || (props.showSender && !mine)));
   const said = m.fromMe ? m.body || (props.after ?? "") : "";
   const showsWords = useShowsWords(m.attachments, said) && !m.deleted;
   // The hub deletes it a moment later. Without a connection, the device must not show it.
@@ -796,8 +800,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const text = subject ? body.slice(end).trim() : body;
   // The names have their places in the original only.
   const mentions = shown ? [] : m.mentions;
-  const firstName = (name = "") => name.split(" ")[0] ?? "";
-  const onlyName = firstName(m.receivers[0]?.name);
+  const onlyName = firstName(m.receivers[0]?.name ?? "");
   const unseen = (props.mail?.members ?? [])
     .filter((x) => x.personId !== m.onlyPersonId)
     .map((x) => firstName(x.name));
@@ -817,15 +820,20 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const onReply = m.authorDeleted || props.canReply?.(m) === false ? undefined : props.onReply;
   const refused = refusals(m).length > 0;
   const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
-  const context = [
-    props.placeOf?.(m) ?? "",
-    networkNames && m.network ? label(props.networks, m.network) : "",
-    m.workflowName ? `${at} by the workflow ${m.workflowName}` : at,
-    showsWords ? "text by the assistant" : "",
-    m.loginCode?.validUntil && oldCode ? "code expired" : "",
-    topics?.find((x) => x.id === m.topicId)?.name ?? "",
-    m.automated && !m.workflowName ? "by a workflow" : "",
-  ].filter(Boolean);
+  // With lines, the time is beside the name.
+  const timeAbove = lines && named;
+  const by = m.workflowName && `by the workflow ${m.workflowName}`;
+  const about = (when: string) =>
+    [
+      props.placeOf?.(m) ?? "",
+      networkNames && m.network ? networkLabel(props.networks, m.network) : "",
+      [when, by].filter(Boolean).join(" "),
+      showsWords ? "text by the assistant" : "",
+      m.loginCode?.validUntil && oldCode ? "code expired" : "",
+      topics?.find((x) => x.id === m.topicId)?.name ?? "",
+      m.automated && !m.workflowName ? "by a workflow" : "",
+    ].filter(Boolean);
+  const context = about(at);
   const things = thingsOf(m, run);
   if (translation)
     things.push({
@@ -840,14 +848,18 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const many = !m.deleted && !moves(m) && !nobody(m) && things.length + (step ? 1 : 0) > 2;
   // A message on its way tells only this, unless there is more to tell than its time.
   const plain = moves(m) && context.length === 1 && words.length === 0 && failed.length === 0;
-  const details = m.deleted
-    ? [at]
-    : plain
-      ? [waitWords(m) || "Sending"]
-      : [...context, ...(many ? [] : words), note].filter(Boolean);
+  const timeBelow = timeAbove ? "" : at;
+  const details = (
+    m.deleted
+      ? [timeBelow]
+      : plain
+        ? [waitWords(m) || "Sending"]
+        : [...about(timeBelow), ...(many ? [] : words), note]
+  ).filter(Boolean);
   // The reason of the failure takes the place of the time.
-  const onlyTime =
-    (refused || (failed.length > 0 && nobody(m))) && details.length === 1 && !copied && m.onlyPersonId === "";
+  const onlyTime = (refused || (failed.length > 0 && nobody(m))) && details.every((x) => x === at);
+  const untold = details.length === 0 && !step && !many && !over && !m.expiresAt && !m.authorDeleted;
+  const noLine = (onlyTime || untold) && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
   const places = placesOf(m);
   const canReact = !m.deleted && !m.authorDeleted && !m.held && props.canReact?.(m);
@@ -952,6 +964,25 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       const { messageId } = await api.resendDelivery({ deliveryId, network });
       if (m.live) giveMyPosition(messageId);
     });
+  const title = named && (
+    <T size={lines ? undefined : 13} bold style={{ paddingHorizontal: oneLine ? 0 : lines ? 3 : 4 }}>
+      {mine ? "You" : fullSenderNames || props.fullName ? m.senderName : firstName(m.senderName)}
+      {timeAbove && !oneLine && (
+        <T size={13} muted>
+          {" "}
+          {at}
+        </T>
+      )}
+      {stranger && (
+        <T size={13} muted>
+          {" "}
+          {m.senderAddress}, new here
+        </T>
+      )}
+    </T>
+  );
+  // On one line, the words are at the middle of the photo.
+  const lineTop = oneLine && photos && first && !mine ? 7 : 0;
   return (
     <Swipe
       touchOnly
@@ -972,44 +1003,33 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           alignSelf: right ? "flex-end" : "flex-start",
           maxWidth: "94%",
           flexDirection: right ? "row-reverse" : "row",
-          gap: 8,
-          paddingTop: props.flat ? 0 : first ? (compact ? 8 : 14) : gap,
+          flexWrap: oneLine ? "wrap" : "nowrap",
+          columnGap: 8,
+          paddingTop: props.flat ? 0 : oneLine ? 8 : first ? (compact ? 8 : 14) : gap,
           borderRadius: t.radius,
           backgroundColor: props.found ? t.selected : "transparent",
         }}
       >
-        <View
-          {...(networkIcons === NetworkIcons.ON_POINT && { dataSet: { reveal: "" } })}
-          style={{
-            width: markWidth(m),
-            alignItems: "center",
-            paddingTop: lines ? 0 : 12,
-          }}
-        >
-          {first && !props.noMark && networkIcons !== NetworkIcons.NEVER && (
-            <Mark message={m} networks={props.networks} />
-          )}
-        </View>
+        {oneLine && (
+          <T size={13} muted style={{ paddingTop: lineTop + 1 }}>
+            {at}
+          </T>
+        )}
+        <SenderMark message={m} networks={props.networks} first={first} noMark={props.noMark} />
+        {oneLine && <View style={{ paddingTop: lineTop }}>{title}</View>}
         <View
           style={{
             flexShrink: 1,
             minWidth: 0,
             maxWidth: lineWidth,
             gap,
+            paddingTop: lineTop,
             alignItems: right ? "flex-end" : "flex-start",
+            // The marks of a short message are on its line too.
+            ...(oneLine && { flexDirection: "row", flexWrap: "wrap", marginLeft: -4 }),
           }}
         >
-          {named && (
-            <T size={13} bold style={{ paddingHorizontal: 4 }}>
-              {mine ? "You" : m.senderName}
-              {stranger && (
-                <T size={13} muted>
-                  {" "}
-                  {m.senderAddress}, new here
-                </T>
-              )}
-            </T>
-          )}
+          {!oneLine && title}
           {m.onlyPersonId !== "" && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
               <Lock size={14} color={t.ink} />
@@ -1150,7 +1170,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   emoji={r.emoji}
                   all={m.reactions}
                   user={user}
-                  network={places.length === 1 ? label(props.networks, places[0] ?? "") : "The network"}
+                  network={
+                    places.length === 1 ? networkLabel(props.networks, places[0] ?? "") : "The network"
+                  }
                   onToggle={canReact ? () => react(r.emoji) : undefined}
                 />
               ))}
@@ -1161,7 +1183,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           )}
           {(translation ||
             automatic.offer ||
-            (!onlyTime &&
+            (!noLine &&
               (last ||
                 open ||
                 m.authorDeleted ||
@@ -1174,10 +1196,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 {copied ? "copied" : details.join(", ")}
                 {m.authorDeleted && (
                   <T size={13} muted onPress={explain}>
-                    {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${label(props.networks, m.network)}.`}
+                    {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${networkLabel(props.networks, m.network)}.`}
                   </T>
                 )}
-                {over && `. Kept in Tutti. Gone from ${label(props.networks, placesOf(m)[0] ?? "")}.`}
+                {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, placesOf(m)[0] ?? "")}.`}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>
                     .{" "}
@@ -1245,7 +1267,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               text={summary(m)}
               since={timestampMs(late[0].waitsSince)}
               goes={late
-                .map((d) => `${d.recipient && `to ${d.recipient} `}by ${label(props.networks, d.network)}`)
+                .map(
+                  (d) =>
+                    `${d.recipient && `to ${d.recipient} `}by ${networkLabel(props.networks, d.network)}`,
+                )
                 .join(", ")}
               busy={busy}
               onSend={() =>
@@ -1256,7 +1281,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           )}
           {refused && <Refused message={m} right={right} />}
           {failed.map((d) => {
-            const by = label(props.networks, d.network);
+            const by = networkLabel(props.networks, d.network);
             return (
               <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
                 <View role="alert">

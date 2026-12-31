@@ -102,6 +102,33 @@ export function Field(
   );
 }
 
+/** A line with a point that the user moves. Each move changes the value immediately. */
+export function Range(props: {
+  label: string;
+  /** Read by a screen reader in place of the number. */
+  text: string;
+  value: number;
+  from: number;
+  to: number;
+  step?: number;
+  width: number | "100%";
+  onChange: (value: number) => void;
+}) {
+  const { from, to, value, onChange } = props;
+  if (Platform.OS !== "web") return null;
+  return createElement("input", {
+    type: "range",
+    "aria-label": props.label,
+    "aria-valuetext": props.text,
+    min: from,
+    max: to,
+    step: props.step ?? 1,
+    value,
+    onChange: (e: { target: { value: string } }) => onChange(Number(e.target.value)),
+    style: { width: props.width, "--part": `${((value - from) / (to - from || 1)) * 100}%` },
+  });
+}
+
 /** A number between two limits. It tells the value after the last move. */
 export function Slider(props: {
   label: string;
@@ -131,18 +158,16 @@ export function Slider(props: {
   useEffect(() => setMoved((m) => (m === sent.current ? undefined : m)), [props.value]);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-      {Platform.OS === "web" &&
-        createElement("input", {
-          type: "range",
-          "aria-label": props.label,
-          "aria-valuetext": props.text(value),
-          min: from,
-          max: to,
-          step: props.step ?? 1,
-          value,
-          onChange: (e: { target: { value: string } }) => setMoved(Number(e.target.value)),
-          style: { width: 128, "--part": `${((value - from) / (to - from)) * 100}%` },
-        })}
+      <Range
+        label={props.label}
+        text={props.text(value)}
+        value={value}
+        from={from}
+        to={to}
+        step={props.step}
+        width={128}
+        onChange={setMoved}
+      />
       <T size={sizes.text.second} style={{ minWidth: 46, textAlign: "right" }}>
         {props.text(value)}
       </T>
