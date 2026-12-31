@@ -156,20 +156,34 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 
 func (h *Hub) addReactions(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
 	rows, err := h.q.ListReactions(ctx, db.ListReactionsParams{OwnerID: h.ownerID, MessageIds: ids})
+	if err != nil {
+		return err
+	}
 	for _, r := range rows {
-		m := byID[r.MessageID]
-		i := slices.IndexFunc(m.Reactions, func(x *tuttiv1.Reaction) bool { return x.Emoji == r.Emoji })
-		if i < 0 {
-			m.Reactions = append(m.Reactions, &tuttiv1.Reaction{Emoji: r.Emoji})
-			i = len(m.Reactions) - 1
-		}
+		x := reactionWith(byID[r.MessageID], r.Emoji)
 		if r.IdentityID == nil {
-			m.Reactions[i].Mine = true
+			x.Mine = true
 		} else {
-			m.Reactions[i].Names = append(m.Reactions[i].Names, r.Name)
+			x.People = append(x.People, &tuttiv1.Reactor{PersonId: r.PersonID, Name: r.Name})
 		}
 	}
+	unnamed, err := h.q.ListUnnamedReactions(ctx, db.ListUnnamedReactionsParams{OwnerID: h.ownerID, MessageIds: ids})
+	for _, r := range unnamed {
+		reactionWith(byID[r.MessageID], r.Emoji).Unnamed = r.People
+	}
 	return err
+}
+
+// reactionWith returns the reaction of a message with this emoji, and adds it
+// when it is the first one.
+func reactionWith(m *tuttiv1.Message, emoji string) *tuttiv1.Reaction {
+	i := slices.IndexFunc(m.Reactions, func(x *tuttiv1.Reaction) bool { return x.Emoji == emoji })
+	if i >= 0 {
+		return m.Reactions[i]
+	}
+	out := &tuttiv1.Reaction{Emoji: emoji}
+	m.Reactions = append(m.Reactions, out)
+	return out
 }
 
 func (h *Hub) addThreads(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {

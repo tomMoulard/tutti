@@ -103,8 +103,31 @@ WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sql
 DELETE FROM reaction
 WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sqlc.narg('identity_id')::text AND emoji <> @emoji;
 
+-- name: ListOwnReactions :many
+SELECT emoji FROM reaction WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NULL ORDER BY id;
+
+-- name: ClearUnnamedReactions :exec
+DELETE FROM unnamed_reaction WHERE owner_id = $1 AND message_id = $2;
+
+-- name: SetUnnamedReactions :exec
+-- people is all the people with this emoji. The ones that the network names are
+-- in the table reaction.
+INSERT INTO unnamed_reaction (owner_id, message_id, emoji, people)
+SELECT @owner_id, @message_id::text, @emoji::text, @people::integer - count(*)
+FROM reaction r WHERE r.message_id = @message_id::text AND r.emoji = @emoji::text
+HAVING @people::integer > count(*);
+
+-- name: RemoveUnnamedReaction :exec
+-- A person without a name removed the reaction, so one less is unknown.
+UPDATE unnamed_reaction SET people = people - 1 WHERE owner_id = $1 AND message_id = $2 AND emoji = $3 AND people > 0;
+
+-- name: ListUnnamedReactions :many
+SELECT message_id, emoji, people FROM unnamed_reaction
+WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[]) AND people > 0
+ORDER BY message_id, emoji;
+
 -- name: ListReactions :many
-SELECT r.message_id, r.emoji, r.identity_id, coalesce(i.display_name, '')::text AS name
+SELECT r.message_id, r.emoji, r.identity_id, coalesce(i.display_name, '')::text AS name, coalesce(i.person_id, '')::text AS person_id
 FROM reaction r LEFT JOIN identity i ON i.id = r.identity_id
 WHERE r.owner_id = $1 AND r.message_id = ANY (@message_ids::text[])
 ORDER BY r.id;

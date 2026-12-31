@@ -107,6 +107,9 @@ message ReactReceivedRequest {
   string from_name = 5;
   string emoji = 6;
   bool removed = 7;
+  // How many persons put the emoji, without their names. The fields with
+  // "from" and removed have no meaning then.
+  int32 count = 1810;
 }
 message ReactReceivedResponse {}
 message ReceiveResponse {

@@ -388,8 +388,8 @@ func Deliver(ctx context.Context, sink Sink, e Event) error {
 }
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
-// ReactionChanged, MessagesArrived, MessagesRead, Typing, CallReceived,
-// CallChanged, PhotoChanged, TimerChanged, BlocksChanged, PresenceChanged,
+// ReactionChanged, ReactionsCounted, MessagesArrived, MessagesRead, Typing,
+// CallReceived, CallChanged, PhotoChanged, TimerChanged, BlocksChanged, PresenceChanged,
 // or PositionChanged.
 type Event interface{ event() }
 
@@ -465,6 +465,14 @@ type ReactionChanged struct {
 	At      time.Time
 }
 
+// ReactionsCounted tells how many people put each emoji on a message, with the
+// owner and with the people that the network names. It comes after their
+// ReactionChanged, and only from a network that does not name each person.
+type ReactionsCounted struct {
+	ConversationID, ExternalID string
+	Counts                     map[string]int
+}
+
 // MessageEdited replaces the text of a message.
 type MessageEdited struct {
 	ConversationID, ExternalID, Body string
@@ -537,10 +545,12 @@ func (MessageReceived) event() {}
 func (MessageEdited) event()   {}
 func (MessageDeleted) event()  {}
 func (ReactionChanged) event() {}
-func (MessagesArrived) event() {}
-func (MessagesRead) event()    {}
-func (Typing) event()          {}
-func (CallReceived) event()    {}
-func (CallChanged) event()     {}
-func (PhotoChanged) event()    {}
-func (PositionChanged) event() {}
+
+func (ReactionsCounted) event() {}
+func (MessagesArrived) event()  {}
+func (MessagesRead) event()     {}
+func (Typing) event()           {}
+func (CallReceived) event()     {}
+func (CallChanged) event()      {}
+func (PhotoChanged) event()     {}
+func (PositionChanged) event()  {}

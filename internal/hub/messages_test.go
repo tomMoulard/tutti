@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -203,7 +204,7 @@ func TestReactions(t *testing.T) {
 	e.Eventually("reaction", func() bool { return len(last(t, e, person).Reactions) == 1 })
 	id := last(t, e, person).Id
 	Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"}))(t)
-	if r := last(t, e, person).Reactions; len(r) != 1 || !r[0].Mine || !slices.Equal(r[0].Names, []string{"Alice"}) {
+	if r := last(t, e, person).Reactions; len(r) != 1 || !r[0].Mine || len(r[0].People) != 1 || r[0].People[0].Name != "Alice" || r[0].People[0].PersonId != person {
 		t.Errorf("reactions = %v", r)
 	}
 	// WhatsApp has one reaction for each person.
@@ -219,6 +220,84 @@ func TestReactions(t *testing.T) {
 	bob := e.Receive("sms", "+33600000003", "Bob", "b")
 	_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: last(t, e, bob).Id, Emoji: "👍"})
 	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
+// reactIn simulates a person who puts or removes an emoji.
+func reactIn(t *testing.T, e *Env, network string, to *v1.ReceiveResponse, from connector.Contact, emoji string, removed bool) {
+	t.Helper()
+	err := e.Hub.Ingest(t.Context(), network, connector.ReactionChanged{
+		ConversationID: to.ConversationId, ExternalID: to.ExternalId, From: &from, Emoji: emoji, Removed: removed, At: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The user has one reaction on a message, also on a network that permits many.
+// The reactions of the other people stay.
+func TestOneReactionOfTheUser(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	id, message := receive(t, e, carol("The van is booked"))
+	person := personOf(t, e, "Carol")
+	reactIn(t, e, "slack", message, connector.Contact{Address: "U0CAROL", Name: "Carol"}, "👍", false)
+	for _, emoji := range []string{"👍", "👀", "🎉", "🎉"} {
+		Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: emoji}))(t)
+	}
+	good := func() bool {
+		r := last(t, e, person).Reactions
+		return len(r) == 2 && r[0].Emoji == "👍" && !r[0].Mine && len(r[0].People) == 1 && r[1].Emoji == "🎉" && r[1].Mine
+	}
+	e.Eventually("only the last reaction of the user", good)
+
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "slack", SendError: "no"}))(t)
+	_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	if !good() {
+		t.Error("a refused reaction changed the last one")
+	}
+}
+
+// A network can tell only how many people reacted. Tutti shows the number, and
+// guesses no name.
+func TestReactionsWithoutNames(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	id, message := receive(t, e, alice("hi"))
+	person := personOf(t, e, "Alice")
+	tell := func(emoji string, n int32) {
+		Must(e.Fake.ReactReceived(ctx, &v1.ReactReceivedRequest{Network: "whatsapp", ConversationId: message.ConversationId, ExternalId: message.ExternalId, Emoji: emoji, Count: n}))(t)
+	}
+	react := func(removed bool) {
+		reactIn(t, e, "whatsapp", message, connector.Contact{Address: "+33600000002", Name: "Alice"}, "👍", removed)
+	}
+	wait := func(name string, want ...int32) {
+		t.Helper()
+		e.Eventually(name, func() bool {
+			var got []int32
+			for _, r := range last(t, e, person).Reactions {
+				got = append(got, r.Unnamed)
+			}
+			return slices.Equal(got, want)
+		})
+	}
+	react(false)
+	tell("👍", 4)
+	wait("Alice and three more", 3)
+	tell("🎉", 2)
+	wait("a new number replaces all of them", 0, 2)
+	tell("👍", 2)
+	wait("Alice and one more", 1)
+	react(true)
+	wait("one person, after the removal of Alice", 1)
+	react(true) // Now a person who was only a number.
+	wait("nobody")
+	tell("👍", 1)
+	wait("one person", 1)
+	Must(e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id}))(t)
+	if n := count(t, e, "SELECT count(*) FROM unnamed_reaction"); n != 0 {
+		t.Errorf("%d numbers stay after the deletion", n)
+	}
 }
 
 func TestFiles(t *testing.T) {

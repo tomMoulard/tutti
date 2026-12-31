@@ -520,7 +520,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	t.Run("RunWorkflow", func(t *testing.T) {
 		// A run that fails is in the log of the workflow, with its reason.
 		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
-			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListLives", "ListChatFlags", "ListClosedAccounts",
+			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListUnnamedReactions", "ListThreadSummaries", "ListReceivers", "ListLives", "ListChatFlags", "ListClosedAccounts",
 			"ListChatAccounts", "ListPersonAccounts", "begin", "LockWorkflow", "ListOpenRuns", "CreateRun", "commit")
 	})
 }
@@ -621,6 +621,12 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 		}},
 		"a reaction": {network: "whatsapp", event: func() connector.Event {
 			return connector.ReactionChanged{ConversationID: w.aliceConv, ExternalID: own, From: peer, Emoji: unique("🎉"), At: time.Now()}
+		}},
+		"a reaction that ends": {network: "whatsapp", event: func() connector.Event {
+			return connector.ReactionChanged{ConversationID: w.aliceConv, ExternalID: own, From: peer, Emoji: unique("🎉"), Removed: true, At: time.Now()}
+		}},
+		"the number of the reactions": {network: "whatsapp", event: func() connector.Event {
+			return connector.ReactionsCounted{ConversationID: w.aliceConv, ExternalID: own, Counts: map[string]int{"🎉": 3}}
 		}},
 		"a receipt": {network: "whatsapp", event: func() connector.Event {
 			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: own, At: time.Now()}

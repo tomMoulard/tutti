@@ -789,3 +789,27 @@ func TestOldReaction(t *testing.T) {
 		t.Errorf("the reaction is from %s", at)
 	}
 }
+
+// The phone gives only the number of a person who left the group.
+func TestReactionOfAnUnknownPerson(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	m := incoming("1", "x")
+	m.Reactions = []*gmproto.ReactionEntry{{Data: gmproto.MakeReactionData("👍"), ParticipantIDs: []string{"3", "gone"}}}
+	p.history = append(p.history, m)
+	s := newConnector(p)
+	read := func() connector.Event {
+		page, err := s.Older(t.Context(), "g", connector.Place{At: time.Now()})
+		if err != nil || len(page.Events) != 3 {
+			t.Fatalf("page = %+v, %v", page, err)
+		}
+		return page.Events[2]
+	}
+	if e, ok := read().(connector.ReactionsCounted); !ok || e.ExternalID != "1" || e.Counts["👍"] != 2 {
+		t.Errorf("counts = %+v", e)
+	}
+	m.Reactions[0].ParticipantIDs = []string{"3"}
+	if e, ok := read().(connector.ReactionsCounted); !ok || e.Counts["👍"] != 1 {
+		t.Errorf("counts after the removal = %+v", e)
+	}
+}

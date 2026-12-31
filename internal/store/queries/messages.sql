@@ -888,6 +888,7 @@ WHERE owner_id = @owner_id AND id = @id AND deleted_at IS NULL;
 WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = @id::text),
      files AS (DELETE FROM attachment f WHERE f.message_id = @id::text),
      reactions AS (DELETE FROM reaction r WHERE r.message_id = @id::text),
+     unnamed AS (DELETE FROM unnamed_reaction u WHERE u.message_id = @id::text),
      news AS (DELETE FROM activity a WHERE a.message_id = @id::text),
      quiet AS (DELETE FROM silent_message s WHERE s.message_id = @id::text),
      live AS (DELETE FROM live_location l WHERE l.message_id = @id::text),

@@ -573,6 +573,9 @@ func (h *Hub) storeReaction(ctx context.Context, q *db.Queries, network, message
 			lines.Every = every
 			err = q.DeleteReactionActivity(ctx, lines)
 		}
+		if err == nil && n == 0 && from != nil {
+			err = q.RemoveUnnamedReaction(ctx, db.RemoveUnnamedReactionParams{OwnerID: h.ownerID, MessageID: messageID, Emoji: emoji})
+		}
 		return n > 0, err
 	}
 	if one {
@@ -589,8 +592,7 @@ func (h *Hub) storeReaction(ctx context.Context, q *db.Queries, network, message
 	return n > 0, err
 }
 
-// SetReaction implements the API. The reaction appears only after the network
-// accepted it.
+// SetReaction implements the API.
 func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*tuttiv1.SetReactionResponse, error) {
 	if r.Emoji == "" || len(r.Emoji) > 64 || strings.ContainsAny(r.Emoji, " \n<>&") {
 		return nil, invalid("select an emoji")
@@ -603,6 +605,43 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	if !r.Remove {
+		if err := h.takeBackReactions(ctx, r, places); err != nil {
+			return nil, err
+		}
+	}
+	if err := h.react(ctx, r, places); err != nil {
+		return nil, err
+	}
+	h.bus.chat(m.personID, m.TeamId)
+	return &tuttiv1.SetReactionResponse{}, nil
+}
+
+// takeBackReactions removes the other reactions of the user, because a new one
+// replaces them. Some networks do this without a request.
+func (h *Hub) takeBackReactions(ctx context.Context, r *tuttiv1.SetReactionRequest, places []db.ListExternalIDsRow) error {
+	places = slices.DeleteFunc(slices.Clone(places), func(p db.ListExternalIDsRow) bool { return h.capabilities(p.Network).OneReaction })
+	if len(places) == 0 {
+		return nil
+	}
+	own, err := h.q.ListOwnReactions(ctx, db.ListOwnReactionsParams{OwnerID: h.ownerID, MessageID: r.MessageId})
+	if err != nil {
+		return err
+	}
+	for _, emoji := range own {
+		if emoji == r.Emoji {
+			continue
+		}
+		if err := h.react(ctx, &tuttiv1.SetReactionRequest{MessageId: r.MessageId, Emoji: emoji, Remove: true}, places); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// react changes one reaction of the user in each place of the message. The
+// change appears only after the network accepted it.
+func (h *Hub) react(ctx context.Context, r *tuttiv1.SetReactionRequest, places []db.ListExternalIDsRow) error {
 	done := ""
 	for _, p := range places {
 		x, err := h.linkOf(p.AccountID, p.Network)
@@ -613,19 +652,15 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 			ConversationID: p.ConversationExternalID, ExternalID: value(p.ExternalID), Emoji: r.Emoji, Remove: r.Remove,
 		})
 		if err != nil {
-			return nil, precondition("%s refused the reaction: %w", core.Label(p.Network), err)
+			return precondition("%s refused the reaction: %w", core.Label(p.Network), err)
 		}
 		done = p.Network
 	}
 	if done == "" {
-		return nil, precondition("this network has no reactions")
+		return precondition("this network has no reactions")
 	}
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	return h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		_, err := h.storeReaction(ctx, q, done, r.MessageId, nil, r.Emoji, r.Remove)
 		return err
 	})
-	if err == nil {
-		h.bus.chat(m.personID, m.TeamId)
-	}
-	return &tuttiv1.SetReactionResponse{}, err
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -910,10 +911,30 @@ func (w *whatsApp) page(ctx context.Context, chat types.JID, c *waHistorySync.Co
 		if !msg.Info.IsFromMe {
 			unread--
 		}
-		out = append(w.message(ctx, msg, seen, c.GetName()), out...)
+		got := append(w.message(ctx, msg, seen, c.GetName()), w.oldReactions(ctx, msg.Info, m.GetMessage().GetReactions())...)
+		out = append(got, out...)
 		first = &connector.Place{ID: msg.Info.ID, At: msg.Info.Timestamp}
 	}
 	return out, first
+}
+
+// oldReactions gives the reactions that the history has with a message.
+func (w *whatsApp) oldReactions(ctx context.Context, i types.MessageInfo, all []*waWeb.Reaction) []connector.Event {
+	var out []connector.Event
+	for _, r := range all {
+		from := types.MessageSource{Chat: i.Chat, Sender: i.Chat, IsFromMe: r.GetKey().GetFromMe(), IsGroup: i.IsGroup}
+		if i.IsGroup && !from.IsFromMe {
+			var err error
+			if from.Sender, err = types.ParseJID(r.GetKey().GetParticipant()); err != nil || from.Sender.IsEmpty() {
+				continue
+			}
+		}
+		out = append(out, w.message(ctx, &events.Message{
+			Info:    types.MessageInfo{MessageSource: from, Timestamp: time.UnixMilli(r.GetSenderTimestampMS())},
+			Message: &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Key: &waCommon.MessageKey{ID: &i.ID}, Text: r.Text}},
+		}, true, "")...)
+	}
+	return out
 }
 
 // Older implements connector.Historian. Only the phone has the old messages, so

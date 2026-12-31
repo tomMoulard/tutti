@@ -59,6 +59,7 @@ type result struct {
 // known is what the hub knows about a message.
 type known struct {
 	reactions              map[string]bool // The person and the emoji.
+	unnamed                bool            // The phone does not know a person of the reactions.
 	arrived, read, deleted bool
 }
 
@@ -654,12 +655,15 @@ func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participa
 		}
 		out = append(out, e)
 	}
+	counts, unnamed := map[string]int{}, false
 	for _, r := range m.GetReactions() {
 		emoji := cmp.Or(r.GetData().GetUnicode(), r.GetData().GetType().Unicode())
 		if emoji == "" {
 			continue
 		}
 		for _, who := range r.GetParticipantIDs() {
+			counts[emoji]++
+			unnamed = unnamed || people[who] == nil // For example a person who left the group.
 			key := who + " " + emoji
 			if now[key] = true; !k.reactions[key] || f.again {
 				give(key, false)
@@ -671,7 +675,10 @@ func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participa
 			give(key, true)
 		}
 	}
-	k.reactions = now
+	if unnamed || k.unnamed {
+		out = append(out, connector.ReactionsCounted{ConversationID: m.GetConversationID(), ExternalID: m.GetMessageID(), Counts: counts})
+	}
+	k.reactions, k.unnamed = now, unnamed
 	return out
 }
 

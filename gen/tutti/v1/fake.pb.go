@@ -456,8 +456,11 @@ type ReactReceivedRequest struct {
 	FromName       string                 `protobuf:"bytes,5,opt,name=from_name,json=fromName,proto3" json:"from_name,omitempty"`
 	Emoji          string                 `protobuf:"bytes,6,opt,name=emoji,proto3" json:"emoji,omitempty"`
 	Removed        bool                   `protobuf:"varint,7,opt,name=removed,proto3" json:"removed,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// How many persons put the emoji, without their names. The fields with
+	// "from" and removed have no meaning then.
+	Count         int32 `protobuf:"varint,1810,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReactReceivedRequest) Reset() {
@@ -537,6 +540,13 @@ func (x *ReactReceivedRequest) GetRemoved() bool {
 		return x.Removed
 	}
 	return false
+}
+
+func (x *ReactReceivedRequest) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
 }
 
 type ReactReceivedResponse struct {
@@ -2390,7 +2400,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x13\n" +
-	"\x04once\x18\x98\a \x01(\bR\x04once\"\xea\x01\n" +
+	"\x04once\x18\x98\a \x01(\bR\x04once\"\x81\x02\n" +
 	"\x14ReactReceivedRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x1f\n" +
@@ -2399,7 +2409,8 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\ffrom_address\x18\x04 \x01(\tR\vfromAddress\x12\x1b\n" +
 	"\tfrom_name\x18\x05 \x01(\tR\bfromName\x12\x14\n" +
 	"\x05emoji\x18\x06 \x01(\tR\x05emoji\x12\x18\n" +
-	"\aremoved\x18\a \x01(\bR\aremoved\"\x17\n" +
+	"\aremoved\x18\a \x01(\bR\aremoved\x12\x15\n" +
+	"\x05count\x18\x92\x0e \x01(\x05R\x05count\"\x17\n" +
 	"\x15ReactReceivedResponse\"[\n" +
 	"\x0fReceiveResponse\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1f\n" +

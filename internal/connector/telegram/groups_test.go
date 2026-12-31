@@ -409,8 +409,8 @@ func TestUpdates(t *testing.T) {
 		{&tg.UpdateChannelUserTyping{ChannelID: office, FromID: person, Action: typing}, 1},
 		{&tg.UpdateChannelUserTyping{ChannelID: office, FromID: &tg.PeerChannel{ChannelID: 1}, Action: typing}, 0},
 		{&tg.UpdateUserTyping{UserID: alice, Action: &tg.SendMessageCancelAction{}}, 0},
-		{&tg.UpdateMessageReactions{Peer: small, MsgID: 1, Reactions: reactions}, 2},
-		{&tg.UpdateMessageReactions{Peer: small, MsgID: 1}, 2},
+		{&tg.UpdateMessageReactions{Peer: small, MsgID: 1, Reactions: reactions}, 3},
+		{&tg.UpdateMessageReactions{Peer: small, MsgID: 1}, 3},
 		{&tg.UpdateDeleteChannelMessages{ChannelID: office, Messages: []int{2}}, 1},
 		{&tg.UpdateDeleteMessages{Messages: []int{1, 900}}, 1},
 	}
@@ -428,7 +428,7 @@ func TestUpdates(t *testing.T) {
 	for _, x := range steps {
 		if _, deletion := x.update.(*tg.UpdateDeleteMessages); x.events > 0 && !deletion {
 			if m, ok := x.update.(*tg.UpdateMessageReactions); ok && len(m.Reactions.RecentReactions) == 0 {
-				continue // Nothing changed, because the hub never got the reaction.
+				continue // Nobody has a reaction, because the hub never got one.
 			}
 			if err := give(x.update); err == nil {
 				t.Errorf("%T hides the problem", x.update)
@@ -479,8 +479,8 @@ func TestStartProblems(t *testing.T) {
 		return events, err
 	}
 	good := func(in bin.Encoder) (bin.Encoder, error) { return normal(in), nil }
-	// Connected, the message, its reaction, and the receipt.
-	for stop := 1; stop <= 4; stop++ {
+	// Connected, the message, its reaction, their number, and the receipt.
+	for stop := 1; stop <= 5; stop++ {
 		events, err := run(good, stop)
 		if err == nil || len(events) != stop {
 			t.Errorf("stop at %d: %d events, %v", stop, len(events), err)

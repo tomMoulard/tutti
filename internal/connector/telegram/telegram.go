@@ -1290,9 +1290,12 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 			add(from, x.Reaction, x.Date)
 		}
 	}
-	total := 0
+	total, counts := 0, map[string]int{}
 	for _, x := range r.Results {
 		total += x.Count
+		if emoji, ok := x.Reaction.(*tg.ReactionEmoji); ok {
+			counts[emoji.Emoticon] = x.Count
+		}
 	}
 	complete := len(r.RecentReactions) >= total
 	key := conv + "/" + strconv.Itoa(id)
@@ -1340,6 +1343,9 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 		if err := connector.Deliver(ctx, sink, e); err != nil {
 			return err
 		}
+	}
+	if err := connector.Deliver(ctx, sink, connector.ReactionsCounted{ConversationID: conv, ExternalID: strconv.Itoa(id), Counts: counts}); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	c.reactions[key] = keys

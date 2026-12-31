@@ -356,7 +356,7 @@ func (d *devices) sessions() (all [][]byte) {
 // ownedTables have the data of a user, in an order that the links between them
 // permit. A test makes sure that no table is missing.
 var ownedTables = []string{
-	"photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
+	"photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "unnamed_reaction", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "live_location", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "space_chat", "section",
 	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "settings_version", "profile", "webhook", "agent", "space", "account",

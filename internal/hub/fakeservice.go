@@ -177,6 +177,10 @@ func (s *FakeService) ReactReceived(_ context.Context, r *tuttiv1.ReactReceivedR
 	if err != nil {
 		return nil, err
 	}
+	if r.Count > 0 {
+		n.Emit(connector.ReactionsCounted{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Counts: map[string]int{r.Emoji: int(r.Count)}})
+		return &tuttiv1.ReactReceivedResponse{}, nil
+	}
 	n.Emit(connector.ReactionChanged{
 		ConversationID: r.ConversationId, ExternalID: r.ExternalId, From: &connector.Contact{Address: r.FromAddress, Name: r.FromName},
 		Emoji: r.Emoji, Removed: r.Removed, At: time.Now(),

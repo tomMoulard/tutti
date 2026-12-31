@@ -33,6 +33,8 @@ func Run(t *testing.T, c connector.Connector, address string) {
 			switch e.(type) {
 			case connector.TimerChanged, connector.BlocksChanged, connector.PresenceChanged:
 				return nil // checkSafety asks for them.
+			case connector.ReactionsCounted:
+				return nil // Only some networks have it.
 			}
 			if !failed { // Refuse the first event one time.
 				failed = true

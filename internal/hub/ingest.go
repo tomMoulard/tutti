@@ -61,6 +61,8 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return h.ingestPosition(ctx, x, e)
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, x, e, false)
+	case connector.ReactionsCounted:
+		return h.ingestReactionCounts(ctx, x, e)
 	case connector.MessagesArrived:
 		return h.ingestReceipt(ctx, x, receipt{conversationID: e.ConversationID, externalID: e.ExternalID, only: e.Only, from: e.From, at: orNow(e.At)})
 	case connector.MessagesRead:
@@ -402,6 +404,30 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 		h.notify(ctx, *news)
 	}
 	return nil
+}
+
+// ingestReactionCounts keeps how many people reacted that the network does not
+// name.
+func (h *Hub) ingestReactionCounts(ctx context.Context, x *link, e connector.ReactionsCounted) error {
+	return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (string, *string, error) {
+		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID})
+		if err != nil {
+			return "", nil, err
+		}
+		err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+			if err := q.ClearUnnamedReactions(ctx, db.ClearUnnamedReactionsParams{OwnerID: h.ownerID, MessageID: m.ID}); err != nil {
+				return err
+			}
+			for emoji, people := range e.Counts {
+				err := q.SetUnnamedReactions(ctx, db.SetUnnamedReactionsParams{OwnerID: h.ownerID, MessageID: m.ID, Emoji: emoji, People: int32(people)}) //nolint:gosec // A number of people.
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		return m.ID, m.TeamID, err
+	})
 }
 
 // forward copies a message to all the other legs of a relay team.

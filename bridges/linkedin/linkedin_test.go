@@ -51,6 +51,7 @@ type fakeSite struct {
 	err      error
 	blocked  []linkedingo.URN
 	name     string // The name of the last blocked person.
+	reactors []linkedingo.MessagingParticipant
 }
 
 func direct() linkedingo.Conversation {
@@ -185,6 +186,13 @@ func (s *fakeSite) RemoveReaction(_ context.Context, id linkedingo.URN, emoji st
 	return s.react(id, emoji, false)
 }
 
+func (s *fakeSite) GetReactors(context.Context, linkedingo.URN, string) (*linkedingo.CollectionResponse[any, linkedingo.MessagingParticipant], error) {
+	if s.reactors == nil {
+		return nil, errors.New("too many requests")
+	}
+	return &linkedingo.CollectionResponse[any, linkedingo.MessagingParticipant]{Elements: s.reactors}, nil
+}
+
 func (s *fakeSite) MarkConversationRead(context.Context, ...linkedingo.URN) (*linkedingo.MarkThreadReadResponse, error) {
 	return nil, s.err
 }
@@ -258,6 +266,8 @@ func text(all []connector.Event) string {
 			out = append(out, "deleted "+e.ExternalID)
 		case connector.ReactionChanged:
 			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed))
+		case connector.ReactionsCounted:
+			out = append(out, fmt.Sprint(e.Counts))
 		case connector.MessagesRead:
 			reader := "me"
 			if e.From != nil {
@@ -706,5 +716,42 @@ func TestBlock(t *testing.T) {
 	s.err = errors.New("boom")
 	if _, err := l.Blocked(t.Context()); !errors.Is(err, s.err) {
 		t.Errorf("error = %v", err)
+	}
+}
+
+// A message of the history has only the number of its reactions.
+func TestOldReactions(t *testing.T) {
+	t.Parallel()
+	alice, bob := member("ALICE", "Alice"), member("BOB", "Bob")
+	summary := func(count int, mine bool) []linkedingo.ReactionSummary {
+		return []linkedingo.ReactionSummary{{Emoji: "👍", Count: count, ViewerReacted: mine}}
+	}
+	for _, tt := range []struct {
+		name      string
+		group     bool
+		reactions []linkedingo.ReactionSummary
+		reactors  []linkedingo.MessagingParticipant
+		want      string
+	}{
+		{"none", false, nil, nil, ""},
+		{"the owner", false, summary(1, true), nil, " | me 👍 true | map[👍:1]"},
+		{"the two people of a direct chat", false, summary(2, true), nil, " | me 👍 true | Alice 👍 true | map[👍:2]"},
+		{"a group", true, summary(3, true), []linkedingo.MessagingParticipant{member("ME", "Me"), alice, bob}, " | me 👍 true | Alice 👍 true | Bob 👍 true | map[👍:3]"},
+		{"a group without an answer", true, summary(3, false), nil, " | map[👍:3]"},
+	} {
+		l, s := start(func(s *fakeSite) { s.older, s.reactors = true, tt.reactors })
+		m := message("1", "ALICE", "hi")
+		m.DeliveredAt.Time, m.ReactionSummaries = time.Now().Add(-time.Hour), tt.reactions
+		s.messages = []linkedingo.Message{m}
+		c := direct()
+		if tt.group {
+			c.ConversationParticipants, c.GroupChat = append(c.ConversationParticipants, bob), true
+		}
+		l.keep(c)
+		page, err := l.Older(t.Context(), c.EntityURN.String(), connector.Place{At: time.Now()})
+		_, got, _ := strings.Cut(text(page.Events), "hi true")
+		if err != nil || got != tt.want {
+			t.Errorf("%s: %q, %v, want %q", tt.name, got, err, tt.want)
+		}
 	}
 }

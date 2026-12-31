@@ -416,7 +416,26 @@ func (c *Connector) deliverMessage(ctx context.Context, sink connector.Sink, cha
 	if e.Body == "" && len(e.Files) == 0 {
 		e.Body = "[This message is only in Slack]"
 	}
-	return connector.Deliver(ctx, sink, e)
+	if err := connector.Deliver(ctx, sink, e); err != nil || len(m.Reactions) == 0 {
+		return err
+	}
+	return c.oldReactions(ctx, sink, channel, m)
+}
+
+// oldReactions gives the reactions that a message has already. Slack does not
+// tell their time. It counts all the people, and can name only some of them.
+func (c *Connector) oldReactions(ctx context.Context, sink connector.Sink, channel string, m slack.Msg) error {
+	item := slackevents.Item{Type: "message", Channel: channel, Timestamp: m.Timestamp}
+	counts := map[string]int{}
+	for _, r := range m.Reactions {
+		counts[emojiOf(r.Name)] += r.Count
+		for _, user := range r.Users {
+			if err := c.reaction(ctx, sink, item, user, r.Name, m.Timestamp, false); err != nil {
+				return err
+			}
+		}
+	}
+	return connector.Deliver(ctx, sink, connector.ReactionsCounted{ConversationID: channel, ExternalID: m.Timestamp, Counts: counts})
 }
 
 func (c *Connector) text(ctx context.Context, s string) (string, []connector.Mention, error) {

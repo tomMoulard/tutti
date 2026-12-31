@@ -705,3 +705,23 @@ func TestNoActionHidesAProblem(t *testing.T) {
 		})
 	}
 }
+
+// Google Chat gives the number of the old reactions, and not the people.
+func TestOldReactions(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	reaction := func(emoji string, count int32, mine bool) *pb.Reaction {
+		return &pb.Reaction{Emoji: &pb.Emoji{Content: &pb.Emoji_Unicode{Unicode: emoji}}, Count: &count, CurrentUserParticipated: &mine}
+	}
+	s.put(space, "", bob, "Lunch?", func(m *pb.Message) {
+		m.Reactions = []*pb.Reaction{reaction("👍", 3, true), reaction("❤", 1, false), {Emoji: &pb.Emoji{}}}
+	})
+	events, _ := s.run(t, s.connector())
+	id := next(t, events).(connector.MessageReceived).ExternalID
+	if e, ok := next(t, events).(connector.ReactionChanged); !ok || e.From != nil || e.Emoji != "👍" || e.ExternalID != id {
+		t.Errorf("reaction = %+v", e)
+	}
+	if e, ok := next(t, events).(connector.ReactionsCounted); !ok || e.ExternalID != id || len(e.Counts) != 2 || e.Counts["👍"] != 3 || e.Counts["❤️"] != 1 {
+		t.Errorf("counts = %+v", e)
+	}
+}

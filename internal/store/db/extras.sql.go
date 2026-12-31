@@ -70,6 +70,20 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const clearUnnamedReactions = `-- name: ClearUnnamedReactions :exec
+DELETE FROM unnamed_reaction WHERE owner_id = $1 AND message_id = $2
+`
+
+type ClearUnnamedReactionsParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+func (q *Queries) ClearUnnamedReactions(ctx context.Context, arg ClearUnnamedReactionsParams) error {
+	_, err := q.db.Exec(ctx, clearUnnamedReactions, arg.OwnerID, arg.MessageID)
+	return err
+}
+
 const closeOnce = `-- name: CloseOnce :exec
 UPDATE attachment SET opened_at = NULL WHERE owner_id = $1 AND id = $2 AND once AND remote <> ''
 `
@@ -770,8 +784,37 @@ func (q *Queries) ListNewPhotos(ctx context.Context, arg ListNewPhotosParams) ([
 	return items, nil
 }
 
+const listOwnReactions = `-- name: ListOwnReactions :many
+SELECT emoji FROM reaction WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NULL ORDER BY id
+`
+
+type ListOwnReactionsParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+func (q *Queries) ListOwnReactions(ctx context.Context, arg ListOwnReactionsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listOwnReactions, arg.OwnerID, arg.MessageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var emoji string
+		if err := rows.Scan(&emoji); err != nil {
+			return nil, err
+		}
+		items = append(items, emoji)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReactions = `-- name: ListReactions :many
-SELECT r.message_id, r.emoji, r.identity_id, coalesce(i.display_name, '')::text AS name
+SELECT r.message_id, r.emoji, r.identity_id, coalesce(i.display_name, '')::text AS name, coalesce(i.person_id, '')::text AS person_id
 FROM reaction r LEFT JOIN identity i ON i.id = r.identity_id
 WHERE r.owner_id = $1 AND r.message_id = ANY ($2::text[])
 ORDER BY r.id
@@ -787,6 +830,7 @@ type ListReactionsRow struct {
 	Emoji      string
 	IdentityID *string
 	Name       string
+	PersonID   string
 }
 
 func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([]ListReactionsRow, error) {
@@ -803,6 +847,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 			&i.Emoji,
 			&i.IdentityID,
 			&i.Name,
+			&i.PersonID,
 		); err != nil {
 			return nil, err
 		}
@@ -905,6 +950,43 @@ func (q *Queries) ListTranslations(ctx context.Context, arg ListTranslationsPara
 			&i.Body,
 			&i.SourceLanguage,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnnamedReactions = `-- name: ListUnnamedReactions :many
+SELECT message_id, emoji, people FROM unnamed_reaction
+WHERE owner_id = $1 AND message_id = ANY ($2::text[]) AND people > 0
+ORDER BY message_id, emoji
+`
+
+type ListUnnamedReactionsParams struct {
+	OwnerID    string
+	MessageIds []string
+}
+
+type ListUnnamedReactionsRow struct {
+	MessageID string
+	Emoji     string
+	People    int32
+}
+
+func (q *Queries) ListUnnamedReactions(ctx context.Context, arg ListUnnamedReactionsParams) ([]ListUnnamedReactionsRow, error) {
+	rows, err := q.db.Query(ctx, listUnnamedReactions, arg.OwnerID, arg.MessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnnamedReactionsRow{}
+	for rows.Next() {
+		var i ListUnnamedReactionsRow
+		if err := rows.Scan(&i.MessageID, &i.Emoji, &i.People); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1135,6 +1217,22 @@ func (q *Queries) RemoveReaction(ctx context.Context, arg RemoveReactionParams) 
 	return result.RowsAffected(), nil
 }
 
+const removeUnnamedReaction = `-- name: RemoveUnnamedReaction :exec
+UPDATE unnamed_reaction SET people = people - 1 WHERE owner_id = $1 AND message_id = $2 AND emoji = $3 AND people > 0
+`
+
+type RemoveUnnamedReactionParams struct {
+	OwnerID   string
+	MessageID string
+	Emoji     string
+}
+
+// A person without a name removed the reaction, so one less is unknown.
+func (q *Queries) RemoveUnnamedReaction(ctx context.Context, arg RemoveUnnamedReactionParams) error {
+	_, err := q.db.Exec(ctx, removeUnnamedReaction, arg.OwnerID, arg.MessageID, arg.Emoji)
+	return err
+}
+
 const saveLinkPreview = `-- name: SaveLinkPreview :exec
 INSERT INTO link_preview (url, title, description, image, image_type) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (url) DO UPDATE SET title = excluded.title, description = excluded.description,
@@ -1233,5 +1331,31 @@ type SetTranscriptParams struct {
 
 func (q *Queries) SetTranscript(ctx context.Context, arg SetTranscriptParams) error {
 	_, err := q.db.Exec(ctx, setTranscript, arg.Transcript, arg.OwnerID, arg.ID)
+	return err
+}
+
+const setUnnamedReactions = `-- name: SetUnnamedReactions :exec
+INSERT INTO unnamed_reaction (owner_id, message_id, emoji, people)
+SELECT $1, $2::text, $3::text, $4::integer - count(*)
+FROM reaction r WHERE r.message_id = $2::text AND r.emoji = $3::text
+HAVING $4::integer > count(*)
+`
+
+type SetUnnamedReactionsParams struct {
+	OwnerID   string
+	MessageID string
+	Emoji     string
+	People    int32
+}
+
+// people is all the people with this emoji. The ones that the network names are
+// in the table reaction.
+func (q *Queries) SetUnnamedReactions(ctx context.Context, arg SetUnnamedReactionsParams) error {
+	_, err := q.db.Exec(ctx, setUnnamedReactions,
+		arg.OwnerID,
+		arg.MessageID,
+		arg.Emoji,
+		arg.People,
+	)
 	return err
 }

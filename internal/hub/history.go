@@ -197,6 +197,8 @@ func (h *Hub) readOlder(ctx context.Context, x *link, p db.ListOlderPlacesRow) (
 			err = h.ingestMessage(ctx, x, e, true)
 		case connector.ReactionChanged:
 			err = h.ingestReaction(ctx, x, e, true)
+		case connector.ReactionsCounted:
+			err = h.ingestReactionCounts(ctx, x, e)
 		}
 		if err != nil {
 			return nil, 0, err

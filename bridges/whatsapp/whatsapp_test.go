@@ -1305,3 +1305,33 @@ func TestChangeGroup(t *testing.T) {
 		t.Errorf("a person who refuses = %v", err)
 	}
 }
+
+// The phone puts the reactions of an old message in the message itself.
+func TestOldReactions(t *testing.T) {
+	t.Parallel()
+	w, _ := start(t)
+	reaction := func(from string, mine bool, emoji string) *waWeb.Reaction {
+		return &waWeb.Reaction{Key: &waCommon.MessageKey{Participant: &from, FromMe: &mine}, Text: &emoji, SenderTimestampMS: proto.Int64(5000)}
+	}
+	read := func(chat types.JID, all ...*waWeb.Reaction) string {
+		m := old("a", time.Hour, true)
+		m.Message.Reactions = all
+		events, _ := w.page(t.Context(), chat, &waHistorySync.Conversation{Messages: []*waHistorySync.HistorySyncMsg{m}})
+		var out []string
+		for _, e := range events[1:] {
+			r := e.(connector.ReactionChanged)
+			from := "me"
+			if r.From != nil {
+				from = r.From.Name
+			}
+			out = append(out, fmt.Sprint(from, " ", r.Emoji, " ", r.ExternalID, " ", r.At.Unix()))
+		}
+		return strings.Join(out, ", ")
+	}
+	if got, want := read(alice, reaction("", false, "👍"), reaction("", true, "🎉")), "Alice 👍 a 5, me 🎉 a 5"; got != want {
+		t.Errorf("a direct chat: %q, want %q", got, want)
+	}
+	if got, want := read(group, reaction(lid.String(), false, "👍"), reaction("", false, "👍"), reaction("", true, "🎉")), "Alice 👍 a 5, me 🎉 a 5"; got != want {
+		t.Errorf("a group: %q, want %q", got, want)
+	}
+}

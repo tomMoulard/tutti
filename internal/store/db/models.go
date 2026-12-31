@@ -467,6 +467,13 @@ type TopicRule struct {
 	TopicID  string
 }
 
+type UnnamedReaction struct {
+	MessageID string
+	Emoji     string
+	OwnerID   string
+	People    int32
+}
+
 type Webhook struct {
 	ID           string
 	OwnerID      string

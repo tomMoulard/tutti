@@ -250,6 +250,27 @@ func (g *googleChat) reaction(ctx context.Context, chat string, x *pb.MessageRea
 	}}, err
 }
 
+// oldReactions gives the reactions that a message has already. Google Chat
+// counts them, and names only the owner.
+func oldReactions(chat, id string, m *pb.Message) []connector.Event {
+	var out []connector.Event
+	counts := map[string]int{}
+	for _, r := range m.GetReactions() {
+		emoji := variationselector.FullyQualify(r.GetEmoji().GetUnicode())
+		if emoji == "" { // A picture that a company added.
+			continue
+		}
+		counts[emoji] = int(r.GetCount())
+		if r.GetCurrentUserParticipated() {
+			out = append(out, connector.ReactionChanged{ConversationID: chat, ExternalID: id, Emoji: emoji, At: gchatmeow.MicrosToTime(r.GetCreateTimestamp())})
+		}
+	}
+	if len(counts) == 0 {
+		return nil
+	}
+	return append(out, connector.ReactionsCounted{ConversationID: chat, ExternalID: id, Counts: counts})
+}
+
 func (g *googleChat) typing(ctx context.Context, x *pb.TypingStateChangedEvent) ([]connector.Event, error) {
 	in := x.GetContext()
 	from, err := g.other(ctx, x.GetUserId())
@@ -300,7 +321,7 @@ func (g *googleChat) message(ctx context.Context, chat string, m *pb.Message, se
 		// The hub ignores the first event if it has the message.
 		out = append(out, connector.MessageEdited{ConversationID: chat, ExternalID: id, Body: e.Body, Mentions: e.Mentions, At: gchatmeow.MicrosToTime(m.GetLastEditTime())})
 	}
-	return out, nil
+	return append(out, oldReactions(chat, id, m)...), nil
 }
 
 // question returns the message that this one answers: the one in its quote, or

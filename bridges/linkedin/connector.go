@@ -42,6 +42,7 @@ type site interface {
 	RecallMessage(ctx context.Context, message linkedingo.URN) error
 	SendReaction(ctx context.Context, message linkedingo.URN, emoji string) error
 	RemoveReaction(ctx context.Context, message linkedingo.URN, emoji string) error
+	GetReactors(ctx context.Context, message linkedingo.URN, emoji string) (*linkedingo.CollectionResponse[any, linkedingo.MessagingParticipant], error)
 	MarkConversationRead(ctx context.Context, chats ...linkedingo.URN) (*linkedingo.MarkThreadReadResponse, error)
 	RenameConversation(ctx context.Context, chat linkedingo.URN, title string) error
 	AddParticipants(ctx context.Context, chat linkedingo.URN, people []linkedingo.URN) error
@@ -375,6 +376,7 @@ func (l *linkedIn) history(ctx context.Context, reload <-chan struct{}, out chan
 				for _, m := range all {
 					if m.Conversation = c; !l.Before(m.DeliveredAt.Time) {
 						got = append(got, l.message(m, c.Read || !m.DeliveredAt.After(c.LastReadAt.Time))...)
+						got = append(got, l.oldReactions(ctx, m)...)
 					}
 				}
 			}
@@ -417,6 +419,7 @@ func (l *linkedIn) Older(ctx context.Context, conversationID string, before conn
 	for _, m := range all {
 		m.Conversation = c
 		out.Events = append(out.Events, l.message(m, true)...)
+		out.Events = append(out.Events, l.oldReactions(ctx, m)...)
 	}
 	if last != "" { // An old message is not the last one of the chat.
 		l.remember(conversationID, last)
@@ -520,6 +523,51 @@ func (l *linkedIn) translate(d linkedingo.DecoratedEventData) []connector.Event 
 		}
 	}
 	return nil
+}
+
+// oldReactions gives the reactions that a message has already.
+func (l *linkedIn) oldReactions(ctx context.Context, m linkedingo.Message) []connector.Event {
+	if len(m.ReactionSummaries) == 0 {
+		return nil
+	}
+	chat, id := m.Conversation.EntityURN.String(), m.EntityURN.String()
+	peer := l.conversation(m.Conversation).Peer
+	counts := map[string]int{}
+	var out []connector.Event
+	for _, r := range m.ReactionSummaries {
+		counts[r.Emoji] = r.Count
+		for _, from := range l.reactors(ctx, m.EntityURN, r, peer) {
+			out = append(out, connector.ReactionChanged{ConversationID: chat, ExternalID: id, From: from, Emoji: r.Emoji, At: time.UnixMilli(r.FirstReactedAt)})
+		}
+	}
+	return append(out, connector.ReactionsCounted{ConversationID: chat, ExternalID: id, Counts: counts})
+}
+
+// reactors returns the people of a reaction, with nil for the owner. LinkedIn
+// gives their number, which is enough in a chat of two people. In a group, a
+// request gives the people. After a problem, only their number is known.
+func (l *linkedIn) reactors(ctx context.Context, message linkedingo.URN, r linkedingo.ReactionSummary, peer *connector.Contact) []*connector.Contact {
+	var out []*connector.Contact
+	if r.ViewerReacted {
+		out = append(out, nil)
+	}
+	if r.Count <= len(out) {
+		return out
+	}
+	if peer != nil {
+		return append(out, peer)
+	}
+	people, err := l.site.GetReactors(ctx, message, r.Emoji)
+	if err != nil {
+		return out
+	}
+	for _, p := range people.Elements {
+		if p.EntityURN.ID() != l.me {
+			from := l.contact(p)
+			out = append(out, &from)
+		}
+	}
+	return out
 }
 
 func (l *linkedIn) message(m linkedingo.Message, seen bool) []connector.Event {

@@ -427,6 +427,32 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+// Slack names only some of the people of a reaction.
+func TestReactionsInTheHistory(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.history = []object{{"type": "message", "user": "ALICE", "text": "hi", "ts": "200.000001", "reactions": []object{
+		{"name": "+1", "count": 5, "users": []string{"ALICE", "ME"}}, {"name": "tada", "count": 1, "users": []string{"BOB"}},
+	}}}
+	next := listen(t, s.connect(t))
+	next() // The message.
+	var got []string
+	for range 3 {
+		e, _ := next().(connector.ReactionChanged)
+		who := "me"
+		if e.From != nil {
+			who = e.From.Address
+		}
+		got = append(got, who+" "+e.Emoji)
+	}
+	if want := "ALICE 👍|me 👍|BOB 🎉"; strings.Join(got, "|") != want {
+		t.Errorf("reactions = %q, want %q", got, want)
+	}
+	if e, _ := next().(connector.ReactionsCounted); e.ExternalID != "200.000001" || e.Counts["👍"] != 5 || e.Counts["🎉"] != 1 {
+		t.Errorf("counts = %+v", e)
+	}
+}
+
 // Slack does not sort the chats by their last message. A chat on a later page,
 // or after many other chats, also gets the messages that came while Tutti was off.
 func TestHistoryOfAllTheChats(t *testing.T) {

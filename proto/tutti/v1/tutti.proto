@@ -662,10 +662,18 @@ message Attachment {
   bool only_there = 922;
 }
 message Reaction {
+  reserved 2; // Names without the persons.
   string emoji = 1;
-  repeated string names = 2;
-  // True when you are one of the persons.
+  // True when you put this emoji.
   bool mine = 3;
+  // The other persons, the first one first.
+  repeated Reactor people = 1810;
+  // How many more persons put it. The network does not say who they are.
+  int32 unnamed = 1811;
+}
+message Reactor {
+  string person_id = 1;
+  string name = 2;
 }
 message Quote {
   string message_id = 1;
@@ -2210,6 +2218,8 @@ message OtherSpace {
   string from_space_id = 1;
   string to_space_id = 2;
 }
+// You have one reaction on a message, so a new one replaces it. On a network
+// that permits many, the hub removes the old ones first.
 message SetReactionRequest {
   string message_id = 1;
   string emoji = 2;

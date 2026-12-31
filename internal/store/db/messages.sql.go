@@ -379,6 +379,7 @@ const eraseMessage = `-- name: EraseMessage :exec
 WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = $1::text),
      files AS (DELETE FROM attachment f WHERE f.message_id = $1::text),
      reactions AS (DELETE FROM reaction r WHERE r.message_id = $1::text),
+     unnamed AS (DELETE FROM unnamed_reaction u WHERE u.message_id = $1::text),
      news AS (DELETE FROM activity a WHERE a.message_id = $1::text),
      quiet AS (DELETE FROM silent_message s WHERE s.message_id = $1::text),
      live AS (DELETE FROM live_location l WHERE l.message_id = $1::text),

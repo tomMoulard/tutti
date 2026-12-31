@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -412,7 +413,9 @@ func TestReactions(t *testing.T) {
 	c.remember(users(), nil)
 	var got []connector.ReactionChanged
 	sink := func(_ context.Context, e connector.Event) error {
-		got = append(got, e.(connector.ReactionChanged))
+		if r, ok := e.(connector.ReactionChanged); ok {
+			got = append(got, r)
+		}
 		return nil
 	}
 	set := func(emoji ...string) {
@@ -450,8 +453,12 @@ func TestReactionsOfManyPeople(t *testing.T) {
 	c.remember(users(), nil)
 	var got []string
 	sink := func(_ context.Context, e connector.Event) error {
-		r := e.(connector.ReactionChanged)
-		got = append(got, r.From.Address+" "+strconv.FormatBool(r.Removed))
+		switch e := e.(type) {
+		case connector.ReactionChanged:
+			got = append(got, e.From.Address+" "+strconv.FormatBool(e.Removed))
+		case connector.ReactionsCounted:
+			got = append(got, fmt.Sprint(e.Counts))
+		}
 		return nil
 	}
 	set := func(count int, people ...int64) {
@@ -469,13 +476,19 @@ func TestReactionsOfManyPeople(t *testing.T) {
 	set(1, alice)
 	// Two people react, and the list holds only the last one.
 	set(2, bob)
-	if want := []string{"2 false", "3 false"}; !slices.Equal(got, want) {
+	if want := []string{"2 false", "map[👍:1]", "3 false", "map[👍:2]"}; !slices.Equal(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
 	// The list is complete again, and Alice is not in it.
 	got = nil
 	set(1, bob)
-	if want := []string{"2 true"}; !slices.Equal(got, want) {
+	if want := []string{"2 true", "map[👍:1]"}; !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
+	}
+	// In a channel, the list is empty.
+	got = nil
+	set(40)
+	if want := []string{"map[👍:40]"}; !slices.Equal(got, want) {
 		t.Errorf("events = %v, want %v", got, want)
 	}
 }
@@ -490,7 +503,10 @@ func TestReactionChangedInShortList(t *testing.T) {
 	c.remember(people, nil)
 	var got []string
 	sink := func(_ context.Context, e connector.Event) error {
-		r := e.(connector.ReactionChanged)
+		r, ok := e.(connector.ReactionChanged)
+		if !ok {
+			return nil
+		}
 		from := "me"
 		if r.From != nil {
 			from = r.From.Address
@@ -615,10 +631,10 @@ func TestOlder(t *testing.T) {
 	listen(t, c)
 	<-ready
 	page, err := c.Older(t.Context(), "user:2", connector.Place{ID: "9", At: time.Now()})
-	if err != nil || len(page.Events) != 2 || asked.OffsetID != 9 || page.Next == nil || page.Next.ID != "5" || page.Next.At.Unix() != 900 {
+	if err != nil || len(page.Events) != 3 || asked.OffsetID != 9 || page.Next == nil || page.Next.ID != "5" || page.Next.At.Unix() != 900 {
 		t.Fatalf("page = %+v, %v, %+v", page, err, asked)
 	}
-	if again, err := c.Older(t.Context(), "user:2", connector.Place{ID: "9", At: time.Now()}); err != nil || len(again.Events) != 2 {
+	if again, err := c.Older(t.Context(), "user:2", connector.Place{ID: "9", At: time.Now()}); err != nil || len(again.Events) != 3 {
 		t.Errorf("the same page again = %+v, %v", again, err)
 	}
 	if m := page.Events[0].(connector.MessageReceived); m.Body != "old" || !m.Seen {
