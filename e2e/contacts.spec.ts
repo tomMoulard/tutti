@@ -5,6 +5,7 @@ import {
   expect,
   expectTarget,
   type Hub,
+  leaveFirstScreen,
   openHidden,
   openSettings,
   startMailServer,
@@ -874,6 +875,7 @@ test.describe("a hub without a Mac", () => {
       Object.defineProperty(navigator, "contacts", { value: { select: async () => lists.shift() ?? [] } });
     });
     await page.reload();
+    await leaveFirstScreen(page);
     await openSettings(page, "People");
     await expect(button(page, "Use my contacts")).toHaveCount(0);
     await button(page, "Select contacts").click();
@@ -882,7 +884,7 @@ test.describe("a hub without a Mac", () => {
     await button(page, "Select contacts").click();
     await expect(page.getByText("Tutti uses 2 contacts")).toBeVisible();
     await button(page, "Chats").click();
-    await add(page, "New chat");
+    await page.keyboard.press("Alt+j"); // The first screen has no button for a new chat.
     await button(page, "Contact x@example.com").click();
     await expect(page.getByText("connect an email account")).toBeVisible();
     await page.getByLabel("Name, phone number, or email address").fill("+33600000909");

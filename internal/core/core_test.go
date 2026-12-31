@@ -224,6 +224,9 @@ func TestOrderNetworks(t *testing.T) {
 	if all := NetworkIDs(); len(all) != len(Networks) || all[0] != "whatsapp" {
 		t.Errorf("all = %v", all)
 	}
+	if all := strings.Join(NetworkIDs(), " "); !strings.Contains(all, " linkedin imessage ") {
+		t.Errorf("Apple Messages is not after LinkedIn: %s", all)
+	}
 }
 
 func TestSign(t *testing.T) {

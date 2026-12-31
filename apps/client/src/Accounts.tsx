@@ -24,8 +24,8 @@ const copied = "Copy a request from your browser";
 
 /** How the user connects an account, for the list of the networks. */
 const ways: Record<string, { first: string; more?: string }> = {
-  whatsapp: { first: "Link your phone with a code", more: "Link the phone that has the number" },
-  sms: { first: "Use the number on your phone", more: "From an Android phone, with Google Messages" },
+  whatsapp: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
+  sms: { first: "From an Android phone, or Google Messages" },
   telegram: { first: "Sign in with your number", more: "Sign in with another number" },
   email: { first: "Gmail, Outlook or IMAP" },
   slack: { first: "Sign in to a workspace", more: "Sign in to another workspace" },

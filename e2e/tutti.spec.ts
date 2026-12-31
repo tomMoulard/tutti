@@ -5,6 +5,7 @@ import {
   expect,
   expectTarget,
   type Json,
+  leaveFirstScreen,
   messages,
   nextMessage,
   openDatabase,
@@ -640,6 +641,7 @@ test.describe("with a sign-in at Google", () => {
     await known.close();
     await expect(account).toContainText("Connected");
     await expect(dialog(page)).toHaveCount(0);
+    await leaveFirstScreen(page);
     await openNetwork(page, "Email");
     await disconnect(page, String(mail?.address));
     await button(page, "Add an address").click();
@@ -724,6 +726,7 @@ test.describe("with real accounts", () => {
       await button(page, "Connect Email").click();
       await connect(first);
       await expect(dialog(page)).toHaveCount(0);
+      await leaveFirstScreen(page);
       await openNetwork(page, "Email");
       await button(page, "Add another address").click();
       await expect(page.getByLabel("Email address", { exact: true })).toHaveValue("");

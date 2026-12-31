@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
-import { ScrollView, useColorScheme, View } from "react-native";
+import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
 import { opened } from "./AppLock";
 import { leave, useAction, users } from "./api";
 import { useHighContrast } from "./device";
@@ -139,11 +139,17 @@ function Or() {
 /** A page with the name of Tutti and one form. */
 function FormPage(props: { title: string; text: string; children: ReactNode }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   return (
     <ScrollView
       style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: "center",
+        padding: 20,
+        ...(phone && { paddingTop: 48, paddingBottom: 34 }),
+      }}
     >
       <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}>
         <View style={{ gap: 18, alignItems: "center" }}>

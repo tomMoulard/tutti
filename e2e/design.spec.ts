@@ -706,12 +706,12 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
   await expect(bob).toHaveAccessibleName(/, hidden$/);
   await openSettings(page, "Privacy and data");
   await expect(page.getByText("Added today. Used today")).toBeVisible();
-  // The same key opens the screen, also as "a passkey".
+  // The same key opens the screen, also as "your passkey".
   await button(page, "Lock Tutti now").click();
   const lock = page.getByRole("region", { name: "Lock", exact: true });
   await expect(lock).toContainText("Messages still arrive. Failed messages wait for you.");
   await expect(lock).toContainText("Logged in as Tom");
-  await button(page, "Use a passkey").click();
+  await button(page, "Use your passkey").click();
   await expect(lock).toHaveCount(0);
 });
 

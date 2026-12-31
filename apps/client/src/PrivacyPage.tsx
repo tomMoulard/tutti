@@ -59,7 +59,14 @@ const timesOf = (atOnce: number, never: number) => [
 ];
 const lockTimes = timesOf(atOnce, 0);
 const hiddenTimes = timesOf(0, -1);
-const idleText = (atOnce: boolean) => (atOnce ? "When you leave Tutti" : "Without a touch or a key");
+const idleText = (atOnce: boolean) => (atOnce ? "When you leave Tutti" : undefined);
+
+/** The phone app needs no reminder that this option is for the phone. */
+function screenshotNote() {
+  const app = shell();
+  if (!app) return "On the phone";
+  return app.cover ? undefined : "Install the new phone app first";
+}
 
 /** The page "Privacy and data". */
 export function PrivacyPage(props: {
@@ -78,6 +85,8 @@ export function PrivacyPage(props: {
   const all = [ways.device && deviceCheck(), ways.key && "passkey", "passphrase"].filter(Boolean).join(", ");
   // For example "Touch ID, passkey or passphrase".
   const openWith = `${all.charAt(0).toUpperCase()}${all.slice(1)}`.replace(/, (\w+)$/, " or $1");
+  /** The time before the lock that waits for the passphrase. */
+  const [wanted, setWanted] = useState<number>();
   return (
     <>
       <Column width={400}>
@@ -86,39 +95,44 @@ export function PrivacyPage(props: {
           <Card>
             <OptionRow
               title="Lock Tutti"
-              subtitle={
-                !hasPassphrase
-                  ? "Set a passphrase below first"
-                  : locked
-                    ? "Unlock the hidden chats to change it"
-                    : idleText(s.lockMinutes === atOnce)
-              }
+              subtitle={hasPassphrase ? idleText(s.lockMinutes === atOnce) : "Set a passphrase below first"}
             >
-              {!hasPassphrase || locked ? (
-                <T size={14} muted style={{ textAlign: "right" }}>
-                  {lockTimes.find((x) => x.value === s.lockMinutes)?.label}
-                </T>
-              ) : (
+              {hasPassphrase ? (
                 <Select
                   label="Lock Tutti"
                   value={s.lockMinutes}
-                  onChange={(lockMinutes) => set({ lockMinutes })}
+                  onChange={(lockMinutes) => (locked ? setWanted(lockMinutes) : set({ lockMinutes }))}
                   options={lockTimes}
                 />
+              ) : (
+                <T size={14} muted style={{ textAlign: "right" }}>
+                  {lockTimes.find((x) => x.value === s.lockMinutes)?.label}
+                </T>
               )}
             </OptionRow>
+            {wanted !== undefined && (
+              <UnlockSheet
+                minutes={s.autoLockMinutes}
+                title="Change the lock"
+                note="This also shows your hidden chats."
+                onDone={() => set({ lockMinutes: wanted })}
+                onClose={() => setWanted(undefined)}
+              />
+            )}
             <LockOnLeaveRow current={current} settings={s} set={set} />
-            {hasPassphrase && !locked && (
+            {hasPassphrase && (
               <OptionRow title="Open with" subtitle={openWith}>
-                <Select
-                  label="Open with"
-                  value={s.lockPassphraseOnly}
-                  onChange={(lockPassphraseOnly) => set({ lockPassphraseOnly })}
-                  options={[
-                    { label: "Same as device", value: false },
-                    { label: "Passphrase only", value: true },
-                  ]}
-                />
+                {!locked && (
+                  <Select
+                    label="Open with"
+                    value={s.lockPassphraseOnly}
+                    onChange={(lockPassphraseOnly) => set({ lockPassphraseOnly })}
+                    options={[
+                      { label: "Same as device", value: false },
+                      { label: "Passphrase only", value: true },
+                    ]}
+                  />
+                )}
               </OptionRow>
             )}
             <SwitchRow
@@ -128,7 +142,7 @@ export function PrivacyPage(props: {
             />
             <SwitchRow
               title="Block screenshots"
-              subtitle={shell() && !shell()?.cover ? "Install the new phone app first" : "On the phone"}
+              subtitle={screenshotNote()}
               on={s.blockScreenshots}
               onChange={(blockScreenshots) => set({ blockScreenshots })}
             />
@@ -141,7 +155,7 @@ export function PrivacyPage(props: {
         </Section>
         <HiddenChats current={current} settings={s} set={set} chats={chats} />
         {hasPassphrase && unlocked && <Passkeys />}
-        <Passphrase has={hasPassphrase} setAt={current.passphraseSetAt} />
+        {!locked && <Passphrase has={hasPassphrase} setAt={current.passphraseSetAt} />}
       </Column>
       <Column width={400}>
         <Storage settings={s} set={set} />
@@ -367,14 +381,11 @@ function Passphrase(props: {
       }
     >
       <Card>
-        {has && (
+        {has && !changes ? (
           <OptionRow title="Your passphrase" subtitle={props.setAt ? `Set ${onDay(props.setAt)}` : "Set"}>
-            {!changes && (
-              <Button label="Change" hint="Change the passphrase" onPress={() => setChanges(true)} />
-            )}
+            <Button label="Change" hint="Change the passphrase" onPress={() => setChanges(true)} />
           </OptionRow>
-        )}
-        {(!has || changes) && (
+        ) : (
           <View style={{ padding: 16, gap: 14 }}>
             {has && (
               <Field label="Passphrase now" secureTextEntry value={current} onChangeText={setCurrent} />
@@ -387,10 +398,10 @@ function Passphrase(props: {
               onChangeText={setNext}
             />
             <Field label="New passphrase again" secureTextEntry value={again} onChangeText={setAgain} />
+            <ErrorText marked text={different ? "The two are not the same." : error} />
             <T size={14} muted>
               6 characters or more. Tutti cannot show it to you later.
             </T>
-            <ErrorText text={different ? "The two are not the same." : error} />
             <Row>
               <Button
                 kind="solid"

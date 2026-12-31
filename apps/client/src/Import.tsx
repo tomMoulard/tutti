@@ -2,6 +2,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
 import { type DimensionValue, ScrollView, useWindowDimensions, View } from "react-native";
 import { useAction, useLive } from "./api";
+import { sizeText } from "./files";
 import { ChangeKind, ImportState, type NetworkImport, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Next } from "./icons";
 import { Button, Card, ErrorText, Header, Net, Progress, Row, Section, Segments, T, Tap } from "./kit";
@@ -25,7 +26,7 @@ const isDone = (n: NetworkImport) => n.state === ImportState.DONE;
 export const isComing = (imports: NetworkImport[]) => imports.some(isRunning);
 
 /** The old messages of each network. While they arrive, each new message changes the numbers. */
-export function useImports(): NetworkImport[] {
+export function useImports() {
   const [moves, setMoves] = useState(false);
   const { data } = useLive(
     "imports",
@@ -34,16 +35,25 @@ export function useImports(): NetworkImport[] {
   );
   const imports = data?.imports ?? [];
   if (moves !== isComing(imports)) setMoves(!moves);
-  return imports;
+  return { imports, bytes: data?.bytesAbout ?? 0n };
 }
 
 /** From 0 to 1. A network does not tell how many first messages it has. */
 const partOf = (n: NetworkImport) => (isDone(n) ? 1 : n.chats > 0 ? n.chatsDone / n.chats : 0);
 
+/** For example "8 minutes left", or "About 2 hours". */
+function timeLeft(minutes: number): string {
+  if (minutes < 60) return minutes === 1 ? "1 minute left" : `${minutes} minutes left`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return hours === 1 ? "About 1 hour" : `About ${hours} hours`;
+  return `About ${Math.round(hours / 24)} days`;
+}
+
 function stateText(n: NetworkImport): string {
   if (isDone(n)) return "All here";
   if (isPaused(n)) return "Paused";
   if (!isRunning(n)) return "Waits";
+  if (n.minutesLeft > 0) return timeLeft(n.minutesLeft);
   return n.chats > 0 ? `${n.chatsDone} of ${n.chats} chats` : "Coming in";
 }
 
@@ -54,19 +64,30 @@ const reasons: Record<string, string> = {
   slack: "Slack allows a few messages a minute.",
 };
 
+const inWords = (n: number) => n.toLocaleString("en-US");
+
 function detailOf(n: NetworkImport): string {
   if (n.state === ImportState.WAITING) return `Starts when ${n.label} is connected.`;
   const reason = isRunning(n) && reasons[n.network];
   if (reason) return reason;
   if (!n.oldest) return "No messages yet";
-  const count = n.messages === 1 ? "1 message" : `${n.messages.toLocaleString("en-US")} messages`;
+  if (n.messagesAbout > n.messages) return `${inWords(n.messages)} of about ${inWords(n.messagesAbout)}`;
+  const count = n.messages === 1 ? "1 message" : `${inWords(n.messages)} messages`;
   return `${count}, back to ${timestampDate(n.oldest).getFullYear()}`;
 }
 
 /** The page "Old messages": what each network gave, how far back Tutti reads, and the pause. */
-export function ImportPage(props: { imports: NetworkImport[]; settings: Settings; onBack?: () => void }) {
+export function ImportPage(props: {
+  imports: NetworkImport[];
+  /** About how much space all of them need on the server. 0 while nobody knows it. */
+  bytes: bigint;
+  settings: Settings;
+  onBack?: () => void;
+}) {
   const { imports, settings } = props;
+  const t = useTheme();
   const phone = useWindowDimensions().width < 600;
+  const size = phone ? 22 : 28;
   const { run, error } = useAction();
   const set = (change: Parameters<typeof changeSettings>[0]) => void run(() => changeSettings(change));
   const chosen = new Set(imports.map((n) => settings.networkRules[n.network]?.importDays ?? 0));
@@ -88,7 +109,7 @@ export function ImportPage(props: { imports: NetworkImport[]; settings: Settings
       >
         <View style={{ width: "100%", maxWidth: 620, alignSelf: "center", gap: phone ? 24 : 28 }}>
           <View style={{ gap: 6 }}>
-            <T bold size={phone ? 22 : 28} heading>
+            <T bold size={size} heading style={{ lineHeight: Math.round(size * t.scale * 1.45) }}>
               {titleOf(imports)}
             </T>
             <T size={16} muted>
@@ -112,7 +133,9 @@ export function ImportPage(props: { imports: NetworkImport[]; settings: Settings
               />
             </View>
             <T size={sizes.text.second} muted>
-              Tutti gets a file when you open it, so old messages need little space on your server.
+              {props.bytes > 0n
+                ? `About ${sizeText(props.bytes)} on your server.`
+                : "Tutti gets a file when you open it, so old messages need little space on your server."}
             </T>
           </Section>
           {(canPause || settings.pauseImport) && (
@@ -173,7 +196,7 @@ export function ImportCard(props: { imports: NetworkImport[]; onPress: () => voi
   const { imports } = props;
   const done = imports.filter(isDone).length;
   const title = isComing(imports) ? "Old messages are coming in" : "Old messages are paused";
-  const count = `${done} of ${imports.length} ${imports.length === 1 ? "network" : "networks"}`;
+  const all = imports.length;
   return (
     <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
       <Tap
@@ -189,13 +212,9 @@ export function ImportCard(props: { imports: NetworkImport[]; onPress: () => voi
           </T>
           <Next size={16} color={t.ink} />
         </View>
-        <Progress
-          onSoft
-          label={title}
-          value={imports.reduce((sum, n) => sum + partOf(n), 0) / imports.length}
-        />
+        <Progress onSoft label={title} value={imports.reduce((sum, n) => sum + partOf(n), 0) / all} />
         <T size={sizes.text.second} muted>
-          {`${count} ${done === 1 ? "is" : "are"} done. You can write now.`}
+          {`${done} of ${all} ${all === 1 ? "network" : "networks"} ${all === 1 || done === 1 ? "is" : "are"} done. You can write now.`}
         </T>
       </Tap>
     </View>

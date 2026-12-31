@@ -399,7 +399,7 @@ export async function setPassphrase(page: Page, passphrase: string) {
   await page.getByLabel("New passphrase", { exact: true }).fill(passphrase);
   await page.getByLabel("New passphrase again").fill(passphrase);
   await button(page, "Save the passphrase").click();
-  await expect(button(page, "Change the passphrase")).toBeVisible();
+  await expect(button(page, "Unlock the options of the hidden chats")).toBeVisible();
 }
 
 /** Unlocks the hidden chats from the page "Privacy and data". */
@@ -419,6 +419,14 @@ export async function openSettings(page: Page, name: string) {
   await button(page, "Settings").click();
   // The menu comes first. A page can have a button with the same name.
   await button(page, name).first().click();
+}
+
+/** Opens the settings from the first screen, which has no navigation. */
+export async function leaveFirstScreen(page: Page) {
+  await expect(
+    page.getByRole("heading", { name: /^(Connect your first network|Add another, or start)$/ }),
+  ).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+,");
 }
 
 /** The button that tells where the next message goes, for one network or for each one. */

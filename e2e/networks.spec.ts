@@ -5,6 +5,7 @@ import {
   expect,
   expectTarget,
   type Hub,
+  leaveFirstScreen,
   messages,
   nextMessage,
   openMerged,
@@ -304,6 +305,7 @@ test.describe("with real accounts", () => {
   test("the user adds a network from the list, then a named account", async ({ page }, info) => {
     const mail = await startMailServer();
     try {
+      await leaveFirstScreen(page);
       await openSettings(page, "Networks");
       await button(page, "Add an account").first().click();
       await expect(dialog(page)).toContainText("Sign in to a workspace");

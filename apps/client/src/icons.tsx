@@ -196,9 +196,13 @@ export const Fold = icon(
 );
 export const Key = icon(
   <>
-    <Circle cx={7} cy={13} r={3.2} />
-    <Path d="M9.3 10.7L16 4M13.4 6.6l2 2M11.4 8.6l1.4 1.4" />
+    <Circle cx={7} cy={10} r={3.5} />
+    <Path d="M10.5 10H17M14 10v3M17 10v2" />
   </>,
+);
+/** A face in a frame. */
+export const Face = path(
+  "M4 7V5.5A1.5 1.5 0 0 1 5.5 4H7M13 4h1.5A1.5 1.5 0 0 1 16 5.5V7M16 13v1.5a1.5 1.5 0 0 1-1.5 1.5H13M7 16H5.5A1.5 1.5 0 0 1 4 14.5V13M7.5 8v1M12.5 8v1M7.5 12a3.6 3.6 0 0 0 5 0",
 );
 export const Fingerprint = path("M5 13.5V10a5 5 0 0 1 10 0v2M8 16v-6a2 2 0 0 1 4 0v3.5M10 10v5M15 14.5v1");
 export const Gesture = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");

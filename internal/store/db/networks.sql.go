@@ -25,32 +25,47 @@ func (q *Queries) ClearNewChats(ctx context.Context, arg ClearNewChatsParams) er
 }
 
 const countImported = `-- name: CountImported :many
-SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest
+SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest,
+       (count(DISTINCT c.id) FILTER (WHERE c.id <> ALL ($1::text[])))::integer AS chats_done,
+       (count(m.id) FILTER (WHERE c.id <> ALL ($1::text[])))::integer AS messages_done,
+       coalesce(sum(pg_column_size(m.*) + coalesce(files.bytes, 0)), 0)::bigint AS bytes
 FROM conversation c
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN message m ON m.conversation_id = c.id AND m.deleted_at IS NULL AND NOT m.notice
-WHERE c.owner_id = $1 AND c.account_id = ANY ($2::text[])
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($3::text[])
+LEFT JOIN LATERAL (
+    SELECT sum(octet_length(b.data)) AS bytes FROM attachment a JOIN blob b ON b.id = a.blob_id WHERE a.message_id = m.id
+) files ON true
+WHERE c.owner_id = $2 AND c.account_id = ANY ($3::text[])
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($4::text[])
 GROUP BY c.network
 `
 
 type CountImportedParams struct {
+	LeftIds  []string
 	OwnerID  string
 	Accounts []string
 	Hidden   []string
 }
 
 type CountImportedRow struct {
-	Network  string
-	Chats    int32
-	Messages int32
-	Oldest   time.Time
+	Network      string
+	Chats        int32
+	Messages     int32
+	Oldest       time.Time
+	ChatsDone    int32
+	MessagesDone int32
+	Bytes        int64
 }
 
 // What Tutti has of some accounts, without the hidden chats. A chat can have no
-// message yet.
+// message yet. The conversations of left_ids miss a part of their period.
 func (q *Queries) CountImported(ctx context.Context, arg CountImportedParams) ([]CountImportedRow, error) {
-	rows, err := q.db.Query(ctx, countImported, arg.OwnerID, arg.Accounts, arg.Hidden)
+	rows, err := q.db.Query(ctx, countImported,
+		arg.LeftIds,
+		arg.OwnerID,
+		arg.Accounts,
+		arg.Hidden,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +78,9 @@ func (q *Queries) CountImported(ctx context.Context, arg CountImportedParams) ([
 			&i.Chats,
 			&i.Messages,
 			&i.Oldest,
+			&i.ChatsDone,
+			&i.MessagesDone,
+			&i.Bytes,
 		); err != nil {
 			return nil, err
 		}

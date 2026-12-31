@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, openNetwork, test } from "./hub.ts";
+import { button, dialog, expect, leaveFirstScreen, openNetwork, test } from "./hub.ts";
 
 type Wish = { name: string; start: string; needed: string[] };
 type Answer = { cookies?: Record<string, string>; error?: string };
@@ -75,6 +75,7 @@ test.describe("in the apps", () => {
     ]);
     await expect(form).toHaveCount(0);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("auth_token");
+    await leaveFirstScreen(page);
     await openNetwork(page, "X");
     await expect(page.getByRole("group", { name: "@ada" })).toBeVisible();
   });
@@ -137,6 +138,7 @@ test.describe("in the apps", () => {
     await expect(form).toHaveCount(0);
     await expect.poll(() => closed).toBe(1);
     logIn({ cookies: { auth_token: "new", ct0: "c", twid: "u%3D1" } });
+    await leaveFirstScreen(page);
     await openNetwork(page, "X");
     await page.waitForTimeout(500);
     expect(connects).toBe(0);

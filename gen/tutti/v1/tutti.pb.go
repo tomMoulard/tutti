@@ -20026,8 +20026,12 @@ func (*ListImportsRequest) Descriptor() ([]byte, []int) {
 
 type ListImportsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The networks of the open space, in the order of the user.
-	Imports       []*NetworkImport `protobuf:"bytes,1,rep,name=imports,proto3" json:"imports,omitempty"`
+	// The networks of the open space. The complete ones come first, and then the
+	// order of the user counts.
+	Imports []*NetworkImport `protobuf:"bytes,1,rep,name=imports,proto3" json:"imports,omitempty"`
+	// About how much space the messages and their files need on the server, when
+	// all of them are here. 0 while nobody knows it.
+	BytesAbout    int64 `protobuf:"varint,2522,opt,name=bytes_about,json=bytesAbout,proto3" json:"bytes_about,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20069,6 +20073,13 @@ func (x *ListImportsResponse) GetImports() []*NetworkImport {
 	return nil
 }
 
+func (x *ListImportsResponse) GetBytesAbout() int64 {
+	if x != nil {
+		return x.BytesAbout
+	}
+	return 0
+}
+
 type NetworkImport struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
@@ -20081,8 +20092,12 @@ type NetworkImport struct {
 	// The chats of the network, and the ones that are complete. Both are 0 while
 	// the network gives its first messages, because it does not tell how many
 	// there are.
-	Chats         int32 `protobuf:"varint,6,opt,name=chats,proto3" json:"chats,omitempty"`
-	ChatsDone     int32 `protobuf:"varint,7,opt,name=chats_done,json=chatsDone,proto3" json:"chats_done,omitempty"`
+	Chats     int32 `protobuf:"varint,6,opt,name=chats,proto3" json:"chats,omitempty"`
+	ChatsDone int32 `protobuf:"varint,7,opt,name=chats_done,json=chatsDone,proto3" json:"chats_done,omitempty"`
+	// The time until all the chats are complete. 0 while nobody knows it.
+	MinutesLeft int32 `protobuf:"varint,2520,opt,name=minutes_left,json=minutesLeft,proto3" json:"minutes_left,omitempty"`
+	// About how many messages the period has. 0 while nobody knows it.
+	MessagesAbout int32 `protobuf:"varint,2521,opt,name=messages_about,json=messagesAbout,proto3" json:"messages_about,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20162,6 +20177,20 @@ func (x *NetworkImport) GetChats() int32 {
 func (x *NetworkImport) GetChatsDone() int32 {
 	if x != nil {
 		return x.ChatsDone
+	}
+	return 0
+}
+
+func (x *NetworkImport) GetMinutesLeft() int32 {
+	if x != nil {
+		return x.MinutesLeft
+	}
+	return 0
+}
+
+func (x *NetworkImport) GetMessagesAbout() int32 {
+	if x != nil {
+		return x.MessagesAbout
 	}
 	return 0
 }
@@ -34590,9 +34619,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x11ListFilesResponse\x12-\n" +
 	"\bmessages\x18\x01 \x03(\v2\x11.tutti.v1.MessageR\bmessages\x12\x19\n" +
 	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\x14\n" +
-	"\x12ListImportsRequest\"H\n" +
+	"\x12ListImportsRequest\"j\n" +
 	"\x13ListImportsResponse\x121\n" +
-	"\aimports\x18\x01 \x03(\v2\x17.tutti.v1.NetworkImportR\aimports\"\xf1\x01\n" +
+	"\aimports\x18\x01 \x03(\v2\x17.tutti.v1.NetworkImportR\aimports\x12 \n" +
+	"\vbytes_about\x18\xda\x13 \x01(\x03R\n" +
+	"bytesAbout\"\xbd\x02\n" +
 	"\rNetworkImport\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12+\n" +
@@ -34601,7 +34632,9 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06oldest\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x06oldest\x12\x14\n" +
 	"\x05chats\x18\x06 \x01(\x05R\x05chats\x12\x1d\n" +
 	"\n" +
-	"chats_done\x18\a \x01(\x05R\tchatsDone\"\xb8\x01\n" +
+	"chats_done\x18\a \x01(\x05R\tchatsDone\x12\"\n" +
+	"\fminutes_left\x18\xd8\x13 \x01(\x05R\vminutesLeft\x12&\n" +
+	"\x0emessages_about\x18\xd9\x13 \x01(\x05R\rmessagesAbout\"\xb8\x01\n" +
 	"\x15SearchMessagesRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x15\n" +
 	"\x05limit\x18\xe0\x03 \x01(\x05R\x05limit\x12\x1e\n" +

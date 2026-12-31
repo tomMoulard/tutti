@@ -119,7 +119,7 @@ export function NetworksPage(
   const accounts = useAccounts();
   const { all, networks, error } = accounts;
   const [add, setAdd] = useState<{ network?: string; account?: Account }>();
-  const imports = useImports();
+  const old = useImports();
   const [oldMessages, setOldMessages] = useState(false);
   const now = networks.find((n) => n.id === props.open) ?? (both ? networks[0] : undefined);
   const simulated = all.some((a) => a.simulated);
@@ -142,7 +142,7 @@ export function NetworksPage(
     />
   );
   const sheet = add && <AddAccount accounts={accounts} {...add} onClose={() => setAdd(undefined)} />;
-  if (oldMessages) return <ImportPage imports={imports} settings={s} onBack={() => setOldMessages(false)} />;
+  if (oldMessages) return <ImportPage {...old} settings={s} onBack={() => setOldMessages(false)} />;
   if (now && !both) {
     return (
       <View style={{ flex: 1 }}>
@@ -183,7 +183,7 @@ export function NetworksPage(
               onOpen={props.onOpen}
               onOrder={(networkOrder) => set({ networkOrder })}
             />
-            {imports.length > 0 && (
+            {old.imports.length > 0 && (
               <View role="group" aria-label="Old messages">
                 <Card>
                   <ListRow

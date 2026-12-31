@@ -213,7 +213,8 @@ function Main(props: {
     loadedFiles.current = files;
     void loadChats();
   }, [files, loadChats]);
-  const imports = useImports();
+  const old = useImports();
+  const { imports } = old;
   const { data: workflows } = useWorkflows();
   const { data: activity } = useLive(
     "activity-count",
@@ -248,8 +249,11 @@ function Main(props: {
     setOpened(!to);
     if (!narrow || !to) setByHand(to);
   };
-  const [first, setFirst] = useState(false);
-  if (networks?.networks.length === 0 && !networks.hasClosed && !first) setFirst(true);
+  const [first, setFirst] = useState<"alone" | "beside the chats">();
+  const hasNoNetwork = networks?.networks.length === 0 && !networks.hasClosed;
+  if (hasNoNetwork && loaded && !first) setFirst(loaded.chats.length === 0 ? "alone" : "beside the chats");
+  // The user connected a network in the settings.
+  if (first && !hasNoNetwork && place !== "chats") setFirst(undefined);
 
   const nets = networks?.networks ?? [];
   const options = settings.settings ?? noSettings;
@@ -309,7 +313,7 @@ function Main(props: {
   const openChat = (target: Chat["target"], at: Focus = {}) => {
     setFocus({ ...at, n: focus.n + 1 });
     setSelected(target);
-    setFirst(false);
+    setFirst(undefined);
     setFromSearch(place === "search");
     go("chats");
   };
@@ -495,6 +499,7 @@ function Main(props: {
   const key = `${open?.case}/${open?.value}/${unlocked}/${focus.n}`;
   const shownTab = tab ?? (wide ? "everyday" : undefined);
   const firstNetwork = first && place === "chats" && !open;
+  const alone = firstNetwork && first === "alone";
   // On a phone, a chat, a new team, and a page of the settings use the
   // complete screen. They have a back button in place of the navigation.
   const showsChat = place === "chats" && open !== undefined;
@@ -529,7 +534,7 @@ function Main(props: {
 
   // A page such as the editor of a workflow needs the complete window.
   const [wholePages, countWhole] = useReducer((n: number, change: 1 | -1) => n + change, 0);
-  const whole = wholePages > 0;
+  const whole = wholePages > 0 || alone;
 
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (
@@ -556,13 +561,13 @@ function Main(props: {
         <FirstSteps
           networks={nets}
           onDone={() => {
-            setFirst(false);
+            setFirst(undefined);
             // A phone shows the same in its chat list.
             if (wide && imports.length > 0) go("import");
           }}
         />
       )}
-      {place === "import" && <ImportPage imports={imports} settings={options} onBack={backToChats} />}
+      {place === "import" && <ImportPage {...old} settings={options} onBack={backToChats} />}
       {place === "chats" && !open && !firstNetwork && (
         <Welcome title="Select a chat" text="Each chat holds one person, on all the networks." />
       )}

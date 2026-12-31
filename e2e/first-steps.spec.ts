@@ -61,6 +61,9 @@ test.describe("a new user", () => {
       const irc = region(page, "IRC");
       await expect(page.getByRole("heading", { name: "Connect your first network" })).toBeVisible();
       await expect(button(page, "Open Tutti")).toHaveCount(0);
+      // Nothing else is on the page, until the user opens Tutti.
+      await expect(button(page, "Settings")).toHaveCount(0);
+      await expect(page.getByLabel("Find a chat")).toHaveCount(0);
       await connectZulip(page, server);
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page.getByRole("heading", { name: "Add another, or start" })).toBeVisible();
@@ -77,10 +80,12 @@ test.describe("a new user", () => {
       await page.screenshot({ path: info.outputPath("first.png") });
       await page.setViewportSize(phone);
       await page.screenshot({ path: info.outputPath("first-phone.png") });
+      await expect(button(page, "Settings")).toHaveCount(0);
       await page.setViewportSize({ width: 1360, height: 860 });
 
       await button(page, "Open Tutti").click();
       await expect(page.getByRole("heading", { name: incoming })).toBeVisible();
+      await expect(button(page, "Settings")).toBeVisible();
       await expect(zulip).toContainText("Coming in");
       await expect.poll(() => inSpaces(hub)).toEqual({ Work: 0, Private: 2 });
       await page.getByRole("button", { name: /^Alice Martin/ }).click();
@@ -198,6 +203,65 @@ test("the old messages have a page with the progress, the period, and a pause", 
   await expect(page.getByRole("heading", { name: "Your old messages are here" })).toBeVisible();
   await expect(button(page, "Pause")).toHaveCount(0);
   await expect.poll(async () => (await hub.call("GetSettings")).settings.networkRules ?? {}).toEqual({});
+});
+
+test("the old messages tell the time, the number, and the space that are left", async ({ page }, info) => {
+  const network = (label: string, values: object) => ({
+    network: label.toLowerCase(),
+    label,
+    state: "IMPORT_STATE_RUNNING",
+    messages: 3100,
+    oldest: "2025-03-01T10:00:00Z",
+    chats: 62,
+    chatsDone: 41,
+    ...values,
+  });
+  const email = network("Email", {
+    state: "IMPORT_STATE_DONE",
+    messages: 18200,
+    messagesAbout: 18200,
+    chats: 9,
+    chatsDone: 9,
+  });
+  let answer: object = {
+    bytesAbout: "1600000000",
+    imports: [
+      email,
+      network("Telegram", { minutesLeft: 8, messagesAbout: 9000 }),
+      network("WhatsApp", {}),
+      network("Slack", { minutesLeft: 118 }),
+      network("SMS", { minutesLeft: 1 }),
+      network("Teams", { minutesLeft: 60 }),
+      network("LinkedIn", { minutesLeft: 4000 }),
+    ],
+  };
+  await page.route("**/ListImports", (r) => r.fulfill({ json: answer }));
+  await page.reload();
+  await button(page, "Old messages are coming in").click();
+  for (const [name, ...texts] of [
+    ["Email", "All here", "18,200 messages, back to 2025"],
+    ["Telegram", "8 minutes left", "3,100 of about 9,000"],
+    ["WhatsApp", "41 of 62 chats"],
+    ["Slack", "About 2 hours"],
+    ["SMS", "1 minute left"],
+    ["Teams", "About 1 hour"],
+    ["LinkedIn", "About 3 days"],
+  ] as const)
+    for (const text of texts) await expect(region(page, name)).toContainText(text);
+  await expect(page.getByText("About 1.6 GB on your server.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("time-left.png") });
+
+  // One network alone, in the card of a phone.
+  answer = { imports: [network("Telegram", {})] };
+  await page.setViewportSize(phone);
+  await page.reload();
+  const card = button(page, "Old messages are coming in");
+  await expect(card).toContainText("0 of 1 network is done. You can write now.");
+  await card.click();
+  await expect(page.getByText("so old messages need little space on your server")).toBeVisible();
+  answer = { imports: [email, network("Telegram", {})] };
+  await page.reload();
+  await expect(card).toContainText("1 of 2 networks is done.");
 });
 
 test("a network without a connection waits", async ({ page, hub }) => {

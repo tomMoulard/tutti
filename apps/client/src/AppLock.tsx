@@ -199,10 +199,12 @@ function LockScreen(props: {
           <View style={{ gap: 14 }}>
             <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}>
-            <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
-              {user ? `Logged in as ${user.name}` : ""}
-            </T>
+          <View style={{ alignItems: "center", gap: 2 }}>
+            {user && (
+              <T size={14} muted lines={1}>
+                {`Logged in as ${user.name}`}
+              </T>
+            )}
             <Button kind="quiet" label="Log out" onPress={() => setLeaves(true)} />
           </View>
         </View>

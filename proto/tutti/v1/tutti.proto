@@ -2841,8 +2841,12 @@ message ListFilesResponse {
 
 message ListImportsRequest {}
 message ListImportsResponse {
-  // The networks of the open space, in the order of the user.
+  // The networks of the open space. The complete ones come first, and then the
+  // order of the user counts.
   repeated NetworkImport imports = 1;
+  // About how much space the messages and their files need on the server, when
+  // all of them are here. 0 while nobody knows it.
+  int64 bytes_about = 2522;
 }
 enum ImportState {
   IMPORT_STATE_UNSPECIFIED = 0;
@@ -2867,6 +2871,10 @@ message NetworkImport {
   // there are.
   int32 chats = 6;
   int32 chats_done = 7;
+  // The time until all the chats are complete. 0 while nobody knows it.
+  int32 minutes_left = 2520;
+  // About how many messages the period has. 0 while nobody knows it.
+  int32 messages_about = 2521;
 }
 
 message SearchMessagesRequest {

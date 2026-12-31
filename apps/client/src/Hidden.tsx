@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { api, setUnlockToken, useAction } from "./api";
-import { Fingerprint, Key } from "./icons";
+import { Face, Fingerprint, Key } from "./icons";
 import { Button, ErrorText, Field, Sheet, T } from "./kit";
 import { deviceCheck, unlockWithPasskey, useWays } from "./passkeys";
 import { confirmOnPhone, shell } from "./shell";
@@ -44,30 +44,36 @@ export function UnlockForm(props: {
   if (more && !types)
     return (
       <>
-        {(phone || ways.device) && (
+        <View style={{ gap: 8 }}>
+          {(phone || ways.device) && (
+            <Button
+              wide
+              kind="solid"
+              icon={deviceCheck() === "Face ID" ? Face : Fingerprint}
+              label={`Use ${deviceCheck()}`}
+              disabled={busy}
+              onPress={() =>
+                open(async () => (phone ? confirmOnPhone(phone) : use(await unlockWithPasskey("device"))))
+              }
+            />
+          )}
+          {ways.key && (
+            <Button
+              wide
+              kind={ways.device ? "soft" : "solid"}
+              icon={Key}
+              label="Use your passkey"
+              disabled={busy}
+              onPress={() => open(async () => use(await unlockWithPasskey("key")))}
+            />
+          )}
           <Button
             wide
-            kind="solid"
-            icon={Fingerprint}
-            label={`Use ${deviceCheck()}`}
-            disabled={busy}
-            onPress={() =>
-              open(async () => (phone ? confirmOnPhone(phone) : use(await unlockWithPasskey("device"))))
-            }
+            kind={props.screen ? "soft" : "quiet"}
+            label="Use your passphrase"
+            onPress={() => setTypes(true)}
           />
-        )}
-        {ways.key && (
-          <Button
-            wide
-            kind={ways.device ? "light" : "solid"}
-            icon={Key}
-            label="Use a passkey"
-            disabled={busy}
-            onPress={() => open(async () => use(await unlockWithPasskey("key")))}
-          />
-        )}
-        <Button wide kind="quiet" label="Use your passphrase" onPress={() => setTypes(true)} />
-
+        </View>
         <ErrorText marked text={error} />
         {props.note && (
           <T size={13} muted>
@@ -126,6 +132,8 @@ export function UnlockSheet(props: {
 }) {
   const { title = "Show hidden chats", note = "They appear in your chat list, with the other chats." } =
     props;
+  const phone = useWindowDimensions().width < 600;
+  const devices = phone ? "Face ID, Touch ID and Android" : "Touch ID, Face ID, Windows Hello and Android";
   return (
     <Sheet title={title} width={420} onClose={props.onClose}>
       <View style={{ gap: 6 }}>
@@ -138,7 +146,7 @@ export function UnlockSheet(props: {
       </View>
       <UnlockForm
         focus
-        note="Works with Touch ID, Face ID, Windows Hello and Android. Tutti never sees your face or your fingerprint."
+        note={`Works with ${devices}. Tutti never sees your face or your fingerprint.`}
         onDone={() => {
           props.onClose();
           props.onDone?.();

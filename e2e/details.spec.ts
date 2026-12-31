@@ -6,6 +6,7 @@ import {
   expectTarget,
   type Hub,
   type Json,
+  leaveFirstScreen,
   lockAgain,
   messages,
   nextMessage,
@@ -1632,6 +1633,7 @@ test.describe("with real accounts", () => {
   test("Telegram asks for a code and for the second password", async ({ page }) => {
     const opened = await stopLinks(page);
     const account = page.getByRole("dialog", { name: "Add a Telegram account" });
+    await leaveFirstScreen(page);
     await openSettings(page, "Networks");
     await button(page, "Add an account").first().click();
     await page.getByRole("dialog").getByRole("button", { name: "Telegram" }).click();

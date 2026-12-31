@@ -140,8 +140,16 @@ func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (d
 	if err != nil {
 		return 0, false, err
 	}
+	isLeft := func(p db.ListOlderPlacesRow) bool {
+		return days > 0 && p.OlderAt.After(first) && wanted(old, p) && tries[p.ID] < maxImportTries
+	}
+	start, chats := time.Now(), 0
+	defer h.links.setChatTime(x, 0) // A pause between two rounds is not work.
 	for _, p := range places {
-		for days > 0 && p.OlderAt.After(first) && wanted(old, p) && tries[p.ID] < maxImportTries {
+		if !isLeft(p) {
+			continue
+		}
+		for isLeft(p) {
 			if paused, err := h.importPaused(ctx); err != nil || paused {
 				return days, paused, err
 			}
@@ -166,6 +174,8 @@ func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (d
 			}
 			p.OlderID, p.OlderAt = next.ID, next.At
 		}
+		chats++
+		h.links.setChatTime(x, time.Since(start)/time.Duration(chats))
 	}
 	return days, left, nil
 }

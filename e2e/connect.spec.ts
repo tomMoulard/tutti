@@ -1,4 +1,4 @@
-import { button, dialog, expect, openNetwork, test } from "./hub.ts";
+import { button, dialog, expect, leaveFirstScreen, openNetwork, test } from "./hub.ts";
 
 test.describe("with the programs of the networks", () => {
   test.use({ simulated: false, bridges: "bridges" });
@@ -23,6 +23,7 @@ test.describe("with the programs of the networks", () => {
     await page.screenshot({ path: info.outputPath("code.png") });
     await expect(form).toHaveCount(0);
     expect(requests).toBeGreaterThan(2);
+    await leaveFirstScreen(page);
     await openNetwork(page, "WhatsApp");
     await expect(page.getByRole("group", { name: "+33 6 12 34 56 78" })).toBeVisible();
   });
@@ -37,6 +38,7 @@ test.describe("with the programs of the networks", () => {
     await expect(form).toContainText("🦊");
     await expect(form).toHaveCount(0);
 
+    await leaveFirstScreen(page);
     await openNetwork(page, "SMS");
     await button(page, "Sign in again").click();
     await expect(form).toContainText("Tutti uses your last Google session");
@@ -61,6 +63,7 @@ test.describe("with the programs of the networks", () => {
     await form.getByRole("button", { name: "Connect the phone" }).click();
     await expect(form).toHaveCount(0);
 
+    await leaveFirstScreen(page);
     await openNetwork(page, "SMS");
     await button(page, "Sign in again").click();
     await expect(request).toHaveCount(0);
@@ -71,7 +74,7 @@ test.describe("with the programs of the networks", () => {
 
   test("the list tells how each network connects", async ({ page }) => {
     await expect(page.getByRole("region", { name: "WhatsApp", exact: true })).toContainText(
-      "Link your phone with a code",
+      "Scan a code with your phone",
     );
     for (const network of ["Messenger", "X", "Google Chat", "Discord"]) {
       await expect(page.getByRole("region", { name: network, exact: true })).toContainText(

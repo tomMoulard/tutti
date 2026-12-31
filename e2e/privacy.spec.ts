@@ -77,7 +77,16 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await button(page, lockAgain).click();
   await expect(page.getByText("These options are locked", { exact: true })).toBeVisible();
   await expect(page.getByText("They tell which chats you hide.")).toBeVisible();
-  await expect(page.getByText("Unlock the hidden chats to change it")).toHaveCount(2);
+  await expect(page.getByText("Unlock the hidden chats to change it")).toHaveCount(1);
+  await expect(button(page, "Change the passphrase")).toHaveCount(0);
+  // The menu of the lock asks for the passphrase after the choice.
+  await expect(page.getByRole("group", { name: "Open with" })).toContainText("Passphrase");
+  await button(page, "Lock Tutti: Never").click();
+  await page.getByRole("menu").getByRole("button", { name: "After 1 hour" }).click();
+  await dialog(page).getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await button(page, "Unlock").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await options(hub)).lockMinutes).toBe(60);
 });
 
 test("the screen locks after a time, and opens with the passphrase", async ({ page, hub, context }) => {

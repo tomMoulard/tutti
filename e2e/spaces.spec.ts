@@ -6,6 +6,7 @@ import {
   expectTarget,
   type Hub,
   type Json,
+  leaveFirstScreen,
   messages,
   nextMessage,
   openNetwork,
@@ -340,6 +341,7 @@ test.describe("with real accounts", () => {
     const server = await startMailServer();
     try {
       await twoSpaces(hub);
+      await leaveFirstScreen(page);
       await openSettings(page, "Networks");
       await button(page, "Add an account").first().click();
       await dialog(page).getByRole("button", { name: /^IRC/ }).click();
@@ -348,6 +350,7 @@ test.describe("with real accounts", () => {
       await page.getByLabel("Password of the nickname").fill(server.password);
       await button(page, "Connect IRC").last().click();
       const question = page.getByRole("region", { name: "Where does this account go?" });
+      await expect(button(page, /^IRC\. Connected/)).toBeVisible();
       await button(page, "Chats").click();
       await expect(question).toContainText("IRC, sam");
       // The question waits also when the user looks at one more account.

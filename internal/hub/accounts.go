@@ -65,6 +65,9 @@ type status struct {
 	savedSync time.Time
 	// importedDays is the longest period of old messages that Tutti read.
 	importedDays int32
+	// chatTime is the usual time for the old messages of one chat. It is 0 until
+	// the import completed a chat.
+	chatTime time.Duration
 }
 
 // links holds the connected accounts. The user can change them at any time.
@@ -213,6 +216,12 @@ func (l *links) status(x *link) status {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	return x.status
+}
+
+func (l *links) setChatTime(x *link, d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	x.chatTime = d
 }
 
 // refusal returns an error when the user must connect the account again.

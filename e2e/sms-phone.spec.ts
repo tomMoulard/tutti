@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, openNetwork, openSettings, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  type Json,
+  leaveFirstScreen,
+  openNetwork,
+  openSettings,
+  test,
+} from "./hub.ts";
 
 type Sms = { address: string; body: string; at: number; mine?: boolean; read?: boolean; ref?: string };
 type Order = { id: string; to: string; body?: string };
@@ -159,6 +169,7 @@ test.describe("on an Android phone", () => {
     await form.getByLabel("The copied request").fill("curl 'https://messages.google.com/web/config'");
     await form.getByRole("button", { name: "Connect the phone" }).click();
     await expect(form).toHaveCount(0);
+    await leaveFirstScreen(page);
     await openNetwork(page, "SMS");
     await button(page, "Sign in again").click();
     await expect(form).toContainText("Tutti uses your last Google session");

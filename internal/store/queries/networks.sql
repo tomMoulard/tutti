@@ -47,11 +47,17 @@ UPDATE conversation SET older_at = @older_at, older_id = @older_id, older_done =
 
 -- name: CountImported :many
 -- What Tutti has of some accounts, without the hidden chats. A chat can have no
--- message yet.
-SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest
+-- message yet. The conversations of left_ids miss a part of their period.
+SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest,
+       (count(DISTINCT c.id) FILTER (WHERE c.id <> ALL (@left_ids::text[])))::integer AS chats_done,
+       (count(m.id) FILTER (WHERE c.id <> ALL (@left_ids::text[])))::integer AS messages_done,
+       coalesce(sum(pg_column_size(m.*) + coalesce(files.bytes, 0)), 0)::bigint AS bytes
 FROM conversation c
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN message m ON m.conversation_id = c.id AND m.deleted_at IS NULL AND NOT m.notice
+LEFT JOIN LATERAL (
+    SELECT sum(octet_length(b.data)) AS bytes FROM attachment a JOIN blob b ON b.id = a.blob_id WHERE a.message_id = m.id
+) files ON true
 WHERE c.owner_id = @owner_id AND c.account_id = ANY (@accounts::text[])
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
 GROUP BY c.network;

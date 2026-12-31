@@ -57,6 +57,57 @@ func TestImportTellsItsProgressAndCanPause(t *testing.T) {
 	}
 }
 
+// holdImport makes the import wait at the end of the chat of an address, while
+// a transaction has the lock 1.
+const holdImport = `
+CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF EXISTS (SELECT 1 FROM identity WHERE id = NEW.identity_id AND address = '+33600000002') THEN
+        PERFORM pg_advisory_xact_lock(1);
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER hold BEFORE UPDATE OF older_done ON conversation FOR EACH ROW EXECUTE FUNCTION hold()`
+
+func TestImportTellsTheTimeAndTheSpaceThatAreLeft(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	// The import begins with the chat that has the newer messages.
+	e.Receive("sms", "+33600000002", "Bob", "new")
+	e.Receive("sms", "+33600000001", "Sam", "newer")
+	older(t, e, "+33600000002", "old", 100)
+	older(t, e, "+33600000001", "old", 100)
+	e.Receive("telegram", "@zoe", "Zoe", "hello")
+	imports := func() *v1.ListImportsResponse { return Must(e.ListImports(ctx, &v1.ListImportsRequest{}))(t) }
+	if r := imports(); r.BytesAbout == 0 {
+		t.Errorf("no space at the start: %v", r)
+	}
+
+	Must(e.Pool.Exec(ctx, holdImport))(t)
+	held := Must(e.Pool.Begin(ctx))(t)
+	defer held.Rollback(context.WithoutCancel(ctx)) //nolint:errcheck // The test ended it already.
+	Must(held.Exec(ctx, "SELECT pg_advisory_xact_lock(1)"))(t)
+	setOptions(ctx, t, e, func(s *v1.Settings) {
+		s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 365}}
+	})
+	if r := imports(); r.BytesAbout != 0 {
+		t.Errorf("a space without a complete chat: %v", r)
+	}
+	e.Eventually("the first complete chat", func() bool { return importOf(ctx, t, e, "sms").MinutesLeft == 1 })
+	r := imports()
+	last := r.Imports[len(r.Imports)-1]
+	if last.Network != "sms" || last.ChatsDone != 1 || last.MessagesAbout != 4 || r.BytesAbout == 0 {
+		t.Errorf("after one chat: %v", r)
+	}
+
+	if err := held.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Eventually("the end of the import", func() bool { return importOf(ctx, t, e, "sms").State == importDone })
+	if n := importOf(ctx, t, e, "sms"); n.MinutesLeft != 0 || n.MessagesAbout != 4 {
+		t.Errorf("at the end: %v", n)
+	}
+}
+
 // The connector gives the first messages, so nobody knows how many chats come,
 // and a pause does not stop them.
 func TestFirstMessagesAreAnImport(t *testing.T) {
