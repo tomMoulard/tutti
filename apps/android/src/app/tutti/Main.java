@@ -107,6 +107,7 @@ public final class Main extends Activity {
 
   /** Opens a different server. Nothing of the old one arrives after this. */
   void change(String server) {
+    closeLogin();
     Direct.stop(this);
     Push.stop(this);
     Buttons.forget(this);
