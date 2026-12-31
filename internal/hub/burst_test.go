@@ -97,7 +97,7 @@ func TestWorkflowDoesNotAnswerAMessageThatIsNotTheLast(t *testing.T) {
 	if len(r) != 1 || r[0].Status != v1.RunStatus_RUN_STATUS_SKIPPED || r[0].Body != "" || len(e.Sent()) != 0 {
 		t.Fatalf("runs = %v, sent %v", r, e.Sent())
 	}
-	if detail := r[0].Steps[len(r[0].Steps)-1].Detail; detail != "The chat got a newer message while the workflow wrote." {
+	if detail := r[0].Steps[len(r[0].Steps)-1].Detail; detail != "The chat got a newer message while the model wrote." {
 		t.Errorf("detail = %q", detail)
 	}
 	// The run of the last message answers. A database problem before the send

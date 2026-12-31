@@ -224,6 +224,51 @@ func (q *Queries) DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) 
 	return result.RowsAffected(), nil
 }
 
+const dismissDrafts = `-- name: DismissDrafts :many
+UPDATE workflow_run r SET status = 'dismissed' FROM message m
+WHERE r.owner_id = $1 AND m.id = r.message_id AND m.conversation_id = $2 AND r.workflow_id IS NULL AND r.status = 'waiting'
+RETURNING r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps
+`
+
+type DismissDraftsParams struct {
+	OwnerID        string
+	ConversationID *string
+}
+
+// The answers of the assistant that wait in a conversation.
+func (q *Queries) DismissDrafts(ctx context.Context, arg DismissDraftsParams) ([]WorkflowRun, error) {
+	rows, err := q.db.Query(ctx, dismissDrafts, arg.OwnerID, arg.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkflowRun{}
+	for rows.Next() {
+		var i WorkflowRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.WorkflowID,
+			&i.Status,
+			&i.Body,
+			&i.Error,
+			&i.CreatedAt,
+			&i.PersonID,
+			&i.TeamID,
+			&i.Network,
+			&i.MessageID,
+			&i.Steps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getModel = `-- name: GetModel :one
 SELECT id, owner_id, name, base_url, model, sealed_key, key_end, in_use FROM llm_model WHERE owner_id = $1 AND (id = $2 OR ($2 = '' AND in_use))
 `

@@ -479,7 +479,7 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 }
 
 // keepLevel gives a chat the assistant level of the chat that it was a part of,
-// but never a higher one than its own. A chat without a translation stays so,
+// but never a higher one than its own, and its limit. A chat without a translation stays so,
 // because a translation gives its messages to the model. The messages also stay
 // as long as before, and the files have the same choices.
 func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
@@ -492,12 +492,16 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 		return err
 	}
 	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
+	limited := was.AssistantLimit != "" && options.AssistantLimit == ""
 	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
-	if !lower && !silent && was.KeepDays == nil && was.SaveFiles == 0 && was.CameraRoll == nil {
+	if !lower && !limited && !silent && was.KeepDays == nil && was.SaveFiles == 0 && was.CameraRoll == nil {
 		return nil
 	}
 	if lower {
 		options.Assistant = was.Assistant
+	}
+	if limited {
+		options.AssistantLimit = was.AssistantLimit
 	}
 	if silent {
 		options.TranslateInto = core.NoTranslation

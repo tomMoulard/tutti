@@ -45,9 +45,9 @@ func (h *Hub) ListFiles(ctx context.Context, r *tuttiv1.ListFilesRequest) (*tutt
 	})
 }
 
-// errAssistantOff tells the user where to turn the assistant on.
-var errAssistantOff = connect.NewError(connect.CodeFailedPrecondition,
-	errors.New("the assistant is off in this chat: turn it on in the settings or in the options of the chat"))
+// errAssistantStopped tells the user where to start the assistant again.
+var errAssistantStopped = connect.NewError(connect.CodeFailedPrecondition,
+	errors.New("you stopped the assistant: start it again in the settings"))
 
 // fileForModel returns a file and its message, if the assistant can read the
 // chat of this message.
@@ -67,16 +67,8 @@ func (h *Hub) fileForModel(ctx context.Context, s *tuttiv1.Settings, id string) 
 	if err != nil {
 		return nil, m, err
 	}
-	chat := m.personID + m.TeamId
-	options, err := h.chatOptions(ctx, chat)
-	if err != nil {
-		return nil, m, err
-	}
-	if hidden[chat] {
+	if hidden[m.personID+m.TeamId] {
 		return nil, m, precondition("the assistant does not read a hidden chat: permit it in the settings, Privacy")
-	}
-	if assistantLevel(s, m.Network, options) < core.LevelDraft {
-		return nil, m, errAssistantOff
 	}
 	return &a, m, nil
 }
@@ -128,6 +120,9 @@ func (h *Hub) AskAboutFile(ctx context.Context, r *tuttiv1.AskAboutFileRequest) 
 	s, err := h.options(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if assistantStopped(s) {
+		return nil, errAssistantStopped
 	}
 	var parts []llm.Part
 	var first located

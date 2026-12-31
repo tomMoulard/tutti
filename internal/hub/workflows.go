@@ -521,6 +521,8 @@ func (h *Hub) RunWorkflow(ctx context.Context, r *tuttiv1.RunWorkflowRequest) (*
 	return &tuttiv1.RunWorkflowResponse{Run: protoRun(run)}, nil
 }
 
+const newerMessage = "The chat got a newer message while the model wrote."
+
 // task is one message for the LLM to write.
 type task struct {
 	workflowID *string
@@ -533,7 +535,7 @@ type task struct {
 	loc                       *time.Location
 	autoSend                  bool
 	// onlyLast tells that a newer message in the chat of the source stops the
-	// send, because this message has its own run.
+	// task, because this message has its own run.
 	onlyLast bool
 	// mustAsk returns a reason to wait for the user in spite of autoSend.
 	mustAsk func(ctx context.Context, body string) (string, error)
@@ -551,7 +553,7 @@ func (h *Hub) runWorkflow(ctx context.Context, wf db.Workflow, source *tuttiv1.M
 	return h.runTask(ctx, task{
 		workflowID: &wf.ID, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
 		instructions: wf.Instructions, plan: plan, source: source, loc: loc, autoSend: wf.AutoSend,
-		onlyLast: source != nil && forTheLast(plan),
+		onlyLast: wf.AutoSend && source != nil && forTheLast(plan),
 	})
 }
 
@@ -586,9 +588,6 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 		params.Status, last.Status = "skipped", tuttiv1.StepStatus_STEP_STATUS_STOPPED
 	default:
 		params.Body = body
-		if !t.autoSend {
-			break
-		}
 		if t.onlyLast {
 			// The model needs time to write. The run of the newer message answers.
 			var newer bool
@@ -598,9 +597,12 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 			}
 			if newer {
 				params.Body, params.Status = "", "skipped"
-				last.Status, last.Detail = tuttiv1.StepStatus_STEP_STATUS_STOPPED, "The chat got a newer message while the workflow wrote."
+				last.Status, last.Detail = tuttiv1.StepStatus_STEP_STATUS_STOPPED, newerMessage
 				break
 			}
+		}
+		if !t.autoSend {
+			break
 		}
 		reason := ""
 		if t.mustAsk != nil {

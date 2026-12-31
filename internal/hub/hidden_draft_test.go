@@ -62,10 +62,6 @@ func TestDraftForAMergedPersonOfAHiddenChat(t *testing.T) {
 	if d := Must(e.DraftReply(open, r))(t); d.Body != "Fake draft from 1 messages." {
 		t.Errorf("draft = %q", d.Body)
 	}
-	// The option of the chat of the person that stays counts.
-	Must(e.SetChatOptions(open, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_OFF}}))(t)
-	_, err = e.DraftReply(open, r)
-	wantCode(t, err, connect.CodeFailedPrecondition)
 	r.Target = &v1.DraftReplyRequest_PersonId{PersonId: "nobody"}
 	_, err = e.DraftReply(open, r)
 	wantCode(t, err, connect.CodeNotFound)

@@ -79,6 +79,12 @@ UPDATE workflow_run SET status = $3, body = CASE WHEN @body::text = '' THEN body
 WHERE owner_id = $1 AND id = $2 AND status = 'waiting'
 RETURNING *;
 
+-- name: DismissDrafts :many
+-- The answers of the assistant that wait in a conversation.
+UPDATE workflow_run r SET status = 'dismissed' FROM message m
+WHERE r.owner_id = $1 AND m.id = r.message_id AND m.conversation_id = $2 AND r.workflow_id IS NULL AND r.status = 'waiting'
+RETURNING r.*;
+
 -- name: GetRun :one
 SELECT * FROM workflow_run WHERE owner_id = $1 AND id = $2;
 

@@ -202,7 +202,7 @@ func flagsOf(ctx context.Context, t *testing.T, e *Env, id string) string {
 	t.Helper()
 	for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
 		if c.GetPersonId() == id || c.GetTeamId() == id {
-			return fmt.Sprintf("muted %t, archived %t, assistant %d", c.Flags.Muted, c.Flags.Archived, c.Options.Assistant)
+			return fmt.Sprintf("muted %t, archived %t, assistant %d, limit %s", c.Flags.Muted, c.Flags.Archived, c.Options.Assistant, c.Options.AssistantLimit)
 		}
 	}
 	return "hidden"
@@ -224,12 +224,13 @@ func TestASplitKeepsTheSilenceAndTheAssistantLevel(t *testing.T) {
 	setLevel(ctx, t, e, sms, v1.AssistantLevel_ASSISTANT_LEVEL_ALONE)
 	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: mail, MergePersonId: noor}))(t)
 	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: mail, MergePersonId: sms}))(t)
-	setLevel(ctx, t, e, mail, v1.AssistantLevel_ASSISTANT_LEVEL_OFF)
+	limited := &v1.ChatOptions{Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_OFF, AssistantLimit: "Only the time"}
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: mail}, Options: limited}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: mail}, Flags: &v1.ChatFlags{Muted: true, Archived: true, Pinned: true}}))(t)
 	split := func(network string) string {
 		return Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: mail, IdentityId: identity(t, e, mail, network)}))(t).PersonId
 	}
-	want := "muted true, archived true, assistant 1"
+	want := "muted true, archived true, assistant 1, limit Only the time"
 	// The address with no merge of its own gets a new person, and the phone number its old one.
 	for _, network := range []string{"email", "sms"} {
 		if got := flagsOf(ctx, t, e, split(network)); got != want {
@@ -287,7 +288,7 @@ func TestAHiddenTeamStaysHiddenAfterASplit(t *testing.T) {
 			if got := flagsOf(ctx, t, e, id); got != "hidden" {
 				t.Errorf("undo %t: a hidden team shows: %s", undo, got)
 			}
-			if got := flagsOf(open, t, e, id); got != "muted false, archived false, assistant 1" {
+			if got := flagsOf(open, t, e, id); got != "muted false, archived false, assistant 1, limit " {
 				t.Errorf("undo %t: after the unlock = %s", undo, got)
 			}
 		}

@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -50,9 +51,6 @@ func TestDraftReply(t *testing.T) {
 	sam := mergedFriend(t, e)
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
 	r := &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: sam}, Network: "sms"}
-	_, err := e.DraftReply(ctx, r)
-	wantCode(t, err, connect.CodeFailedPrecondition) // The assistant is off.
-	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
 	if d := Must(e.DraftReply(ctx, r))(t); d.Body != "Fake draft from 1 messages." {
 		t.Errorf("draft = %q", d.Body)
 	}
@@ -60,8 +58,178 @@ func TestDraftReply(t *testing.T) {
 	if d := Must(e.DraftReply(ctx, r))(t); d.Body != "Fake draft, shorter." {
 		t.Errorf("draft = %q", d.Body)
 	}
+	// The user asks for it, so the level of the chat does not matter.
+	setLevel(ctx, t, e, sam, v1.AssistantLevel_ASSISTANT_LEVEL_OFF)
+	Must(e.DraftReply(ctx, r))(t)
 	if len(e.Sent()) != 0 {
 		t.Errorf("a draft left: %v", e.Sent())
+	}
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_OFF})
+	_, err := e.DraftReply(ctx, r)
+	wantCode(t, err, connect.CodeFailedPrecondition) // The user stopped the assistant.
+}
+
+// An update of Tutti must not give the assistant more than the user permitted.
+func TestAnOldLevelDoesNotDoMoreByItself(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("first"))
+	person := personOf(t, e, "Alice")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "hi"}))(t)
+	e.Eventually("hi", func() bool { return len(e.Sent()) == 1 })
+	var asked atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Yes, see you."}}]}`))
+	}))
+	defer server.Close()
+	setLLM(t, e, server.URL, "")
+	store := func(settings, chat string) {
+		t.Helper()
+		if _, err := e.Pool.Exec(ctx, "UPDATE settings SET options = $1 WHERE owner_id = 'me'", settings); err != nil {
+			t.Fatal(err)
+		}
+		_, err := e.Pool.Exec(ctx, `INSERT INTO chat_flags (owner_id, chat_id, options) VALUES ('me', $1, $2)
+			ON CONFLICT (owner_id, chat_id) DO UPDATE SET options = excluded.options`, person, chat)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The answers that the assistant started.
+	jobs := func() (n int) {
+		t.Helper()
+		if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind = 'assistant_answer'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const quiet, writes, sends = "quiet", "writes", "sends"
+	everywhere := func(level string) string { return `{"assistant": {"level": "ASSISTANT_LEVEL_` + level + `"}}` }
+	network := func(level string) string {
+		return `{"networkRules": {"whatsapp": {"assistant": "ASSISTANT_LEVEL_` + level + `"}}}`
+	}
+	chat := func(level string) string { return `{"assistant": "ASSISTANT_LEVEL_` + level + `"}` }
+	for _, old := range []struct{ settings, chat, want string }{
+		{"{}", "{}", quiet},
+		{everywhere("OFF"), "{}", quiet},
+		{everywhere("DRAFT"), "{}", quiet},
+		{everywhere("ASK"), "{}", writes},
+		{everywhere("ALONE"), "{}", sends},
+		{network("OFF"), "{}", quiet},
+		{network("DRAFT"), "{}", quiet},
+		{network("ASK"), "{}", writes},
+		{network("ALONE"), "{}", sends},
+		{"{}", chat("OFF"), quiet},
+		{"{}", chat("DRAFT"), quiet},
+		{"{}", chat("ASK"), writes},
+		{"{}", chat("ALONE"), sends},
+		{everywhere("ALONE"), chat("DRAFT"), quiet},
+		{network("ALONE"), chat("ASK"), writes},
+		{everywhere("OFF"), chat("ALONE"), quiet},
+	} {
+		store(old.settings, old.chat)
+		before, sent := jobs(), len(e.Sent())
+		receive(t, e, alice("See you?"))
+		switch old.want {
+		case quiet:
+			if n := jobs() - before; n != 0 {
+				t.Errorf("%v: %d jobs", old, n)
+			}
+		case writes:
+			e.Eventually("a draft waits", func() bool { return len(waiting(t, e)) == 1 })
+		case sends:
+			sent++
+			e.Eventually("a reply leaves", func() bool { return len(e.Sent()) == sent })
+		}
+		if len(e.Sent()) != sent || old.want != writes && len(waiting(t, e)) != 0 {
+			t.Errorf("%v: %v waits, sent %v", old, waiting(t, e), e.Sent())
+		}
+	}
+	if n := asked.Load(); n != 7 {
+		t.Errorf("the model got %d requests", n)
+	}
+}
+
+func TestADraftWaitsUntilTheNextMessage(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("first"))
+	receive(t, e, carol("first"))
+	person := personOf(t, e, "Alice")
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ASK})
+	draft := func(source string) {
+		t.Helper()
+		e.Eventually("a draft for "+source, func() bool { w := waiting(t, e); return len(w) == 1 && w[0].Source == source })
+	}
+	closed := func(source string) {
+		t.Helper()
+		for _, r := range runs(t, e) {
+			if r.Source == source && (r.Status != v1.RunStatus_RUN_STATUS_DISMISSED || r.Steps[len(r.Steps)-1].Detail != "The chat got a newer message") {
+				t.Errorf("run = %v", r)
+			}
+		}
+	}
+	receive(t, e, alice("Lunch?"))
+	draft("Lunch?")
+	receive(t, e, carol("A different chat")) // Its own draft does not end the one of Alice.
+	e.Eventually("two drafts", func() bool { return len(waiting(t, e)) == 2 })
+	receive(t, e, alice("Or dinner?")) // The person writes again.
+	e.Eventually("a new draft for Alice", func() bool {
+		w := waiting(t, e)
+		return len(w) == 2 && w[0].Source == "Or dinner?"
+	})
+	closed("Lunch?")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "Dinner"}))(t)
+	draft("A different chat")
+	closed("Or dinner?")
+	receive(t, e, alice("Where?"))
+	e.Eventually("a third draft", func() bool { return len(waiting(t, e)) == 2 })
+	peer := &connector.Contact{Address: "+33600000002", Name: "Alice"}
+	own := connector.MessageReceived{
+		Conversation: connector.Conversation{ID: "direct:" + peer.Address, Peer: peer}, ExternalID: "from-my-phone", Body: "At home", At: time.Now(),
+	}
+	if err := e.Hub.Ingest(ctx, "whatsapp", own); err != nil {
+		t.Fatal(err)
+	}
+	draft("A different chat")
+	closed("Where?")
+}
+
+func TestLimitOfAnAnswer(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("first"))
+	person := personOf(t, e, "Alice")
+	var prompt atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		prompt.Store(string(data))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"I will call you."}}]}`))
+	}))
+	defer server.Close()
+	setLLM(t, e, server.URL, "")
+	limit := func(text string) error {
+		_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{
+			Target:  &v1.SetChatOptionsRequest_PersonId{PersonId: person},
+			Options: &v1.ChatOptions{Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_ASK, AssistantLimit: text},
+		})
+		return err
+	}
+	wantCode(t, limit(strings.Repeat("é", 201)), connect.CodeInvalidArgument)
+	if err := limit("  May say you will call "); err != nil {
+		t.Fatal(err)
+	}
+	if o := chatOf(t, e, "Alice").Options; o.AssistantLimit != "May say you will call" {
+		t.Errorf("options = %v", o)
+	}
+	receive(t, e, alice("Are you free?"))
+	e.Eventually("a draft", func() bool { return len(waiting(t, e)) == 1 })
+	if p := prompt.Load().(string); !strings.Contains(p, "limit for the answers in this chat: May say you will call.") {
+		t.Errorf("prompt = %s", p)
 	}
 }
 
@@ -106,11 +274,16 @@ func TestAssistantAnswers(t *testing.T) {
 	receive(t, e, carol("Hello, I sell windows"))
 	e.Eventually("new person", func() bool { return len(waiting(t, e)) == 2 })
 
+	// The user turned the limit off.
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ALONE, MaxMessagesADay: 2, AllowManyMessages: true})
+	receive(t, e, alice("And on Sunday?"))
+	e.Eventually("no limit", func() bool { return len(e.Sent()) == 4 })
+
 	// Off stops everything.
 	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_OFF})
 	receive(t, e, alice("Still there?"))
 	time.Sleep(500 * time.Millisecond)
-	if n := len(waiting(t, e)); n > 2 || len(e.Sent()) != 3 {
+	if n := len(waiting(t, e)); n > 1 || len(e.Sent()) != 4 {
 		t.Errorf("%d answers wait, sent %v", n, e.Sent())
 	}
 }

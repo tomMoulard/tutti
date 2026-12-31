@@ -422,14 +422,22 @@ func (h *Hub) enqueueSend(ctx context.Context, tx pgx.Tx, deliveryID, network st
 
 // send queues a draft in its own transaction and tells the clients.
 func (h *Hub) send(ctx context.Context, d draft, clientID string, sendAt *timestamppb.Timestamp) (id string, err error) {
+	answered := false
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		id, err = h.queue(ctx, tx, q, d, clientID, sendAt)
+		if id, err = h.queue(ctx, tx, q, d, clientID, sendAt); err != nil {
+			return err
+		}
+		answered, err = h.closeDrafts(ctx, q, d.msg.ConversationID)
 		return err
 	})
-	if err == nil {
-		h.messageChanged(ctx, id)
+	if err != nil {
+		return "", err
 	}
-	return id, err
+	h.messageChanged(ctx, id)
+	if answered {
+		h.workflowChanged()
+	}
+	return id, nil
 }
 
 // messageChanged tells the clients which chat to load again.

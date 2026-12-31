@@ -204,19 +204,22 @@ func (LoginStep) EnumDescriptor() ([]byte, []int) {
 	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{2}
 }
 
-// What the assistant can do in a chat.
+// What the assistant does by itself in a chat when a message arrives. When the
+// user presses one of its buttons, it reads that chat, whatever the level is.
 type AssistantLevel int32
 
 const (
-	// The value of the network, or of the settings. In the settings: off.
+	// The value of the network, or of the settings. In the settings: nothing.
 	AssistantLevel_ASSISTANT_LEVEL_UNSPECIFIED AssistantLevel = 0
-	// The assistant does not read the chat.
+	// It does nothing, and does not read the chat by itself. In the settings, it
+	// stops the assistant everywhere, and its buttons too.
 	AssistantLevel_ASSISTANT_LEVEL_OFF AssistantLevel = 1
-	// It writes an answer when you ask for it, and you send it.
+	// It does nothing, but it knows the chat when you ask it a question. An older
+	// version of the app wrote this value.
 	AssistantLevel_ASSISTANT_LEVEL_DRAFT AssistantLevel = 2
-	// It writes an answer to each new message, and you approve it.
+	// It writes a draft, which waits in the chat until you send it.
 	AssistantLevel_ASSISTANT_LEVEL_ASK AssistantLevel = 3
-	// It answers in your name.
+	// It sends a reply in your name, and tells you.
 	AssistantLevel_ASSISTANT_LEVEL_ALONE AssistantLevel = 4
 )
 
@@ -5095,9 +5098,11 @@ type ChatOptions struct {
 	// value of the network, or of the settings.
 	CameraRoll *bool `protobuf:"varint,310,opt,name=camera_roll,json=cameraRoll,proto3,oneof" json:"camera_roll,omitempty"`
 	// Unspecified means the value of the network, or of the settings.
-	SaveFiles     SaveFiles `protobuf:"varint,311,opt,name=save_files,json=saveFiles,proto3,enum=tutti.v1.SaveFiles" json:"save_files,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SaveFiles SaveFiles `protobuf:"varint,311,opt,name=save_files,json=saveFiles,proto3,enum=tutti.v1.SaveFiles" json:"save_files,omitempty"`
+	// What the assistant can say in this chat by itself, in the words of the user.
+	AssistantLimit string `protobuf:"bytes,1030,opt,name=assistant_limit,json=assistantLimit,proto3" json:"assistant_limit,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ChatOptions) Reset() {
@@ -5212,6 +5217,13 @@ func (x *ChatOptions) GetSaveFiles() SaveFiles {
 		return x.SaveFiles
 	}
 	return SaveFiles_SAVE_FILES_UNSPECIFIED
+}
+
+func (x *ChatOptions) GetAssistantLimit() string {
+	if x != nil {
+		return x.AssistantLimit
+	}
+	return ""
 }
 
 // The picture behind the messages.
@@ -7858,6 +7870,8 @@ type AssistantSettings struct {
 	AllowNewPeople bool `protobuf:"varint,2,opt,name=allow_new_people,json=allowNewPeople,proto3" json:"allow_new_people,omitempty"`
 	// 0 means 20.
 	MaxMessagesADay int32 `protobuf:"varint,3,opt,name=max_messages_a_day,json=maxMessagesADay,proto3" json:"max_messages_a_day,omitempty"`
+	// It does not ask before it sends more messages than that.
+	AllowManyMessages bool `protobuf:"varint,1030,opt,name=allow_many_messages,json=allowManyMessages,proto3" json:"allow_many_messages,omitempty"`
 	// The LLM also gets your free and busy times, without the names of events.
 	ReadCalendar  bool `protobuf:"varint,4,opt,name=read_calendar,json=readCalendar,proto3" json:"read_calendar,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -7913,6 +7927,13 @@ func (x *AssistantSettings) GetMaxMessagesADay() int32 {
 		return x.MaxMessagesADay
 	}
 	return 0
+}
+
+func (x *AssistantSettings) GetAllowManyMessages() bool {
+	if x != nil {
+		return x.AllowManyMessages
+	}
+	return false
 }
 
 func (x *AssistantSettings) GetReadCalendar() bool {
@@ -21948,7 +21969,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06pinned\x18\x01 \x01(\bR\x06pinned\x12\x1a\n" +
 	"\barchived\x18\x02 \x01(\bR\barchived\x12\x16\n" +
 	"\x06hidden\x18\x03 \x01(\bR\x06hidden\x12\x14\n" +
-	"\x05muted\x18\x04 \x01(\bR\x05muted\"\xb0\x04\n" +
+	"\x05muted\x18\x04 \x01(\bR\x05muted\"\xda\x04\n" +
 	"\vChatOptions\x12\x19\n" +
 	"\breply_by\x18\x01 \x01(\tR\areplyBy\x126\n" +
 	"\tassistant\x18\x02 \x01(\x0e2\x18.tutti.v1.AssistantLevelR\tassistant\x12#\n" +
@@ -21965,7 +21986,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\vcamera_roll\x18\xb6\x02 \x01(\bH\x02R\n" +
 	"cameraRoll\x88\x01\x01\x123\n" +
 	"\n" +
-	"save_files\x18\xb7\x02 \x01(\x0e2\x13.tutti.v1.SaveFilesR\tsaveFilesB\x14\n" +
+	"save_files\x18\xb7\x02 \x01(\x0e2\x13.tutti.v1.SaveFilesR\tsaveFiles\x12(\n" +
+	"\x0fassistant_limit\x18\x86\b \x01(\tR\x0eassistantLimitB\x14\n" +
 	"\x12_undo_send_secondsB\f\n" +
 	"\n" +
 	"_keep_daysB\x0e\n" +
@@ -22222,11 +22244,12 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"QuietHours\x12!\n" +
 	"\fstart_minute\x18\x01 \x01(\x05R\vstartMinute\x12\x1d\n" +
 	"\n" +
-	"end_minute\x18\x02 \x01(\x05R\tendMinute\"\xbf\x01\n" +
+	"end_minute\x18\x02 \x01(\x05R\tendMinute\"\xf0\x01\n" +
 	"\x11AssistantSettings\x12.\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x18.tutti.v1.AssistantLevelR\x05level\x12(\n" +
 	"\x10allow_new_people\x18\x02 \x01(\bR\x0eallowNewPeople\x12+\n" +
-	"\x12max_messages_a_day\x18\x03 \x01(\x05R\x0fmaxMessagesADay\x12#\n" +
+	"\x12max_messages_a_day\x18\x03 \x01(\x05R\x0fmaxMessagesADay\x12/\n" +
+	"\x13allow_many_messages\x18\x86\b \x01(\bR\x11allowManyMessages\x12#\n" +
 	"\rread_calendar\x18\x04 \x01(\bR\freadCalendar\"\x85\x05\n" +
 	"\fNetworkRules\x12/\n" +
 	"\x11undo_send_seconds\x18\x01 \x01(\x05H\x00R\x0fundoSendSeconds\x88\x01\x01\x12*\n" +

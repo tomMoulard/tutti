@@ -116,6 +116,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if err := checkLanguages(o.ReplyLanguages); err != nil {
 		return nil, err
 	}
+	if o.AssistantLimit = strings.TrimSpace(o.AssistantLimit); len([]rune(o.AssistantLimit)) > maxLimitText {
+		return nil, invalid("the limit of the assistant can have %d characters", maxLimitText)
+	}
 	if err := checkKeepDays(o.KeepDays); err != nil {
 		return nil, err
 	}
@@ -269,6 +272,7 @@ func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionReque
 
 const (
 	maxUndoSeconds = 60
+	maxLimitText   = 200
 	maxWords       = 50
 	minTextPx      = 12
 	maxTextPx      = 22

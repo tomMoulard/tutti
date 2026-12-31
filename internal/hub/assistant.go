@@ -27,10 +27,17 @@ const (
 	answerDelay = 8 * time.Second
 )
 
-// assistantLevel returns what the assistant can do in a chat, on one network.
+// assistantLevel returns what the assistant does by itself in a chat, on one
+// network.
 // The numbers of the API and of core are the same.
 func assistantLevel(s *tuttiv1.Settings, network string, chat *tuttiv1.ChatOptions) core.Level {
 	return core.AssistantLevel(core.Level(s.Assistant.GetLevel()), core.Level(s.NetworkRules[network].GetAssistant()), core.Level(chat.GetAssistant()))
+}
+
+// assistantStopped tells that the user stopped the assistant everywhere. Then
+// its buttons do nothing too.
+func assistantStopped(s *tuttiv1.Settings) bool {
+	return core.Level(s.Assistant.GetLevel()) == core.LevelOff
 }
 
 func protoLevel(l core.Level) tuttiv1.AssistantLevel {
@@ -66,6 +73,9 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
+	if assistantStopped(s) {
+		return nil, errAssistantStopped
+	}
 	chatID := personID + r.GetTeamId()
 	// An unlock lets the user read a hidden chat, and not the assistant.
 	hidden, err := h.hiddenFromAssistant(ctx, s)
@@ -78,9 +88,6 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	options, err := h.chatOptions(ctx, chatID)
 	if err != nil {
 		return nil, err
-	}
-	if assistantLevel(s, r.Network, options) < core.LevelDraft {
-		return nil, errAssistantOff
 	}
 	settings, err := h.llmSettings(ctx, "")
 	if err != nil {
@@ -160,15 +167,40 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	if hidden, err := h.allHidden(ctx); err != nil || hidden[m.personID] {
 		return err
 	}
+	alone := level == core.LevelAlone
 	_, err = h.runTask(ctx, task{
 		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s),
-		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
-			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
-		autoSend: level == core.LevelAlone,
-		mustAsk:  func(ctx context.Context, body string) (string, error) { return h.mustAsk(ctx, s, m, body) },
+		instructions: h.answerInstructions(options.AssistantLimit),
+		autoSend:     alone,
+		onlyLast:     !alone,
+		mustAsk:      func(ctx context.Context, body string) (string, error) { return h.mustAsk(ctx, s, m, body) },
 	})
 	h.workflowChanged()
 	return err
+}
+
+func (h *Hub) answerInstructions(limit string) string {
+	text := "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
+		" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent."
+	if limit != "" {
+		text += " " + h.name() + " set this limit for the answers in this chat: " + limit + ". Say nothing outside of it."
+	}
+	return text
+}
+
+// closeDrafts ends the drafts of the assistant that wait in a conversation,
+// because a newer message makes them wrong. It tells if there was one.
+func (h *Hub) closeDrafts(ctx context.Context, q *db.Queries, conversationID *string) (bool, error) {
+	runs, err := q.DismissDrafts(ctx, db.DismissDraftsParams{OwnerID: h.ownerID, ConversationID: conversationID})
+	if err != nil {
+		return false, err
+	}
+	for _, run := range runs {
+		if err := closeRun(ctx, q, run, tuttiv1.StepStatus_STEP_STATUS_STOPPED, "The chat got a newer message"); err != nil {
+			return false, err
+		}
+	}
+	return len(runs) > 0, nil
 }
 
 // mustAsk returns the reason why the assistant cannot send an answer on its
@@ -176,7 +208,7 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body string) (string, error) {
 	// The model needs time to write. An answer to an old question is wrong.
 	if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
-		return "The chat got a newer message while the assistant wrote.", err
+		return newerMessage, err
 	}
 	if core.Sensitive(body, m.Body) {
 		return "It is about a code, a password, or money.", nil
@@ -189,6 +221,9 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 		if !wrote {
 			return "You never wrote to this person on " + core.Label(m.Network) + ".", nil
 		}
+	}
+	if s.Assistant.GetAllowManyMessages() {
+		return "", nil
 	}
 	limit := int64(s.Assistant.GetMaxMessagesADay())
 	if limit == 0 {
@@ -396,7 +431,7 @@ func connectMessage(err error) string {
 	return err.Error()
 }
 
-// assistantView writes the chats that the assistant can read. It has no
+// assistantView writes the chats that the assistant can read by itself. It has no
 // hidden chat without the option of the user, because the conversation with the
 // assistant is always visible.
 func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
@@ -460,7 +495,7 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 		b.WriteString(h.transcript(reversed(shown), location(s)))
 	}
 	if len(known) == 0 {
-		return nil, "", precondition("the assistant can read no chat: turn it on in the settings")
+		return nil, "", precondition("the assistant can read no chat by itself: select “Write a draft” or “Send a reply” in its settings")
 	}
 	return known, b.String(), nil
 }
