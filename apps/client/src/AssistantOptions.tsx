@@ -166,7 +166,7 @@ function NetworkLevel(props: { network: Network; settings: Settings; set: SetOpt
 function Exceptions(props: { settings: Settings; chats: Chat[] }) {
   const { run, error } = useAction();
   const [edited, setEdited] = useState<Chat>();
-  const own = props.chats.filter((c) => c.options?.assistant);
+  const own = props.chats.filter((c) => c.options?.assistant || c.options?.assistantLimit);
   const change = (c: Chat, value: Partial<ChatOptions>) =>
     run(() =>
       api.setChatOptions({
@@ -193,7 +193,7 @@ function Exceptions(props: { settings: Settings; chats: Chat[] }) {
                 name={name}
                 small={isTeam}
                 below={{
-                  text: c.options?.assistantLimit || (isTeam ? "It can read this team" : "Limit or remove"),
+                  text: c.options?.assistantLimit || (isTeam ? "Reads it by itself" : "Limit or remove"),
                   hint: `Exception for ${c.title}`,
                   onPress: () => setEdited(c),
                 }}
