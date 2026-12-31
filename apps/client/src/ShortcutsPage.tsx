@@ -16,6 +16,7 @@ import { KeySet, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, Column, ErrorText, Net, Row, Section, Select, T, Tap } from "./kit";
 import { Keys } from "./Palette";
 import type { SetOptions } from "./Settings";
+import { useGlobalKeyChoice } from "./shell";
 import { corners, sizes, spaces, useTheme } from "./theme";
 
 const keySets = [
@@ -46,14 +47,22 @@ export function KeyControls(props: {
   );
 }
 
-/** True when a command can have these keys. */
-function canHave(a: ActionInfo, keys: string) {
+/**
+ * True when the Mac app can take these keys from all the apps. Each app then loses them, so a
+ * letter alone is not enough. For the app, "mod" is Command and never Control.
+ */
+const canBeGlobal = (e: KeyboardEvent, keys: string) =>
+  /^(mod|alt)\+(.*\+)?([^+]|space|arrow\w+)$/.test(keys) &&
+  !e.ctrlKey &&
+  e.shiftKey === keys.includes("shift+");
+
+/** True when a command can have the pressed keys. */
+function canHave(a: ActionInfo, e: KeyboardEvent, keys: string) {
   if (isFieldKey(a.id, keys)) return true;
   // These three operate the control that has the focus.
-  if (["enter", "space", "tab"].includes(keys)) return false;
+  if (/^(shift\+)?(enter|space|tab)$/.test(keys)) return false;
   if (a.id === "filter") return /\+[1-9]$/.test(keys);
-  // Each app of the computer loses the keys of a global command, so a letter alone is not enough.
-  return !isGlobal(a) || /^(mod|alt)\+/.test(keys);
+  return !isGlobal(a) || canBeGlobal(e, keys);
 }
 
 /** The page "Shortcuts". */
@@ -69,6 +78,7 @@ export function ShortcutsPage(props: {
   const { actions, set } = props;
   const { shortcuts } = props.settings;
   const [waiting, setWaiting] = useState<ActionInfo>();
+  const refused = useGlobalKeyChoice(waiting !== undefined);
   const save = (a: ActionInfo, keys: string) => {
     const { [a.id]: _, ...others } = shortcuts;
     if (isFieldKey(a.id, keys)) return set({ enterIsSend: keys === "enter", shortcuts: others });
@@ -86,7 +96,7 @@ export function ShortcutsPage(props: {
       const keys = keysOfEvent(e);
       if (keys === "backspace" || keys === "delete") save(waiting, "");
       else if (keys && keys !== "escape") {
-        if (!canHave(waiting, keys)) return;
+        if (!canHave(waiting, e, keys)) return;
         save(waiting, keys);
       }
       if (keys) setWaiting(undefined);
@@ -109,6 +119,7 @@ export function ShortcutsPage(props: {
                 action={a}
                 keys={keysOf(a, shortcuts)}
                 shares={sharesKeys(a, actions, shortcuts)}
+                refused={refused.includes(a.id)}
                 waits={waiting?.id === a.id}
                 // A second press keeps the keys, as Escape does.
                 onPress={() => setWaiting(waiting?.id === a.id ? undefined : a)}
@@ -150,6 +161,8 @@ function Line(props: {
   keys: string;
   /** The other command with the same keys. */
   shares?: ActionInfo;
+  /** The Mac does not give the keys to the app. */
+  refused: boolean;
   waits: boolean;
   onPress: () => void;
 }) {
@@ -158,7 +171,9 @@ function Line(props: {
   const { action: a, keys, shares, waits } = props;
   const note = waits
     ? "Backspace removes them. Escape keeps them."
-    : shares && `${keyLabels(keys).join(" ")} is also ${shares.label}. Pick another key.`;
+    : shares
+      ? `${keyLabels(keys).join(" ")} is also ${shares.label}. Pick another key.`
+      : props.refused && "This Mac does not give these keys to Tutti. Pick another key.";
   return (
     <Tap
       label={`Change the keys of ${a.label}`}
@@ -206,8 +221,8 @@ function Line(props: {
           None
         </T>
       )}
-      {!phone && (
-        <T weight="medium" style={{ paddingLeft: 10 }}>
+      {(waits || !phone) && (
+        <T weight="medium" style={{ paddingLeft: phone ? 0 : 10 }}>
           {waits ? "Cancel" : "Change"}
         </T>
       )}

@@ -133,6 +133,8 @@ type Hooks = {
   tuttiSharedPart?: (part: SharedPart) => void;
   tuttiServer?: (problem: string) => void;
   tuttiGlobalKey?: (id: string) => void;
+  /** The commands whose keys the Mac did not give, with a comma between them. */
+  tuttiKeysRefused?: (ids: string) => void;
 };
 /** What page.js of the Mac app and the iPhone app (apps/apple) gives to this page. It can be older too. */
 type MacApp = {
@@ -180,6 +182,8 @@ export function useShell(back: () => boolean, open: (target: string) => void) {
 /** True in the Mac app, whose keys also work while a different app is in front. */
 export const hasGlobalKeys = () => hooks.tuttiGlobalKeys !== undefined;
 
+let globalKeys: Record<string, string> = {};
+
 /** Gives the global keys to the Mac app, which shows its window when the user presses one of them. */
 export function useGlobalKeys(
   list: ActionInfo[],
@@ -189,7 +193,10 @@ export function useGlobalKeys(
   const keys = JSON.stringify(
     Object.fromEntries(list.filter(isGlobal).map((a) => [a.id, keysOf(a, changed)])),
   );
-  useEffect(() => void hooks.tuttiGlobalKeys?.(JSON.parse(keys)), [keys]);
+  useEffect(() => {
+    globalKeys = JSON.parse(keys);
+    hooks.tuttiGlobalKeys?.(globalKeys);
+  }, [keys]);
   const quick = useRef(onQuickMessage);
   quick.current = onQuickMessage;
   useEffect(() => {
@@ -198,6 +205,26 @@ export function useGlobalKeys(
       hooks.tuttiGlobalKey = undefined;
     };
   }, []);
+}
+
+/**
+ * For the page that changes the keys. While the page waits for new ones, the app takes none,
+ * because macOS does not give a global key to a page. Returns the commands whose keys the Mac did
+ * not give.
+ */
+export function useGlobalKeyChoice(waits: boolean): string[] {
+  const [refused, setRefused] = useState<string[]>([]);
+  useEffect(() => {
+    hooks.tuttiKeysRefused = (ids) => setRefused(ids.split(","));
+    return () => {
+      hooks.tuttiKeysRefused = undefined;
+    };
+  }, []);
+  useEffect(() => {
+    hooks.tuttiGlobalKeys?.(waits ? {} : globalKeys); // The answer is in tuttiKeysRefused.
+    return () => hooks.tuttiGlobalKeys?.(globalKeys);
+  }, [waits]);
+  return refused;
 }
 
 /**

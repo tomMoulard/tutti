@@ -131,7 +131,7 @@ const keySets: Partial<Record<KeySet, Record<string, string>>> = {
 
 /** The actions of this device, in the order of the settings screen. */
 export function actionList(
-  networks: Network[],
+  networks: Pick<Network, "id" | "label">[],
   options: { keySet?: KeySet; enterIsSend?: boolean; wide?: boolean; computer?: boolean } = {},
 ): ActionInfo[] {
   const { keySet = KeySet.UNSPECIFIED, enterIsSend = true, wide, computer } = options;
@@ -253,13 +253,17 @@ export function keysOfEvent(e: Key): string {
   if (["Alt", "Control", "Meta", "Shift"].includes(e.key)) return "";
   let key = e.key.toLowerCase();
   let named = key.length > 1;
+  // With Alt, a Mac writes a different space.
+  if (e.code === "Space") {
+    key = "space";
+    named = true;
+  }
   if (e.code.startsWith("Digit") && (e.altKey || e.ctrlKey || e.metaKey)) {
     key = e.code.slice(5);
     named = true;
   } else if (e.altKey && /^(Key|Semicolon|Comma|Period|Slash|Quote|Bracket)/.test(e.code)) {
     key = layout?.get(e.code)?.toLowerCase() ?? e.code.replace("Key", "").toLowerCase();
   }
-  if (key === " ") key = "space";
   // Shift is a part of a character such as "?", so only a letter shows it.
   const shift = e.shiftKey && (named || /^\p{L}$/u.test(key));
   return [e.metaKey || e.ctrlKey ? "mod" : "", e.altKey ? "alt" : "", shift ? "shift" : "", key]

@@ -26,18 +26,24 @@ final class GlobalKeys {
   }
 
   /// Takes these keys in place of the ones before. Each command has keys such as "alt+shift+space".
-  func use(_ keys: [String: String]) {
+  /// Returns the commands whose keys macOS does not give to this app.
+  func use(_ keys: [String: String]) -> [String] {
     taken.forEach { UnregisterEventHotKey($0) }
     taken = []
     ids = keys.keys.sorted()
-    for (number, id) in ids.enumerated() {
-      guard let (code, modifiers) = read(keys[id] ?? "") else { continue }
-      var key: EventHotKeyRef?
-      // Another app can already have the keys. Then it keeps them.
-      RegisterEventHotKey(
-        code, modifiers, EventHotKeyID(signature: 0x5455_5454, id: UInt32(number)), GetApplicationEventTarget(), 0, &key)
-      if let key { taken.append(key) }
-    }
+    return ids.enumerated().filter { number, id in !keys[id]!.isEmpty && !take(keys[id]!, number) }.map(\.element)
+  }
+
+  private func take(_ keys: String, _ number: Int) -> Bool {
+    guard let (code, modifiers) = read(keys) else { return false }
+    var key: EventHotKeyRef?
+    // Another app can already have the keys. Then it keeps them.
+    RegisterEventHotKey(
+      code, modifiers, EventHotKeyID(signature: 0x5455_5454, id: UInt32(number)), GetApplicationEventTarget(),
+      OptionBits(kEventHotKeyExclusive), &key)
+    guard let key else { return false }
+    taken.append(key)
+    return true
   }
 
   private func read(_ keys: String) -> (UInt32, UInt32)? {

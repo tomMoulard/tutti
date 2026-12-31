@@ -90,7 +90,9 @@ final class App: Page, NSApplicationDelegate, NSWindowDelegate {
   }
 
   override func other(_ kind: String, _ values: [String: Any]) {
-    if kind == "globalKeys" { globalKeys.use(values["keys"] as? [String: String] ?? [:]) }
+    guard kind == "globalKeys" else { return }
+    let refused = globalKeys.use(values["keys"] as? [String: String] ?? [:])
+    call("tuttiKeysRefused", refused.joined(separator: ","))
   }
 
   // MARK: the window
