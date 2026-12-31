@@ -51,7 +51,7 @@ test("the assistant sorts the messages of a person by topic", async ({ page, hub
   await expect(messages(page)).not.toContainText("waffles");
   await expect(button(page, "Show only the topic Flat visit")).toHaveAttribute("aria-pressed", "true");
   await button(page, "More").click();
-  await expect(page.getByRole("dialog", { name: "Sam Rivera" })).toContainText("2 networks, 2 topics");
+  await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText("2 networks, 2 topics");
   await button(page, "Person and topics").click();
 
   // The other messages have their own row.
