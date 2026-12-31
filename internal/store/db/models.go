@@ -163,6 +163,7 @@ type Delivery struct {
 	Tries          int32
 	NextTryAt      *time.Time
 	DeletedAt      *time.Time
+	DeleteAsked    bool
 	DeleteError    string
 }
 

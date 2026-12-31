@@ -51,7 +51,7 @@ SELECT m.id, m.team_id, x.delivery_id, coalesce(m.team_id, i.person_id, '')::tex
        (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.once)
         OR EXISTS (SELECT 1 FROM live_location l WHERE l.message_id = m.id))::boolean AS is_short,
        (m.body <> '' OR m.place IS NOT NULL OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.blob_id IS NOT NULL))::boolean AS has_copy,
-       EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> x.delivery_id AND x.delivery_id <> '') AS is_elsewhere
+       EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> x.delivery_id AND x.delivery_id <> '' AND o.deleted_at IS NULL) AS is_elsewhere
 FROM (
     SELECT n.id, ''::text AS delivery_id FROM message n
     WHERE n.owner_id = $1 AND n.conversation_id = $2::text AND n.external_id = $3::text
@@ -88,7 +88,7 @@ type FindDeletionRow struct {
 
 // The message that a network deleted, and what decides if Tutti keeps its copy.
 // A message that Tutti sent has its network ID in the delivery, and a message of
-// a relay is also elsewhere.
+// a relay is also elsewhere, until each network deleted it.
 func (q *Queries) FindDeletion(ctx context.Context, arg FindDeletionParams) (FindDeletionRow, error) {
 	row := q.db.QueryRow(ctx, findDeletion, arg.OwnerID, arg.ConversationID, arg.ExternalID)
 	var i FindDeletionRow
@@ -127,7 +127,7 @@ func (q *Queries) KeepDeletedMessage(ctx context.Context, arg KeepDeletedMessage
 }
 
 const listDueDeletions = `-- name: ListDueDeletions :many
-SELECT id, removed AS only_here, sent_at, deleted_at::timestamptz AS deleted_at FROM message
+SELECT id, removed AS only_here, deleted_at::timestamptz AS deleted_at FROM message
 WHERE owner_id = $1 AND delete_due <= $2::timestamptz ORDER BY delete_due LIMIT 100
 `
 
@@ -139,7 +139,6 @@ type ListDueDeletionsParams struct {
 type ListDueDeletionsRow struct {
 	ID        string
 	OnlyHere  bool
-	SentAt    time.Time
 	DeletedAt time.Time
 }
 
@@ -152,12 +151,7 @@ func (q *Queries) ListDueDeletions(ctx context.Context, arg ListDueDeletionsPara
 	items := []ListDueDeletionsRow{}
 	for rows.Next() {
 		var i ListDueDeletionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.OnlyHere,
-			&i.SentAt,
-			&i.DeletedAt,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.OnlyHere, &i.DeletedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -262,27 +256,31 @@ func (q *Queries) SetDeliveryDeletion(ctx context.Context, arg SetDeliveryDeleti
 
 const startDeletion = `-- name: StartDeletion :exec
 
-UPDATE message SET deleted_at = $1::timestamptz, removed = $2, delete_due = $3::timestamptz, unread = false
-WHERE owner_id = $4 AND id = $5
+WITH asked AS (UPDATE delivery d SET delete_asked = d.id = ANY ($1::text[]) WHERE d.owner_id = $2 AND d.message_id = $3)
+UPDATE message m SET deleted_at = $4::timestamptz, removed = $5, delete_due = $6::timestamptz, unread = false
+WHERE m.owner_id = $2 AND m.id = $3
 `
 
 type StartDeletionParams struct {
-	At       time.Time
-	OnlyHere bool
-	Due      time.Time
-	OwnerID  string
-	ID       string
+	Deliveries []string
+	OwnerID    string
+	ID         string
+	At         time.Time
+	OnlyHere   bool
+	Due        time.Time
 }
 
 // The messages that the user or their author deletes.
-// The content stays until the end of the wait, for an undo.
+// The content stays until the end of the wait, for an undo. deliveries are the
+// ones that a network can delete now.
 func (q *Queries) StartDeletion(ctx context.Context, arg StartDeletionParams) error {
 	_, err := q.db.Exec(ctx, startDeletion,
+		arg.Deliveries,
+		arg.OwnerID,
+		arg.ID,
 		arg.At,
 		arg.OnlyHere,
 		arg.Due,
-		arg.OwnerID,
-		arg.ID,
 	)
 	return err
 }

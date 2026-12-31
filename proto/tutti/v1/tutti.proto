@@ -622,7 +622,12 @@ message MessageCopy {
   int64 limit_seconds = 5;
   // Why the last deletion did not work.
   string error = 6;
+  // Empty for a message that you wrote in the app of the network.
+  string delivery_id = 7;
+  // The network is not connected, so nobody knows its limit now.
+  bool not_connected = 8;
 }
+
 // Place is a point on the map.
 message Place {
   // The name and the address can be empty.

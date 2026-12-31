@@ -3721,7 +3721,11 @@ type MessageCopy struct {
 	// it never deletes a message for everyone, and -1 that it always does.
 	LimitSeconds int64 `protobuf:"varint,5,opt,name=limit_seconds,json=limitSeconds,proto3" json:"limit_seconds,omitempty"`
 	// Why the last deletion did not work.
-	Error         string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	// Empty for a message that you wrote in the app of the network.
+	DeliveryId string `protobuf:"bytes,7,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"`
+	// The network is not connected, so nobody knows its limit now.
+	NotConnected  bool `protobuf:"varint,8,opt,name=not_connected,json=notConnected,proto3" json:"not_connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3796,6 +3800,20 @@ func (x *MessageCopy) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *MessageCopy) GetDeliveryId() string {
+	if x != nil {
+		return x.DeliveryId
+	}
+	return ""
+}
+
+func (x *MessageCopy) GetNotConnected() bool {
+	if x != nil {
+		return x.NotConnected
+	}
+	return false
 }
 
 // Place is a point on the map.
@@ -30961,7 +30979,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x04live\x18\x89\x04 \x01(\v2\x0e.tutti.v1.LiveR\x04live\x12.\n" +
 	"\x06copies\x18\x8e\x11 \x03(\v2\x15.tutti.v1.MessageCopyR\x06copies\x12&\n" +
 	"\x0eauthor_deleted\x18\x8f\x11 \x01(\bR\rauthorDeleted\x12#\n" +
-	"\rdeleted_by_me\x18\x90\x11 \x01(\bR\vdeletedByMe\"\xb3\x01\n" +
+	"\rdeleted_by_me\x18\x90\x11 \x01(\bR\vdeletedByMe\"\xf9\x01\n" +
 	"\vMessageCopy\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x16\n" +
 	"\x06people\x18\x02 \x03(\tR\x06people\x12\x18\n" +
@@ -30969,7 +30987,10 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"can_delete\x18\x04 \x01(\bR\tcanDelete\x12#\n" +
 	"\rlimit_seconds\x18\x05 \x01(\x03R\flimitSeconds\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"\x8b\x01\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\x12\x1f\n" +
+	"\vdelivery_id\x18\a \x01(\tR\n" +
+	"deliveryId\x12#\n" +
+	"\rnot_connected\x18\b \x01(\bR\fnotConnected\"\x8b\x01\n" +
 	"\x05Place\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x1a\n" +

@@ -58,12 +58,28 @@ func (h *Hub) DeleteMessage(ctx context.Context, r *tuttiv1.DeleteMessageRequest
 	}
 	now := time.Now()
 	due := now.Add(undoDelete)
-	if err := h.q.StartDeletion(ctx, db.StartDeletionParams{OwnerID: h.ownerID, ID: r.MessageId, At: now, Due: due, OnlyHere: !r.ForEveryone}); err != nil {
+	start := db.StartDeletionParams{
+		OwnerID: h.ownerID, ID: r.MessageId, At: now, Due: due, Deliveries: deletable(m.Copies),
+		// Without its copy, the message is one that its author deleted, and its line stays.
+		OnlyHere: !r.ForEveryone && !m.AuthorDeleted,
+	}
+	if err := h.q.StartDeletion(ctx, start); err != nil {
 		return nil, err
 	}
 	wake(h.deletionWake)
 	h.deletionChanged(ctx, r.MessageId)
 	return &tuttiv1.DeleteMessageResponse{UndoUntil: timestamppb.New(due)}, nil
+}
+
+// deletable returns the deliveries that a network can delete now.
+func deletable(copies []*tuttiv1.MessageCopy) []string {
+	out := []string{}
+	for _, c := range copies {
+		if c.CanDelete {
+			out = append(out, c.DeliveryId)
+		}
+	}
+	return out
 }
 
 // deleteLine removes the line that tells about a deleted message.
@@ -169,7 +185,7 @@ func (h *Hub) finishDeletion(ctx context.Context, r db.ListDueDeletionsRow) erro
 	return h.erase(ctx, r.ID, r.DeletedAt, r.OnlyHere)
 }
 
-// deleteOnNetworks asks each network that permits it to delete a message. refused
+// deleteOnNetworks asks each network that permitted it to delete a message. refused
 // tells that one still has it, and reason is the one of a message without
 // deliveries. A second request for the same message has no other effect.
 func (h *Hub) deleteOnNetworks(ctx context.Context, r db.ListDueDeletionsRow) (refused bool, reason string, err error) {
@@ -178,8 +194,7 @@ func (h *Hub) deleteOnNetworks(ctx context.Context, r db.ListDueDeletionsRow) (r
 		return false, "", err
 	}
 	for _, p := range places {
-		limit := h.capabilities(p.Network).DeleteFor
-		if p.Status != "sent" || p.IsDeleted || p.ExternalID == nil || !core.InTime(r.SentAt, r.DeletedAt, []time.Duration{limit}) {
+		if !p.MustDelete {
 			continue
 		}
 		problem := h.deleteAt(ctx, p)

@@ -1,16 +1,18 @@
 -- The messages that the user or their author deletes.
 
 -- name: StartDeletion :exec
--- The content stays until the end of the wait, for an undo.
-UPDATE message SET deleted_at = @at::timestamptz, removed = @only_here, delete_due = @due::timestamptz, unread = false
-WHERE owner_id = @owner_id AND id = @id;
+-- The content stays until the end of the wait, for an undo. deliveries are the
+-- ones that a network can delete now.
+WITH asked AS (UPDATE delivery d SET delete_asked = d.id = ANY (@deliveries::text[]) WHERE d.owner_id = @owner_id AND d.message_id = @id)
+UPDATE message m SET deleted_at = @at::timestamptz, removed = @only_here, delete_due = @due::timestamptz, unread = false
+WHERE m.owner_id = @owner_id AND m.id = @id;
 
 -- name: UndoDeletion :execrows
 UPDATE message SET deleted_at = NULL, removed = false, delete_due = NULL
 WHERE owner_id = @owner_id AND id = @id AND delete_due > @now::timestamptz;
 
 -- name: ListDueDeletions :many
-SELECT id, removed AS only_here, sent_at, deleted_at::timestamptz AS deleted_at FROM message
+SELECT id, removed AS only_here, deleted_at::timestamptz AS deleted_at FROM message
 WHERE owner_id = @owner_id AND delete_due <= @now::timestamptz ORDER BY delete_due LIMIT 100;
 
 -- name: NextDeletion :one
@@ -31,7 +33,7 @@ WHERE owner_id = @owner_id AND id = @id AND delete_due IS NOT NULL;
 -- name: FindDeletion :one
 -- The message that a network deleted, and what decides if Tutti keeps its copy.
 -- A message that Tutti sent has its network ID in the delivery, and a message of
--- a relay is also elsewhere.
+-- a relay is also elsewhere, until each network deleted it.
 SELECT m.id, m.team_id, x.delivery_id, coalesce(m.team_id, i.person_id, '')::text AS chat_id,
        (m.sender_identity_id IS NULL)::boolean AS from_me,
        ((m.deleted_at IS NOT NULL AND m.delete_due IS NULL) OR m.author_deleted_at IS NOT NULL)::boolean AS is_gone,
@@ -39,7 +41,7 @@ SELECT m.id, m.team_id, x.delivery_id, coalesce(m.team_id, i.person_id, '')::tex
        (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.once)
         OR EXISTS (SELECT 1 FROM live_location l WHERE l.message_id = m.id))::boolean AS is_short,
        (m.body <> '' OR m.place IS NOT NULL OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.blob_id IS NOT NULL))::boolean AS has_copy,
-       EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> x.delivery_id AND x.delivery_id <> '') AS is_elsewhere
+       EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> x.delivery_id AND x.delivery_id <> '' AND o.deleted_at IS NULL) AS is_elsewhere
 FROM (
     SELECT n.id, ''::text AS delivery_id FROM message n
     WHERE n.owner_id = @owner_id AND n.conversation_id = @conversation_id::text AND n.external_id = @external_id::text

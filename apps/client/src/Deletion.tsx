@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { View } from "react-native";
 import { api, useAction } from "./api";
 import { summary } from "./change";
 import { nobody } from "./delivery";
 import { firstName } from "./files";
-import type { Message, MessageCopy, Network } from "./gen/tutti/v1/tutti_pb";
+import type { Chat, Message, MessageCopy, Network } from "./gen/tutti/v1/tutti_pb";
 import { Check } from "./icons";
-import { Button, Card, ChoiceCards, ErrorText, LineLink, ListRow, Net, Sheet, T } from "./kit";
+import { Button, Card, ChoiceCards, ErrorText, LineLink, ListRow, Net, Sheet, SwitchRow, T } from "./kit";
 import { names } from "./names";
+import { changeChat, PrefsContext } from "./prefs";
 import { timerText } from "./Timers";
 import { corners, spaces, useTheme } from "./theme";
 import { offerUndo } from "./undo";
@@ -32,6 +33,16 @@ export const goneText = (m: Message) =>
 
 const allows = (c: MessageCopy, networks: Network[]) =>
   `${labelsOf([c], networks)} allows this for ${timerText(Number(c.limitSeconds))}.`;
+
+/** Why a network does not delete its copy now. */
+function whyStays(c: MessageCopy, networks: Network[]): string {
+  if (c.notConnected) return `${labelsOf([c], networks)} is not connected.`;
+  if (c.limitSeconds > 0) return allows(c, networks);
+  return `${labelsOf([c], networks)} cannot take a message back.`;
+}
+
+/** Starts with a capital letter, because it is its own sentence. */
+const refusal = (c: MessageCopy) => `${capital(c.error)}.`;
 
 async function remove(m: Message, forEveryone: boolean) {
   const { undoUntil } = await api.deleteMessage({ messageId: m.id, forEveryone });
@@ -69,11 +80,8 @@ function onlyHereText(m: Message, networks: Network[]): string {
   if (!m.fromMe)
     return "Only the person who wrote it can delete it for everyone. This takes it out of Tutti, on all your devices.";
   if (nobody(m)) return "It was never sent, so nobody else has it.";
-  const late = m.copies.find((c) => c.limitSeconds > 0 && !c.deleted);
-  const reason = late
-    ? allows(late, networks)
-    : `${labelsOf(m.copies, networks)} cannot take a message back.`;
-  return `${reason} This takes it out of Tutti, and ${keepers(m)} it.`;
+  const reasons = new Set(m.copies.filter((c) => !c.deleted).map((c) => whyStays(c, networks)));
+  return `${[...reasons].join(" ")} This takes it out of Tutti, and ${keepers(m)} it.`;
 }
 
 /** Asks who loses the message. */
@@ -81,7 +89,6 @@ export function DeleteSheet(props: { message: Message; networks: Network[]; onCl
   const t = useTheme();
   const { message: m, networks } = props;
   const [forEveryone, setForEveryone] = useState(m.canDeleteForEveryone);
-  const { run, error, busy } = useAction();
   const kept = keepers(m);
   return (
     <Sheet title="Delete this message?" width={440} onClose={props.onClose}>
@@ -120,23 +127,90 @@ export function DeleteSheet(props: { message: Message; networks: Network[]; onCl
       ) : (
         <T>{onlyHereText(m, networks)}</T>
       )}
+      <DeleteButtons
+        close="Cancel"
+        label="Delete"
+        onDelete={() => remove(m, forEveryone)}
+        onClose={props.onClose}
+      />
+    </Sheet>
+  );
+}
+
+/** The end of a sheet that deletes a message, or closes without a change. */
+function DeleteButtons(props: {
+  close: string;
+  label: string;
+  onDelete: () => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const { run, error, busy } = useAction();
+  return (
+    <>
       <ErrorText text={error} />
       <View style={{ flexDirection: "row", gap: spaces.gap }}>
         <View style={{ flex: 1 }}>
-          <Button wide height={48} label="Cancel" onPress={props.onClose} />
+          <Button wide height={48} label={props.close} onPress={props.onClose} />
         </View>
         <View style={{ flex: 1 }}>
           <Button
             wide
             height={48}
             kind="danger"
-            label="Delete"
+            label={props.label}
             disabled={busy}
-            onPress={() => void run(() => remove(m, forEveryone)).then((ok) => ok && props.onClose())}
+            onPress={() => void run(props.onDelete).then((ok) => ok && props.onClose())}
           />
         </View>
       </View>
+    </>
+  );
+}
+
+/** The name of the option of one chat. */
+export const keepTitle = (chat: Chat) =>
+  chat.target.case === "personId"
+    ? `Keep messages that ${firstName(chat.title)} deletes`
+    : "Keep messages that people delete";
+
+/** Explains a message that Tutti keeps after its author deleted it. */
+export function KeptSheet(props: { message: Message; chat?: Chat; onClose: () => void }) {
+  const { message: m, chat } = props;
+  return (
+    <Sheet title={goneText(m)} width={440} onClose={props.onClose}>
+      <T>Tutti kept its copy. Only you see it, and {firstName(m.senderName)} is not told.</T>
+      {chat && <KeepSwitch chat={chat} />}
+      <DeleteButtons
+        close="Close"
+        label="Delete it here too"
+        onDelete={() => remove(m, false)}
+        onClose={props.onClose}
+      />
     </Sheet>
+  );
+}
+
+function KeepSwitch({ chat }: { chat: Chat }) {
+  const usual = useContext(PrefsContext).keepDeleted;
+  // Show the choice immediately. The list loads again a moment later.
+  const [chosen, setChosen] = useState<boolean>();
+  const { run, error } = useAction();
+  const change = async (keepDeleted: boolean) => {
+    setChosen(keepDeleted);
+    if (!(await run(() => changeChat(chat, { keepDeleted })))) setChosen(undefined);
+  };
+  return (
+    <>
+      <Card>
+        <SwitchRow
+          title={keepTitle(chat)}
+          subtitle="For this chat"
+          on={chosen ?? chat.options?.keepDeleted ?? usual}
+          onChange={change}
+        />
+      </Card>
+      <ErrorText text={error} />
+    </>
   );
 }
 
@@ -152,7 +226,7 @@ export function Refused(props: { message: Message; right: boolean }) {
       <View role="alert" style={{ paddingHorizontal: 4 }}>
         {refusals(m).map((c) => (
           <T key={c.network + c.people} size={13} danger style={{ textAlign: right ? "right" : "left" }}>
-            Still there for {peopleOf([c])}. {c.error}.
+            Still there for {peopleOf([c])}. {refusal(c)}
           </T>
         ))}
       </View>
@@ -197,9 +271,8 @@ function Places(props: { message: Message; networks: Network[] }) {
   const { copies } = props.message;
   const state = (c: MessageCopy) => {
     if (c.deleted) return "Deleted";
-    if (c.error) return `${c.error}.`;
-    if (c.limitSeconds > 0) return `Too late. ${allows(c, networks)}`;
-    return `${labelsOf([c], networks)} cannot take a message back.`;
+    if (c.error) return refusal(c);
+    return `${c.limitSeconds > 0 ? "Too late. " : ""}${whyStays(c, networks)}`;
   };
   // The people of one network with the same answer share a row.
   const keyOf = (c: MessageCopy) => `${c.network} ${state(c)}`;

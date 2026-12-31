@@ -184,6 +184,13 @@ func (h *Hub) WorkEndLive(ctx context.Context, message string) error {
 	return (&endLiveWorker{hub: h}).Work(ctx, job(1, endLiveArgs{message}))
 }
 
+// Unlink disconnects a network, as DisconnectAccount does for a real one.
+func (h *Hub) Unlink(network string) {
+	for _, x := range h.links.of(network) {
+		h.links.set(x.accountID, nil)
+	}
+}
+
 // DeleteDue does the deletions whose wait is over.
 func (h *Hub) DeleteDue(ctx context.Context) error {
 	_, err := h.deleteDue(ctx)

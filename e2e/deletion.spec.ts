@@ -142,6 +142,30 @@ test("the dialog tells why a message can only go from Tutti", async ({ page, hub
   await reason("Not gone", "It was never sent, so nobody else has it.");
 });
 
+test("the dialog tells that the network is not connected", async ({ page, hub }) => {
+  await page.route("**/GetPersonChat", async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    for (const m of json.messages.filter((m: Json) => m.copies)) {
+      m.canDeleteForEveryone = false;
+      m.copies = m.copies.map((c: Json) => ({
+        ...c,
+        canDelete: false,
+        limitSeconds: "0",
+        notConnected: true,
+      }));
+    }
+    await r.fulfill({ response, json });
+  });
+  await toInes(page, hub, "18:00 works.");
+  await startDelete(page, "18:00 works.");
+  await expect(ask(page)).toContainText(
+    "WhatsApp is not connected. This takes it out of Tutti, and Inès keeps it.",
+  );
+  // The page still asks for the chat, and the hub stops before the page.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a team tells who still has a message", async ({ page, hub }, info) => {
   await hub.call("Receive", {
     network: "email",
@@ -231,5 +255,26 @@ for (const width of [390, 1360]) {
     await sheet.getByRole("button", { name: "Forward anyway" }).click();
     await expect(sheet).toHaveCount(0);
     await expect.poll(() => hub.sent()).toHaveLength(1);
+
+    await kept.getByText("take the ferry").click();
+    const why = page.getByRole("dialog", { name: "Inès deleted this message" });
+    await expect(why).toContainText("Tutti kept its copy. Only you see it, and Inès is not told.");
+    const chosen = why.getByRole("switch", { name: "Keep messages that Inès deletes" });
+    await expect(chosen).toBeChecked();
+    await shot(page, info, "why");
+    await chosen.click();
+    await expect(chosen).not.toBeChecked();
+    await why.getByRole("button", { name: "Close" }).last().click();
+    await expect(why).toHaveCount(0);
+
+    // The line below a picture without a text opens the same sheet, which shows the last choice.
+    await kept.getByText("Kept in Tutti.").click();
+    await expect(chosen).not.toBeChecked();
+    await why.getByRole("button", { name: "Delete it here too" }).click();
+    await expect(why).toHaveCount(0);
+    await expect(kept).toHaveCount(0);
+    await expect(bubble(page, "Inès deleted this message")).toBeVisible();
+    await button(page, "Undo the deletion").click();
+    await expect(kept).toBeVisible();
   });
 }

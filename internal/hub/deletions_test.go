@@ -204,6 +204,50 @@ func TestDeleteInATeamOfManyNetworks(t *testing.T) {
 	}
 }
 
+// A network that cannot answer still has the message, so the message stays.
+func TestTheNetworkDisconnectsDuringTheWait(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	person := e.Receive("whatsapp", "+33600000002", "Alice", "when?")
+	m := say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "at nine"})
+	deleteMessage(t, e, m.Id, true)
+	e.Hub.Unlink("whatsapp")
+	ended(t, e, m.Id)
+	m = byID(t, e, m.Id)
+	if c := m.Copies[0]; m.Deleted || m.Body != "at nine" || c.Deleted || c.CanDelete || !c.NotConnected || !strings.HasPrefix(c.Error, "WhatsApp is not connected") {
+		t.Errorf("message = %v", m)
+	}
+}
+
+// Slack answers too late, so its event tells that the last copy is gone.
+func TestTheLastNetworkDeletesAMessage(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	members := []*v1.TeamMemberInput{
+		{PersonId: e.Receive("whatsapp", "+33600000002", "Alice", "a")},
+		{PersonId: e.Receive("slack", "U0CAROL", "Carol", "c")},
+	}
+	team := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Trip", Members: members, AcceptRelay: true}))(t).Team
+	e.Eventually("notices", func() bool { return len(e.Sent()) == 2 })
+	m := left(t, e, Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "at nine"}))(t).MessageId)
+	breaks(t, e, "slack", "no network")
+	deleteMessage(t, e, m.Id, true)
+	ended(t, e, m.Id)
+	if m := byID(t, e, m.Id); m.Deleted {
+		t.Errorf("after the refusal = %v", m)
+	}
+	at := &v1.ReceiveResponse{}
+	if err := e.Pool.QueryRow(ctx, `SELECT c.external_id, d.external_id FROM delivery d JOIN conversation c ON c.id = d.conversation_id
+		WHERE d.message_id = $1 AND c.network = 'slack'`, m.Id).Scan(&at.ConversationId, &at.ExternalId); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, e, "slack", at)
+	if m := byID(t, e, m.Id); !m.Deleted || m.Body != "" {
+		t.Errorf("after the event of Slack = %v", m)
+	}
+}
+
 func TestDeleteTooLateForTheNetwork(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -320,9 +364,12 @@ func TestKeepAMessageThatItsAuthorDeletes(t *testing.T) {
 		t.Errorf("message = %v", m)
 	}
 
-	// The user can still delete it.
+	// The user can still delete it, and the line of the author stays.
 	deleteMessage(t, e, id, false)
 	ended(t, e, id)
+	if m := byID(t, e, id); !m.Deleted || m.DeletedByMe || m.AuthorDeleted {
+		t.Errorf("message = %v", m)
+	}
 	if n := count(t, e, "SELECT count(*) FROM message WHERE body = 'stays'"); n != 0 {
 		t.Error("the text is still in the database")
 	}

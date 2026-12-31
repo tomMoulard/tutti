@@ -941,14 +941,15 @@ ORDER BY m.starred_at DESC, m.id DESC LIMIT 200;
 
 -- name: ListPlaces :many
 -- Each place where a message is on a network, or waits to be. The place of a
--- message from a different app has no delivery.
-SELECT x.delivery_id, x.status, x.unsure, x.is_deleted, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+-- message from a different app has no delivery. must_delete is for a deletion for
+-- everyone.
+SELECT x.delivery_id, x.status, x.unsure, x.must_delete, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
        (c.identity_id IS NULL)::boolean AS is_group
 FROM (
-    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, false AS is_deleted, m.conversation_id, m.external_id, ''::text AS body
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, (m.sender_identity_id IS NULL)::boolean AS must_delete, m.conversation_id, m.external_id, ''::text AS body
     FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION ALL
-    SELECT d.id, d.status, d.unsure, d.deleted_at IS NOT NULL, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+    SELECT d.id, d.status, d.unsure, d.delete_asked AND d.deleted_at IS NULL, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
 ) x
 JOIN conversation c ON c.id = x.conversation_id
 ORDER BY x.delivery_id;

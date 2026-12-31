@@ -9,6 +9,7 @@ import { api, type ChatId, changesPerson, useAction, useLive } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { aiRows, ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
+import { KeptSheet } from "./Deletion";
 import { useWorkflowDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
 import {
@@ -305,6 +306,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     setPut({ text, target: targetId(network(id), data?.defaultAccounts[id]) }),
   );
   const [forward, setForward] = useState<Message[]>();
+  const [kept, setKept] = useState<Message>();
   const [newFrom, setNewFrom] = useState<string>();
   const [threadPut, setThreadPut] = useState<Put>();
   const network = (id: string) => props.networks.find((n) => n.id === id);
@@ -460,6 +462,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           onSent={select.stop}
         />
       )}
+      {kept && <KeptSheet message={kept} chat={props.chat} onClose={() => setKept(undefined)} />}
     </>
   );
 
@@ -628,6 +631,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             threads={(m) => threadsOn(network(m.network))}
             onReply={reply}
             onForward={(m) => setForward([m])}
+            onKept={setKept}
             onThread={setThread}
             placeOf={(m) => {
               const name = accountName(network(m.network), m.accountId);
@@ -733,6 +737,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [put, setPut] = useState(() => putOf(props.focus));
   useWorkflowDraft(data && { case: "teamId", value: teamId }, (text) => setPut({ text, target: teamId }));
   const [forward, setForward] = useState<Message[]>();
+  const [kept, setKept] = useState<Message>();
   const [newFrom, setNewFrom] = useState<string>();
   const [threadPut, setThreadPut] = useState<Put>();
   const { threadsOn } = usePrefs();
@@ -894,6 +899,7 @@ function TeamView(props: Common & { teamId: string }) {
           onSent={select.stop}
         />
       )}
+      {kept && <KeptSheet message={kept} chat={props.chat} onClose={() => setKept(undefined)} />}
     </>
   );
 
@@ -1020,6 +1026,7 @@ function TeamView(props: Common & { teamId: string }) {
             }
             onReply={reply}
             onForward={(m) => setForward([m])}
+            onKept={setKept}
             onThread={setThread}
             onUndo={(message) => setPut({ undo: { message, target: message.teamId } })}
             onShareLive={(m) => setPut({ live: m.teamId })}

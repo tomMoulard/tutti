@@ -122,6 +122,8 @@ export type Common = {
   /** Starts the selection of many messages. */
   onSelect?: (m: Message) => void;
   onForward?: (m: Message) => void;
+  /** Explains a message that Tutti keeps after its author deleted it. */
+  onKept?: (m: Message) => void;
   onThread?: (id: string) => void;
   /** Gets a message that did not leave, because the user stopped it. */
   onUndo?: (m: Message) => void;
@@ -144,6 +146,7 @@ const handlers = [
   "onUnread",
   "onSelect",
   "onForward",
+  "onKept",
   "onThread",
   "onUndo",
   "onChat",
@@ -927,6 +930,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           props.onForward?.(m);
         }
       : undefined;
+  const explain = m.authorDeleted && props.onKept ? () => props.onKept?.(m) : undefined;
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
     const always = action === MessageAction.BACK;
@@ -1041,7 +1045,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               <MessageBox
                 kind={kind}
                 look={map ? "frame" : bare ? "bare" : undefined}
-                onPress={onTap}
+                onPress={explain ?? onTap}
                 delayLongPress={times.hold}
                 onLongPress={() => {
                   if (!onlyTouch()) return;
@@ -1168,8 +1172,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             <StatusLine message={m} networks={props.networks} things={things} many={many} right={right}>
               <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
-                {m.authorDeleted &&
-                  `. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${label(props.networks, m.network)}.`}
+                {m.authorDeleted && (
+                  <T size={13} muted onPress={explain}>
+                    {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${label(props.networks, m.network)}.`}
+                  </T>
+                )}
                 {over && `. Kept in Tutti. Gone from ${label(props.networks, placesOf(m)[0] ?? "")}.`}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>

@@ -44,7 +44,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
 			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
-			Place: protoPlace(storedPlace(r.Place)), AuthorDeleted: r.AuthorDeletedAt != nil,
+			Place: protoPlace(storedPlace(r.Place)), AuthorDeleted: r.AuthorDeletedAt != nil && r.DeletedAt == nil,
 		}
 		if m.Deleted {
 			// The content stays until the end of the wait, for an undo only.
@@ -114,6 +114,7 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 	place := func(id string, c *tuttiv1.MessageCopy, caps connector.Capabilities) {
 		edits[id] = append(edits[id], caps.EditFor)
 		c.LimitSeconds = limitSeconds(caps.DeleteFor)
+		c.NotConnected = h.links.first(c.Network) == nil
 		c.CanDelete = !c.Deleted && canChange(byID[id]) && core.InTime(byID[id].SentAt.AsTime(), time.Now(), []time.Duration{caps.DeleteFor})
 		byID[id].Copies = append(byID[id].Copies, c)
 	}
@@ -127,7 +128,7 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 			if r.Status == "sent" && r.IsKnown {
 				caps = h.capabilities(r.Network)
 			}
-			place(r.MessageID, &tuttiv1.MessageCopy{Network: r.Network, People: known(r.Recipient), Deleted: r.DeletedAt != nil, Error: r.DeleteError}, caps)
+			place(r.MessageID, &tuttiv1.MessageCopy{DeliveryId: r.ID, Network: r.Network, People: known(r.Recipient), Deleted: r.DeletedAt != nil, Error: r.DeleteError}, caps)
 		}
 		m := byID[r.MessageID]
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{

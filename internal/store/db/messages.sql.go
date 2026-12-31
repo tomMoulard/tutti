@@ -776,7 +776,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, d.unsure, d.sent_at, d.received_at, d.waits_since, d.tries, d.next_try_at, d.deleted_at, d.delete_error, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
+SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, d.unsure, d.sent_at, d.received_at, d.waits_since, d.tries, d.next_try_at, d.deleted_at, d.delete_asked, d.delete_error, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
        m.body AS message_body, m.mentions, m.place, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
@@ -804,6 +804,7 @@ type GetDeliveryRow struct {
 	Tries                  int32
 	NextTryAt              *time.Time
 	DeletedAt              *time.Time
+	DeleteAsked            bool
 	DeleteError            string
 	Network                string
 	AccountID              string
@@ -843,6 +844,7 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.Tries,
 		&i.NextTryAt,
 		&i.DeletedAt,
+		&i.DeleteAsked,
 		&i.DeleteError,
 		&i.Network,
 		&i.AccountID,
@@ -2137,13 +2139,13 @@ func (q *Queries) ListPinnedMessages(ctx context.Context, arg ListPinnedMessages
 }
 
 const listPlaces = `-- name: ListPlaces :many
-SELECT x.delivery_id, x.status, x.unsure, x.is_deleted, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+SELECT x.delivery_id, x.status, x.unsure, x.must_delete, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
        (c.identity_id IS NULL)::boolean AS is_group
 FROM (
-    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, false AS is_deleted, m.conversation_id, m.external_id, ''::text AS body
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, (m.sender_identity_id IS NULL)::boolean AS must_delete, m.conversation_id, m.external_id, ''::text AS body
     FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION ALL
-    SELECT d.id, d.status, d.unsure, d.deleted_at IS NOT NULL, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+    SELECT d.id, d.status, d.unsure, d.delete_asked AND d.deleted_at IS NULL, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
 ) x
 JOIN conversation c ON c.id = x.conversation_id
 ORDER BY x.delivery_id
@@ -2158,7 +2160,7 @@ type ListPlacesRow struct {
 	DeliveryID             string
 	Status                 string
 	Unsure                 bool
-	IsDeleted              bool
+	MustDelete             bool
 	ExternalID             *string
 	Body                   string
 	ConversationID         string
@@ -2169,7 +2171,8 @@ type ListPlacesRow struct {
 }
 
 // Each place where a message is on a network, or waits to be. The place of a
-// message from a different app has no delivery.
+// message from a different app has no delivery. must_delete is for a deletion for
+// everyone.
 func (q *Queries) ListPlaces(ctx context.Context, arg ListPlacesParams) ([]ListPlacesRow, error) {
 	rows, err := q.db.Query(ctx, listPlaces, arg.OwnerID, arg.ID)
 	if err != nil {
@@ -2183,7 +2186,7 @@ func (q *Queries) ListPlaces(ctx context.Context, arg ListPlacesParams) ([]ListP
 			&i.DeliveryID,
 			&i.Status,
 			&i.Unsure,
-			&i.IsDeleted,
+			&i.MustDelete,
 			&i.ExternalID,
 			&i.Body,
 			&i.ConversationID,
