@@ -593,6 +593,18 @@ func TestTopEmoji(t *testing.T) {
 		Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: emoji}))(t)
 	}
 	want("❤️")
+
+	// The open pages load the options again.
+	id, _ := receive(t, e, alice("Hi"))
+	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "🎉"}))(t)
+	want("🎉")
+	for stream.Receive() {
+		if stream.Msg().Kind == v1.ChangeKind_CHANGE_KIND_DIRECTORY {
+			return
+		}
+	}
+	t.Error(stream.Err())
 }
 
 func TestOptionsOfSending(t *testing.T) {

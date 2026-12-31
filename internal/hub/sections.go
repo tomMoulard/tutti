@@ -77,6 +77,11 @@ func readChatOptions(f db.ChatFlag) (*tuttiv1.ChatOptions, error) {
 	return out, err
 }
 
+// mutedNow is true when the chat is muted for ever, or for a time that is not over.
+func mutedNow(f db.ChatFlag, o *tuttiv1.ChatOptions) bool {
+	return f.Muted || o.MutedUntil != nil && time.Now().Before(o.MutedUntil.AsTime())
+}
+
 func writeChatOptions(ctx context.Context, q *db.Queries, ownerID, chatID string, options *tuttiv1.ChatOptions) error {
 	text, err := protojson.Marshal(options)
 	if err != nil {

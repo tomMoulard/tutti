@@ -82,9 +82,8 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		return err
 	}
 	info, _ := core.FindNetwork(n.network)
-	muted := flags[chatID].Muted || options.MutedUntil != nil && time.Now().Before(options.MutedUntil.AsTime())
 	in := core.News{
-		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: muted, Named: n.named, Always: options.AlwaysNotify,
+		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: mutedNow(flags[chatID], options), Named: n.named, Always: options.AlwaysNotify,
 		VIP: writer.Vip, QuietVIP: s.Notifications.GetNoVipInQuiet(),
 		Ways: map[core.NewsKind]core.Way{},
 	}
@@ -613,6 +612,10 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	top, err := h.topEmoji(ctx)
+	if err != nil {
+		return nil, err
+	}
 	last, err := h.q.ListOwnReactions(ctx, db.ListOwnReactionsParams{OwnerID: h.ownerID, MessageID: r.MessageId})
 	if err != nil {
 		return nil, err
@@ -625,6 +628,13 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 		err = h.takeBackReactions(ctx, r.MessageId, last, places)
 	}
 	h.bus.chat(m.personID, m.TeamId)
+	if err != nil {
+		return nil, err
+	}
+	now, err := h.topEmoji(ctx)
+	if now != top {
+		h.bus.directory() // The pages load it with the options.
+	}
 	return &tuttiv1.SetReactionResponse{}, err
 }
 

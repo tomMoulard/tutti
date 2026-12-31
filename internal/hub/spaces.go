@@ -499,7 +499,11 @@ func (h *Hub) closedUnread(ctx context.Context, closed shut) (map[string]int32, 
 		return nil, err
 	}
 	for id, f := range flags {
-		without[id] = without[id] || f.Muted
+		options, err := readChatOptions(f)
+		if err != nil {
+			return nil, err
+		}
+		without[id] = without[id] || mutedNow(f, options)
 	}
 	maps.DeleteFunc(without, func(_ string, silent bool) bool { return !silent })
 	rows, err := h.q.CountClosedUnread(ctx, db.CountClosedUnreadParams{

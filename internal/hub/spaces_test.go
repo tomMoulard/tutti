@@ -277,6 +277,8 @@ func TestSpacesTellWhatIsClosed(t *testing.T) {
 	}
 	e.Receive("slack", "U0CAROL", "Carol", "one")
 	muted := e.Receive("slack", "U0ERIN", "Erin", "silent")
+	quiet := e.Receive("slack", "U0DAN", "Dan", "silent for an hour")
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: quiet}, Options: &v1.ChatOptions{MutedUntil: timestamppb.New(time.Now().Add(time.Hour))}}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: muted}, Flags: &v1.ChatFlags{Muted: true}}))(t)
 	work, private := newSpaces(t, e)
 	person := personOf(t, e, "Carol")
