@@ -142,12 +142,12 @@ export function MediaTile(props: {
   );
 }
 
-/** One of many pictures that the user selects from. */
+/** One of many pictures that the user selects from. It is gray until its picture arrives. */
 export function PictureChoice(props: {
   label: string;
   on: boolean;
   onPress: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const t = useTheme();
   return (
@@ -157,12 +157,12 @@ export function PictureChoice(props: {
       aria-pressed={props.on}
       onPress={props.onPress}
       style={() => ({
-        height: 96,
+        height: 100,
         borderRadius: corners.bar,
         borderWidth: 2,
         borderColor: props.on ? t.ink : "transparent",
         overflow: "hidden",
-        backgroundColor: t.soft,
+        backgroundColor: props.children ? "transparent" : t.soft,
       })}
     >
       {props.children}

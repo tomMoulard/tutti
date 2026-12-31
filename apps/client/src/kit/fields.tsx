@@ -42,6 +42,8 @@ export function Field(
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
+    /** The field of a form, so its border is as strong as the one of the other fields. */
+    inForm?: boolean;
     /** The main field of a page. */
     large?: boolean;
     /** What is wrong with the text. */
@@ -51,7 +53,7 @@ export function Field(
   const t = useTheme();
   const [active, setActive] = useState(false);
   const focus = useContext(ShownState) === "focus" || active;
-  const { hideLabel, style, icon: Mark, adds, right, low, large, error, ...rest } = props;
+  const { hideLabel, style, icon: Mark, adds, right, low, inForm, large, error, ...rest } = props;
   const disabled = props.editable === false;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
@@ -71,7 +73,13 @@ export function Field(
           paddingRight: right ? (large ? 3 : 8) : 14,
           borderRadius: large ? corners.bar : corners.control,
           borderWidth: 1,
-          borderColor: error ? t.danger : focus ? t.ink : Mark && !adds && !large ? t.line : t.edge,
+          borderColor: error
+            ? t.danger
+            : focus
+              ? t.ink
+              : Mark && !adds && !inForm && !large
+                ? t.line
+                : t.edge,
           boxShadow: focus ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
           backgroundColor: disabled ? t.soft : t.surface,
         }}
@@ -140,7 +148,16 @@ export function MomentField(props: {
 }) {
   const t = useTheme();
   return (
-    <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+    <View
+      style={{
+        gap: 6,
+        flexGrow: 1,
+        flexShrink: 1,
+        // A date and a time stand beside each other, and are equally wide.
+        flexBasis: props.only ? 0 : "auto",
+        minWidth: 0,
+      }}
+    >
       <T size={sizes.text.second} weight="medium">
         {props.label}
       </T>

@@ -81,7 +81,7 @@ function usePlaces() {
 }
 
 export function PlaceSheet(props: {
-  /** The first name of the person, the name of the group, or "the team". */
+  /** The first name of the person, the name of the group, "the team", or "the group". */
   to: string;
   target: Target;
   /** Starts with the live location. */
@@ -102,7 +102,7 @@ export function PlaceSheet(props: {
   const cannot = live && target.live === LiveWay.UNSPECIFIED;
   return (
     <AsideOrSheet
-      footerLine
+      paneWidth={440}
       title={`Send a location to ${to}`}
       onClose={props.onClose}
       footer={
@@ -146,7 +146,7 @@ export function PlaceSheet(props: {
       <ErrorText text={places.error} />
       {live ? (
         <LiveChoice
-          who={to === "the team" ? "Everyone in it" : to}
+          who={target.name ? "Everyone in it" : to}
           target={target}
           minutes={minutes}
           onMinutes={setMinutes}

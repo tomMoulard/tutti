@@ -83,6 +83,11 @@ test("answers a poll and an event of a group", async ({ page, hub }, info) => {
     [theo, 1],
   ]);
   await chat(page, "Weekend in Lille").click();
+  await expect(page.getByText("WhatsApp group. Inès, Noor, Theo and you")).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveAttribute(
+    "placeholder",
+    "Message to the group",
+  );
 
   const votes = card(page, "Poll: Which train on Saturday?");
   await expect(votes).toContainText("Pick one");
@@ -111,6 +116,10 @@ test("answers a poll and an event of a group", async ({ page, hub }, info) => {
   await mine.getByRole("button", { name: "Going" }).click();
   await expect(party).toContainText("Inès going. Theo maybe");
   await page.screenshot({ path: info.outputPath("cards.png") });
+  await add(page, "Poll");
+  await writePoll(page, "Who books the restaurant?", ["Inès", "Me"]);
+  await expect(dialog(page)).toContainText("To Weekend in Lille");
+  await page.keyboard.press("Escape");
 
   const file = page.waitForEvent("download");
   await page.getByRole("button", { name: /^Add to calendar/ }).click();
@@ -203,6 +212,11 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   await found.click();
   await expect(found).toHaveAttribute("aria-pressed", "true");
   await expect(found.locator("img")).toBeVisible();
+  // A second press takes the choice back.
+  await found.click();
+  await expect(found).toHaveAttribute("aria-pressed", "false");
+  await expect(pane).toContainText("Pick a GIF first");
+  await found.click();
   await page.screenshot({ path: info.outputPath("gif.png") });
   await button(page, "Send the GIF by Telegram").click();
   await expect(pane).toHaveCount(0);
@@ -210,13 +224,14 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   // It stands still in the chat until the user plays it.
   await button(page, "Play the GIF").click();
   await expect(button(page, "Stop the GIF").locator("img")).toBeVisible();
-  await button(page, "Stop the GIF").click();
-  await expect(button(page, "Play the GIF").locator("canvas")).toBeVisible();
-  await expect(chat(page, "Dan Okafor")).toContainText("You sent a GIF");
-  await page.screenshot({ path: info.outputPath("gif-in-chat.png") });
   await button(page, /^Open .*\.gif$/).click();
   await expect(button(page, "Download")).toBeVisible();
   await page.keyboard.press("Escape");
+  await button(page, "Stop the GIF").click();
+  await expect(button(page, "Play the GIF").locator("canvas")).toBeVisible();
+  await expect(button(page, /^Open .*\.gif$/)).toHaveCount(0);
+  await expect(chat(page, "Dan Okafor")).toContainText("You sent a GIF");
+  await page.screenshot({ path: info.outputPath("gif-in-chat.png") });
   await expect.poll(hub.sent).toHaveLength(1);
 
   // A network without files gets no GIF.
@@ -226,6 +241,31 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   await found.first().click();
   await expect(pane).toContainText("SMS cannot carry files");
   await expect(button(page, "Send the GIF by SMS")).toBeDisabled();
+});
+
+/** A GIF of 3 by 3 pixels, clear around a pink one. */
+const clearGif = "R0lGODlhAwADAIAAAAAAANlwiiH5BAEAAAAALAAAAAADAAMAAAIEhBEHBQA7";
+
+test("a GIF without a background shows directly on the chat", async ({ page, hub }) => {
+  const sun = { name: "sun.gif", mediaType: "image/gif", data: clearGif, gif: true };
+  await hub.call("Receive", { ...ines, files: [sun] });
+  await chat(page, "Inès Carrel").click();
+  const gif = button(page, "Play the GIF");
+  await expect(gif).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(gif.locator("canvas")).toHaveCSS("object-fit", "contain");
+});
+
+test("a phone shows only the people of a group, and the pane as a sheet", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hub.call("Receive", { ...ines, groupId: await group(hub), card: train });
+  await chat(page, "Weekend in Lille").click();
+  await expect(page.getByText("Inès, Noor, Theo and you", { exact: true })).toBeVisible();
+  await button(page, "Add").click();
+  await dialog(page).getByRole("button", { name: "Event" }).click();
+  await plan(page, "Dinner in the old town", "2027-01-09", "20:00");
+  await expect(dialog(page)).toContainText("To Weekend in Lille");
+  const width = async (label: string) => (await dialog(page).getByLabel(label).boundingBox())?.width;
+  expect(await width("Date")).toBe(await width("Time"));
 });
 
 /** A team with a person on SMS and a person on Telegram. */

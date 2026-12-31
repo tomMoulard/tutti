@@ -18,45 +18,47 @@ export function useExtras(): { id: Extra; label: string; icon: Icon }[] {
   ];
 }
 
-export const paneWidth = 440;
 /** On a wide screen, the files are beside the chat, as a thread is. */
 const usePane = () => useWindowDimensions().width >= 1180;
 
-let paneOpen = false;
+let openWidth = 0;
 const listeners = new Set<() => void>();
-function setPane(open: boolean) {
-  paneOpen = open;
+function setPane(width: number) {
+  openWidth = width;
   for (const tell of listeners) tell();
 }
-/** True while the panel is open. The chat leaves its place to it. */
-export const usePaneOpen = () =>
+/** The width that the chat leaves to the panel. It is 0 while no panel is open. */
+export const usePaneWidth = () =>
   useSyncExternalStore(
     (tell) => {
       listeners.add(tell);
       return () => listeners.delete(tell);
     },
-    () => paneOpen,
+    () => openWidth,
   );
 
 /** Tells the chat to leave its place, while it is on the screen. */
-function Pane(props: Omit<ComponentProps<typeof SidePane>, "width">) {
+function Pane(props: ComponentProps<typeof SidePane>) {
+  const { width } = props;
   useEffect(() => {
-    setPane(true);
-    return () => setPane(false);
-  }, []);
-  return <SidePane width={paneWidth} {...props} />;
+    setPane(width);
+    return () => setPane(0);
+  }, [width]);
+  return <SidePane {...props} />;
 }
 
 /** A dialog beside the chat on a wide screen, and above it on a small one. */
 export function AsideOrSheet({
-  footerLine,
-  ...props
-}: ComponentProps<typeof Pane> & {
-  /** A line above the footer, also on a phone. */
-  footerLine?: boolean;
-}) {
+  paneWidth,
+  openFooter,
+  ...rest
+}: Omit<ComponentProps<typeof Sheet>, "width"> & { footer: ReactNode; paneWidth: number }) {
   const phone = useWindowDimensions().width < 600;
-  return usePane() ? <Pane {...props} /> : <Sheet openFooter={phone && !footerLine} {...props} />;
+  return usePane() ? (
+    <Pane width={paneWidth} {...rest} />
+  ) : (
+    <Sheet openFooter={openFooter && phone} {...rest} />
+  );
 }
 
 /** The place where a message goes, some words about it, and the button that sends it. */
@@ -105,7 +107,7 @@ export function AttachSheet(props: {
   const files = list.length === 0 ? "files" : list.length === 1 ? "1 file" : `${list.length} files`;
   const title = `Send ${files} to ${props.to}`;
   return (
-    <AsideOrSheet title={title} onClose={props.onClose} footer={props.footer}>
+    <AsideOrSheet paneWidth={440} openFooter title={title} onClose={props.onClose} footer={props.footer}>
       <PendingFiles large list={list} onRemove={uploads.remove} onRetry={uploads.retry} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button

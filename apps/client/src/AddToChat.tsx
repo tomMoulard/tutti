@@ -112,7 +112,7 @@ export function AddToChat(props: {
   start: Extra;
   /** A poll or an event that the user stopped. */
   card?: CardMessage;
-  /** The name of the person, or "the team". */
+  /** The name of the person, "the team", or "the group". */
   to: string;
   target: Target;
   /** True when the message answers a question. */
@@ -138,6 +138,7 @@ export function AddToChat(props: {
   const what = { gif: "the GIF", poll: "the poll", event: "the event" }[tab];
   return (
     <AsideOrSheet
+      paneWidth={400}
       title="Add to the chat"
       onClose={props.onClose}
       footer={
@@ -148,7 +149,8 @@ export function AddToChat(props: {
           onSend={() => ready.send && props.onSend(ready.send)}
         >
           <T size={14} muted lines={3}>
-            {ready.needs ?? `To ${target.people ? `${target.people} people` : props.to}${ready.way}`}
+            {ready.needs ??
+              `To ${target.people ? `${target.people} people` : target.name || props.to}${ready.way}`}
           </T>
         </SendFooter>
       }
@@ -184,24 +186,22 @@ function PollForm(props: { form: PollText; onChange: (to: PollText) => void }) {
           Answers
         </T>
         {answers.map((answer, i) => (
-          <Field
-            key={i}
-            hideLabel
-            label={`Answer ${i + 1}`}
-            placeholder={`Answer ${i + 1}`}
-            value={answer}
-            onChangeText={(text) => change({ answers: answers.with(i, text) })}
-            right={
-              answers.length > minAnswers && (
-                <IconButton
-                  label={`Remove Answer ${i + 1}`}
-                  icon={Close}
-                  size={36}
-                  onPress={() => change({ answers: answers.toSpliced(i, 1) })}
-                />
-              )
-            }
-          />
+          <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Field
+              hideLabel
+              label={`Answer ${i + 1}`}
+              placeholder={`Answer ${i + 1}`}
+              value={answer}
+              onChangeText={(text) => change({ answers: answers.with(i, text) })}
+            />
+            {answers.length > minAnswers && (
+              <IconButton
+                label={`Remove Answer ${i + 1}`}
+                icon={Close}
+                onPress={() => change({ answers: answers.toSpliced(i, 1) })}
+              />
+            )}
+          </View>
         ))}
         {answers.length < maxAnswers && (
           <View style={{ alignItems: "flex-start" }}>

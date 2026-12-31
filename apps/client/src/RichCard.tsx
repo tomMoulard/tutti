@@ -31,10 +31,8 @@ function Frame(props: { label: string; children: ReactNode }) {
       style={{
         width: 296,
         maxWidth: "100%",
-        gap: 2,
-        paddingTop: 12,
+        paddingVertical: 12,
         paddingHorizontal: 14,
-        paddingBottom: 12,
         borderRadius: 16,
         borderWidth: 1,
         borderColor: t.edge,
@@ -168,7 +166,7 @@ function EventCard({ card, mine, disabled, onAnswer }: Answers) {
           </T>
         </View>
       </View>
-      <View role="group" aria-label="Your answer" style={{ marginTop: 10, marginHorizontal: -4 }}>
+      <View role="group" aria-label="Your answer" style={{ marginTop: 12, marginHorizontal: -4 }}>
         <Segments
           fill
           disabled={disabled}

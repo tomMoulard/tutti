@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { Check } from "../icons";
-import { useTheme } from "../theme";
+import { corners, useTheme } from "../theme";
 import { Touch } from "./press";
 import { T } from "./text";
 
@@ -26,7 +26,16 @@ export function VoteRow(props: {
       aria-checked={on}
       disabled={props.disabled}
       onPress={props.onPress}
-      style={() => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 })}
+      style={({ pressed, hovered }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 48,
+        marginHorizontal: -8,
+        paddingHorizontal: 8,
+        borderRadius: corners.inner,
+        backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
+      })}
     >
       <View
         style={{

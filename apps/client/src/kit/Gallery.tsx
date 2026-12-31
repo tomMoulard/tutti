@@ -658,6 +658,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Search" wide>
             <Field label="Find a chat" hideLabel icon={Search} placeholder="Find a chat" />
           </Shown>
+          <Shown name="Search in a form" wide>
+            <Field inForm label="Search GIFs" hideLabel icon={Search} placeholder="Search GIFs" />
+          </Shown>
           <Shown name="Large" wide>
             <Field large label="Search everything" hideLabel icon={Search} placeholder="Search everything" />
           </Shown>
@@ -1013,6 +1016,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <PictureChoice label="A train" on onPress={nothing}>
                 <CheckExample />
               </PictureChoice>
+            </View>
+          </Shown>
+          <Shown name="Without its picture">
+            <View style={{ width: 150 }}>
+              <PictureChoice label="A train" on={false} onPress={nothing} />
             </View>
           </Shown>
         </>

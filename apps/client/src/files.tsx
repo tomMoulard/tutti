@@ -359,24 +359,31 @@ function Picture(props: { url: string; file: Attachment }) {
   );
 }
 
-/** A GIF stands still until the user plays it. The button opens it on the complete screen. */
+/** A GIF stands still until the user plays it. A button then opens it on the complete screen. */
 function GifFrame(props: { file: Attachment; onOpen: () => void }) {
   const t = useTheme();
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(props.file.id, place);
   const { autoplay } = usePrefs();
   const [plays, setPlays] = useState(autoplay);
+  const clear = isClear(props.file);
+  const outline = useOutline(props.file.clear);
   return (
     <View>
       <MediaFrame
         ref={place}
         round
+        clear={clear}
         label={plays ? "Stop the GIF" : "Play the GIF"}
         size={{ width: 240, height: 150 }}
         error={error}
         onPress={() => setPlays(!plays)}
       >
-        {url && <MovingPicture url={url} video={isVideo(props.file)} plays={plays} />}
+        {url && (
+          <View style={[full, outline]}>
+            <MovingPicture url={url} video={isVideo(props.file)} clear={clear} plays={plays} />
+          </View>
+        )}
         <View
           style={{
             position: "absolute",
@@ -393,9 +400,11 @@ function GifFrame(props: { file: Attachment; onOpen: () => void }) {
           </T>
         </View>
       </MediaFrame>
-      <View style={{ position: "absolute", right: 8, bottom: 8 }}>
-        <Button kind="light" label="Open" hint={`Open ${props.file.name}`} onPress={props.onOpen} />
-      </View>
+      {plays && (
+        <View style={{ position: "absolute", right: 8, bottom: 8 }}>
+          <Button kind="light" label="Open" hint={`Open ${props.file.name}`} onPress={props.onOpen} />
+        </View>
+      )}
     </View>
   );
 }

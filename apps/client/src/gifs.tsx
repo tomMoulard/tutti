@@ -8,10 +8,10 @@ import { ErrorText, Field, PictureChoice, T } from "./kit";
 /** True when the hub has a key for the search. */
 export const HasGifs = createContext(false);
 
-const cover: CSSProperties = { position: "absolute", width: "100%", height: "100%", objectFit: "cover" };
+const full: CSSProperties = { position: "absolute", width: "100%", height: "100%" };
 
 /** Draws the first picture of a GIF. A browser has no other way to stop it. */
-function Still(props: { url: string }) {
+function Still(props: { url: string; style: CSSProperties }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const image = new Image();
@@ -24,12 +24,19 @@ function Still(props: { url: string }) {
     };
     image.src = props.url;
   }, [props.url]);
-  return createElement("canvas", { ref: canvas, "aria-hidden": true, style: cover });
+  return createElement("canvas", { ref: canvas, "aria-hidden": true, style: props.style });
 }
 
 /** A GIF that moves only while the user wants it. A network can give it as a video without sound. */
-export function MovingPicture(props: { url: string; video?: boolean; plays: boolean }) {
+export function MovingPicture(props: {
+  url: string;
+  video?: boolean;
+  /** It has no background, so all of it shows. */
+  clear?: boolean;
+  plays: boolean;
+}) {
   const { url, plays } = props;
+  const style: CSSProperties = { ...full, objectFit: props.clear ? "contain" : "cover" };
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (plays) void video.current?.play().catch(() => undefined);
@@ -45,10 +52,10 @@ export function MovingPicture(props: { url: string; video?: boolean; plays: bool
       muted: true,
       loop: true,
       preload: "metadata",
-      style: cover,
+      style,
     });
   }
-  return plays ? createElement("img", { src: url, alt: "", style: cover }) : <Still url={url} />;
+  return plays ? createElement("img", { src: url, alt: "", style }) : <Still url={url} style={style} />;
 }
 
 const contentOf = (g: Gif, full = false) =>
@@ -85,8 +92,11 @@ function Choice(props: { gif: Gif; on: boolean; onPress: () => void }) {
   );
 }
 
-/** Finds a GIF. The hub asks the service, so the service does not see this device. */
-export function GifSearch(props: { picked?: Gif; onPick: (g: Gif) => void }) {
+/**
+ * Finds a GIF. The hub asks the service, so the service does not see this device.
+ * A second press on the same GIF takes the choice back.
+ */
+export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) => void }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Gif[]>();
   const { run, error } = useAction();
@@ -111,6 +121,7 @@ export function GifSearch(props: { picked?: Gif; onPick: (g: Gif) => void }) {
     <>
       <Field
         hideLabel
+        inForm
         icon={Search}
         label="Search GIFs"
         placeholder="Search GIFs"
@@ -124,11 +135,14 @@ export function GifSearch(props: { picked?: Gif; onPick: (g: Gif) => void }) {
         </T>
       ) : (
         <View role="group" aria-label="GIFs" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {found?.map((g) => (
-            <View key={g.id} style={{ flexGrow: 1, flexBasis: "45%" }}>
-              <Choice gif={g} on={g.id === props.picked?.id} onPress={() => props.onPick(g)} />
-            </View>
-          ))}
+          {found?.map((g) => {
+            const on = g.id === picked?.id;
+            return (
+              <View key={g.id} style={{ flexGrow: 1, flexBasis: "45%" }}>
+                <Choice gif={g} on={on} onPress={() => onPick(on ? undefined : g)} />
+              </View>
+            );
+          })}
         </View>
       )}
       <T size={14} muted>

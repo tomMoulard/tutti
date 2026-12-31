@@ -279,7 +279,7 @@ export function Composer(props: {
   /** Fills the card around it, which gives the space at the sides and below. */
   inCard?: boolean;
   draftKey: string;
-  /** The name of the person, or "the team". */
+  /** The name of the person, "the team", or "the group". */
   to: string;
   targets: Target[];
   /** Undefined while the chat loads. Nothing can leave during that time. */
@@ -1572,7 +1572,7 @@ function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void })
 
 function LaterSheet(props: {
   text: string;
-  /** The person, or "the team". */
+  /** The person, "the team", or "the group". */
   to: string;
   target: Target;
   disabled: boolean;

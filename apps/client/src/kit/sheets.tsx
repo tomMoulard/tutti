@@ -111,7 +111,7 @@ export function Sheet(props: {
           {props.footer && (
             <View
               style={{
-                paddingTop: props.openFooter ? 4 : 16,
+                paddingTop: props.openFooter ? 4 : phone ? 8 : 16,
                 paddingHorizontal: phone ? 16 : 20,
                 paddingBottom: phone ? 34 : 16,
                 borderTopWidth: props.openFooter ? 0 : 1,

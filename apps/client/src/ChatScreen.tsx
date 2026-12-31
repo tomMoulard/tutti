@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { Ways } from "./AboutChat";
 import { AnalyzeSheet } from "./Analyze";
 import { useWorkflows } from "./Approval";
-import { paneWidth, usePaneOpen } from "./AttachSheet";
+import { usePaneWidth } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, type ChatId, changesPerson, useAction, useLive } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
@@ -32,7 +32,7 @@ import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
-import { firstName } from "./names";
+import { firstName, names } from "./names";
 import { BelowBar, OfflineBar } from "./OfflineBar";
 import { sendOrWait, useOutbox } from "./outbox";
 import { PersonPage } from "./PersonPage";
@@ -134,14 +134,11 @@ function putOf({ files, target, text, reply }: Focus = {}): Put | undefined {
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
   const both = useFitsBeside() && !usePrefs().threadsFull;
-  const pane = usePaneOpen();
+  const marginRight = usePaneWidth();
   // The panel of the files covers the thread beside the chat, or it takes a part of the page.
   if (!props.panel || !both) {
     return (
-      <View
-        key={props.panel ? "thread" : "alone"}
-        style={{ flex: 1, minWidth: 0, marginRight: pane ? paneWidth : 0 }}
-      >
+      <View key={props.panel ? "thread" : "alone"} style={{ flex: 1, minWidth: 0, marginRight }}>
         {props.panel ? <BelowBar>{props.panel}</BelowBar> : props.children}
       </View>
     );
@@ -753,8 +750,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   );
 }
 
+/** For example "WhatsApp group. Inès, Noor and you". On a phone, it is only the people. */
+function groupLine(group: Team, network: string, phone: boolean): string {
+  const people = group.members.map((m) => firstName(m.name));
+  const all = names(group.left ? people : [...people, "you"]);
+  return phone ? all : `${network} group. ${all}`;
+}
+
 function TeamView(props: Common & { teamId: string }) {
   const { teamId } = props;
+  const phone = useWindowDimensions().width < 600;
   const [only, setOnly] = useState<string[]>([]);
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
@@ -846,15 +851,21 @@ function TeamView(props: Common & { teamId: string }) {
   const nets = props.networks.filter((n) => teams.some((x) => x.members.some((m) => m.network === n.id)));
   // No message can go to a team that the user left.
   const targets = places.filter((x) => !teams.find((team) => team.id === x.id)?.left);
-  const names = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
+  const everyone = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))];
   const placeOf = (m: Message) =>
     m.network ? label(m.network) : (places.find((x) => x.id === m.teamId)?.label ?? "");
   // An email has the names of its people. The other groups have their own name.
   const mail = teams.length > 0 && teams.every((x) => x.mail) ? teams[0] : undefined;
-  const people = mail ? [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))] : [];
+  const people = mail ? everyone : [];
   const peopleIds = people.map(
     (n) => teams.flatMap((x) => x.members).find((m) => m.name === n)?.personId ?? "",
   );
+  const group = teams.length === 1 && !mail && teams[0]?.mode === TeamMode.NATIVE ? teams[0] : undefined;
+  const subtitle = mail
+    ? props.chat?.subject || mail.name
+    : group
+      ? groupLine(group, label(group.members[0]?.network ?? ""), phone)
+      : everyone.join(", ");
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
   const timers = { timers: data?.timers ?? [], networks: props.networks, chat: props.chat };
   const openTimers = () => {
@@ -1000,7 +1011,7 @@ function TeamView(props: Common & { teamId: string }) {
     >
       <Header
         title={name}
-        subtitle={mail ? props.chat?.subject || mail.name : names}
+        subtitle={subtitle}
         left={mail && people.length > 1 && avatar(sizes.avatar.list)}
         titleHint="About this chat"
         onTitle={teams.length > 0 ? () => openPage("about") : undefined}
@@ -1086,7 +1097,7 @@ function TeamView(props: Common & { teamId: string }) {
           hidden={Boolean(selection)}
           onTyping={(id) => tellTyping({ teamId: id })}
           draftKey={teamId}
-          to="the team"
+          to={teams.some((x) => x.mode === TeamMode.RELAY) ? "the team" : "the group"}
           targets={targets.map((x) => ({
             ...x,
             timer: timerOf(

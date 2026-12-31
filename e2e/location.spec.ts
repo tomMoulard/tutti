@@ -441,11 +441,11 @@ test("asks before the first place on a network", async ({ page, hub, context }) 
   await expect.poll(async () => (await places(hub)).length).toBe(1);
 });
 
-test("everyone in a team sees the live location", async ({ page, context }) => {
+test("everyone in a group sees the live location", async ({ page, context }) => {
   await permit(context);
   await locate(page, "Climbing");
   await dialog(page).getByRole("tab", { name: "Live" }).click();
-  await expect(dialog(page)).toContainText("Send a location to the team");
+  await expect(dialog(page)).toContainText("Send a location to the group");
 });
 
 test.describe("on the internet", () => {
