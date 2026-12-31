@@ -103,10 +103,11 @@ func (c *chat) remember(id string, at time.Time) {
 }
 
 // read translates a time to the last message before it.
-func (c *chat) read(at time.Time, byOwner bool) []connector.Event {
+func (g *instagram) read(c *chat, at time.Time, person int64) []connector.Event {
 	for _, m := range slices.Backward(c.marks) {
 		if !m.at.After(at) {
-			return []connector.Event{connector.MessagesRead{ConversationID: strconv.FormatInt(c.key, 10), ExternalID: m.id, ByOwner: byOwner, At: at}}
+			from := g.contact(person)
+			return []connector.Event{connector.MessagesRead{ConversationID: strconv.FormatInt(c.key, 10), ExternalID: m.id, From: &from, ByOwner: person == g.me, At: at}}
 		}
 	}
 	return nil
@@ -231,9 +232,9 @@ func (g *instagram) change(c *chat, d *slidetypes.Delta) []connector.Event {
 			return []connector.Event{g.react(c, message, r, true)}
 		}
 	case *slidetypes.MarkReadEvent:
-		return c.read(e.ReadTimestampMS.Time, true)
+		return g.read(c, e.ReadTimestampMS.Time, g.me)
 	case *slidetypes.ReadReceiptEvent:
-		return c.read(e.ReadReceipt.WatermarkTimestampMS.Time, e.ReadReceipt.ParticipantFBID == g.me)
+		return g.read(c, e.ReadReceipt.WatermarkTimestampMS.Time, e.ReadReceipt.ParticipantFBID)
 	case *slidetypes.UpdateThreadNameEvent:
 		c.title = e.ThreadName
 	case *slidetypes.UpdateThreadImageEvent:

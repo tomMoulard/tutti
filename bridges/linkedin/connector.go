@@ -501,8 +501,9 @@ func (l *linkedIn) translate(d linkedingo.DecoratedEventData) []connector.Event 
 	case d.DecoratedSeenReceipt != nil:
 		r := d.DecoratedSeenReceipt.Result
 		if chat := chatOf(r.Message); chat != "" {
+			from := l.contact(r.SeenByParticipant)
 			return []connector.Event{connector.MessagesRead{
-				ConversationID: chat, ExternalID: r.Message.EntityURN.String(), ByOwner: r.SeenByParticipant.EntityURN.ID() == l.me, At: r.SeenAt.Time,
+				ConversationID: chat, ExternalID: r.Message.EntityURN.String(), From: &from, ByOwner: r.SeenByParticipant.EntityURN.ID() == l.me, At: r.SeenAt.Time,
 			}}
 		}
 	case d.DecoratedReactionSummary != nil:

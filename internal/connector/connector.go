@@ -46,9 +46,11 @@ type Capabilities struct {
 	Replies bool
 	// Threads tells that the replies to a message are apart from the chat.
 	Threads bool
-	// Receipts tells that MarkRead works, and that the network tells when a
-	// person read a message.
+	// Receipts tells that MarkRead works.
 	Receipts bool
+	// TellsReceived and TellsRead tell that the network reports when a message
+	// is on the device of a person, and when a person read it.
+	TellsReceived, TellsRead bool
 	// Typing tells that Typing works.
 	Typing bool
 	// Numbers tells that the connector is a Finder.
@@ -326,8 +328,8 @@ func Deliver(ctx context.Context, sink Sink, e Event) error {
 }
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
-// ReactionChanged, MessagesRead, Typing, CallReceived, CallChanged, or
-// PhotoChanged.
+// ReactionChanged, MessagesArrived, MessagesRead, Typing, CallReceived,
+// CallChanged, or PhotoChanged.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -400,9 +402,22 @@ type MessageDeleted struct {
 	At                         time.Time
 }
 
+// MessagesArrived tells that the messages of the owner are on the device of a
+// person, up to a message.
+type MessagesArrived struct {
+	ConversationID, ExternalID string
+	// Only is true when the network tells it about this message alone.
+	Only bool
+	// From is the member of a group. It is nil when the network does not tell it.
+	From *Contact
+	At   time.Time
+}
+
 // MessagesRead tells that a person read a conversation, up to a message.
 type MessagesRead struct {
 	ConversationID, ExternalID string
+	// From is the member of a group. It is nil when the network does not tell it.
+	From *Contact
 	// ByOwner is true when the owner read it in the native app.
 	ByOwner bool
 	At      time.Time
@@ -443,6 +458,7 @@ func (MessageReceived) event() {}
 func (MessageEdited) event()   {}
 func (MessageDeleted) event()  {}
 func (ReactionChanged) event() {}
+func (MessagesArrived) event() {}
 func (MessagesRead) event()    {}
 func (Typing) event()          {}
 func (CallReceived) event()    {}

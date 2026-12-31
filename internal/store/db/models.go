@@ -142,6 +142,8 @@ type Delivery struct {
 	Error          string
 	ExternalID     *string
 	ReadAt         *time.Time
+	SentAt         *time.Time
+	ReceivedAt     *time.Time
 }
 
 type Identity struct {
@@ -214,6 +216,15 @@ type Message struct {
 	Removed          bool
 	WorkflowName     string
 	Copied           bool
+	ReceivedAt       *time.Time
+}
+
+type MessageReceipt struct {
+	OwnerID    string
+	MessageID  string
+	IdentityID string
+	ReceivedAt *time.Time
+	ReadAt     *time.Time
 }
 
 type MessageReceiver struct {

@@ -56,7 +56,7 @@ func (*Connector) Network() string { return "imessage" }
 // Capabilities implements connector.Connector. Tutti shows the reactions, the
 // replies, and the receipts of Messages, but an app cannot send them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{History: true, Files: true, OneFile: true, NoCaption: true, Numbers: true}
+	return connector.Capabilities{History: true, Files: true, OneFile: true, NoCaption: true, TellsReceived: true, TellsRead: true, Numbers: true}
 }
 
 // FindNumber implements connector.Finder. Messages does not tell if a number
@@ -449,9 +449,10 @@ func (c *Connector) members(ctx context.Context, chat string) ([]connector.Conta
 // returns the time of the last one.
 func (c *Connector) changes(ctx context.Context, sink connector.Sink, since int64) (int64, error) {
 	rows, err := c.db.QueryContext(ctx, `SELECT m.guid, coalesce(m.text, ''), m.attributedBody, coalesce(m.date_edited, 0), coalesce(m.date_retracted, 0),
+			CASE WHEN m.is_from_me THEN coalesce(m.date_delivered, 0) ELSE 0 END,
 			CASE WHEN m.is_from_me THEN coalesce(m.date_read, 0) ELSE 0 END, c.guid, c.chat_identifier, c.style
 		FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id
-		WHERE m.date > ?1 - ?2 AND (m.date_edited > ?1 OR m.date_retracted > ?1 OR (m.is_from_me AND m.date_read > ?1))
+		WHERE m.date > ?1 - ?2 AND (m.date_edited > ?1 OR m.date_retracted > ?1 OR (m.is_from_me AND (m.date_delivered > ?1 OR m.date_read > ?1)))
 		GROUP BY m.ROWID ORDER BY m.ROWID`, since, int64(c.Age()))
 	if err != nil {
 		return since, err
@@ -462,9 +463,9 @@ func (c *Connector) changes(ctx context.Context, sink connector.Sink, since int6
 	for rows.Next() {
 		var id, text, chat, address string
 		var archive []byte
-		var edited, removed, read int64
+		var edited, removed, arrived, read int64
 		var style int
-		if err := rows.Scan(&id, &text, &archive, &edited, &removed, &read, &chat, &address, &style); err != nil {
+		if err := rows.Scan(&id, &text, &archive, &edited, &removed, &arrived, &read, &chat, &address, &style); err != nil {
 			return since, err
 		}
 		conv := conversationID(style, chat, address)
@@ -476,10 +477,13 @@ func (c *Connector) changes(ctx context.Context, sink connector.Sink, since int6
 		case edited > since:
 			events = append(events, connector.MessageEdited{ConversationID: conv, ExternalID: id, Body: body, At: timeOf(edited)})
 		}
+		if arrived > since {
+			events = append(events, connector.MessagesArrived{ConversationID: conv, ExternalID: id, Only: true, At: timeOf(arrived)})
+		}
 		if read > since {
 			events = append(events, connector.MessagesRead{ConversationID: conv, ExternalID: id, At: timeOf(read)})
 		}
-		next = max(next, edited, removed, read)
+		next = max(next, edited, removed, arrived, read)
 	}
 	if err := rows.Err(); err != nil {
 		return since, err

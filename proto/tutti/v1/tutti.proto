@@ -62,6 +62,8 @@ service TuttiService {
   // Tells the other person that you write now, when your options permit it. A
   // client calls it again every four seconds.
   rpc SetTyping(SetTypingRequest) returns (SetTypingResponse);
+  // ListReceipts tells which persons received and read your message.
+  rpc ListReceipts(ListReceiptsRequest) returns (ListReceiptsResponse);
   // Loads the page of the first link in a message.
   rpc GetLinkPreview(GetLinkPreviewRequest) returns (GetLinkPreviewResponse);
   // The messages with a file or a link that you and a person exchanged.
@@ -262,7 +264,7 @@ message Network {
   bool can_react = 7;
   // True when replies form a thread. If not, a reply shows a quote.
   bool has_threads = 8;
-  // True when persons see that you read their messages, and you see it too.
+  // True when persons can see that you read their messages.
   bool has_receipts = 9;
   bool has_typing = 10;
   // Your own accounts on the network. The one for new chats is first, then the
@@ -276,6 +278,10 @@ message Network {
   bool hide_in_composer = 210;
   // The text that Tutti adds below each message of the user.
   string signature = 211;
+  // True when the network tells that your message is on the device of a person,
+  // and that a person read it.
+  bool tells_received = 1020;
+  bool tells_read = 1021;
 }
 
 message StartChatRequest {
@@ -339,6 +345,11 @@ message Delivery {
   string error = 5;
   // Empty when the person did not read it, or does not tell it.
   google.protobuf.Timestamp read_at = 6;
+  // When it left Tutti. Empty for an old message.
+  google.protobuf.Timestamp sent_at = 1020;
+  // When it was on the device of the person. Empty when the network does not
+  // tell it.
+  google.protobuf.Timestamp received_at = 1021;
 }
 
 message Message {
@@ -412,6 +423,9 @@ message Message {
   // The client then asks for an automatic translation when the user looks at
   // the message.
   string translate_into = 280;
+  // Set on a message that you wrote in the app of the network. The other
+  // messages have it in their deliveries.
+  google.protobuf.Timestamp received_at = 1020;
 }
 message LoginCode {
   // As in the message, for example "482 913".
@@ -1595,6 +1609,23 @@ message TranscribeFileRequest {
 message TranscribeFileResponse {
   string text = 1;
 }
+message ListReceiptsRequest {
+  // A message that you wrote.
+  string message_id = 1;
+}
+message ListReceiptsResponse {
+  repeated Receipt receipts = 1;
+}
+// Receipt tells how far your message is for one person.
+message Receipt {
+  string name = 1;
+  string network = 2;
+  DeliveryStatus status = 3;
+  google.protobuf.Timestamp sent_at = 4;
+  // Empty when it did not happen, or when the network does not tell it.
+  google.protobuf.Timestamp received_at = 5;
+  google.protobuf.Timestamp read_at = 6;
+}
 message SetTypingRequest {
   string person_id = 1;
   // Required for a person.
@@ -2634,7 +2665,7 @@ enum ChangeKind {
   // The activity or the unread messages changed.
   CHANGE_KIND_ACTIVITY = 8;
   CHANGE_KIND_ASSISTANT = 9;
-  // See typing. It ends after six seconds without a new one.
+  // See typing. It ends after ten seconds without a new one.
   CHANGE_KIND_TYPING = 10;
   // A model or a calendar changed.
   CHANGE_KIND_TOOLS = 11;
@@ -2655,7 +2686,8 @@ message SubscribeResponse {
 }
 // Typing is a person who writes to you now.
 message Typing {
-  // Empty when the message arrived, so nobody writes now.
+  // Empty when the message arrived, so this person does not write now.
   string name = 1;
   string network = 2;
+  string identity_id = 1020;
 }

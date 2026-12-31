@@ -136,22 +136,22 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
-		"signal":   {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
-		"sms":      {Photos: true, History: true, Calls: true, Mute: true, Numbers: true},
-		"telegram": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
+		"whatsapp": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
+		"signal":   {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
+		"sms":      {Photos: true, History: true, Calls: true, Mute: true, TellsReceived: true, Numbers: true},
+		"telegram": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
 		"email":    {History: true, Files: true, Replies: true, Threads: true},
 		"slack":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
-		"teams":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
-		"imessage": {History: true, Files: true, OneFile: true, NoCaption: true, Numbers: true},
-		"linkedin": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, History: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
+		"teams":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, TellsRead: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
+		"imessage": {History: true, Files: true, OneFile: true, NoCaption: true, TellsReceived: true, TellsRead: true, Numbers: true},
+		"linkedin": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, History: true, Files: true, Reactions: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
 		"zulip":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 10 * time.Minute, DeleteFor: 10 * time.Minute},
 		"irc":      {History: true},
 		"instagram": {
-			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 		"messenger": {
-			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 	}
 	var out []*Network

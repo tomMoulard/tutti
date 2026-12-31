@@ -283,6 +283,9 @@ func (g *messenger) secretEvent(ctx context.Context, e any) ([]connector.Event, 
 }
 
 func (g *messenger) receipt(ctx context.Context, e *events.Receipt) ([]connector.Event, error) {
+	if e.Type == watypes.ReceiptTypeDelivered && !e.IsFromMe {
+		return g.arrived(ctx, e)
+	}
 	own := e.Type == watypes.ReceiptTypeReadSelf || e.IsFromMe && e.Type == watypes.ReceiptTypeRead
 	if !own && e.Type != watypes.ReceiptTypeRead || len(e.MessageIDs) == 0 {
 		return nil, nil
@@ -294,7 +297,31 @@ func (g *messenger) receipt(ctx context.Context, e *events.Receipt) ([]connector
 	if err == nil && own {
 		err = g.store.markSeen(ctx, last.chat, last.at)
 	}
-	return []connector.Event{connector.MessagesRead{ConversationID: number(last.chat), ExternalID: last.id, ByOwner: own, At: e.Timestamp}}, err
+	return []connector.Event{connector.MessagesRead{ConversationID: number(last.chat), ExternalID: last.id, From: g.reader(e), ByOwner: own, At: e.Timestamp}}, err
+}
+
+// arrived tells which messages are on the device of another person.
+func (g *messenger) arrived(ctx context.Context, e *events.Receipt) ([]connector.Event, error) {
+	var out []connector.Event
+	for _, id := range e.MessageIDs {
+		m, err := g.store.get(ctx, id)
+		if errors.Is(err, errUnknown) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, connector.MessagesArrived{ConversationID: number(m.chat), ExternalID: id, Only: true, From: g.reader(e), At: e.Timestamp})
+	}
+	return out, nil
+}
+
+// reader is the person of a receipt.
+func (g *messenger) reader(e *events.Receipt) *connector.Contact {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	c := g.contact(parseID(e.Sender.User))
+	return &c
 }
 
 // wrote tells that a person is the author of a message in a chat. The servers of

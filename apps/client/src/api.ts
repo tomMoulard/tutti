@@ -9,6 +9,7 @@ import {
   type ListChatsResponse,
   type SubscribeResponse,
   TuttiService,
+  type Typing,
 } from "./gen/tutti/v1/tutti_pb";
 import { UserService } from "./gen/tutti/v1/users_pb";
 import { chatChanged, chatsAre, completeChat, forgetUser, keeper, savedTransport } from "./saved";
@@ -170,20 +171,23 @@ export function errorText(e: unknown): string {
   return isUnreachable(e) ? "Tutti cannot reach the hub." : ConnectError.from(e).rawMessage;
 }
 
-export type Writer = { name: string; network: string };
-const writers = new Map<string, Writer & { end: number }>();
+export type Writer = { identityId: string; name: string; network: string; end: number };
+const writers = new Map<string, Writer[]>();
 const typingListeners = new Set<(id: string) => void>();
 
-function setWriter(id: string, writer?: Writer) {
-  if (writer) writers.set(id, { ...writer, end: Date.now() + 6000 });
-  else if (!writers.delete(id)) return;
-  for (const l of typingListeners) l(id);
+/** A person writes in a chat now. Without a name, the message of the person arrived. */
+function setWriter(chat: string, { identityId, name, network }: Typing) {
+  const now = Date.now();
+  const others = (writers.get(chat) ?? []).filter((w) => w.identityId !== identityId && w.end > now);
+  writers.set(chat, name ? [...others, { identityId, name, network, end: now + 10_000 }] : others);
+  for (const l of typingListeners) l(chat);
 }
 
-/** The person who writes in one of these chats now. */
-export function useWriter(ids: string[]): Writer | undefined {
+/** The people who write in one of these chats now. Without a connection, nobody does. */
+export function useWriters(ids: string[]): Writer[] {
   const [, again] = useState(0);
-  const now = ids.map((id) => writers.get(id)).find((w) => w && w.end > Date.now());
+  const isOffline = useOffline();
+  const now = ids.flatMap((id) => writers.get(id) ?? []).filter((w) => w.end > Date.now());
   const mine = useRef(ids);
   mine.current = ids;
   useEffect(() => {
@@ -196,12 +200,13 @@ export function useWriter(ids: string[]): Writer | undefined {
       typingListeners.delete(listener);
     };
   }, []);
+  const end = now.length > 0 ? Math.min(...now.map((w) => w.end)) : undefined;
   useEffect(() => {
-    if (!now) return;
-    const timer = setTimeout(() => again((n) => n + 1), Math.max(0, now.end - Date.now()) + 50);
+    if (!end) return;
+    const timer = setTimeout(() => again((n) => n + 1), Math.max(0, end - Date.now()) + 50);
     return () => clearTimeout(timer);
-  }, [now]);
-  return now;
+  }, [end]);
+  return isOffline ? [] : now;
 }
 
 let showNotification: (e: SubscribeResponse) => void = () => undefined;
@@ -269,7 +274,7 @@ export function startEvents() {
           again = false;
           const chat = e.personId || e.teamId;
           if (e.typing) {
-            setWriter(chat, e.typing.name ? { name: e.typing.name, network: e.typing.network } : undefined);
+            setWriter(chat, e.typing);
             continue;
           }
           if (e.pictureWanted) {

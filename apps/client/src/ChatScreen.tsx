@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { paneWidth, usePaneOpen } from "./AttachSheet";
 import { useActions } from "./actions";
-import { api, changesPerson, useAction, useLive, useWriter } from "./api";
+import { api, changesPerson, useAction, useLive } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
@@ -33,6 +33,7 @@ import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
 import { useTheme } from "./theme";
+import { TypingBubble } from "./typing";
 import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
@@ -117,27 +118,6 @@ function flagActions(chat: Chat | undefined, run: (f: () => Promise<unknown>) =>
     { id: "archive", run: () => void run(() => toggleFlag(chat, "archived")) },
     { id: "hide", run: () => void run(() => toggleFlag(chat, "hidden")) },
   ];
-}
-
-/** The person who writes now. The place stays free, so the messages do not move. */
-function WriterLine(props: { ids: string[]; name?: string }) {
-  // Only this line follows the signals, so a signal does not draw all the messages again.
-  const w = useWriter(props.ids);
-  return (
-    <View
-      aria-live="polite"
-      style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 20 }}
-    >
-      {w && (
-        <>
-          <Net network={w.network} size={18} />
-          <T size={13} muted>
-            {props.name || w.name} is typing
-          </T>
-        </>
-      )}
-    </View>
-  );
 }
 
 /** The network can refuse the signal, and that is not a problem for the user. */
@@ -376,6 +356,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             hasMore={data.hasMore}
             onMore={more}
             older={older}
+            writers={<TypingBubble chats={[personId]} name={name} />}
             networks={props.networks}
             topics={topics}
             onChat={props.onChat}
@@ -415,7 +396,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           />
         )}
       </View>
-      <WriterLine ids={[personId]} name={name} />
       {selection && (
         <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
       )}
@@ -728,6 +708,7 @@ function TeamView(props: Common & { teamId: string }) {
             hasMore={data.hasMore}
             onMore={more}
             older={older}
+            writers={<TypingBubble chats={[teamId, ...teams.map((x) => x.id)]} />}
             networks={props.networks}
             placeOf={places.length > 1 ? placeOf : undefined}
             mail={mail}
@@ -758,7 +739,6 @@ function TeamView(props: Common & { teamId: string }) {
           />
         )}
       </View>
-      <WriterLine ids={[teamId, ...teams.map((x) => x.id)]} />
       {selection && (
         <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
       )}

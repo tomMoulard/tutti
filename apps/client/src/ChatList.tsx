@@ -62,6 +62,7 @@ import {
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
+import { LastOrTyping } from "./typing";
 import {
   Avatar,
   Badge,
@@ -1130,6 +1131,8 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
     const look = chatActions[action];
     return look && { label: nameOf(action), icon: look.icon, run: () => onAction(action) };
   };
+  // A message that was not sent tells more than a person who writes.
+  const typingIn = c.failed ? "" : (c.target.value ?? "");
   return (
     <View
       ref={grab}
@@ -1189,9 +1192,11 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               >
                 {c.title}
               </T>
-              <T size={14} muted={!c.failed} danger={c.failed} lines={1} style={{ flex: 1 }}>
-                {c.failed ? "Not sent. Open to retry." : preview}
-              </T>
+              <LastOrTyping chat={typingIn}>
+                <T size={14} muted={!c.failed} danger={c.failed} lines={1} style={{ flex: 1 }}>
+                  {c.failed ? "Not sent. Open to retry." : preview}
+                </T>
+              </LastOrTyping>
               {hasDraft && <Draft size={15} color={t.muted} />}
               {c.flags?.muted && <Mute size={15} color={t.muted} />}
               {c.flags?.hidden && <Lock size={15} color={t.muted} />}
@@ -1218,20 +1223,22 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                   </View>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                  {(preview !== "" ? [network] : c.networks).map((n) => (
-                    <Net key={n} network={n} />
-                  ))}
-                  <T
-                    size={14}
-                    muted={c.unread === 0}
-                    danger={c.failed}
-                    lines={longPreviews ? 2 : 1}
-                    // The text ends before the buttons of the mouse. Two lines keep their
-                    // width, because a narrow text can need one more line, and the row then moves the list.
-                    style={{ flex: 1, marginRight: acts && !longPreviews ? 66 : 0 }}
-                  >
-                    {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
-                  </T>
+                  <LastOrTyping withNetwork chat={typingIn}>
+                    {(preview !== "" ? [network] : c.networks).map((n) => (
+                      <Net key={n} network={n} />
+                    ))}
+                    <T
+                      size={14}
+                      muted={c.unread === 0}
+                      danger={c.failed}
+                      lines={longPreviews ? 2 : 1}
+                      // The text ends before the buttons of the mouse. Two lines keep their
+                      // width, because a narrow text can need one more line, and the row then moves the list.
+                      style={{ flex: 1, marginRight: acts && !longPreviews ? 66 : 0 }}
+                    >
+                      {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
+                    </T>
+                  </LastOrTyping>
                   {/* Each text ends at the same place, also without a number. */}
                   <View style={{ minWidth: 24, alignItems: "flex-end" }}>
                     <Badge value={c.unread} />

@@ -43,6 +43,7 @@ func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) 
 		res.Networks = append(res.Networks, &tuttiv1.Network{
 			Id: id, Label: info.Label, CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
 			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
+			TellsReceived: caps.TellsReceived, TellsRead: caps.TellsRead,
 			HasReceipts: caps.Receipts, HasTyping: caps.Typing, Accounts: accounts, CanFindNumbers: caps.Numbers,
 			CanMentionEveryone: caps.Groups && caps.Everyone,
 			HideInComposer:     rule.GetHideInComposer(), Signature: strings.TrimSpace(rule.GetSignature()),

@@ -83,11 +83,7 @@ func TestReadStateOfMyMessages(t *testing.T) {
 	}
 	send("one")
 	send("two")
-	var conv, external string
-	if err := e.Pool.QueryRow(ctx, `SELECT c.external_id, d.external_id FROM delivery d JOIN conversation c ON c.id = d.conversation_id
-		JOIN message m ON m.id = d.message_id WHERE m.body = 'one'`).Scan(&conv, &external); err != nil {
-		t.Fatal(err)
-	}
+	conv, external := externalID(t, e, "one")
 	Must(e.Fake.ReadReceived(ctx, &v1.ReadReceivedRequest{Network: "whatsapp", ConversationId: conv, ExternalId: external}))(t)
 	e.Eventually("read", func() bool {
 		m := chat(t, e, sam).Messages
@@ -122,6 +118,10 @@ func TestTypingShowsOnlyWhereItIsPermitted(t *testing.T) {
 	types()
 	if m := next(v1.ChangeKind_CHANGE_KIND_TYPING); m.PersonId != person || m.Typing.Network != "whatsapp" {
 		t.Errorf("typing = %v", m)
+	}
+	receive(t, e, alice("I wrote it"))
+	if m := next(v1.ChangeKind_CHANGE_KIND_TYPING); m.PersonId != person || m.Typing.Name != "" || m.Typing.IdentityId == "" {
+		t.Errorf("after the message, typing = %v", m)
 	}
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)

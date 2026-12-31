@@ -339,6 +339,7 @@ export function ChatsPage(props: {
           <Card>
             <SwitchRow
               title="Tell people that you read their message"
+              subtitle="When this is off, some networks also hide what other people read."
               on={s.readReceipts}
               onChange={(readReceipts) => set({ readReceipts })}
             />

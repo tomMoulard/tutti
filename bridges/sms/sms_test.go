@@ -284,6 +284,8 @@ func get(t *testing.T, s *sms, raw any) string {
 			out = append(out, fmt.Sprintf("%s in %s: %s, %d files, answer to %q", who(e.Sender), e.Conversation.Title, e.Body, len(e.Files), e.ReplyTo))
 		case connector.ReactionChanged:
 			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed))
+		case connector.MessagesArrived:
+			out = append(out, fmt.Sprint("arrived ", e.ExternalID, " ", e.Only))
 		case connector.MessagesRead:
 			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
 		case connector.MessageDeleted:
@@ -338,7 +340,8 @@ func TestEvents(t *testing.T) {
 		// A message that the owner wrote on the phone.
 		{state("g", gmproto.MessageStatusType_OUTGOING_SENDING), ""},
 		{state("g", gmproto.MessageStatusType_OUTGOING_FAILED_GENERIC), ""},
-		{state("g", gmproto.MessageStatusType_OUTGOING_DELIVERED), `me in SMS group: x, 0 files, answer to ""`},
+		{state("g", gmproto.MessageStatusType_OUTGOING_DELIVERED), `me in SMS group: x, 0 files, answer to "" | arrived g true`},
+		{state("g", gmproto.MessageStatusType_OUTGOING_DELIVERED), ""},
 		{state("g", gmproto.MessageStatusType_OUTGOING_DISPLAYED), "read g false"},
 		{state("g", gmproto.MessageStatusType_OUTGOING_DISPLAYED), ""},
 		{with(incoming("h", "x"), func(m *gmproto.Message) { m.ParticipantID = "9" }), ""},

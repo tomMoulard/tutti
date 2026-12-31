@@ -14,6 +14,7 @@ import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
 import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
+import { moves, nobody, progress, StatusLine, stepOf, type Thing } from "./delivery";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments, aboutMessage, useShowsWords } from "./files";
@@ -248,6 +249,8 @@ export function MessageList(
     older: { has: boolean; busy: boolean; load: () => void };
     /** Shows this message in place of the last one. A new object shows it again. */
     jump?: { id: string };
+    /** The people who write now, below the last message. */
+    writers?: ReactNode;
     /** Gets the last message that the user saw. */
     onSeen?: (id: string) => void;
     /** The user made this message unread again. */
@@ -431,7 +434,7 @@ export function MessageList(
                     // A message with its own state shows it, also inside a group.
                     last={
                       !sameGroup(m, next, groupMinutes) ||
-                      !m.readAt !== !next?.readAt ||
+                      stepOf(m) !== (next && stepOf(next)) ||
                       m.edited ||
                       state(m) !== (next && state(next))
                     }
@@ -460,6 +463,7 @@ export function MessageList(
             ))}
           </View>
         </Album>
+        {props.writers}
         {messages.length + held.length === 0 && (
           <T muted style={{ textAlign: "center", padding: 16 }}>
             No messages here.
@@ -547,28 +551,6 @@ function label(networks: Network[], id: string): string {
   return networks.find((n) => n.id === id)?.label ?? id;
 }
 
-/** What happened to the copies of a message that you wrote. */
-function progress(m: Message): string {
-  const { deliveries } = m;
-  if (m.readAt) return deliveries.length > 1 ? "everyone read it" : `read ${time(m.readAt)}`;
-  const read = deliveries.filter((d) => d.readAt).length;
-  if (read > 0) return `${read} of ${deliveries.length} people read it`;
-  const sent = deliveries.filter((d) => d.status === DeliveryStatus.SENT).length;
-  if (deliveries.length === 0) return "";
-  if (sent === deliveries.length) return sent > 1 ? "everyone got it" : "sent";
-  if (deliveries.some((d) => d.status === DeliveryStatus.FAILED)) {
-    return deliveries.length > 1 ? `${sent} of ${deliveries.length} people` : "";
-  }
-  return deliveries.some((d) => d.status === DeliveryStatus.SENDING) ? "sending" : "waiting";
-}
-
-/** True when no person got the message. */
-const nobody = (m: Message) =>
-  m.deliveries.length > 0 && m.deliveries.every((d) => d.status === DeliveryStatus.FAILED);
-const moves = (m: Message) =>
-  m.held ||
-  m.deliveries.some((d) => d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.SENDING);
-
 function bubble(t: Theme, m: Message): ViewStyle {
   const base: ViewStyle = { borderWidth: 1.5, borderColor: "transparent", backgroundColor: t.theirs };
   if (m.deleted)
@@ -620,6 +602,41 @@ const sides = {
   [MessageAction.SELECT]: { label: "Select", icon: Check },
   [MessageAction.BACK]: { label: "Back", icon: Back },
 } as const;
+
+/** What the user or the author changed on a message, and how to undo it. */
+function thingsOf(m: Message, run: (action: () => Promise<unknown>) => unknown): Thing[] {
+  const things: Thing[] = [];
+  if (m.edited)
+    things.push({
+      word: time(m.editedAt) === time(m.sentAt) ? "edited" : `edited ${time(m.editedAt)}`,
+      title: "Edited",
+      value: dayTime(m.editedAt),
+    });
+  if (m.pinned)
+    things.push({
+      word: "pinned",
+      title: "Pinned",
+      value: "For you",
+      undo: { label: "Unpin", run: () => run(() => api.pinMessage({ messageId: m.id })) },
+    });
+  if (m.starred)
+    things.push({
+      word: "starred",
+      title: "Starred",
+      value: "For you",
+      undo: { label: "Remove", run: () => run(() => api.starMessage({ messageId: m.id })) },
+    });
+  if (m.remindAt) {
+    const when = whenLater(timestampDate(m.remindAt));
+    things.push({
+      word: `reminder ${when}`,
+      title: "Reminder",
+      value: when,
+      undo: { label: "Cancel", run: () => run(() => api.setReminder({ messageId: m.id })) },
+    });
+  }
+  return things;
+}
 
 type BubbleProps = Common & {
   message: Message;
@@ -730,23 +747,34 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const failed = m.deleted ? [] : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED);
   const onReply = props.canReply?.(m) === false ? undefined : props.onReply;
   const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
-  const all = [
+  const context = [
     props.placeOf?.(m) ?? "",
     networkNames && m.network ? label(props.networks, m.network) : "",
     m.workflowName ? `${at} by the workflow ${m.workflowName}` : at,
     showsWords ? "text by the assistant" : "",
     m.loginCode?.validUntil && oldCode ? "code expired" : "",
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
-    m.edited ? (time(m.editedAt) === time(m.sentAt) ? "edited" : `edited ${time(m.editedAt)}`) : "",
-    m.pinned ? "pinned" : "",
-    m.starred ? "starred" : "",
     m.automated && !m.workflowName ? "by a workflow" : "",
-    m.remindAt ? `reminder ${whenLater(timestampDate(m.remindAt))}` : "",
-    m.held ? "sending" : mine ? progress(m) : "",
   ].filter(Boolean);
+  const things = thingsOf(m, run);
+  if (translation)
+    things.push({
+      title: shown ? "Translated" : "Original",
+      value: translation.from && `From ${translation.from}`,
+      undo: { label: shown ? "Show original" : "Translate", run: () => setOriginal(!original) },
+    });
+  const words = things.flatMap((x) => x.word ?? []);
+  const step = stepOf(m);
+  const note = mine ? progress(m) : "";
+  // The mark of the step is one more thing beside the time.
+  const many = !m.deleted && !moves(m) && !nobody(m) && things.length + (step ? 1 : 0) > 2;
   // A message on its way tells only this, unless there is more to tell than its time.
-  const plain = moves(m) && all.length === 2 && all[0] === at && /^(sending|waiting)$/.test(all[1] ?? "");
-  const details = m.deleted ? [at] : plain ? ["Sending"] : all.filter((x) => x !== "sent"); // The solid color tells it already.
+  const plain = moves(m) && context.length === 1 && words.length === 0 && failed.length === 0;
+  const details = m.deleted
+    ? [at]
+    : plain
+      ? ["Sending"]
+      : [...context, ...(many ? [] : words), note].filter(Boolean);
   // The reason of the failure takes the place of the time.
   const onlyTime = failed.length > 0 && nobody(m) && details.length === 1 && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
@@ -848,7 +876,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       <View
         ref={article}
         role="article"
-        aria-label={mine && !m.deleted ? `You, ${all.join(", ")}` : undefined}
+        aria-label={
+          mine && !m.deleted
+            ? `You, ${[...context, ...words, note, step].filter(Boolean).join(", ")}`
+            : undefined
+        }
         style={{
           alignSelf: right ? "flex-end" : "flex-start",
           maxWidth: "94%",
@@ -1067,16 +1099,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {(translation ||
             (!onlyTime &&
               (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0))) && (
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                columnGap: 8,
-                justifyContent: right ? "flex-end" : "flex-start",
-                paddingHorizontal: 4,
-                maxWidth: "100%",
-              }}
-            >
+            <StatusLine message={m} networks={props.networks} things={things} many={many} right={right}>
               <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
                 {m.onlyPersonId !== "" && !m.deleted && (
@@ -1100,7 +1123,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   </>
                 )}
               </T>
-              {translation && (
+              {translation && !many && (
                 <>
                   <T size={13} muted>
                     {shown
@@ -1121,7 +1144,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   </Pressable>
                 </>
               )}
-            </View>
+            </StatusLine>
           )}
           {open && topics && (
             <Row gap={6} end={right}>

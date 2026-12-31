@@ -20,7 +20,7 @@ import (
 // The part of the database of macOS 27 that Tutti reads.
 const schema = `
 CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, text TEXT, attributedBody BLOB, handle_id INTEGER DEFAULT 0,
-	date INTEGER, date_read INTEGER, date_edited INTEGER, date_retracted INTEGER, is_from_me INTEGER DEFAULT 0, is_read INTEGER DEFAULT 0, is_sent INTEGER DEFAULT 0,
+	date INTEGER, date_read INTEGER, date_delivered INTEGER, date_edited INTEGER, date_retracted INTEGER, is_from_me INTEGER DEFAULT 0, is_read INTEGER DEFAULT 0, is_sent INTEGER DEFAULT 0,
 	error INTEGER DEFAULT 0, cache_has_attachments INTEGER DEFAULT 0, item_type INTEGER DEFAULT 0, associated_message_type INTEGER DEFAULT 0,
 	associated_message_guid TEXT, associated_message_emoji TEXT, thread_originator_guid TEXT, is_audio_message INTEGER DEFAULT 0, is_spam INTEGER DEFAULT 0);
 CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT, style INTEGER, chat_identifier TEXT, display_name TEXT);
@@ -243,6 +243,10 @@ func TestEvents(t *testing.T) {
 	mine := a.add(1, "text, is_from_me, is_sent", "", "mine", 1, 1)
 	message()
 	at := appleTime(time.Now())
+	a.exec("UPDATE message SET date_delivered = ? WHERE guid = ?", at-1, mine)
+	if e, ok := next().(connector.MessagesArrived); !ok || e.ExternalID != mine || !e.Only {
+		t.Errorf("arrival = %+v", e)
+	}
 	a.exec("UPDATE message SET date_read = ? WHERE guid = ?", at, mine)
 	if e, ok := next().(connector.MessagesRead); !ok || e.ExternalID != mine || e.ByOwner {
 		t.Errorf("receipt = %+v", e)

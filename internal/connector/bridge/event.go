@@ -22,6 +22,7 @@ var eventTypes = func() map[string]reflect.Type {
 		connector.MessageEdited{},
 		connector.MessageDeleted{},
 		connector.ReactionChanged{},
+		connector.MessagesArrived{},
 		connector.MessagesRead{},
 		connector.Typing{},
 		connector.CallReceived{},

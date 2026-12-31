@@ -208,6 +208,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"TranscribeFile":   run1(ana.TranscribeFile, &v1.TranscribeFileRequest{FileId: file})(ctx),
 		"AskAboutFile":     run1(ana.AskAboutFile, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: file}}, Question: "x"})(ctx),
 		"ListFiles":        run1(ana.ListFiles, &v1.ListFilesRequest{PersonId: sam})(ctx),
+		"ListReceipts":     run1(ana.ListReceipts, &v1.ListReceiptsRequest{MessageId: m.Id})(ctx),
 		"PinMessage":       run1(ana.PinMessage, &v1.PinMessageRequest{MessageId: m.Id, Pinned: true})(ctx),
 		"StarMessage":      run1(ana.StarMessage, &v1.StarMessageRequest{MessageId: m.Id, Starred: true})(ctx),
 		"EditMessage":      run1(ana.EditMessage, &v1.EditMessageRequest{MessageId: m.Id, Body: "x"})(ctx),

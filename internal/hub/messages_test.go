@@ -961,6 +961,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.SetReminder(ctx, &v1.SetReminderRequest{MessageId: id})
 			return err
 		},
+		"ListReceipts": func() error {
+			_, err := e.ListReceipts(ctx, &v1.ListReceiptsRequest{MessageId: id})
+			return err
+		},
 		"PinMessage": func() error {
 			_, err := e.PinMessage(ctx, &v1.PinMessageRequest{MessageId: id, Pinned: true})
 			return err

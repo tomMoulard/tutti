@@ -257,7 +257,11 @@ func text(all []connector.Event) string {
 		case connector.ReactionChanged:
 			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed))
 		case connector.MessagesRead:
-			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
+			reader := "me"
+			if e.From != nil {
+				reader = e.From.Name
+			}
+			out = append(out, fmt.Sprint("read ", e.ExternalID, " by ", reader, " ", e.ByOwner))
 		case connector.Typing:
 			out = append(out, e.From.Name+" types")
 		}
@@ -305,11 +309,11 @@ func TestEvents(t *testing.T) {
 			m.Conversation = linkedingo.Conversation{GroupChat: true, EntityURN: linkedingo.NewURN("urn:li:msg_conversation:g")}
 		}), "bob to LinkedIn group: x false"},
 		{chat(false), ""},
-		{chat(true), "read urn:li:msg_message:a true"},
+		{chat(true), "read urn:li:msg_message:a by me true"},
 		{types("ALICE"), "ALICE types"},
 		{types("ME"), ""},
-		{seen("b", "ALICE"), "read urn:li:msg_message:b false"},
-		{seen("b", "ME"), "read urn:li:msg_message:b true"},
+		{seen("b", "ALICE"), "read urn:li:msg_message:b by ALICE false"},
+		{seen("b", "ME"), "read urn:li:msg_message:b by ME true"},
 		{seen("none", "ALICE"), ""},
 		{reaction(first, "ALICE", "👍", true), "Alice 👍 true"},
 		{reaction(first, "ME", "👍", false), "me 👍 false"},

@@ -102,6 +102,9 @@ const (
 	TuttiServiceMarkUnreadProcedure = "/tutti.v1.TuttiService/MarkUnread"
 	// TuttiServiceSetTypingProcedure is the fully-qualified name of the TuttiService's SetTyping RPC.
 	TuttiServiceSetTypingProcedure = "/tutti.v1.TuttiService/SetTyping"
+	// TuttiServiceListReceiptsProcedure is the fully-qualified name of the TuttiService's ListReceipts
+	// RPC.
+	TuttiServiceListReceiptsProcedure = "/tutti.v1.TuttiService/ListReceipts"
 	// TuttiServiceGetLinkPreviewProcedure is the fully-qualified name of the TuttiService's
 	// GetLinkPreview RPC.
 	TuttiServiceGetLinkPreviewProcedure = "/tutti.v1.TuttiService/GetLinkPreview"
@@ -409,6 +412,8 @@ type TuttiServiceClient interface {
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
+	// ListReceipts tells which persons received and read your message.
+	ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// The messages with a file or a link that you and a person exchanged.
@@ -731,6 +736,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceSetTypingProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetTyping")),
+			connect.WithClientOptions(opts...),
+		),
+		listReceipts: connect.NewClient[v1.ListReceiptsRequest, v1.ListReceiptsResponse](
+			httpClient,
+			baseURL+TuttiServiceListReceiptsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListReceipts")),
 			connect.WithClientOptions(opts...),
 		),
 		getLinkPreview: connect.NewClient[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse](
@@ -1333,6 +1344,7 @@ type tuttiServiceClient struct {
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
 	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
 	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
+	listReceipts           *connect.Client[v1.ListReceiptsRequest, v1.ListReceiptsResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
@@ -1649,6 +1661,15 @@ func (c *tuttiServiceClient) MarkUnread(ctx context.Context, req *v1.MarkUnreadR
 // SetTyping calls tutti.v1.TuttiService.SetTyping.
 func (c *tuttiServiceClient) SetTyping(ctx context.Context, req *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {
 	response, err := c.setTyping.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListReceipts calls tutti.v1.TuttiService.ListReceipts.
+func (c *tuttiServiceClient) ListReceipts(ctx context.Context, req *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error) {
+	response, err := c.listReceipts.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2559,6 +2580,8 @@ type TuttiServiceHandler interface {
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
+	// ListReceipts tells which persons received and read your message.
+	ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// The messages with a file or a link that you and a person exchanged.
@@ -2877,6 +2900,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceSetTypingProcedure,
 		svc.SetTyping,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetTyping")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListReceiptsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListReceiptsProcedure,
+		svc.ListReceipts,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListReceipts")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetLinkPreviewHandler := connect.NewUnaryHandlerSimple(
@@ -3501,6 +3530,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceMarkUnreadHandler.ServeHTTP(w, r)
 		case TuttiServiceSetTypingProcedure:
 			tuttiServiceSetTypingHandler.ServeHTTP(w, r)
+		case TuttiServiceListReceiptsProcedure:
+			tuttiServiceListReceiptsHandler.ServeHTTP(w, r)
 		case TuttiServiceGetLinkPreviewProcedure:
 			tuttiServiceGetLinkPreviewHandler.ServeHTTP(w, r)
 		case TuttiServiceListFilesProcedure:
@@ -3798,6 +3829,10 @@ func (UnimplementedTuttiServiceHandler) MarkUnread(context.Context, *v1.MarkUnre
 
 func (UnimplementedTuttiServiceHandler) SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTyping is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListReceipts is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {

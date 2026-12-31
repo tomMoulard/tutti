@@ -25,7 +25,8 @@ service FakeService {
   rpc SetBehavior(SetBehaviorRequest) returns (SetBehaviorResponse);
   // ListSent returns what really left on a network, oldest first.
   rpc ListSent(ListSentRequest) returns (ListSentResponse);
-  // ReadReceived simulates a person who reads your messages, up to one message.
+  // ReadReceived simulates a person who gets or reads your messages, up to one
+  // message.
   rpc ReadReceived(ReadReceivedRequest) returns (ReadReceivedResponse);
   // TypeReceived simulates a person who writes to you.
   rpc TypeReceived(TypeReceivedRequest) returns (TypeReceivedResponse);
@@ -175,6 +176,10 @@ message ReadReceivedRequest {
   string network = 1;
   string conversation_id = 2;
   string external_id = 3;
+  // The member of a group who read it. Empty when the network does not tell it.
+  string from_address = 1020;
+  // The message is on the device of the person, who did not read it.
+  bool only_received = 1021;
 }
 message ReadReceivedResponse {}
 message TypeReceivedRequest {

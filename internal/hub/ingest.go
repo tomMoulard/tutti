@@ -56,8 +56,13 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		})
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, x, e, false)
+	case connector.MessagesArrived:
+		return h.ingestReceipt(ctx, x, receipt{conversationID: e.ConversationID, externalID: e.ExternalID, only: e.Only, from: e.From, at: orNow(e.At)})
 	case connector.MessagesRead:
-		return h.ingestRead(ctx, x, e)
+		if e.ByOwner {
+			return h.ingestOwnRead(ctx, x, e)
+		}
+		return h.ingestReceipt(ctx, x, receipt{conversationID: e.ConversationID, externalID: e.ExternalID, read: true, from: e.From, at: orNow(e.At)})
 	case connector.Typing:
 		return h.ingestTyping(ctx, x, e)
 	case connector.CallReceived:
@@ -102,7 +107,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()
 	}
-	var personID, teamID string
+	var personID, teamID, senderID string
 	var isNew, noted bool
 	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
@@ -149,7 +154,8 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 					return err
 				}
 			}
-			msg.SenderIdentityID, senderName = &sender.ID, sender.DisplayName
+			senderID, senderName = sender.ID, sender.DisplayName
+			msg.SenderIdentityID = &senderID
 			msg.Unread = !e.Seen && !history
 		}
 		team, err := h.findMailTeam(ctx, q, x, conv, e)
@@ -239,8 +245,8 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 	})
 	if err == nil && isNew && !history {
 		h.bus.chat(personID, teamID)
-		if e.Sender != nil {
-			h.bus.typingEnds(personID, teamID)
+		if senderID != "" {
+			h.bus.typingEnds(personID, teamID, senderID)
 		}
 		if noted {
 			h.bus.activity()

@@ -58,8 +58,8 @@ type result struct {
 
 // known is what the hub knows about a message.
 type known struct {
-	reactions     map[string]bool // The person and the emoji.
-	read, deleted bool
+	reactions              map[string]bool // The person and the emoji.
+	arrived, read, deleted bool
 }
 
 type sms struct {
@@ -620,6 +620,11 @@ func (s *sms) message(ctx context.Context, m *gmproto.Message, f from) []connect
 			s.mu.Unlock()
 		}
 		out = append(out, e)
+	}
+	// The phone does not tell the time, so an old message has no arrival.
+	if status == gmproto.MessageStatusType_OUTGOING_DELIVERED && !f.history && !k.arrived {
+		k.arrived = true
+		out = append(out, connector.MessagesArrived{ConversationID: conv, ExternalID: id, Only: true, At: time.Now()})
 	}
 	if mine && status == gmproto.MessageStatusType_OUTGOING_DISPLAYED && !k.read {
 		k.read = true

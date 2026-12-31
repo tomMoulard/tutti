@@ -305,9 +305,15 @@ export function installWebStyles(t: Theme, still = false) {
     @media (hover: none) { [role="toolbar"] { display: none !important; } }
     /* The text of a message while its translation is not ready. */
     [role="log"] [aria-busy="true"] { opacity: 0.6; }
+    /* The three points of a person who writes. */
+    [data-typing] > * { opacity: 0.6; }
+    @keyframes tutti-typing { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
     @keyframes tutti-pulse { from { opacity: 1; } to { opacity: 0.35; } }
     @media (prefers-reduced-motion: no-preference) {
       [role="log"] [aria-busy="true"] { opacity: 1; animation: tutti-pulse 450ms ease-in-out infinite alternate; }
+      [data-typing] > * { animation: tutti-typing 1.2s infinite; }
+      [data-typing] > :nth-child(2) { animation-delay: 150ms; }
+      [data-typing] > :nth-child(3) { animation-delay: 300ms; }
       [role="button"], [role="switch"], [role="link"] { transition: background-color 120ms; }
       [data-sheet] { transition: opacity 200ms; }
       [data-sheet="slide"] > [role="dialog"] { transition: transform 250ms cubic-bezier(0.2, 0.6, 0.35, 1); }

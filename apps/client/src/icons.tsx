@@ -173,6 +173,21 @@ export const Globe = icon(
   </>,
 );
 export const Close = path("M5 5l10 10M15 5L5 15");
+/** One more tick than `Check`, on the same line. */
+export const Ticks = path("M1.5 10.5L5 14l7-8.5M9 13l1 1 7.5-8.5");
+/** A full mark. `on` is the color of its tick. */
+export const ReadMark = ({ size = 20, color, on }: { size?: number; color: string; on: string }) => (
+  <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill="none">
+    <Circle cx={10} cy={10} r={8.9} fill={color} />
+    <Path
+      d="M6 10.2l2.8 2.8 5.2-6"
+      stroke={on}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
 export const Copy = icon(
   <>
     <Rect x={7} y={7} width={9.5} height={9.5} rx={2} />
