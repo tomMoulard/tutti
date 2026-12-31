@@ -14,7 +14,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import { LanguageSelect } from "./LanguageSheet";
-import { deviceLanguage, ofDevice, ownName, readLanguages, translateInto } from "./languages";
+import { deviceLanguage, languageNames, ofDevice, ownName, readLanguages, translateInto } from "./languages";
 import { isStopped, levelEverywhere, withDrafts } from "./levels";
 import { orders } from "./order";
 import { reactionsOf } from "./prefs";
@@ -22,7 +22,9 @@ import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
 import { fileChoices, rollNote } from "./saving";
-import { canHear, languageNames, possibleVoice, useKeptSpeech } from "./speech";
+import { canHear, possibleVoice, speechPacks } from "./speech";
+import { TranslationSheet } from "./Translation";
+import { canTranslate, translationPacks } from "./translateHere";
 import {
   Button,
   Card,
@@ -372,7 +374,7 @@ export function ChatsPage(props: {
         </Section>
         <Section
           title="Translation"
-          note={`${props.freeTranslation ? "It is free, and the messages stay on the computer of Tutti." : "The model of the assistant translates. It gets each message that you look at."} Each chat can have its own language. A hidden chat has no automatic translation.`}
+          note={`${whoTranslates(s.translateOnDevice, props.freeTranslation)} Each chat can have its own language. A hidden chat has no automatic translation.`}
         >
           <Card>
             <SwitchRow
@@ -393,6 +395,11 @@ export function ChatsPage(props: {
                 onPick={(into) => set({ translateInto: into })}
               />
             </OptionRow>
+            <TranslationPlace
+              settings={s}
+              free={props.freeTranslation}
+              onChange={(translateOnDevice) => set({ translateOnDevice })}
+            />
             <OptionRow title="Languages you read" subtitle="Tutti does not translate these">
               <LanguageSelect
                 label="Languages you read"
@@ -504,7 +511,7 @@ export function ChatsPage(props: {
 function VoicePlace(props: { settings: Settings; hubCan: boolean; onChange: (onDevice: boolean) => void }) {
   const { settings, hubCan, onChange } = props;
   const [asks, setAsks] = useState(false);
-  const mine = useKeptSpeech();
+  const mine = speechPacks.useKept();
   const languages = languageNames(mine?.flatMap((f) => f.languages) ?? []);
   const onDevice = possibleVoice(settings, hubCan).voiceTextOnDevice;
   const about = [
@@ -543,4 +550,59 @@ function VoicePlace(props: { settings: Settings; hubCan: boolean; onChange: (onD
       {asks && <SpeechSheet onClose={() => setAsks(false)} onDone={() => onChange(true)} />}
     </>
   );
+}
+
+/** Selects who translates the messages. A device asks before the download of each language. */
+function TranslationPlace(props: {
+  settings: Settings;
+  free: boolean;
+  onChange: (onDevice: boolean) => void;
+}) {
+  const [asks, setAsks] = useState(false);
+  const mine = translationPacks.useKept() ?? [];
+  const languages = languageNames(mine.flatMap((f) => f.languages));
+  const onDevice = props.settings.translateOnDevice;
+  const ready = onDevice && canTranslate();
+  return (
+    <>
+      <OptionRow
+        title="Where Tutti translates"
+        subtitle={
+          ready
+            ? `${languages || "Each language needs a download first"}.`
+            : onDevice
+              ? "This device is too old for it, or has too little memory. No message goes to a server."
+              : undefined
+        }
+      >
+        <Row gap={6}>
+          {ready && (
+            <Button
+              kind="quiet"
+              label="Languages"
+              hint="Get languages for translations"
+              onPress={() => setAsks(true)}
+            />
+          )}
+          <Select
+            label="Where Tutti translates"
+            value={onDevice}
+            onChange={props.onChange}
+            options={[
+              { label: props.free ? "On the server" : "With the assistant", value: false },
+              { label: "On this device", value: true },
+            ]}
+          />
+        </Row>
+      </OptionRow>
+      {asks && <TranslationSheet into={translateInto(props.settings)} onClose={() => setAsks(false)} />}
+    </>
+  );
+}
+
+/** Who gets the messages for a translation. */
+function whoTranslates(onDevice: boolean, free: boolean): string {
+  if (onDevice) return "This device translates, and your messages stay on it.";
+  if (free) return "It is free, and the messages stay on the computer of Tutti.";
+  return "The model of the assistant translates. It gets each message that you look at.";
 }

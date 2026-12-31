@@ -1,4 +1,5 @@
-import type { Answer, Job, Kept } from "./speech";
+import type { Kept, Problem } from "./onDevice";
+import type { Answer, Job } from "./speech";
 
 // Writes recordings as text with TinyASR. The program is in WebAssembly, and
 // its functions take addresses in its own memory.
@@ -164,6 +165,6 @@ async function write({ files, languages, sound }: Job): Promise<Answer> {
 }
 
 globalThis.onmessage = async ({ data }: MessageEvent<Job>) => {
-  const answer = await write(data).catch((e): Answer => ({ problem: String(e) }));
+  const answer = await write(data).catch((e): Problem => ({ problem: String(e) }));
   globalThis.postMessage(answer);
 };

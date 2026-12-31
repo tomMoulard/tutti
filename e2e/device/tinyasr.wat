@@ -2,7 +2,7 @@
 ;; language: above 0.5 is French, below -0.5 has no words, between 0.25 and 0.5
 ;; is not clear, and all others are English. Without French in the list,
 ;; it takes English, because the real one always takes the likeliest of the list. After a change:
-;; pnpm dlx --package=wabt wat2wasm e2e/speech/tinyasr.wat -o e2e/speech/tinyasr.wasm
+;; pnpm dlx --package=wabt wat2wasm e2e/device/tinyasr.wat -o e2e/device/tinyasr.wasm
 (module
   (memory (export "memory") 256)
   (data (i32.const 16) "[{\"text\":\"Hello\"},{\"text\":\"from\"},{\"text\":\"this\"},{\"text\":\"device.\"}]\00")

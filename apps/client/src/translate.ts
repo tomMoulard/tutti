@@ -1,8 +1,10 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { type ComponentRef, type RefObject, useEffect, useState } from "react";
+import { type ComponentRef, type RefObject, useEffect, useRef, useState } from "react";
 import type { View } from "react-native";
 import { api, errorText } from "./api";
-import type { Message } from "./gen/tutti/v1/tutti_pb";
+import { MissingLanguage } from "./onDevice";
+import { usePrefs } from "./prefs";
+import { madeHere, translateHere, translationPacks } from "./translateHere";
 
 export type Translated = { body: string; language: string; from: string };
 type Visible = ComponentRef<typeof View>;
@@ -53,31 +55,54 @@ export function whenVisible(view: Visible | null, seen: () => void, left?: () =>
   return () => observer.disconnect();
 }
 
-/** The translation of a received message. The hub tells which messages need one. */
-export function useTranslation(m: Message, view: RefObject<Visible | null>) {
-  const [result, setResult] = useState<{ key: string; value?: Translated; error?: string }>();
+/** The languages that a message on the screen offers now. Only one message offers each. */
+const offered = new Set<string>();
+
+type Asked = {
+  /** The ID of the message, or of its recording. */
+  id: string;
+  /** The language that the hub wants for this message, or nothing. */
+  into: string;
+  /** The text of the message, or the words of its recording. */
+  text: string;
+};
+type Result = {
+  key: string;
+  value?: Translated;
+  error?: string;
+  /** The language that this device has no pack for. */
+  missing?: string;
+  /** The device has other packs since, so it tries again. The offer stays until the answer. */
+  old?: boolean;
+};
+
+/** The translation of a received text, when the user looks at it. The hub or this device makes it. */
+export function useTranslation({ id, into, text }: Asked, view: RefObject<Visible | null>) {
+  const { translateOnDevice, languages: read } = usePrefs();
+  const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
-  const { id, body } = m;
-  const key = `${id}/${m.translateInto}/${body}`;
-  const wanted = m.translateInto !== "";
-  const ask = wanted && result?.key !== key;
+  const [offers, setOffers] = useState(false);
+  const wanted = into !== "" && text !== "";
+  const before = wanted && translateOnDevice ? madeHere(text, into, read) : undefined;
+  const key = [id, into, translateOnDevice && read, text].join("/");
+  const now = wanted && result?.key === key ? result : undefined;
+  const ask = wanted && !before && (!now || now.old);
+  const make = (): Promise<Translated> =>
+    translateOnDevice
+      ? translateHere(text, into, read)
+      : api.translateMessage({ messageId: id, automatic: true });
+  const latest = useRef(make);
+  latest.current = make;
   useEffect(() => {
     if (!ask) return;
     let gone = false;
     const job = async () => {
       if (gone) return;
       if (Date.now() < pausedUntil) return setBusy(false);
-      try {
-        const value = await api.translateMessage({ messageId: id, automatic: true });
-        if (!gone) setResult({ key, value });
-      } catch (e) {
-        const hidden = ConnectError.from(e).code === Code.PermissionDenied;
-        // One message shows the error, and not each message of the screen.
-        const first = !hidden && Date.now() >= pausedUntil;
-        if (first) pausedUntil = Date.now() + 60_000;
-        if (!gone) setResult({ key, error: first ? errorText(e) : undefined });
-      }
-      if (!gone) setBusy(false);
+      const answer = await latest.current().then((value): Partial<Result> => ({ value }), problemOf);
+      if (gone) return;
+      setResult({ key, ...answer });
+      setBusy(false);
     };
     const stop = whenVisible(view.current, () => {
       setBusy(true);
@@ -89,8 +114,34 @@ export function useTranslation(m: Message, view: RefObject<Visible | null>) {
       stop();
       setBusy(false);
     };
-  }, [ask, id, key, view]);
-  const now = wanted && result?.key === key ? result : undefined;
-  const value = m.translation ?? now?.value;
-  return { translation: value?.body ? value : undefined, error: now?.error, busy };
+  }, [ask, key, view]);
+  const missing = now?.missing;
+  useEffect(() => {
+    if (!missing) return;
+    const first = !offered.has(missing);
+    offered.add(missing);
+    setOffers(first);
+    const stop = translationPacks.whenChanged(() => setResult((r) => r && { ...r, old: true }));
+    return () => {
+      if (first) offered.delete(missing);
+      stop();
+    };
+  }, [missing]);
+  const value = before ?? now?.value;
+  return {
+    translation: value?.body ? value : undefined,
+    error: now?.error,
+    busy,
+    offer: offers ? missing : undefined,
+  };
+}
+
+/** What a message shows in place of its translation. */
+function problemOf(e: unknown): Partial<Result> {
+  if (e instanceof MissingLanguage) return { missing: e.language };
+  const hidden = ConnectError.from(e).code === Code.PermissionDenied;
+  // One message shows the error, and not each message of the screen.
+  if (hidden || Date.now() < pausedUntil) return {};
+  pausedUntil = Date.now() + 60_000;
+  return { error: errorText(e) };
 }

@@ -480,6 +480,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     languages: [],
     autoTranslate: false,
     translateInto: "",
+    translateOnDevice: false,
   },
   notifications: { notifications: undefined, activityHidden: [], activityDotByLine: false },
   rules: { networkRules: {} },

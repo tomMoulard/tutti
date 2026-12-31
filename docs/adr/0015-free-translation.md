@@ -1,6 +1,6 @@
 # 15. A free translation on the computer of Tutti
 
-A LibreTranslate server translates the messages. It is free, it has no limit, and it runs next to the live database. Thus a message does not go to a company, and the user needs no key. The free services on the internet have a daily limit, and they receive private messages.
+A LibreTranslate server translates the messages. A device can also do it, see ADR 0021. It is free, it has no limit, and it runs next to the live database. Thus a message does not go to a company, and the user needs no key. The free services on the internet have a daily limit, and they receive private messages.
 
 `make run` starts the server and gives its address in `TUTTI_TRANSLATE_URL`. Without this address, the model of the user translates, as before. With the address, a failure shows an error and never sends the message to the model.
 

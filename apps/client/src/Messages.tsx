@@ -60,15 +60,18 @@ import { AddedLine, names } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
 import { atOnce, margin, Near, NearList, waits } from "./near";
+import { MissingLanguage } from "./onDevice";
 import { PlaceCard, runs } from "./PlaceCard";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
+import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
 import { mix, type Theme, useTheme } from "./theme";
 import { day, dayTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
+import { translateHere } from "./translateHere";
 import {
   Avatar,
   Badge,
@@ -673,12 +676,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const [original, setOriginal] = useState(false);
   const [translates, setTranslates] = useState(false);
   const article = useRef<ComponentRef<typeof View>>(null);
-  const automatic = useTranslation(m, article);
+  const [needs, setNeeds] = useState<{ language: string; into: string }>();
+  const automatic = useTranslation({ id: m.id, into: m.translateInto, text: m.body }, article);
   const translation = m.deleted
     ? undefined
     : chosen?.body && chosen.of === m.body
       ? chosen
-      : automatic.translation;
+      : m.translation?.body
+        ? m.translation
+        : automatic.translation;
   const shown = translation && !original ? translation : undefined;
   // The browser gives the time of each tap. The clock at the call of this code is later
   // when the page is busy, and a double tap then looks too slow.
@@ -689,6 +695,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     times,
     languages,
     translateInto,
+    translateOnDevice,
     lines,
     lineWidth,
     networkNames,
@@ -800,6 +807,22 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
 
   const pick = (change: { topicId?: string; useRule?: boolean }) =>
     void run(() => api.setMessageTopic({ messageId: m.id, ...change })).then(() => setOpen(false));
+  const translate = async (into: string) => {
+    setTranslates(true);
+    await run(async () => {
+      try {
+        const answer = translateOnDevice
+          ? await translateHere(m.body, into)
+          : await api.translateMessage({ messageId: m.id, language: into });
+        setChosen({ ...answer, of: m.body });
+      } catch (e) {
+        if (!(e instanceof MissingLanguage)) throw e;
+        setNeeds({ language: e.language, into });
+      }
+    });
+    setOriginal(false);
+    setTranslates(false);
+  };
   const act = (action: MessageAction) => {
     setSheet(false);
     if (action === MessageAction.BACK) goBack();
@@ -955,6 +978,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 messageId={m.id}
                 list={m.attachments}
                 said={said}
+                translateInto={translateOnDevice ? m.translateInto : ""}
                 viewer={{
                   ...aboutMessage(m),
                   onForward: forward,
@@ -1121,6 +1145,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
           )}
           {(translation ||
+            automatic.offer ||
             (!onlyTime &&
               (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0))) && (
             <StatusLine message={m} networks={props.networks} things={things} many={many} right={right}>
@@ -1149,25 +1174,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 )}
               </T>
               {translation && !many && (
-                <>
-                  <T size={13} muted>
-                    {shown
-                      ? `Translated${translation.from ? ` from ${translation.from}` : ""}`
-                      : translation.from
-                        ? `In ${translation.from}`
-                        : "Original"}
-                  </T>
-                  <Pressable
-                    role="button"
-                    onPress={() => setOriginal(!original)}
-                    // The finger gets a large target, and the line keeps its height.
-                    style={{ height: 44, marginVertical: -13, justifyContent: "center" }}
-                  >
-                    <T size={13} weight="medium" style={{ textDecorationLine: "underline" }}>
-                      {shown ? "Show original" : "Translate"}
-                    </T>
-                  </Pressable>
-                </>
+                <TranslationLine
+                  translation={translation}
+                  shown={!original}
+                  onPress={() => setOriginal(!original)}
+                />
+              )}
+              {automatic.offer && !translation && (
+                <TranslationOffer language={automatic.offer} into={m.translateInto} />
               )}
               {m.expiresAt && !over && !m.deleted && <TimeLeft message={m} networks={props.networks} />}
             </StatusLine>
@@ -1301,22 +1315,20 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     subtitle="Only the text of this message, and not the chat"
                     onPress={() => {
                       setSheet(false);
-                      setTranslates(true);
-                      void run(async () =>
-                        setChosen({
-                          ...(await api.translateMessage({ messageId: m.id, language })),
-                          of: m.body,
-                        }),
-                      ).then(() => {
-                        setOriginal(false);
-                        setTranslates(false);
-                      });
+                      void translate(language);
                     }}
                   />
                 ))}
               <ListRow icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
             </Card>
           </Sheet>
+        )}
+        {needs && (
+          <TranslationSheet
+            {...needs}
+            onClose={() => setNeeds(undefined)}
+            onDone={() => void translate(needs.into)}
+          />
         )}
         {dialog === "remind" && <RemindSheet message={m} onClose={() => setDialog(undefined)} />}
         {dialog === "edit" && <EditSheet message={m} onClose={() => setDialog(undefined)} />}

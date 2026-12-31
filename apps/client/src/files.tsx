@@ -15,17 +15,20 @@ import { errorText, files, isUnlocked, onLock, upload } from "./api";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Pause, Play, PlayFull, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
+import { languageName } from "./languages";
 import { OnceCard } from "./Once";
+import { MissingLanguage } from "./onDevice";
 import { closePdf, drawPage, openPdf } from "./pdf";
 import { shrink } from "./pictures";
 import { useKept, usePrefs } from "./prefs";
 import { SpeechSheet } from "./SpeechSheet";
 import { savedFile, saveOpened } from "./saved";
 import { saveFile } from "./shell";
-import { languageName, MissingLanguage, useVoiceText, wordsOf } from "./speech";
+import { useVoiceText, wordsOf } from "./speech";
+import { TranslationLine, TranslationOffer } from "./Translation";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
-import { later, whenVisible } from "./translate";
+import { later, useTranslation, whenVisible } from "./translate";
 import { ErrorText, IconButton, type Press, T } from "./ui";
 
 export const maxFiles = 10;
@@ -223,6 +226,8 @@ export function Attachments(props: {
   viewer: ViewerActions;
   /** The text of your own message. It can be the words of the recording. */
   said: string;
+  /** The language that this device translates the words of a recording into, or nothing. */
+  translateInto: string;
 }) {
   const album = useContext(AlbumContext);
   const { messageId, viewer } = props;
@@ -258,7 +263,7 @@ export function Attachments(props: {
       )}
       {list.map((a) =>
         isPhoto(a) ? null : isSound(a) ? (
-          <Sound key={a.id} file={a} said={props.said} />
+          <Sound key={a.id} file={a} said={props.said} into={props.translateInto} />
         ) : isVideo(a) && Platform.OS === "web" ? (
           <Video key={a.id} file={a} onPress={() => album?.open(a.id)} />
         ) : (
@@ -811,12 +816,18 @@ function PlayLine(props: {
 }
 
 /** A recording, with its play button. */
-function Sound(props: { file: Attachment; said: string }) {
+function Sound(props: { file: Attachment; said: string; into: string }) {
   const t = useTheme();
   const { file: a } = props;
   const [speed, setSpeed] = useVoiceSpeed();
   const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed);
   const words = useTranscript(a, props.said);
+  const { translation, busy, error, offer } = useTranslation(
+    { id: a.id, into: props.into, text: words.text ?? "" },
+    words.view,
+  );
+  const [original, setOriginal] = useState(false);
+  const shown = !original && translation;
   return (
     // The first box keeps the second one, and its 420, inside a narrow bubble.
     <View style={{ maxWidth: "100%" }}>
@@ -866,7 +877,19 @@ function Sound(props: { file: Attachment; said: string }) {
         {words.text && (
           <View style={{ alignItems: "flex-start" }}>
             {!words.hidden && (
-              <T style={{ userSelect: "text", paddingTop: 2, paddingHorizontal: 14 }}>{words.text}</T>
+              <View aria-busy={busy || undefined} style={{ paddingTop: 2, paddingHorizontal: 14 }}>
+                <T style={{ userSelect: "text" }}>{shown ? shown.body : words.text}</T>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8 }}>
+                  {translation && (
+                    <TranslationLine
+                      translation={translation}
+                      shown={!original}
+                      onPress={() => setOriginal(!original)}
+                    />
+                  )}
+                  {offer && <TranslationOffer language={offer} into={props.into} />}
+                </View>
+              </View>
             )}
             <WordsButton
               label={words.hidden ? "Show text" : "Hide text"}
@@ -874,9 +897,9 @@ function Sound(props: { file: Attachment; said: string }) {
             />
           </View>
         )}
-        {(player.error || words.error) && (
+        {(player.error || words.error || error) && (
           <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
-            <ErrorText text={player.error || words.error} />
+            <ErrorText text={player.error || words.error || error} />
           </View>
         )}
       </View>

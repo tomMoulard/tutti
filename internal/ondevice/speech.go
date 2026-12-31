@@ -1,4 +1,4 @@
-package speech
+package ondevice
 
 import "strings"
 
@@ -11,11 +11,11 @@ const (
 	models = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/"
 )
 
-// Pinned are the files that Tutti offers. A language in two packs belongs to
-// the first one.
+// Speech are the files that write a voice message as text. A language in two
+// packs belongs to the first one.
 // A device and the disk of the hub keep a file by its name, so a new version
 // of a file needs a new name.
-var Pinned = []File{
+var Speech = []File{
 	part("LICENSE", code, 11358, "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
 	part("tinyasr.wasm", code+"web/", 885977, "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7"),
 	part("tinylid.bin.gz", models, 3877996, "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"),

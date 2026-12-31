@@ -54,9 +54,10 @@ service TuttiService {
   // Writes a voice message as text. The computer of the hub does it, and no
   // other service gets the recording.
   rpc TranscribeFile(TranscribeFileRequest) returns (TranscribeFileResponse);
-  // Lists the files that write a voice message as text on a device, without the
-  // hub. "GET /speech/{name}" returns the content of one.
-  rpc ListSpeechFiles(ListSpeechFilesRequest) returns (ListSpeechFilesResponse);
+  // Lists the files with which a device writes a voice message as text, or
+  // translates a message, without the hub. "GET /device/{name}" returns the
+  // content of one.
+  rpc ListDeviceFiles(ListDeviceFilesRequest) returns (ListDeviceFilesResponse);
   // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
   // MarkChatsRead marks each message of these chats as read, and also the
@@ -521,7 +522,8 @@ message Message {
   LoginCode login_code = 234;
   // The language that the message needs a translation into, when none was made.
   // The client then asks for an automatic translation when the user looks at
-  // the message.
+  // the message. With translate_on_device, this is also set for a voice message,
+  // because the device can have its text.
   string translate_into = 280;
   // The time after which the message deletes itself. 0 means never.
   int32 timer_seconds = 420;
@@ -1228,6 +1230,9 @@ message Settings {
   // The language of the translations. Empty means the first one of languages,
   // and "device" means the language of the device that asks.
   string translate_into = 280;
+  // Each device translates by itself. The hub then translates nothing, and no
+  // model or server gets a message for it.
+  bool translate_on_device = 1770;
   // The size of the text of a message in pixels, 12 to 22. 0 means text_size.
   int32 text_px = 34;
   // The round corners of a message and of a card, 0 to 24. The default is 16.
@@ -1988,13 +1993,15 @@ message TranscribeFileRequest {
 message TranscribeFileResponse {
   string text = 1;
 }
-message ListSpeechFilesRequest {}
-message ListSpeechFilesResponse {
-  repeated SpeechFile files = 1;
+message ListDeviceFilesRequest {}
+message ListDeviceFilesResponse {
+  repeated DeviceFile speech = 1;
+  repeated DeviceFile translation = 2;
 }
-message SpeechFile {
+message DeviceFile {
   string name = 1;
-  // The codes that the program knows, for example "fr" or "zh-Hans". Empty for
+  // The codes that the program knows, for example "fr" or "zh-Hans". A file of
+  // the translation has two: from the first one into the second one. Empty for
   // the parts of the program, which each language needs.
   repeated string languages = 2;
   int64 bytes = 3;

@@ -1,4 +1,4 @@
-package speech
+package ondevice
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,7 +41,7 @@ func TestOpen(t *testing.T) {
 	t.Parallel()
 	url, asked := publisher(t)
 	folder := filepath.Join(t.TempDir(), "new")
-	l := New(folder, []File{file("pack", url, "content")})
+	l := New(folder, []File{file("pack", url, "content")}, nil)
 	texts := make(chan string, 3)
 	for range cap(texts) {
 		go func() {
@@ -79,19 +80,19 @@ func TestOpenKeepsNoWrongFile(t *testing.T) {
 		"missing protocol":   file("bad address", ":", ""),
 		"checksum is wrong ": file("long", url, "conten"),
 	} {
-		_, err := New(folder, []File{f}).Open(t.Context(), f.Name)
+		_, err := New(folder, []File{f}, nil).Open(t.Context(), f.Name)
 		if err == nil || !strings.Contains(err.Error(), strings.TrimSpace(problem)) {
 			t.Errorf("%s = %v", f.Name, err)
 		}
 	}
 	good := file("pack", url, "content")
-	if _, err := New(filepath.Join(blocked, "folder"), []File{good}).Open(t.Context(), "pack"); err == nil {
+	if _, err := New(filepath.Join(blocked, "folder"), []File{good}, nil).Open(t.Context(), "pack"); err == nil {
 		t.Error("a file is not a folder")
 	}
 	if err := os.Mkdir(filepath.Join(folder, "pack.part"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(folder, []File{good}).Open(t.Context(), "pack"); err == nil {
+	if _, err := New(folder, []File{good}, nil).Open(t.Context(), "pack"); err == nil {
 		t.Error("a folder is not a file")
 	}
 	names, _ := filepath.Glob(filepath.Join(folder, "*"))
@@ -102,7 +103,7 @@ func TestOpenKeepsNoWrongFile(t *testing.T) {
 
 func TestOpenWaits(t *testing.T) {
 	t.Parallel()
-	l := New(t.TempDir(), []File{file("pack", "", "")})
+	l := New(t.TempDir(), []File{file("pack", "", "")}, nil)
 	l.free <- struct{}{} // A different device downloads.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -117,10 +118,35 @@ func TestOpenWaits(t *testing.T) {
 func TestPinned(t *testing.T) {
 	t.Parallel()
 	names := map[string]bool{}
-	for _, f := range Pinned {
+	for _, f := range slices.Concat(Speech, Translation) {
 		if names[f.Name] || len(f.Sum) != 64 || f.Bytes == 0 || !strings.HasPrefix(f.URL, "https://") {
 			t.Errorf("a wrong line: %+v", f)
 		}
 		names[f.Name] = true
+	}
+}
+
+// All the pairs go through English, so each language needs both directions.
+func TestTranslationPairs(t *testing.T) {
+	t.Parallel()
+	pairs := map[string][]string{}
+	for _, f := range Translation {
+		if len(f.Languages) == 2 {
+			kind, _, _ := strings.Cut(f.Name, ".")
+			pair := strings.Join(f.Languages, "-")
+			pairs[pair] = append(pairs[pair], kind)
+		}
+	}
+	for pair, kinds := range pairs {
+		from, to, _ := strings.Cut(pair, "-")
+		if (from == "en") == (to == "en") || pairs[to+"-"+from] == nil {
+			t.Errorf("%s has no way back, or misses English", pair)
+		}
+		if k := strings.Join(kinds, " "); k != "model lex vocab" && k != "model lex srcvocab trgvocab" {
+			t.Errorf("%s has the files %s", pair, k)
+		}
+	}
+	if len(pairs) != 28 {
+		t.Errorf("%d pairs", len(pairs))
 	}
 }

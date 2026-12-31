@@ -24,8 +24,8 @@ import (
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/ollama"
+	"github.com/tomMoulard/tutti/internal/ondevice"
 	"github.com/tomMoulard/tutti/internal/secret"
-	"github.com/tomMoulard/tutti/internal/speech"
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
@@ -53,8 +53,8 @@ type ServerConfig struct {
 	Translator string
 	// Transcriber writes voice messages as text, or nil.
 	Transcriber *transcribe.Program
-	// Speech has the files that write a voice message as text on a device.
-	Speech *speech.Library
+	// OnDevice has the files for the work that a device does without the hub.
+	OnDevice *ondevice.Library
 	// Voice changes the format of a voice message, or nil.
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
@@ -183,7 +183,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Speech: s.cfg.Speech, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}
@@ -203,7 +203,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	mux.HandleFunc("GET /files/{id}", h.serveFile)
 	mux.HandleFunc("POST /files/{id}/open", h.serveOnce)
 	mux.HandleFunc("POST /files", h.uploadFile)
-	mux.HandleFunc("GET /speech/{name}", h.serveSpeech)
+	mux.HandleFunc("GET /device/{name}", h.serveDeviceFile)
 	mux.HandleFunc("GET /export", h.serveExport)
 	mux.HandleFunc("GET "+tilePath, h.serveTile)
 	if h.simulated {

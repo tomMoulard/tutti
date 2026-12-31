@@ -2,7 +2,7 @@ import type { Settings } from "./gen/tutti/v1/tutti_pb";
 
 /**
  * The languages that the user can select. The hub has the same list in
- * internal/translate. own is the name that its speakers use.
+ * internal/translate and internal/ondevice. own is the name that its speakers use.
  */
 export const languages = [
   { name: "English", own: "English", code: "en" },
@@ -23,6 +23,17 @@ export const languages = [
 ];
 
 export const ownName = (name: string) => languages.find((l) => l.name === name)?.own ?? name;
+
+export const codeOf = (name: string) => languages.find((l) => l.name === name)?.code ?? "";
+
+/** The packs for a translation on the device, for example "fr-en". All go through English. */
+export const pairsBetween = (from: string, into: string) =>
+  from === "en" || into === "en" ? [`${from}-${into}`] : [`${from}-en`, `en-${into}`];
+
+const names = new Intl.DisplayNames("en", { type: "language" });
+/** For example "Norwegian" for the code "no-Bokmål". */
+export const languageName = (code: string) => names.of(code.split("-")[0] ?? code) ?? code;
+export const languageNames = (codes: string[]) => [...new Set(codes.map(languageName))].join(", ");
 
 /** These values take the place of a language. */
 export const ofDevice = "device";

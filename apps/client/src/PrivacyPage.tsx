@@ -15,7 +15,9 @@ import { lockNow, minutesText, UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
+import { languageNames } from "./languages";
 import { readsByItself } from "./levels";
+import type { Kept } from "./onDevice";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { Proof, withProof } from "./password";
 import { forgetPictures } from "./pictures";
@@ -24,9 +26,10 @@ import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
 import { rollNote } from "./saving";
 import { shell } from "./shell";
-import { languageNames, removeSpeech, useKeptSpeech } from "./speech";
+import { removeSpeech, speechPacks } from "./speech";
 import { useTheme } from "./theme";
 import { onDay } from "./time";
+import { removeTranslation, translationPacks } from "./translateHere";
 import {
   Button,
   Card,
@@ -416,7 +419,8 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
   const { data } = useLive("storage", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.getStorage({}));
   const [freed, setFreed] = useState("");
   const [copies, setCopies] = useState(keepsData);
-  const speech = useKeptSpeech() ?? [];
+  const speech = speechPacks.useKept() ?? [];
+  const translation = translationPacks.useKept() ?? [];
   const { run, error, busy } = useAction();
   const files = data ? `${data.files} ${data.files === 1n ? "file" : "files"}` : "";
   const cleanUp = async () => {
@@ -464,17 +468,20 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
           />
         </OptionRow>
         {speech.length > 0 && (
-          <OptionRow
+          <KeptFiles
             title="Voice messages on this device"
-            subtitle={`${sizeText(speech.reduce((sum, f) => sum + f.data.size, 0))}. ${languageNames(speech.flatMap((f) => f.languages))}`}
-          >
-            <Button
-              kind="quiet"
-              label="Remove"
-              hint="Remove the languages for voice messages from this device"
-              onPress={() => void run(removeSpeech)}
-            />
-          </OptionRow>
+            files={speech}
+            hint="Remove the languages for voice messages from this device"
+            onRemove={() => void run(removeSpeech)}
+          />
+        )}
+        {translation.length > 0 && (
+          <KeptFiles
+            title="Translation on this device"
+            files={translation}
+            hint="Remove the languages for translations from this device"
+            onRemove={() => void run(removeTranslation)}
+          />
         )}
       </Card>
       <T size={14} muted>
@@ -483,6 +490,17 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
       </T>
       <ErrorText text={error} />
     </Section>
+  );
+}
+
+/** The space of a program and its languages on this device. */
+function KeptFiles(props: { title: string; files: Kept[]; hint: string; onRemove: () => void }) {
+  const { files } = props;
+  const size = sizeText(files.reduce((sum, f) => sum + f.data.size, 0));
+  return (
+    <OptionRow title={props.title} subtitle={`${size}. ${languageNames(files.flatMap((f) => f.languages))}`}>
+      <Button kind="quiet" label="Remove" hint={props.hint} onPress={props.onRemove} />
+    </OptionRow>
   );
 }
 

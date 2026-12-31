@@ -1,7 +1,8 @@
-// Package speech keeps the program and the language packs that write a voice
-// message as text on a device. The hub gets each file one time from its
-// publisher, so a browser asks nobody else than its own hub.
-package speech
+// Package ondevice keeps the programs and the language packs with which a device
+// writes a voice message as text, and translates a message. The hub gets each
+// file one time from its publisher, so a browser asks nobody else than its own
+// hub.
+package ondevice
 
 import (
 	"context"
@@ -24,10 +25,11 @@ const timeout = 30 * time.Minute
 // ErrUnknown means that no file has this name.
 var ErrUnknown = errors.New("Tutti has no such language pack") //nolint:staticcheck // The user reads it, and Tutti is a name.
 
-// File is a part of the program, or a pack for some languages.
+// File is a part of a program, or a pack for some languages.
 type File struct {
 	Name string
-	// Languages are the codes that the program knows. The parts that each
+	// Languages are the codes that the program knows. A pack of the translation
+	// has two: from the first one into the second one. The parts that each
 	// language needs have none.
 	Languages []string
 	Bytes     int64
@@ -38,24 +40,25 @@ type File struct {
 
 // Library is a folder with the files that somebody asked for.
 type Library struct {
-	Files  []File
-	folder string
+	Speech, Translation []File
+	folder              string
 	// free lets one download run at a time, so two devices share it.
 	free chan struct{}
 }
 
 // New returns the library of a folder. Nothing downloads before Open.
-func New(folder string, files []File) *Library {
-	return &Library{Files: files, folder: folder, free: make(chan struct{}, 1)}
+func New(folder string, speech, translation []File) *Library {
+	return &Library{Speech: speech, Translation: translation, folder: folder, free: make(chan struct{}, 1)}
 }
 
 // Open returns a file, and downloads it first when the folder does not have it.
 func (l *Library) Open(ctx context.Context, name string) (*os.File, error) {
-	at := slices.IndexFunc(l.Files, func(f File) bool { return f.Name == name })
+	files := slices.Concat(l.Speech, l.Translation)
+	at := slices.IndexFunc(files, func(f File) bool { return f.Name == name })
 	if at < 0 {
 		return nil, ErrUnknown
 	}
-	path := filepath.Join(l.folder, l.Files[at].Name)
+	path := filepath.Join(l.folder, files[at].Name)
 	if file, err := os.Open(path); !errors.Is(err, fs.ErrNotExist) { //nolint:gosec // The name is one of the list.
 		return file, err
 	}
@@ -69,7 +72,7 @@ func (l *Library) Open(ctx context.Context, name string) (*os.File, error) {
 	if file, err := os.Open(path); !errors.Is(err, fs.ErrNotExist) { //nolint:gosec // As above.
 		return file, err
 	}
-	if err := download(ctx, l.Files[at], path); err != nil {
+	if err := download(ctx, files[at], path); err != nil {
 		return nil, fmt.Errorf("the hub cannot get the file %s: %w", name, err)
 	}
 	return os.Open(path) //nolint:gosec // As above.

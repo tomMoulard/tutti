@@ -834,3 +834,51 @@ func TestFreeTranslation(t *testing.T) {
 	_, err = translate("bonjour", true)
 	wantCode(t, err, connect.CodeUnavailable)
 }
+
+func TestTranslateOnDevice(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("a server gets a message at %s", r.URL)
+	}))
+	t.Cleanup(server.Close)
+	e.Translator = server.URL
+	e.Restart()
+	setLLM(t, e, server.URL, "")
+	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate, s.TranslateOnDevice = true, true })
+
+	id, _ := receive(t, e, alice("bonjour"))
+	for _, automatic := range []bool{true, false} {
+		_, err := e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: id, Automatic: automatic, Language: "English"})
+		wantCode(t, err, connect.CodeFailedPrecondition)
+	}
+	person := personOf(t, e, "Alice")
+	into := func(ctx context.Context) string {
+		m := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Messages
+		return m[len(m)-1].TranslateInto
+	}
+	if got := into(ctx); got != "English" {
+		t.Errorf("the device translates into %q", got)
+	}
+	recording := alice("")
+	recording.Files = []*v1.FakeFile{{Name: "a", MediaType: "audio/ogg", Data: []byte("sound")}}
+	receive(t, e, recording)
+	if got := into(ctx); got != "English" {
+		t.Errorf("the device translates a recording into %q", got)
+	}
+	EachFault(t, func() func(context.Context) error {
+		return run1(e.Hub.GetPersonChat, &v1.GetPersonChatRequest{PersonId: person})
+	})
+
+	// A hidden chat has no automatic translation, also while it is open.
+	open := unlocked(t, e)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	if got := into(open); got != "" {
+		t.Errorf("the device translates a hidden chat into %q", got)
+	}
+	setOptions(open, t, e, func(s *v1.Settings) { s.AssistantReadsHidden = true })
+	if got := into(open); got != "English" {
+		t.Errorf("with the option, the device translates into %q", got)
+	}
+}

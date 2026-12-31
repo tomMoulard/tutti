@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { View, type ViewStyle } from "react-native";
 import { usePrefs } from "../prefs";
-import { contrastOf, mix, type Theme, useTheme } from "../theme";
+import { contrastOf, mix, sizes, type Theme, useTheme } from "../theme";
 import { Touch } from "./press";
 import { T } from "./text";
 
@@ -41,6 +41,22 @@ export function BubbleText(props: { kind: BubbleKind; children: string }) {
     <View style={useBubble(props.kind)}>
       <T color={color}>{props.children}</T>
     </View>
+  );
+}
+
+/** Something to press on the small line below a message. */
+export function LineLink(props: { label: string; onPress: () => void }) {
+  return (
+    <Touch
+      role="button"
+      onPress={props.onPress}
+      // The finger gets a large target, and the line keeps its height.
+      style={() => ({ height: sizes.touch, marginVertical: -13, justifyContent: "center" })}
+    >
+      <T size={13} weight="medium" style={{ textDecorationLine: "underline" }}>
+        {props.label}
+      </T>
+    </Touch>
   );
 }
 

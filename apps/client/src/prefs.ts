@@ -104,6 +104,7 @@ export function usePrefs() {
     languages: readLanguages(s),
     translateInto: translateInto(s),
     autoTranslate: s.autoTranslate,
+    translateOnDevice: s.translateOnDevice,
     assistantReadsHidden: s.assistantReadsHidden,
     voiceText: !s.noVoiceText,
     voiceOnDevice: s.voiceTextOnDevice,

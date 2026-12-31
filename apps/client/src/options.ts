@@ -93,6 +93,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Voice speed: listen fast",
     "Remove the place from photos: location gps",
     "Translate messages: language",
+    "Where Tutti translates: server model device offline",
     "Into: translate language",
     "Languages you read: translate",
   ],

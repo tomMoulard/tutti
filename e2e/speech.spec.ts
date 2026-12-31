@@ -1,35 +1,25 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, messages, openSettings, setPassphrase, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  messages,
+  openSettings,
+  recording,
+  setPassphrase,
+  test,
+} from "./hub.ts";
 
-// This device writes voice messages as text. The programs of e2e/speech take
+// This device writes voice messages as text. The programs of e2e/device take
 // the place of the real ones, and nothing comes from the internet.
 
-test.use({ deviceSpeech: true });
+test.use({ deviceFiles: true });
 
 const english = 0;
 const unclear = 0.4;
 const french = 0.75;
 const silent = -0.75;
-
-/** A recording of half a second. Its first sound tells the simulated program the language. */
-function recording(level: number): Buffer {
-  const rate = 16000;
-  const wav = Buffer.alloc(44 + rate);
-  wav.write("RIFF", 0);
-  wav.writeUInt32LE(36 + rate, 4);
-  wav.write("WAVEfmt ", 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(rate, 24);
-  wav.writeUInt32LE(2 * rate, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write("data", 36);
-  wav.writeUInt32LE(rate, 40);
-  for (let at = 44; at < wav.length; at += 2) wav.writeInt16LE(Math.round(level * 32767), at);
-  return wav;
-}
 
 const bob = "+33600000003";
 const receive = (hub: Hub, name: string, data: Buffer, fromAddress = bob, timerSeconds = 0) =>
@@ -80,7 +70,7 @@ async function record(page: Page) {
 }
 
 /** Takes the connection away. The page itself still loads. */
-const disconnect = (page: Page) => page.route(/\/(tutti\.v1\..*|files\/.*|speech\/.*)$/, (r) => r.abort());
+const disconnect = (page: Page) => page.route(/\/(tutti\.v1\..*|files\/.*|device\/.*)$/, (r) => r.abort());
 
 /** The option "On this device", from before the test. */
 async function selectDevice(hub: Hub) {
@@ -103,7 +93,7 @@ test("a hub without the programs offers this device, which asks before each down
 }) => {
   const asked: string[] = [];
   page.on("request", (r) => {
-    if (r.url().includes("/speech/")) asked.push(r.url().split("/speech/")[1] ?? "");
+    if (r.url().includes("/device/")) asked.push(r.url().split("/device/")[1] ?? "");
   });
   await receive(hub, "first.wav", recording(english));
   await openBob(page);
@@ -255,7 +245,7 @@ test("without a connection, a language without a pack gets no wrong text", async
         const r = indexedDB.open("tutti-saved");
         r.onsuccess = () => {
           const answers = r.result.transaction("answers", "readwrite").objectStore("answers");
-          answers.delete("ListSpeechFiles/{}");
+          answers.delete("ListDeviceFiles/{}");
           answers.transaction.oncomplete = () => done();
         };
       }),
@@ -266,7 +256,7 @@ test("without a connection, a language without a pack gets no wrong text", async
 });
 
 test("a download that stops keeps the files that are complete", async ({ page }) => {
-  await page.route("**/speech/en-es-it-pt.tzf.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
+  await page.route("**/device/en-es-it-pt.tzf.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
   await openSettings(page, "Chats and messages");
   await button(page, "Get languages for voice messages").click();
   await dialog(page).getByRole("button", { name: "French, German", exact: true }).click();
@@ -287,10 +277,10 @@ test("the settings get the languages, and the storage gives the space back", asy
   await expect(place).toContainText("It needs a download first.");
   const languages = button(page, "Get languages for voice messages");
   await languages.click();
-  await page.route("**/speech/tinylid.bin.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
+  await page.route("**/device/tinylid.bin.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
   await download(page).click();
   await expect(dialog(page).getByRole("alert")).toHaveText("no space");
-  await page.unroute("**/speech/tinylid.bin.gz");
+  await page.unroute("**/device/tinylid.bin.gz");
   await download(page).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(place).toContainText("The text stays on this device. English, Spanish, Italian, Portuguese.");
@@ -390,7 +380,7 @@ test.describe("with the programs of the hub", () => {
 });
 
 test("a damaged pack tells a problem", async ({ page, hub }) => {
-  await page.route("**/speech/en-es-it-pt.tzf.gz", (r) => r.fulfill({ body: "damaged" }));
+  await page.route("**/device/en-es-it-pt.tzf.gz", (r) => r.fulfill({ body: "damaged" }));
   await receive(hub, "first.wav", recording(english));
   await openBob(page);
   await message(page, "first.wav").getByRole("button", { name: offer }).click();

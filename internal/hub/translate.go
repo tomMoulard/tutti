@@ -46,6 +46,9 @@ func (h *Hub) TranslateMessage(ctx context.Context, r *tuttiv1.TranslateMessageR
 	if err != nil {
 		return nil, err
 	}
+	if s.TranslateOnDevice {
+		return nil, precondition("your devices translate the messages, and not the computer of Tutti")
+	}
 	if r.Automatic {
 		return h.autoTranslate(ctx, s, m)
 	}
@@ -194,6 +197,13 @@ func (h *Hub) addTranslations(ctx context.Context, ids []string, byID map[string
 	if !wanted {
 		return nil
 	}
+	// The hub does not see the translations of a device, so it cannot refuse them later.
+	hidden := map[string]bool{}
+	if s.TranslateOnDevice {
+		if hidden, err = h.hiddenFromAssistant(ctx, s); err != nil {
+			return err
+		}
+	}
 	rows, err := h.q.ListTranslations(ctx, db.ListTranslationsParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
 		m := byID[r.MessageID]
@@ -202,10 +212,11 @@ func (h *Hub) addTranslations(ctx context.Context, ids []string, byID map[string
 			language = usual
 		}
 		switch {
-		case language == "" || m.Translation != nil:
+		case language == "" || m.Translation != nil || hidden[r.ChatID]:
 		case r.Languages == translationKey(language, read):
 			m.Translation, m.TranslateInto = &tuttiv1.Translation{Body: r.Body, Language: language, From: r.SourceLanguage}, ""
-		case !m.FromMe && !m.Deleted && !m.Notice && core.CanTranslate(m.Body):
+		case m.FromMe || m.Deleted || m.Notice:
+		case core.CanTranslate(m.Body), s.TranslateOnDevice && hasRecording(m):
 			m.TranslateInto = language
 		}
 	}

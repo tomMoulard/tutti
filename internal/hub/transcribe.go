@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -58,6 +59,14 @@ func (h *Hub) TranscribeFile(ctx context.Context, r *tuttiv1.TranscribeFileReque
 	return &tuttiv1.TranscribeFileResponse{Text: text}, h.q.SetTranscript(ctx, db.SetTranscriptParams{OwnerID: h.ownerID, ID: a.ID, Transcript: text})
 }
 
+func isRecording(voice bool, mediaType string) bool {
+	return voice || strings.HasPrefix(mediaType, "audio/")
+}
+
+func hasRecording(m *tuttiv1.Message) bool {
+	return slices.ContainsFunc(m.Attachments, func(a *tuttiv1.Attachment) bool { return isRecording(a.Voice, a.MediaType) })
+}
+
 // recording returns a sound file of a chat that the user can see now.
 func (h *Hub) recording(ctx context.Context, id string) (db.GetAttachmentRow, error) {
 	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: id})
@@ -67,7 +76,7 @@ func (h *Hub) recording(ctx context.Context, id string) (db.GetAttachmentRow, er
 	if err := h.guardFile(ctx, a); err != nil {
 		return a, err
 	}
-	if !a.Voice && !strings.HasPrefix(a.MediaType, "audio/") {
+	if !isRecording(a.Voice, a.MediaType) {
 		return a, invalid("the file is not a recording")
 	}
 	return a, nil

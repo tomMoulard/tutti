@@ -125,7 +125,7 @@ export const test = base.extend<
     web: string;
     freeTranslation: boolean;
     voiceText: boolean;
-    deviceSpeech: boolean;
+    deviceFiles: boolean;
     split: boolean;
     google: boolean;
     mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
@@ -155,8 +155,8 @@ export const test = base.extend<
   freeTranslation: [false, { option: true }],
   // Voice messages get a text from the programs of internal/hubtest/voice.
   voiceText: [false, { option: true }],
-  // The hub has the simulated files that write a voice message as text on a device.
-  deviceSpeech: [false, { option: true }],
+  // The hub has the simulated files that write a voice message as text on a device, and translate a message.
+  deviceFiles: [false, { option: true }],
   // One address for the page and one for the API, as on the internet.
   split: [false, { option: true }],
   // The hub has a registration at a simulated Google, with a mail server.
@@ -199,7 +199,7 @@ export const test = base.extend<
         web,
         freeTranslation,
         voiceText,
-        deviceSpeech,
+        deviceFiles,
         split,
         mail,
         firebase,
@@ -211,7 +211,7 @@ export const test = base.extend<
     ) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
-      if (deviceSpeech) await cp(resolve(root, "e2e/speech"), info.outputPath("speech"), { recursive: true });
+      if (deviceFiles) await cp(resolve(root, "e2e/device"), info.outputPath("device"), { recursive: true });
       const addr = `127.0.0.1:${await freePort()}`;
       // The two names are one site for a browser, as the names of one domain.
       const place = (name: string) => `http://${name}.tutti.localhost:${addr.split(":")[1]}`;
@@ -423,4 +423,24 @@ export async function disconnect(page: Page, name: string) {
   await button(page, `Options for ${name}`).click();
   await button(page, "Disconnect").click();
   await expect(button(page, `Options for ${name}`)).toHaveCount(0);
+}
+
+/** A recording of half a second. Its first sound tells the simulated program the language. */
+export function recording(level: number): Buffer {
+  const rate = 16000;
+  const wav = Buffer.alloc(44 + rate);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + rate, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(2 * rate, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(rate, 40);
+  for (let at = 44; at < wav.length; at += 2) wav.writeInt16LE(Math.round(level * 32767), at);
+  return wav;
 }

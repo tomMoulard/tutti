@@ -25,6 +25,7 @@ import {
   Header,
   IconButton,
   Input,
+  LineLink,
   LineTab,
   ListRow,
   MediaCard,
@@ -870,6 +871,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
   {
     title: "Messages",
     parts: {
+      LineLink: () => (
+        <Shown name="Rest">
+          <LineLink label="Show original" onPress={nothing} />
+        </Shown>
+      ),
       BubbleText: () => (
         <>
           {(["mine", "theirs", "waits", "later", "failed", "deleted"] as const).map((kind) => (
