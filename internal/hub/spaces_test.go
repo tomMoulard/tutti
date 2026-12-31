@@ -162,6 +162,11 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	if len(all.Messages) != 3 {
 		t.Errorf("all the spaces have %d messages", len(all.Messages))
 	}
+	here := Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t)
+	every := Must(e.ListChats(ctx, &v1.ListChatsRequest{AllSpaces: true}))(t)
+	if here.SpaceId == "" || every.SpaceId != "" || len(every.Chats) <= len(here.Chats) {
+		t.Errorf("the space %q has %d chats, and all have %d", here.SpaceId, len(here.Chats), len(every.Chats))
+	}
 	if len(e.Sent()) != 1 {
 		t.Errorf("sent %v", e.Sent())
 	}

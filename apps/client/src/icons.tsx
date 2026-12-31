@@ -212,6 +212,14 @@ export const Lock = icon(
     <Path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
   </>,
 );
+export const Grid = icon(
+  <>
+    <Rect x={3} y={4} width={5.6} height={5} rx={1} />
+    <Rect x={11.4} y={4} width={5.6} height={5} rx={1} />
+    <Rect x={3} y={11.5} width={5.6} height={5} rx={1} />
+    <Rect x={11.4} y={11.5} width={5.6} height={5} rx={1} />
+  </>,
+);
 export const Look = icon(
   <>
     <Rect x={3} y={4} width={14} height={12} rx={2} />

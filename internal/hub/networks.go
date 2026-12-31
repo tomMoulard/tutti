@@ -36,7 +36,7 @@ func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) 
 	if err != nil {
 		return nil, err
 	}
-	res := &tuttiv1.ListNetworksResponse{}
+	res := &tuttiv1.ListNetworksResponse{HasClosed: len(links) < len(h.links.list())}
 	for _, id := range core.OrderNetworks(h.links.networks(), s.NetworkOrder) {
 		info, _ := core.FindNetwork(id)
 		caps, rule := h.capabilities(id), s.NetworkRules[id]

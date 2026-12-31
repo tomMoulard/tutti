@@ -3617,8 +3617,10 @@ func (*ListNetworksRequest) Descriptor() ([]byte, []int) {
 }
 
 type ListNetworksResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Networks      []*Network             `protobuf:"bytes,1,rep,name=networks,proto3" json:"networks,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Networks []*Network             `protobuf:"bytes,1,rep,name=networks,proto3" json:"networks,omitempty"`
+	// You have more accounts, which the open space does not show.
+	HasClosed     bool `protobuf:"varint,1040,opt,name=has_closed,json=hasClosed,proto3" json:"has_closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3658,6 +3660,13 @@ func (x *ListNetworksResponse) GetNetworks() []*Network {
 		return x.Networks
 	}
 	return nil
+}
+
+func (x *ListNetworksResponse) GetHasClosed() bool {
+	if x != nil {
+		return x.HasClosed
+	}
+	return false
 }
 
 type Account struct {
@@ -4970,7 +4979,9 @@ func (*Chat_PersonId) isChat_Target() {}
 func (*Chat_TeamId) isChat_Target() {}
 
 type ListChatsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Lists the chats of all the accounts, for a search.
+	AllSpaces     bool `protobuf:"varint,1040,opt,name=all_spaces,json=allSpaces,proto3" json:"all_spaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5005,9 +5016,18 @@ func (*ListChatsRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{37}
 }
 
+func (x *ListChatsRequest) GetAllSpaces() bool {
+	if x != nil {
+		return x.AllSpaces
+	}
+	return false
+}
+
 type ListChatsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Chats         []*Chat                `protobuf:"bytes,1,rep,name=chats,proto3" json:"chats,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Chats []*Chat                `protobuf:"bytes,1,rep,name=chats,proto3" json:"chats,omitempty"`
+	// The space of the chats. Empty for all the accounts.
+	SpaceId       string `protobuf:"bytes,1040,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5047,6 +5067,13 @@ func (x *ListChatsResponse) GetChats() []*Chat {
 		return x.Chats
 	}
 	return nil
+}
+
+func (x *ListChatsResponse) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
 }
 
 type ChatFlags struct {
@@ -9973,10 +10000,12 @@ func (x *GetPersonChatResponse) GetElsewhere() []*ChatElsewhere {
 }
 
 type ChatElsewhere struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Network       string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
-	SpaceId       string                 `protobuf:"bytes,2,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
-	SpaceName     string                 `protobuf:"bytes,3,opt,name=space_name,json=spaceName,proto3" json:"space_name,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Network   string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
+	SpaceId   string                 `protobuf:"bytes,2,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
+	SpaceName string                 `protobuf:"bytes,3,opt,name=space_name,json=spaceName,proto3" json:"space_name,omitempty"`
+	// The name of the network, which ListNetworks does not give in this space.
+	Label         string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10028,6 +10057,13 @@ func (x *ChatElsewhere) GetSpaceId() string {
 func (x *ChatElsewhere) GetSpaceName() string {
 	if x != nil {
 		return x.SpaceName
+	}
+	return ""
+}
+
+func (x *ChatElsewhere) GetLabel() string {
+	if x != nil {
+		return x.Label
 	}
 	return ""
 }
@@ -22457,9 +22493,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"person_ids\x18\xdc\x01 \x03(\tR\tpersonIds\x12\x17\n" +
 	"\x06failed\x18\xe6\x01 \x01(\bR\x06failed\"\x15\n" +
-	"\x13ListNetworksRequest\"E\n" +
+	"\x13ListNetworksRequest\"e\n" +
 	"\x14ListNetworksResponse\x12-\n" +
-	"\bnetworks\x18\x01 \x03(\v2\x11.tutti.v1.NetworkR\bnetworks\"\xbe\x03\n" +
+	"\bnetworks\x18\x01 \x03(\v2\x11.tutti.v1.NetworkR\bnetworks\x12\x1e\n" +
+	"\n" +
+	"has_closed\x18\x90\b \x01(\bR\thasClosed\"\xbe\x03\n" +
 	"\aAccount\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12,\n" +
@@ -22578,10 +22616,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"identities\x18\x8e\x02 \x03(\v2\x12.tutti.v1.IdentityR\n" +
 	"identitiesB\b\n" +
-	"\x06target\"\x12\n" +
-	"\x10ListChatsRequest\"9\n" +
+	"\x06target\"2\n" +
+	"\x10ListChatsRequest\x12\x1e\n" +
+	"\n" +
+	"all_spaces\x18\x90\b \x01(\bR\tallSpaces\"U\n" +
 	"\x11ListChatsResponse\x12$\n" +
-	"\x05chats\x18\x01 \x03(\v2\x0e.tutti.v1.ChatR\x05chats\"m\n" +
+	"\x05chats\x18\x01 \x03(\v2\x0e.tutti.v1.ChatR\x05chats\x12\x1a\n" +
+	"\bspace_id\x18\x90\b \x01(\tR\aspaceId\"m\n" +
 	"\tChatFlags\x12\x16\n" +
 	"\x06pinned\x18\x01 \x01(\bR\x06pinned\x12\x1a\n" +
 	"\barchived\x18\x02 \x01(\bR\barchived\x12\x16\n" +
@@ -23004,12 +23045,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\telsewhere\x18\x90\b \x03(\v2\x17.tutti.v1.ChatElsewhereR\telsewhere\x1aB\n" +
 	"\x14DefaultAccountsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"c\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"y\n" +
 	"\rChatElsewhere\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x19\n" +
 	"\bspace_id\x18\x02 \x01(\tR\aspaceId\x12\x1d\n" +
 	"\n" +
-	"space_name\x18\x03 \x01(\tR\tspaceName\"\xcf\x02\n" +
+	"space_name\x18\x03 \x01(\tR\tspaceName\x12\x14\n" +
+	"\x05label\x18\x04 \x01(\tR\x05label\"\xcf\x02\n" +
 	"\x12SendMessageRequest\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x12\n" +

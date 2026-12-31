@@ -99,10 +99,20 @@ export function UnlockForm(props: {
   );
 }
 
-export function UnlockSheet(props: { minutes: number; onClose: () => void }) {
+export function UnlockSheet(props: {
+  minutes: number;
+  /** The title when a space asks for the unlock. */
+  space?: string;
+  onDone?: () => void;
+  onClose: () => void;
+}) {
   return (
-    <Sheet title="Show hidden chats" onClose={props.onClose}>
-      <T>They appear in your chat list, with the other chats.</T>
+    <Sheet title={props.space ?? "Show hidden chats"} onClose={props.onClose}>
+      <T>
+        {props.space
+          ? "This also shows your hidden chats."
+          : "They appear in your chat list, with the other chats."}
+      </T>
       <T>
         They lock again after {props.minutes} {props.minutes === 1 ? "minute" : "minutes"}, or when you close
         Tutti.
@@ -110,7 +120,10 @@ export function UnlockSheet(props: { minutes: number; onClose: () => void }) {
       <UnlockForm
         focus
         note="Works with Touch ID, Face ID, Windows Hello and Android. Tutti never sees your face or your fingerprint."
-        onDone={props.onClose}
+        onDone={() => {
+          props.onClose();
+          props.onDone?.();
+        }}
       />
     </Sheet>
   );

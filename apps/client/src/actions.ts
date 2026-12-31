@@ -33,6 +33,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "mute", label: "Mute or unmute the chat", keys: "alt+s" },
     { id: "archive", label: "Archive or unarchive the chat", keys: "alt+e" },
     { id: "hide", label: "Hide or show the chat", keys: "alt+h" },
+    { id: "space", label: "Change space", keys: "mod+shift+s" },
     { id: "chats", label: "Show the chats", keys: "alt+g" },
     { id: "activity", label: "Activity", keys: "alt+a" },
     { id: "starred", label: "Starred messages", keys: "alt+shift+s" },

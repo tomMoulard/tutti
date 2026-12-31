@@ -15,6 +15,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Down, ErrorMark, More, Next, Pencil, Plus, Trash, Up } from "./icons";
 import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
+import { SpaceChoice, SpaceQuestion, useSpaces } from "./Spaces";
 import { canRoll, fileChoices, rollNote } from "./saving";
 import { useTheme } from "./theme";
 import { day, dayTime, time } from "./time";
@@ -91,7 +92,7 @@ export function stateOf(n: OneNetwork): State {
 }
 
 /** The name of an account for the user. A simulated one has no address. */
-const nameOf = (a: Account) => a.name || a.address || "First account";
+export const nameOf = (a: Account) => a.name || a.address || "First account";
 
 export function NetworksPage(
   props: Common & {
@@ -113,7 +114,13 @@ export function NetworksPage(
   const [add, setAdd] = useState<{ network?: string; account?: Account }>();
   const now = networks.find((n) => n.id === props.open) ?? (both ? networks[0] : undefined);
   const simulated = all.some((a) => a.simulated);
-  const problem = <ErrorText text={error || props.error} />;
+  const { error: spaceError } = useSpaces();
+  const problem = (
+    <>
+      <ErrorText text={error || props.error || spaceError} />
+      <SpaceQuestion />
+    </>
+  );
   const detail = now && (
     <OnePage
       key={now.id}
@@ -473,6 +480,7 @@ function PlusRow(props: { label: string; onPress: () => void }) {
 function OneAccount(props: { account: Account; many: boolean }) {
   const t = useTheme();
   const { account: a, many } = props;
+  const { spaces } = useSpaces();
   const menu = useAnchor();
   const [renames, setRenames] = useState(false);
   const { run, error, busy } = useAction();
@@ -503,6 +511,16 @@ function OneAccount(props: { account: Account; many: boolean }) {
           <IconButton label={`Options for ${name}`} icon={More} disabled={busy} onPress={menu.open} />
         </View>
       </View>
+      {spaces.length > 0 && (
+        <View
+          role="group"
+          aria-label={`Space of ${name}`}
+          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}
+        >
+          <T style={{ flexGrow: 1 }}>Space</T>
+          <SpaceChoice account={a} />
+        </View>
+      )}
       <ErrorText text={error} />
       {menu.anchor && (
         <Popover anchor={menu.anchor} label={`Options for ${name}`} width={240} onClose={menu.close}>

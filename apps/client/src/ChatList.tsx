@@ -3,7 +3,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
 import { keyLabels, useActions } from "./actions";
-import { api, useAction } from "./api";
+import { api, useAction, useLive } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
@@ -59,6 +59,7 @@ import {
   type Sections,
   SectionsSheet,
 } from "./Sections";
+import { everything, LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, useSpaces } from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
@@ -212,6 +213,8 @@ type ListProps = Nav & {
   onSelect: (c: Chat) => void;
   onFold?: () => void;
   onUnlock: () => void;
+  /** Opens the page of the spaces. */
+  onSpaces: () => void;
   onPalette: () => void;
   /** The user looks at the list now, so it must not move. */
   onLook?: (looks: boolean) => void;
@@ -227,6 +230,7 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
 export function ChatRail(props: ListProps) {
   const t = useTheme();
   const { hideFoldedChats } = useContext(PrefsContext);
+  const { notSent } = useSpaces();
   const groups = groupChats(props.chats, props.sections).filter((g) => g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
   const item = (name: string, on: boolean, onPress: () => void, content: ReactNode, height = 52) => (
@@ -265,6 +269,10 @@ export function ChatRail(props: ListProps) {
     <View style={{ width: 72, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
       <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 4 }}>
         <IconButton label="Open the chat list" icon={Fold} onPress={() => props.onFold?.()} />
+        <View>
+          <SpaceTitle folded onSettings={props.onSpaces} />
+          <RailBadge value={0} failed={notSent.length > 0} />
+        </View>
         <LockButton {...props} />
       </View>
       <ScrollView
@@ -536,11 +544,26 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     },
   });
   const order = orderOf(props.sections);
-  const messages = useSearch(text);
+  const { open, spaces, isLocked, go } = useSpaces();
+  // A search is in the open space, until the user asks for all of them.
+  const [everywhere, setEverywhere] = useState(false);
+  if (everywhere && !text) setEverywhere(false);
+  const messages = useSearch(text, everywhere);
+  const elsewhere = useOtherChats(everywhere, props.chats).filter((c) => named(c).includes(text));
+  const openChat = (c: Chat) => {
+    if (elsewhere.includes(c)) go(everything, () => props.onSelect(c));
+    else props.onSelect(c);
+  };
+  const openMessage = (m: FoundMessage) => {
+    const account = m.message?.accountId ?? "";
+    if (!everywhere || !open || open.accountIds.includes(account)) return props.onMessage(m);
+    const space = spaces.find((s) => s.accountIds.includes(account));
+    go(space?.id ?? everything, () => props.onMessage(m));
+  };
   // A row draws again only when its chat changes. So its functions stay the
   // same for ever, and call what the list has now.
-  const now = useRef({ grabOf, onSelect: props.onSelect, onAction: props.onAction });
-  now.current = { grabOf, onSelect: props.onSelect, onAction: props.onAction };
+  const now = useRef({ grabOf, onSelect: openChat, onAction: props.onAction });
+  now.current = { grabOf, onSelect: openChat, onAction: props.onAction };
   const fixed = useRef<Pick<RowProps, "grabOf" | "onPress" | "onAction">>({
     grabOf: (chat, from) => ({
       row: true,
@@ -607,11 +630,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           paddingBottom: 6,
         }}
       >
-        <View style={{ flex: 1 }}>
-          <T bold size={props.wide ? 20 : 26} heading>
-            Tutti
-          </T>
-        </View>
+        <SpaceTitle onSettings={props.onSpaces} />
         <LockButton {...props} />
         <View ref={add.ref}>
           <IconButton label="New" icon={Plus} onPress={add.open} />
@@ -727,7 +746,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         <NearList scroll={scroll}>
           <View role="list" aria-label="Chats" style={{ gap: 2 }}>
             {text ? (
-              rows(found)
+              rows([...found, ...elsewhere])
             ) : (
               <>
                 {/* One section alone does not need a title. */}
@@ -750,16 +769,35 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
               Messages
             </T>
             {messages.map((m) => (
-              <FoundRow key={m.message?.id} found={m} onPress={() => props.onMessage(m)} />
+              <FoundRow key={m.message?.id} found={m} onPress={() => openMessage(m)} />
             ))}
           </View>
         )}
-        {!byNumber && (text ? [...found, ...messages] : groups).length === 0 && (
-          <T muted style={{ padding: 12 }}>
-            {text ? "Nothing matches this search." : view ? "No chat matches this filter." : "No chats yet."}
-          </T>
+        {text !== "" && open && !everywhere && (
+          <PlaceRow
+            label={spaces.length === 2 ? "Search both spaces" : "Search all the spaces"}
+            on={false}
+            left={<Search color={t.ink} />}
+            onPress={() => setEverywhere(true)}
+          />
+        )}
+        {isLocked(open) ? (
+          <LockedSpace />
+        ) : (
+          !byNumber &&
+          (text ? [...found, ...elsewhere, ...messages] : groups).length === 0 && (
+            <T muted style={{ padding: 12 }}>
+              {text
+                ? "Nothing matches this search."
+                : view
+                  ? "No chat matches this filter."
+                  : "No chats yet."}
+            </T>
+          )
         )}
       </ScrollView>
+      <SpaceQuestion />
+      <NotSentElsewhere />
       {!text && <MergeCard networks={props.networks} />}
       {props.lock === "open" && (
         <View
@@ -901,13 +939,13 @@ function PlaceRow(props: {
 }
 
 /** Finds the text in all the messages, a moment after the last key. */
-function useSearch(text: string): FoundMessage[] {
+function useSearch(text: string, allSpaces: boolean): FoundMessage[] {
   const [found, setFound] = useState<{ text: string; messages: FoundMessage[] }>();
   useEffect(() => {
     if (text.length < 2) return;
     let current = true;
     const timer = setTimeout(() => {
-      api.searchMessages({ query: text }).then(
+      api.searchMessages({ query: text, allSpaces }).then(
         (r) => current && setFound({ text, messages: r.messages }),
         () => undefined, // The hub is not there. The list says it.
       );
@@ -916,8 +954,17 @@ function useSearch(text: string): FoundMessage[] {
       current = false;
       clearTimeout(timer);
     };
-  }, [text]);
+  }, [text, allSpaces]);
   return text.length > 1 && found ? found.messages : [];
+}
+
+/** The chats that the open space does not show, when the user asks for them. */
+function useOtherChats(wanted: boolean, chats: Chat[]): Chat[] {
+  const { data } = useLive(`chats-of-all/${wanted}`, [], async (hub) =>
+    wanted ? hub.listChats({ allSpaces: true }) : undefined,
+  );
+  const here = new Set(chats.map(chatKey));
+  return (data?.chats ?? []).filter((c) => !here.has(chatKey(c)));
 }
 
 function FoundRow(props: { found: FoundMessage; onPress: () => void }) {

@@ -29,6 +29,7 @@ import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
+import { Elsewhere } from "./Spaces";
 import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
@@ -354,6 +355,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           ))}
         </Filters>
       )}
+      {data && <Elsewhere name={name} places={data.elsewhere} />}
       <Problem text={error || callError || older.error} />
       {data && (
         <PinnedBar

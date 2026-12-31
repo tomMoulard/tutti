@@ -1,0 +1,291 @@
+import type { Page } from "@playwright/test";
+import {
+  button,
+  dialog,
+  expect,
+  expectTarget,
+  type Hub,
+  type Json,
+  messages,
+  openNetwork,
+  openSettings,
+  startMailServer,
+  test,
+} from "./hub.ts";
+
+const onNetworks = async (hub: Hub, ...networks: string[]): Promise<string[]> =>
+  (await hub.call("ListAccounts")).accounts
+    .filter((a: Json) => a.id && networks.includes(a.network))
+    .map((a: Json) => a.id);
+
+/** Makes the spaces Work and Private, and opens Private. */
+async function twoSpaces(hub: Hub) {
+  const save = async (name: string, ...networks: string[]) =>
+    (await hub.call("SaveSpace", { space: { name, accountIds: await onNetworks(hub, ...networks) } })).space;
+  const work = await save("Work", "slack", "email");
+  const home = await save("Private", "whatsapp", "sms", "telegram");
+  await hub.call("OpenSpace", { spaceId: home.id });
+  return { work, home };
+}
+
+const chat = (page: Page, name: string) =>
+  page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
+const title = (page: Page, name: string) => button(page, `Space: ${name}. Change`);
+
+/** Opens a space from the menu on top of the chat list. */
+async function change(page: Page, from: string, to: string) {
+  await title(page, from).click();
+  await button(page, to).click();
+  await expect(title(page, to)).toBeVisible();
+}
+
+const large = { width: 1360, height: 900 };
+const small = { width: 390, height: 844 };
+
+test.use({ viewport: large });
+
+test("the user makes the spaces, and gives them the accounts", async ({ page, hub }, info) => {
+  // Without a space, nothing on top of the list opens a menu.
+  await expect(page.getByRole("heading", { name: "Tutti", exact: true })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+S");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  await openSettings(page, "Spaces");
+  for (const name of ["Work", "Private"]) {
+    await button(page, "Add a space").click();
+    await dialog(page).getByLabel("Name").fill(name);
+    await button(page, "Save").click();
+    await expect(dialog(page)).toHaveCount(0);
+  }
+  await expect(button(page, "Work").first()).toContainText("No accounts");
+  const slack = page.getByRole("group", { name: "Space of Slack, First account" });
+  await slack.getByRole("button", { name: "Work" }).click();
+  await slack.getByRole("button", { name: "Private" }).click();
+  await expect(slack.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
+  await expect(slack.getByRole("button", { name: "Work" })).toHaveAttribute("aria-pressed", "true");
+  await slack.getByRole("button", { name: "Private" }).click();
+  await expect(slack.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "false");
+  await expect(button(page, "Work").first()).toContainText("1 account");
+
+  await page.getByRole("group", { name: "New messages of a closed space" }).getByText("A number").click();
+  await page.getByRole("switch", { name: "Show “Everything” in the menu" }).click();
+  const saved = async () => (await hub.call("GetSettings")).settings;
+  await expect.poll(saved).toMatchObject({ closedSpace: "CLOSED_SPACE_NUMBER", hideEverything: true });
+  await page.screenshot({ path: info.outputPath("page.png"), animations: "disabled" });
+  await page.setViewportSize(small);
+  await page.screenshot({ path: info.outputPath("page-phone.png"), animations: "disabled" });
+  await page.setViewportSize(large);
+  await button(page, "Reset this page").click();
+  await expect.poll(async () => (await saved()).closedSpace).toBeUndefined();
+
+  // The page of the network has the same choice.
+  await button(page, "Networks").click();
+  await button(page, /^Telegram\. /).click();
+  await page.getByRole("group", { name: "Space of First account" }).getByText("Private").click();
+  await button(page, "Spaces").click();
+  await expect(button(page, "Private").first()).toContainText("1 account");
+
+  await button(page, "Private").first().click();
+  await dialog(page).getByLabel("Name").fill("Home");
+  await dialog(page).getByLabel("Name").press("Enter");
+  await expect(button(page, "Home").first()).toContainText("1 account");
+  await button(page, "Home").first().click();
+  await button(page, "Delete the space").click();
+  await expect(button(page, "Home")).toHaveCount(0);
+});
+
+test("a space shows only its accounts, and the menu changes it", async ({ page, hub }, info) => {
+  await twoSpaces(hub);
+  await expect(title(page, "Private")).toBeVisible();
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await expect(chat(page, "Carol Diaz")).toHaveCount(0);
+  await title(page, "Private").click();
+  await expect(page.getByRole("menu", { name: "Spaces" })).toContainText("Both together");
+  await page.screenshot({ path: info.outputPath("menu.png"), animations: "disabled" });
+  await button(page, "Work").click();
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+  await expect(chat(page, "Bob Chen")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+S");
+  await button(page, "Everything").click();
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+
+  // A folded list has the menu too.
+  await button(page, "Fold the chat list").click();
+  await change(page, "Everything", "Private");
+  await expect(button(page, "Carol Diaz")).toHaveCount(0);
+  await button(page, "Open the chat list").click();
+
+  await page.setViewportSize(small);
+  await title(page, "Private").click();
+  await expect(dialog(page)).toContainText("Everything");
+  await page.screenshot({ path: info.outputPath("menu-phone.png"), animations: "disabled" });
+  await button(page, "Accounts").click();
+  await expect(page.getByText("Your spaces", { exact: true })).toBeVisible();
+});
+
+test("a person in two spaces shows one half at a time", async ({ page, hub }, info) => {
+  const { chats } = await hub.call("ListChats");
+  const [first, second] = ["WhatsApp", "Slack"].map(
+    (n) => chats.find((c: Json) => c.title === "Alice Martin" && c.lastNetwork === n.toLowerCase()).personId,
+  );
+  await hub.call("MergePersons", { keepPersonId: first, mergePersonId: second });
+  await twoSpaces(hub);
+  await chat(page, "Alice Martin").first().click();
+  const elsewhere = page.getByText("Slack with Alice is in Work.", { exact: true });
+  await expect(elsewhere).toBeVisible();
+  await expectTarget(page, "WhatsApp");
+  await expect(messages(page)).not.toContainText("The demo is at 15:00.");
+  await page.getByRole("button", { name: /^Next message: / }).click();
+  await expect(button(page, "Send with Slack")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: info.outputPath("person.png"), animations: "disabled" });
+  await page.setViewportSize(small);
+  await expect(elsewhere).toBeVisible();
+  await page.screenshot({ path: info.outputPath("person-phone.png"), animations: "disabled" });
+  await page.setViewportSize(large);
+  await button(page, "Open in Work").click();
+  await expect(messages(page)).toContainText("The demo is at 15:00.");
+  await expect(messages(page)).not.toContainText("Did you see the photos");
+  await expectTarget(page, "Slack");
+});
+
+test("a team of a different space leaves the screen", async ({ page, hub }) => {
+  const { work } = await twoSpaces(hub);
+  await chat(page, "Climbing gear").click();
+  await expect(messages(page)).toContainText("I have a spare rope.");
+  await hub.call("OpenSpace", { spaceId: work.id });
+  await expect(messages(page)).toHaveCount(0);
+  await expect(title(page, "Work")).toBeVisible();
+});
+
+test("one press searches all the spaces", async ({ page, hub }) => {
+  await twoSpaces(hub);
+  await expect(title(page, "Private")).toBeVisible();
+  const search = page.getByLabel("Find a chat");
+  await search.fill("mockups");
+  await expect(page.getByText("Nothing matches this search.")).toBeVisible();
+  await button(page, "Search both spaces").click();
+  await button(page, "Carol Diaz: I pushed the new mockups.").click();
+  await expect(title(page, "Work")).toBeVisible();
+  await expect(messages(page)).toContainText("I pushed the new mockups.");
+
+  // A chat opens too, in the view of all.
+  await search.fill("bob");
+  await chat(page, "Bob Chen").click();
+  await expect(title(page, "Everything")).toBeVisible();
+  await expect(messages(page)).toContainText("I am in the train");
+});
+
+test("a closed space shows nothing, a dot, or a number", async ({ page, hub }, info) => {
+  await twoSpaces(hub);
+  await title(page, "Private").click();
+  await expect(button(page, "Work")).toHaveText("Work2 accounts");
+  await page.keyboard.press("Escape");
+  const show = async (closedSpace: string) => {
+    const { settings } = await hub.call("GetSettings");
+    await hub.call("UpdateSettings", { settings: { ...settings, closedSpace } });
+  };
+  await show("CLOSED_SPACE_DOT");
+  await expect(title(page, "Private").locator('[data-dot="space"]')).toBeVisible();
+  await show("CLOSED_SPACE_NUMBER");
+  await expect(title(page, "Private")).toHaveText(/^Private\d$/);
+  await title(page, "Private").click();
+  await expect(button(page, "Work")).toHaveText(/^Work2 accounts\d$/);
+  await page.screenshot({ path: info.outputPath("number.png"), animations: "disabled" });
+});
+
+test("a message that was not sent shows in each space", async ({ page, hub }, info) => {
+  const { chats } = await hub.call("ListChats");
+  const carol = chats.find((c: Json) => c.title === "Carol Diaz");
+  await hub.call("SetBehavior", { network: "slack", sendError: "no connection" });
+  const [accountId] = await onNetworks(hub, "slack");
+  await hub.call("SendMessage", { personId: carol.personId, network: "slack", accountId, body: "late" });
+  await twoSpaces(hub);
+  const notice = page.getByRole("region", { name: "Not sent in Work" });
+  await expect(notice).toContainText("1 message was not sent in Work");
+  await page.screenshot({ path: info.outputPath("not-sent.png"), animations: "disabled" });
+  await notice.getByRole("button", { name: "Open in Work" }).click();
+  await expect(title(page, "Work")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+});
+
+test("a space can ask for the passkey", async ({ page, hub }) => {
+  await twoSpaces(hub);
+  await openSettings(page, "Spaces");
+  const asks = page.getByRole("switch", { name: "Ask for my passkey to open Work" });
+  await asks.click();
+  await expect(page.getByText("set a passphrase before a space asks for your passkey")).toBeVisible();
+  await hub.call("SetPassphrase", { new: "correct horse" });
+  await asks.click();
+  await expect(asks).toHaveAttribute("aria-checked", "true");
+  await page.reload();
+
+  await title(page, "Private").click();
+  await button(page, "Work").click();
+  const door = page.getByRole("dialog", { name: "Open Work" });
+  await door.getByLabel("Passphrase").fill("correct horse");
+  await door.getByRole("button", { name: "Unlock" }).click();
+  await expect(title(page, "Work")).toBeVisible();
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+
+  await button(page, "Lock hidden chats").click();
+  await expect(page.getByText("Work asks for your passkey.")).toBeVisible();
+  await expect(chat(page, "Carol Diaz")).toHaveCount(0);
+  await button(page, "Open Work").click();
+  await door.getByLabel("Passphrase").fill("correct horse");
+  await door.getByRole("button", { name: "Unlock" }).click();
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+});
+
+test("a draft stays while its space is closed", async ({ page, hub }) => {
+  await twoSpaces(hub);
+  await chat(page, "Bob Chen").click();
+  await page.getByRole("textbox", { name: /^Message/ }).fill("I call you at six");
+  await change(page, "Private", "Work");
+  await expect(chat(page, "Carol Diaz")).toBeVisible();
+  await page.reload();
+  await change(page, "Work", "Private");
+  await chat(page, "Bob Chen").click();
+  await expect(page.getByRole("textbox", { name: /^Message/ })).toHaveValue("I call you at six");
+});
+
+test("a space without an account is not the first screen", async ({ page, hub }) => {
+  const { space } = await hub.call("SaveSpace", { space: { name: "Later" } });
+  await hub.call("OpenSpace", { spaceId: space.id });
+  await expect(title(page, "Later")).toBeVisible();
+  await expect(page.getByText("No chats yet.")).toBeVisible();
+  await expect(page.getByText("Connect your first network")).toHaveCount(0);
+});
+
+test.describe("with real accounts", () => {
+  test.use({ simulated: false });
+
+  test("Tutti asks where a new account goes", async ({ page, hub }, info) => {
+    const server = await startMailServer();
+    try {
+      await twoSpaces(hub);
+      await openSettings(page, "Networks");
+      await button(page, "Add an account").first().click();
+      await dialog(page).getByRole("button", { name: /^IRC/ }).click();
+      await page.getByLabel("Server", { exact: true }).fill(server.irc);
+      await page.getByLabel("Nickname", { exact: true }).fill("sam");
+      await page.getByLabel("Password of the nickname").fill(server.password);
+      await button(page, "Connect IRC").last().click();
+      const question = page.getByRole("region", { name: "Where does this account go?" });
+      await button(page, "Chats").click();
+      await expect(question).toContainText("IRC, sam");
+      await page.screenshot({ path: info.outputPath("question.png"), animations: "disabled" });
+      await question.getByRole("button", { name: "Both" }).click();
+      await expect(question).toHaveCount(0);
+      await openNetwork(page, "IRC");
+      const spaces = page.getByRole("group", { name: /^Space of / });
+      await expect(spaces.getByRole("button", { name: "Work" })).toHaveAttribute("aria-pressed", "true");
+      await expect(spaces.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
+      await page.screenshot({ path: info.outputPath("network.png"), animations: "disabled" });
+    } finally {
+      server.stop();
+    }
+  });
+});

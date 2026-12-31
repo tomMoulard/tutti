@@ -240,7 +240,7 @@ func (h *Hub) elsewhere(ctx context.Context, personID string) ([]*tuttiv1.ChatEl
 	rows, err := h.q.ListElsewhere(ctx, db.ListElsewhereParams{OwnerID: h.ownerID, PersonID: personID, Closed: closed.accounts})
 	var out []*tuttiv1.ChatElsewhere
 	for _, r := range rows {
-		out = append(out, &tuttiv1.ChatElsewhere{Network: r.Network, SpaceId: r.SpaceID, SpaceName: r.SpaceName})
+		out = append(out, &tuttiv1.ChatElsewhere{Network: r.Network, Label: core.Label(r.Network), SpaceId: r.SpaceID, SpaceName: r.SpaceName})
 	}
 	return out, err
 }

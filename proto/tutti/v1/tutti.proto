@@ -507,6 +507,8 @@ message ThreadSummary {
 message ListNetworksRequest {}
 message ListNetworksResponse {
   repeated Network networks = 1;
+  // You have more accounts, which the open space does not show.
+  bool has_closed = 1040;
 }
 
 enum AccountState {
@@ -704,9 +706,14 @@ message Chat {
   repeated Identity identities = 270;
 }
 
-message ListChatsRequest {}
+message ListChatsRequest {
+  // Lists the chats of all the accounts, for a search.
+  bool all_spaces = 1040;
+}
 message ListChatsResponse {
   repeated Chat chats = 1;
+  // The space of the chats. Empty for all the accounts.
+  string space_id = 1040;
 }
 
 message ChatFlags {
@@ -1518,6 +1525,8 @@ message ChatElsewhere {
   string network = 1;
   string space_id = 2;
   string space_name = 3;
+  // The name of the network, which ListNetworks does not give in this space.
+  string label = 4;
 }
 
 message SendMessageRequest {

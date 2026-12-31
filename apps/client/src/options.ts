@@ -2,6 +2,7 @@
 export type Tab =
   | "account"
   | "networks"
+  | "spaces"
   | "look"
   | "chats"
   | "notifications"
@@ -31,6 +32,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Send photos in full quality: small",
     "Signature",
   ],
+  spaces: ["New messages of a closed space: dot number nothing", "Show “Everything” in the menu: both all"],
   look: [
     "Follow this device: system automatic",
     "Theme: dark light black",

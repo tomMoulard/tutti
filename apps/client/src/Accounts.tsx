@@ -11,6 +11,7 @@ import {
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
 import { NameField, stateOf, useAccounts } from "./NetworksPage";
+import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, T } from "./ui";
 
@@ -70,6 +71,10 @@ export function AddAccount(props: {
   const [done, setDone] = useState(false);
   const n = networks.find((x) => x.id === picked);
   const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
+  const hasSpaces = useSpaces().spaces.length > 0;
+  useEffect(() => {
+    if (hasSpaces) rememberAccounts(networks.flatMap((x) => x.accounts.map((a) => a.id)));
+  }, [hasSpaces]);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {

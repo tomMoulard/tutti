@@ -56,11 +56,15 @@ const name = () => keptName("drafts");
 let hiddenChats = new Set<string>();
 // The chats of the last list of the hub. A chat that is not there can be hidden.
 let listed: Set<string> | undefined;
+// The list of a space has not all the chats. So there, only a chat that left
+// the list of the same space can be hidden.
+let listedSpace = "";
+const left = new Set<string>();
 
 function isSecret(key: string, d: { secret?: boolean; chat?: string }) {
   const chat = key.startsWith("thread/") ? d.chat : key;
   if (d.secret || chat === undefined) return d.secret ?? false;
-  return hiddenChats.has(chat) || (listed !== undefined && !listed.has(chat));
+  return hiddenChats.has(chat) || (listedSpace ? left.has(chat) : listed !== undefined && !listed.has(chat));
 }
 
 const toDisk = (d: Saved): Written => ({
@@ -189,8 +193,12 @@ export function keepDraft(key: string, value?: Saved) {
  * does the draft of a chat that left the list, because the user can hide a chat
  * while the hidden chats are locked.
  */
-export function draftChatsAre(ids: string[], hidden?: string[]) {
-  listed = new Set(ids);
+export function draftChatsAre(ids: string[], hidden?: string[], space = "") {
+  const now = new Set(ids);
+  if (space === listedSpace) for (const id of listed ?? []) if (!now.has(id)) left.add(id);
+  for (const id of ids) left.delete(id);
+  listed = now;
+  listedSpace = space;
   if (hidden) hiddenChats = new Set(hidden);
   write(drafts.keys(), true);
 }

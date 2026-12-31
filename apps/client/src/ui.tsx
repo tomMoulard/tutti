@@ -402,7 +402,7 @@ export function Chip(props: {
 /** True in an option row of a phone, where a control goes below its title. */
 const Below = createContext(false);
 
-/** Two to five choices of equal importance. Exactly one is active. */
+/** Two to five choices of equal importance. One is active, or with `values` some of them. */
 export function Segments<V>(props: {
   /**
    * The hint is for a screen reader, when the label is a sign. With a share,
@@ -410,7 +410,9 @@ export function Segments<V>(props: {
    * the choice shows its icon in place of the label.
    */
   options: { label: string; hint?: string; value: V; share?: number; network?: string }[];
-  value: V;
+  value?: V;
+  /** The active choices, when more than one can be active. */
+  values?: V[];
   onChange: (v: V) => void;
   /** The choice shows a different form, and is not a value. */
   tabs?: boolean;
@@ -427,7 +429,7 @@ export function Segments<V>(props: {
       ]}
     >
       {props.options.map((o) => {
-        const on = o.value === props.value;
+        const on = props.values ? props.values.includes(o.value) : o.value === props.value;
         return (
           <Pressable
             key={o.label}
@@ -654,6 +656,7 @@ export function OptionRow(props: {
   subtitle?: string;
   /** Read by a screen reader when the title alone is not clear. */
   name?: string;
+  left?: ReactNode;
   children: ReactNode;
 }) {
   const phone = useWindowDimensions().width < 600;
@@ -673,6 +676,7 @@ export function OptionRow(props: {
         paddingVertical: 8,
       }}
     >
+      {props.left}
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 130 }}>
         <T weight="medium">{props.title}</T>
         {props.subtitle && (
@@ -861,6 +865,7 @@ export function MenuRow(props: {
   hint?: string;
   detail?: string;
   left?: ReactNode;
+  right?: ReactNode;
   selected?: boolean;
   onPress: () => void;
 }) {
@@ -893,6 +898,7 @@ export function MenuRow(props: {
           </T>
         )}
       </View>
+      {props.right}
       {props.selected && <I.Check color={t.ink} />}
     </Pressable>
   );

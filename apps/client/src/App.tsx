@@ -46,6 +46,7 @@ import { startPush } from "./push";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
+import { Spaces } from "./Spaces";
 import { useCameraRoll } from "./saving";
 import { shell, useShared, useShell } from "./shell";
 import { ThreadPanel, ThreadsPage } from "./Threads";
@@ -109,7 +110,9 @@ function Signed() {
               <AppLock settings={settings}>
                 {(target) => (
                   <Photos>
-                    <Main settings={settings} target={target} />
+                    <Spaces unlocked={unlocked} minutes={s.autoLockMinutes}>
+                      <Main settings={settings} target={target} />
+                    </Spaces>
                   </Photos>
                 )}
               </AppLock>
@@ -225,7 +228,7 @@ function Main(props: {
     if (!narrow || !to) setByHand(to);
   };
   const [first, setFirst] = useState(false);
-  if (networks?.networks.length === 0 && !first) setFirst(true);
+  if (networks?.networks.length === 0 && !networks.hasClosed && !first) setFirst(true);
 
   const nets = networks?.networks ?? [];
   const options = settings.settings ?? noSettings;
@@ -242,6 +245,12 @@ function Main(props: {
   const unlocked = settings.unlocked && isUnlocked();
   const locked = !unlocked && isHiddenChat(selected?.value ?? "");
   const open = hiddenPerson || locked ? undefined : selected;
+  // A chat leaves the screen with its space.
+  const space = useRef(loaded?.spaceId);
+  useEffect(() => {
+    if (space.current !== undefined && space.current !== loaded?.spaceId && !chat) setSelected(undefined);
+    space.current = loaded?.spaceId;
+  }, [loaded?.spaceId]);
   const go = (to: Place) => {
     setPlace(to);
     setThread(undefined);
@@ -392,6 +401,10 @@ function Main(props: {
     onNumber: (phone: string) => newChat(phone),
     onFold: wide ? () => setFolded(!folded) : undefined,
     onUnlock: () => setSheet("unlock"),
+    onSpaces: () => {
+      go("settings");
+      setTab("spaces");
+    },
     onPalette: () => setSheet("palette"),
     onLook: setLooks,
   };

@@ -15,6 +15,7 @@ import {
   ChatAction,
   ChatOrder,
   Clock,
+  ClosedSpace,
   Contrast,
   DateStyle,
   Density,
@@ -41,6 +42,7 @@ import {
   Download,
   Draft,
   Gesture,
+  Grid,
   Hide,
   type Icon,
   Keyboard,
@@ -61,6 +63,7 @@ import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { chatKey, PrefsContext } from "./prefs";
 import { clearRules, hasRules, NetworkTable } from "./Rules";
+import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
 import {
   Button,
@@ -102,6 +105,13 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     words:
       "login account order signature import history older composer receipts typing file save photo quality camera roll name email whatsapp signal sms imessage slack telegram teams linkedin instagram messenger facebook zulip irc disconnect",
     icon: Chats,
+  },
+  {
+    id: "spaces",
+    title: "Spaces",
+    text: "Work and private, apart",
+    words: "work private account separate everything passkey lock dot number switch",
+    icon: Grid,
   },
   {
     id: "look",
@@ -342,6 +352,7 @@ export function SettingsMenu(props: {
 /** The options of a page that "Reset this page" sets to their default. */
 const defaults: Partial<Record<Tab, Change>> = {
   networks: { networkOrder: [] },
+  spaces: { closedSpace: ClosedSpace.UNSPECIFIED, hideEverything: false },
   look: {
     theme: Theme.UNSPECIFIED,
     textSize: TextSize.UNSPECIFIED,
@@ -535,6 +546,7 @@ export function SettingsPage(props: {
         key={tab}
         max={
           tab === "account" ||
+          tab === "spaces" ||
           tab === "look" ||
           tab === "rules" ||
           tab === "chats" ||
@@ -557,6 +569,8 @@ export function SettingsPage(props: {
           />
         ) : tab === "notifications" ? (
           <NotifyPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+        ) : tab === "spaces" ? (
+          <SpacesPage settings={s} set={set} error={error} />
         ) : tab === "gestures" ? (
           <GesturesPage settings={s} set={set} error={error} />
         ) : tab === "privacy" ? (
