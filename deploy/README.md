@@ -8,6 +8,8 @@ One chat per person, across every network. [ADR 17](https://github.com/tomMoular
 | `app.tutti.SITE` | The app, and `/tutti.apk` for Android |
 | `api.tutti.SITE` | The API, the files, and the export |
 
+For a computer at home, one file is enough: see "At home, with one command" below.
+
 This folder is its own Compose project, so `docker compose` in this folder never touches the other services. It uses the network and the certificates of Traefik.
 
 | Path | Content |
@@ -16,9 +18,29 @@ This folder is its own Compose project, so `docker compose` in this folder never
 | `data/hub/secret.key` | **The key that decrypts the logins of the networks. A backup without it has no login.** |
 | `data/hub/bridges/` | The sessions of WhatsApp, Signal, SMS, LinkedIn, Instagram, and Messenger |
 | `data/postgres/` | The database |
+| `state/` | The time of the last look for a new version, and the last update |
 | `backups/` | The last backup of each of the last 14 days, and all the backups of the newest day |
 
 GitHub builds each version, and the server only gets it. Nothing is built here.
+
+## At home, with one command
+
+This needs only Docker. It has no domain, no backup, no free translation, and no text for voice messages. In a new folder:
+
+```sh
+curl -fsSLO https://github.com/tomMoulard/tutti/releases/latest/download/compose.yaml && docker compose up -d
+```
+
+Then open http://localhost:8080 and create your account. Only this computer can open the page. The file is `compose.home.yml` of this folder.
+
+For a new version, run this in the same folder:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+`docker compose down` stops Tutti and keeps the data. **`docker compose down -v` also deletes the messages and the logins.**
 
 ## The first start
 
@@ -57,7 +79,7 @@ GitHub builds a version from each commit of `main` that passes the tests. The im
 ./update.sh
 ```
 
-The script looks for the newest version. If it is newer than the one that runs, it makes a backup, gets the image and the apps, and starts the new version. An older version never replaces a newer one. `TUTTI_REPO` in `.env` names a different repository. The page "Version" of the settings shows the version that runs.
+The script looks for the newest version. If it is newer than the one that runs, it makes a backup, gets the image and the apps, and starts the new version. An older version never replaces a newer one. `TUTTI_REPO` in `.env` names a different repository. The page "Version" of the settings shows the version that runs, the time of its start, and this command.
 
 To get each new version without a command, run this one time in this folder:
 
@@ -65,7 +87,7 @@ To get each new version without a command, run this one time in this folder:
 (crontab -l 2> /dev/null; echo "*/5 * * * * cd $PWD && ./update.sh >> update.log 2>&1") | crontab -
 ```
 
-The server then looks for a new version each five minutes. A commit whose tests fail gives no version, so the server keeps the one that runs. `update.log` shows each update and each problem. `crontab -e` removes the line.
+The server then looks for a new version each five minutes. A commit whose tests fail gives no version, so the server keeps the one that runs. `update.log` shows each update and each problem. The page "Version" shows if the script runs, and the last update. It says "Not running" when the script got no answer for 30 minutes. `crontab -e` removes the line.
 
 GitHub signs the Android app with its own key (`docs/human-steps.md`), and Android refuses an update with a different key. An app from `make android` thus needs a new install.
 

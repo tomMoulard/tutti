@@ -168,7 +168,11 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Export everything: backup zip",
     "Delete everything in Tutti: erase",
   ],
-  version: ["Version of this device: number code", "Checked for a new version: update"],
+  version: [
+    "Version of this device: number code",
+    "Server started: restart time docker image",
+    "Checked for a new version: update",
+  ],
 };
 
 export type OptionInfo = { tab: Tab; title: string; words: string };

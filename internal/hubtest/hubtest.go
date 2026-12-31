@@ -69,7 +69,9 @@ type Env struct {
 	// SignOfLife is the time between two signs of life to a phone, for the next start.
 	SignOfLife time.Duration
 	// Site has the addresses of a hub on the internet, for the next start.
-	Site    hub.Site
+	Site hub.Site
+	// Install tells how the server was installed, for the next start.
+	Install hub.Install
 	drivers []connector.Driver
 	log     *fake.Log
 	fakes   []*fake.Network
@@ -251,7 +253,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, Install: e.Install})
 	if err != nil {
 		e.t.Fatal(err)
 	}

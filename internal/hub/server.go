@@ -69,6 +69,8 @@ type ServerConfig struct {
 	SignOfLife time.Duration
 	// Site has the addresses of a hub on the internet, or is zero at home.
 	Site Site
+	// Install tells how this server was installed.
+	Install Install
 }
 
 // Server holds one hub for each user, and the sessions of the users. A request
@@ -105,6 +107,7 @@ type userHub struct {
 
 // NewServer prepares the hubs of all the users. Call Run to start them.
 func NewServer(ctx context.Context, cfg ServerConfig) (*Server, error) {
+	cfg.Install.started = time.Now()
 	s := &Server{cfg: cfg, q: db.New(database{cfg.Pool}), users: map[string]*userHub{}}
 	if err := s.q.CreateFirstOwner(ctx, db.CreateFirstOwnerParams{ID: FirstUser, Name: "Me"}); err != nil {
 		return nil, err
@@ -174,7 +177,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}

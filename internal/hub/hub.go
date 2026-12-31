@@ -67,7 +67,9 @@ type Config struct {
 	// enters must be public too, because each person can be a user, and the
 	// private network of the server is not for them.
 	Public bool
-	Pool   *pgxpool.Pool
+	// Install tells how this server was installed.
+	Install Install
+	Pool    *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
@@ -136,6 +138,8 @@ type Hub struct {
 	google       *email.Google
 	googleLogins googleLogins
 
+	install Install
+
 	drivers map[string]connector.Driver
 	logins  logins
 }
@@ -146,7 +150,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1),
 	}
 	if cfg.Public {

@@ -33,6 +33,10 @@ services:
       TUTTI_APPLE_TEAM: '${TUTTI_APPLE_TEAM:-}'
       TUTTI_APPLE_KEY_ID: '${TUTTI_APPLE_KEY_ID:-}'
       TUTTI_APPLE_KEY: '${TUTTI_APPLE_KEY:-}'
+      # The page "Version" shows these. update.sh writes the file.
+      TUTTI_IMAGE: 'tutti:${TUTTI_VERSION}'
+      TUTTI_UPDATE_COMMANDS: './update.sh'
+      TUTTI_UPDATE_FILE: '/state/update'
       TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
       TZ: '${TZ:-Europe/Paris}'
     healthcheck:
@@ -88,6 +92,7 @@ services:
       # the database has no login.
       - './data/hub:/data'
       - './android:/android:ro'
+      - './state:/state:ro'
 
   # The public page at tutti.SITE. It leads to the app.
   tutti-landing:

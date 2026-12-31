@@ -484,7 +484,9 @@ test("the settings show the version, and load the latest one", async ({ page, hu
   await expect(page.getByText(/^Loaded today\. Code [0-9a-f]+/)).toBeVisible();
   const status = page.getByRole("status").filter({ hasText: "version" });
   await expect(status).toContainText("This is the newest version");
-  await expect(page.getByText(/^Today at \d\d:\d\d/)).toBeVisible();
+  await expect(page.getByRole("group", { name: "Checked for a new version" })).toContainText(
+    /Today at \d\d:\d\d/,
+  );
   await expect(page.getByRole("button", { name: "Version" })).toHaveText(/^Version0\.1\.\d+$/);
 
   await page.route("**/", (r) => r.abort());
@@ -517,6 +519,60 @@ test("the settings show the version, and load the latest one", async ({ page, hu
   await openSettings(page, "Version");
   await expect(page.getByText("Tutti 0.1.9999", { exact: true })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
+});
+
+test("the version page tells how the server gets a new version", async ({ page, context }, info) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  const row = (name: string) => page.getByRole("group", { name, exact: true });
+  await openSettings(page, "Version");
+  await expect(row("Server started")).toContainText(/(Today|Yesterday) at \d\d:\d\d/);
+  // This hub runs without Docker.
+  await expect(row("Docker image")).toHaveCount(0);
+  await expect(page.getByText("Automatic updates")).toHaveCount(0);
+  await expect(button(page, "Copy")).toHaveCount(0);
+
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(4, 0, 0, 0);
+  const server = {
+    startedAt: yesterday.toISOString(),
+    image: "tutti:0.1.12",
+    commands: "./update.sh",
+    updates: { running: true, updatedAt: yesterday.toISOString(), version: "0.1.12" },
+  };
+  await page.route("**/GetServer", (r) => r.fulfill({ json: server }));
+  const again = async () => {
+    await page.reload();
+    await openSettings(page, "Version");
+  };
+  await again();
+  await expect(row("Server started")).toContainText(/Yesterday at 0?4:00/);
+  await expect(row("Docker image")).toContainText("tutti:0.1.12");
+  const script = row("Update script");
+  await expect(script).toContainText("Running. Looks for a new version every 5 minutes");
+  await expect(row("Last update")).toContainText(/Yesterday at 0?4:00.*, version 0\.1\.12/);
+  await expect(button(page, "Set it up")).toHaveCount(0);
+  const byHand = row("Commands for a new version");
+  await byHand.getByRole("button", { name: "Copy" }).click();
+  await expect(byHand.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await copied()).toBe("./update.sh");
+  await page.screenshot({ path: info.outputPath("server.png") });
+
+  server.updates.running = false;
+  await again();
+  await expect(script).toContainText("Not running");
+  await button(page, "Set it up").click();
+  await row("Commands to set up the updates").getByRole("button", { name: "Copy" }).click();
+  await expect.poll(copied).toMatch(/^\(crontab -l .*\.\/update\.sh.*\| crontab -$/);
+  await page.setViewportSize({ width: 390, height: 1100 });
+  await page.screenshot({ path: info.outputPath("server-phone.png") });
+  // Only the administrator can start a command on the server.
+  server.commands = "";
+  await again();
+  await expect(script).toContainText("Not running");
+  await expect(button(page, "Set it up")).toHaveCount(0);
+  await expect(byHand).toHaveCount(0);
 });
 
 /** Signs as the secure chip of the phone does. */

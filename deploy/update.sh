@@ -26,7 +26,10 @@ main() {
   if [ -z "$new" ]; then echo "GitHub gave no version" >&2; exit 1; fi
   # The last number counts the commits, so a larger one is newer. An older
   # version never replaces a newer one.
-  if [ "${new##*.}" -le "${now##*.}" ] 2> /dev/null; then exit 0; fi
+  if [ "${new##*.}" -le "${now##*.}" ] 2> /dev/null; then
+    touch state/update # The page "Version" shows that this script runs.
+    exit 0
+  fi
 
   echo "$(date -u +%FT%TZ) Tutti ${now:-none} becomes $new"
   tmp=$(mktemp -d ./update.XXXXXX)
@@ -55,6 +58,8 @@ main() {
   cat "$tmp/env" > .env # The file keeps its permissions.
   docker compose run --rm --no-deps -T tutti ./get-whisper.sh /data/whisper.bin < /dev/null
   docker compose up -d
+  echo "$(date -u +%FT%TZ) $new" > state/update
+  chmod 644 state/update
 
   # The version before this one stays, for the way back. The older ones go.
   docker image rm "$image" > /dev/null # The name "tutti" keeps the image.

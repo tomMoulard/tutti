@@ -3,6 +3,7 @@
 data/
 backups/
 android/
+state/
 try/
 update.log
 .update.lock

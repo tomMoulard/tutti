@@ -10,7 +10,7 @@ mkdir -p "$root/bin" "$root/files"
 publish() {
   rm -rf "$root/files" && mkdir -p "$root/files/deploy"
   cp deploy/update.sh "$root/files/deploy/"
-  printf '#!/bin/sh\nmkdir -p android mac\necho "setup of %s" >> calls\n' "$1" > "$root/files/deploy/setup.sh"
+  printf '#!/bin/sh\nmkdir -p android mac state\necho "setup of %s" >> calls\n' "$1" > "$root/files/deploy/setup.sh"
   chmod +x "$root/files/deploy/setup.sh"
   tar -czf "$root/files/tutti-deploy.tar.gz" -C "$root/files/deploy" .
   echo "apk $1" > "$root/files/Tutti.apk"
@@ -47,7 +47,7 @@ fail() {
 }
 run() { (cd "$root/server" && ROOT=$root PATH=$root/bin:$PATH ./update.sh); }
 start() {
-  rm -rf "$root/server" && mkdir -p "$root/server/android"
+  rm -rf "$root/server" && mkdir -p "$root/server/android" "$root/server/state"
   cp deploy/update.sh "$root/server/"
   printf 'SITE=example.com\nTUTTI_VERSION=%s\nTUTTI_SECRET=stays\n' "$1" > "$root/server/.env"
   echo "old apk" > "$root/server/android/Tutti.apk"
@@ -62,6 +62,7 @@ run > /dev/null
 grep -q '^TUTTI_VERSION=0.1.12$' "$root/server/.env" || fail "the version is not in .env"
 grep -q '^TUTTI_SECRET=stays$' "$root/server/.env" || fail ".env lost a line"
 [ "$(cat "$root/server/android/Tutti.apk")" = "apk 0.1.12" ] || fail "the Android app is old"
+grep -Eq '^[0-9-]+T[0-9:]+Z 0\.1\.12$' "$root/server/state/update" || fail "the page does not know the update"
 [ ! -e "$root/server/mac/Tutti.zip" ] || fail "a Mac app came from nothing"
 grep -q 'docker pull --quiet ghcr.io/tommoulard/tutti:0.1.12$' "$root/server/calls" || fail "the image has a wrong name"
 grep -q 'docker tag ghcr.io/tommoulard/tutti:0.1.12 tutti:0.1.12$' "$root/server/calls" || fail "the image has no short name"
@@ -81,6 +82,7 @@ for version in 0.1.12 0.1.30-def5678; do
   start $version
   run
   ! grep -q docker "$root/server/calls" || fail "version $version changed"
+  [ -e "$root/server/state/update" ] || fail "the page does not know that the script runs"
 done
 
 # The real setup.sh: without the network of Traefik, nothing starts, and the
@@ -114,4 +116,5 @@ grep -q '^TUTTI_VERSION=0.1.9$' "$root/server/.env" || fail "a broken file chang
 start 0.1.9
 rm "$root/files/latest"
 ! run > /dev/null 2>&1 || fail "no answer passed"
+[ ! -e "$root/server/state/update" ] || fail "a look without an answer counts"
 echo "test-update: ok"

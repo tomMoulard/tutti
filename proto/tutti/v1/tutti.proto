@@ -202,6 +202,8 @@ service TuttiService {
   // CleanUpFiles removes the files that a network can send again. Tutti gets a
   // file again when the user opens it.
   rpc CleanUpFiles(CleanUpFilesRequest) returns (CleanUpFilesResponse);
+  // GetServer tells how this server gets a new version.
+  rpc GetServer(GetServerRequest) returns (GetServerResponse);
   rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
   // Changes only the time zone, so that a client can do it at its start without
@@ -1360,6 +1362,24 @@ message GetStorageResponse {
 message CleanUpFilesRequest {}
 message CleanUpFilesResponse {
   int64 bytes = 1;
+}
+message GetServerRequest {}
+message GetServerResponse {
+  google.protobuf.Timestamp started_at = 1;
+  // The Docker image that runs, or empty.
+  string image = 2;
+  // Gets a new version by hand, in the folder of Tutti on the server. Only the
+  // administrator can use it, so it is empty for each other user.
+  string commands = 3;
+  // Unset when this server has no script that looks for a new version.
+  AutomaticUpdates updates = 4;
+}
+message AutomaticUpdates {
+  bool running = 1;
+  // The last update. Unset before the first one.
+  google.protobuf.Timestamp updated_at = 2;
+  // The version of the last update, for example "0.1.250".
+  string version = 3;
 }
 message GetSettingsRequest {}
 message GetSettingsResponse {

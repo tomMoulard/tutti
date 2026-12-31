@@ -18,8 +18,8 @@ if ! docker network inspect "$network" > /dev/null; then
   exit 1
 fi
 
-mkdir -p data/hub data/postgres backups android mac
-chmod 755 mac # The web server of the landing page has a different user.
+mkdir -p data/hub data/postgres backups android mac state
+chmod 755 mac state # The containers that read them have a different user.
 if [ ! -f .env ]; then
   password=$(openssl rand -hex 16)
   {

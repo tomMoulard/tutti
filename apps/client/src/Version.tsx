@@ -1,8 +1,10 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
+import { useLive } from "./api";
 import { hasUnkept } from "./drafts";
 import { day, onDay, time } from "./time";
+import { AutomaticUpdates, ByHand } from "./Updates";
 import { Button, Card, ErrorText, OptionRow, Section, T } from "./ui";
 import { loadedAt, look, thisVersion, useLastLook } from "./update";
 
@@ -17,6 +19,7 @@ export function VersionPage() {
     setState((await look()) ? "done" : "failed");
   }, []);
   useEffect(() => void check(), [check]);
+  const { data: server } = useLive("server", [], (hub) => hub.getServer({}));
   const mine = thisVersion();
   const next = found?.isNew ? found.version : undefined;
   // A new version of the hub can have the same app.
@@ -42,6 +45,19 @@ export function VersionPage() {
           >
             {null}
           </OptionRow>
+          {server?.startedAt && (
+            <OptionRow
+              title="Server started"
+              subtitle={`${day(server.startedAt)} at ${time(server.startedAt)}`}
+            >
+              {null}
+            </OptionRow>
+          )}
+          {!!server?.image && (
+            <OptionRow title="Docker image" subtitle={server.image}>
+              {null}
+            </OptionRow>
+          )}
           <OptionRow
             title="Checked for a new version"
             subtitle={
@@ -64,12 +80,8 @@ export function VersionPage() {
               <View role="list" aria-label={`New in ${next.name}`} style={{ gap: 8 }}>
                 {news.map((c) => (
                   <View key={c.code} role="listitem" style={{ flexDirection: "row", gap: 8 }}>
-                    <T size={14} muted>
-                      •
-                    </T>
-                    <T size={14} style={{ flex: 1 }}>
-                      {titleOf(c.text)}
-                    </T>
+                    <T muted>•</T>
+                    <T style={{ flex: 1 }}>{titleOf(c.text)}</T>
                   </View>
                 ))}
               </View>
@@ -99,6 +111,8 @@ export function VersionPage() {
           </Card>
         )
       )}
+      {server?.updates && <AutomaticUpdates updates={server.updates} canSetUp={!!server.commands} />}
+      {!!server?.commands && <ByHand commands={server.commands} />}
     </>
   );
 }
