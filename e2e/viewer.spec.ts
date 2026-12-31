@@ -95,7 +95,7 @@ test("a PDF opens in the viewer, with the other files of the chat", async ({ pag
   });
   expect(dark).toBeGreaterThan(1000);
   const open = viewer(page, "Plan B.pdf");
-  await expect(open).toContainText(/Sam Rivera, today at \d\d:\d\d/);
+  await expect(open).toContainText(/Sam, today at \d\d:\d\d/);
   await page.screenshot({ path: info.outputPath("viewer.png") });
   await open.getByRole("img", { name: "Plan B.pdf, page 2" }).scrollIntoViewIfNeeded();
   await expect(open.getByRole("img", { name: "Plan B.pdf, page 2" })).toBeVisible();
@@ -203,6 +203,27 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   await button(page, "Back").click();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("How long is the wall?");
   expect(await hub.sent()).toEqual([]);
+});
+
+test("a press on a picture also hides the questions, and they come back with their text", async ({
+  page,
+  hub,
+}, info) => {
+  await turnOn(hub);
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "", { name: "kitchen.png", mediaType: "image/png", data: photo });
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open kitchen.png").click();
+  await button(page, "Ask about this file").click();
+  const question = page.getByLabel("Question about kitchen.png");
+  await question.fill("How high is it?");
+  const picture = viewer(page, "kitchen.png").getByRole("group", { name: /the buttons$/ });
+  await picture.click();
+  await expect(question).toBeHidden();
+  await expect.poll(async () => (await picture.boundingBox())?.width).toBe(1360);
+  await page.screenshot({ path: info.outputPath("bare.png") });
+  await picture.click();
+  await expect(question).toHaveValue("How high is it?");
 });
 
 test("a usual word in a question sends no other file to the model", async ({ page, hub }) => {
@@ -381,6 +402,7 @@ test.describe("on a phone", () => {
     await button(page, "Open Plan B.pdf").tap();
     await expect(page1(page, "Plan B.pdf")).toBeVisible();
     await expect(button(page, "Forward")).toBeVisible();
+    expect(await page1(page, "Plan B.pdf").boundingBox()).toMatchObject({ x: 0, width: 390 });
     await page.screenshot({ path: info.outputPath("viewer.png") });
     await button(page, "Ask about this file").tap();
     await expect(page1(page, "Plan B.pdf")).toBeHidden();

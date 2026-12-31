@@ -19,7 +19,7 @@ const settings = async (hub: Hub) => (await hub.call("GetSettings")).settings;
 const dot =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const day = 24 * 60 * 60;
-const strip = (page: Page) => page.getByRole("button", { name: /^Goes by / });
+const strip = (page: Page) => page.getByRole("button", { name: /^Send by .*\. Deletes .*\. Change$/ });
 const bar = (page: Page) => page.getByRole("button", { name: /delete themselves\. .*\. Options$/ });
 /** Bob writes a message that deletes itself. */
 const timed = (hub: Hub, network: string, body: string, timerSeconds: number) =>
@@ -76,7 +76,12 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await button(page, "Done").click();
   expect(await signals(hub)).toContain("telegram timer direct:+33600000003 24h0m0s");
   await expect(bar(page)).toHaveAccessibleName("Some messages delete themselves. Telegram: 1 day. Options");
-  await expect(strip(page)).toHaveAccessibleName("Goes by Telegram. Deletes after 1 day. Change");
+  await expect(strip(page)).toHaveAccessibleName(
+    "Send by Telegram. +33 6 00 00 00 03. Deletes after 1 day. Change",
+  );
+
+  // The strip is the only place with the network of the next message.
+  await expect(page.locator("[data-composer] [data-network]")).toHaveCount(1);
 
   await page.getByLabel("Message", { exact: true }).fill("See you");
   await button(page, "Send by Telegram").click();
@@ -85,11 +90,14 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
 
   // The option of this chat keeps the copy.
   await strip(page).click();
+  await button(page, "Delete after").click();
   await sheet.getByRole("radio", { name: /^Keeps its copy/ }).click();
   await expect(sheet).toContainText("Telegram does not tell that you keep them.");
   await button(page, "Done").click();
   await expect(messages(page).getByRole("article").last()).toContainText(/2[34] h left on Telegram/);
-  await expect(strip(page)).toHaveAccessibleName("Goes by Telegram. Deletes for Bob after 1 day. Change");
+  await expect(strip(page)).toHaveAccessibleName(
+    "Send by Telegram. +33 6 00 00 00 03. Deletes for Bob after 1 day. Change",
+  );
   await expect(
     button(
       page,
@@ -108,6 +116,30 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await sheet.getByRole("radio", { name: /^Does as in settings/ }).click();
   await sheet.getByRole("group", { name: "Timer on Telegram" }).getByRole("button", { name: "Off" }).click();
   await expect(bar(page)).toHaveCount(0);
+});
+
+test("each message has its own clock, and a phone shows all the words of the bar", async ({
+  page,
+  hub,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await timed(hub, "signal", "The key is under the blue pot.", day);
+  await timed(hub, "signal", "Can you see the van?", 40);
+  await row(page, "Bob Chen, .*Signal").click();
+  const clock = (body: string) => messages(page).getByRole("article").filter({ hasText: body });
+  await expect(clock("blue pot")).toContainText(/2[34] h left/);
+  await expect(clock("the van")).toContainText(/\d s left/);
+
+  await bar(page).click();
+  await dialog(page)
+    .getByRole("radio", { name: /^Keeps its copy/ })
+    .click();
+  await page.screenshot({ path: info.outputPath("sheet.png") });
+  await button(page, "Done").click();
+  const title = page.getByText("Tutti keeps the messages that delete themselves");
+  await expect(title).toBeVisible();
+  expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("chat.png") });
 });
 
 test("a message goes away at the end of its time, or stays when the user wants it", async ({ page, hub }) => {
@@ -234,6 +266,7 @@ test("a group has a timer, and Instagram changes its own", async ({ page, hub })
   await expect(bar(page)).toHaveAccessibleName(/WhatsApp: 1 week/);
   await button(page, "Done").click();
   await strip(page).click();
+  await button(page, "Delete after").click();
   await dialog(page)
     .getByRole("radio", { name: /^Deletes its copy/ })
     .click();

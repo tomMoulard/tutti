@@ -8,6 +8,7 @@ import {
   messages,
   nextMessage,
   openMerged,
+  recording,
   sendWith,
   test,
 } from "./hub.ts";
@@ -88,7 +89,10 @@ test("the sheet sends photos and files, with a message", async ({ page, hub }, i
   const size = files.getByText(/^Photo, /);
   const large = await size.textContent();
   await dialog(page).getByLabel(field, { exact: true }).fill("I marked the wall we could move.");
-  await expect(dialog(page)).toContainText(", with 2 files");
+  await expect(dialog(page).getByRole("button", { name: "Location" })).toBeVisible();
+  // The field of the chat does not show the message a second time.
+  await expect(page.getByText("plan.pdf")).toHaveCount(1);
+  await expect(page.locator("[data-composer] textarea")).toHaveValue("");
   await page.screenshot({ path: info.outputPath("sheet.png") });
 
   // The network can change in the sheet.
@@ -356,6 +360,17 @@ test.describe("on a phone", () => {
     await expect(dialog(page)).toContainText("Photo, ");
     await page.screenshot({ path: info.outputPath("sheet.png") });
   });
+});
+
+test("a voice message tells its length also when the network does not", async ({ page, hub }) => {
+  const files = [
+    { name: "hello.wav", mediaType: "audio/x-wav", data: recording(0).toString("base64") },
+    { name: "broken.wav", mediaType: "audio/x-wav", data: "YQ==" },
+  ];
+  await hub.call("Receive", { network: "telegram", fromAddress: "@dan", fromName: "Dan Okafor", files });
+  await open(page, "Dan Okafor");
+  await expect(page.getByRole("group", { name: "hello.wav" })).toContainText(/0:0[1-9]/);
+  await expect(page.getByRole("group", { name: "broken.wav" })).toHaveText("1x");
 });
 
 test("without the programs for text, a recording leaves with a text of the user", async ({ page, hub }) => {

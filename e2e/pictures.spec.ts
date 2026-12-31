@@ -305,7 +305,7 @@ test.describe("on a phone", () => {
     const picture = viewer.getByRole("img", { name: "one.png", exact: true });
     const buttons = viewer.getByRole("button", { name: "Reply with this" });
     const width = async () => Math.round((await picture.boundingBox())?.width ?? 0);
-    await expect.poll(width).toBe(358);
+    await expect.poll(width).toBe(390);
     const middle = { x: 195, y: 350 };
     const tap = () => touch(cdp, [[middle]]);
 
@@ -320,7 +320,7 @@ test.describe("on a phone", () => {
     // Two presses zoom at this place, and one finger then moves the picture.
     await tap();
     await tap();
-    await expect.poll(width).toBe(895);
+    await expect.poll(width).toBe(975);
     await expect(buttons).toBeVisible();
     const left = async () => (await picture.boundingBox())?.x ?? 0;
     const before = await left();
@@ -328,7 +328,7 @@ test.describe("on a phone", () => {
     expect(await left()).toBeLessThan(before - 60);
     await tap();
     await tap();
-    await expect.poll(width).toBe(358);
+    await expect.poll(width).toBe(390);
 
     // Two fingers zoom too.
     const pair = (d: number) => [
@@ -338,7 +338,7 @@ test.describe("on a phone", () => {
     await touch(cdp, [pair(40), pair(50), pair(80), pair(100)]);
     await expect.poll(width).toBeGreaterThan(600);
     await touch(cdp, [pair(120), pair(110), pair(40), pair(20)]);
-    await expect.poll(width).toBe(358);
+    await expect.poll(width).toBe(390);
 
     // A long press opens all the actions.
     await touch(cdp, [[middle]], 700);
@@ -359,7 +359,7 @@ test.describe("on a phone", () => {
 
     // A short move down does nothing, and a longer one closes the viewer.
     await button(page, "Open one.png").click();
-    await expect.poll(width).toBe(358);
+    await expect.poll(width).toBe(390);
     await touch(cdp, [[middle], [{ x: 195, y: 370 }], [{ x: 195, y: 410 }]]);
     await expect(viewer).toBeVisible();
     await touch(cdp, [[middle], [{ x: 195, y: 380 }], [{ x: 195, y: 500 }]]);

@@ -590,7 +590,7 @@ test("the user selects which of two accounts sends the message", async ({ page, 
   await expect(messages(page)).toContainText("to your first account");
   await expect(messages(page)).toContainText("to me@work.example");
   const account = nextMessage(page, "Email");
-  await expect(account).toHaveText("me@work.exampleEmail, Eve Stone, eve@example.com");
+  await expect(account).toHaveText("me@work.exampleEmail, eve@example.com");
   const send = async (body: string) => {
     await page.getByLabel("Message", { exact: true }).fill(body);
     await button(page, "Send by Email").click();
@@ -600,7 +600,7 @@ test("the user selects which of two accounts sends the message", async ({ page, 
   await nextMessage(page).click();
   await page.screenshot({ path: info.outputPath("accounts.png") });
   await page.getByRole("button", { name: "Send with Email from your first account" }).click();
-  await expect(account).toHaveText("Your first accountEmail, Eve Stone, eve@example.com");
+  await expect(account).toHaveText("Your first accountEmail, eve@example.com");
   await send("from home");
   await expect.poll(hub.sent).toEqual(["email:me@work.example:from work", "email:from home"]);
 });

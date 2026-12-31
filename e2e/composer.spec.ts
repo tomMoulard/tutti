@@ -9,6 +9,7 @@ import {
   messages,
   nextMessage,
   openMerged,
+  recording,
   sendWith,
   test,
 } from "./hub.ts";
@@ -283,9 +284,9 @@ test.describe("on a phone", () => {
       network: "telegram",
       fromAddress: "@dan",
       fromName: "Dan Okafor",
-      files: [{ name: "answer.ogg", mediaType: "audio/ogg", data: btoa("sound") }],
+      files: [{ name: "answer.wav", mediaType: "audio/wav", data: recording(0).toString("base64") }],
     });
-    const sounds = messages(page).getByRole("group", { name: /^(Voice message|answer\.ogg)$/ });
+    const sounds = messages(page).getByRole("group", { name: /^(Voice message|answer\.wav)$/ });
     await expect(sounds).toHaveCount(2);
     for (const width of [390, 360, 320]) {
       await page.setViewportSize({ width, height: 640 });

@@ -486,5 +486,5 @@ test("the thread of an email has its subject as its title", async ({ page, hub }
     .click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await expect(thread.getByRole("heading", { name: "Lease for rue Oberkampf" })).toBeVisible();
-  await expect(thread).toContainText("1 reply. Inès Carrel and Camille Roy.");
+  await expect(thread).toContainText("1 reply. Inès and Camille.");
 });

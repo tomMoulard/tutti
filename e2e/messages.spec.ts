@@ -340,8 +340,8 @@ test("you change your message, and then delete it for everyone", async ({ page, 
   await expect(ask).toHaveCount(0);
   await expect(messages(page)).toContainText("You deleted this message");
   await expect(
-    bubble(page, "You deleted this message").getByRole("button", { name: "Sent. Show when" }),
-  ).toBeVisible();
+    bubble(page, "You deleted this message").getByRole("button", { name: /Show when$/ }),
+  ).toHaveCount(0);
   await expect(messages(page)).not.toContainText("See you at nine");
   const list = page.getByRole("list", { name: "Chats" });
   await expect(list.getByRole("button", { name: row("Carol Diaz") })).toContainText("You: Deleted message");

@@ -234,13 +234,27 @@ for (const width of [390, 1360]) {
     await shot(page, info, "options");
     await page.keyboard.press("Escape");
 
-    const files = [{ name: "plan.png", mediaType: "image/png", data: picture }];
+    const files = [
+      { name: "plan.png", mediaType: "image/png", data: picture },
+      { name: "Plan C.txt", mediaType: "text/plain", data: picture },
+    ];
     const kept = bubble(page, "take the ferry");
     // Tutti can keep a file only when it had it before.
     const photo = kept.getByRole("button", { name: "Open plan.png" }).locator("img");
-    await takeBack(hub, { body: "Actually, take the ferry.", files }, () => expect(photo).toBeVisible());
+    await takeBack(hub, { body: "Actually, take the ferry.", files }, async () => {
+      await expect(photo).toBeVisible();
+      const download = page.waitForEvent("download");
+      await kept.getByRole("button", { name: "Download Plan C.txt" }).click();
+      await download;
+    });
     await expect(kept).toContainText("Kept in Tutti. Inès deleted it on WhatsApp.");
     await expect(photo).toBeVisible();
+    // The dashed line is around the picture, the file, and the text.
+    const dashed = await kept
+      .locator("*")
+      .evaluateAll((all) => all.filter((e) => getComputedStyle(e).borderStyle === "dashed").length);
+    expect(dashed).toBe(3);
+    await expect(kept.getByText(/^\. Kept in Tutti/)).toHaveCSS("text-decoration-line", "none");
     await shot(page, info, "kept");
     // An answer or a reaction tells Inès that the message is still here.
     await kept.hover();
@@ -261,6 +275,8 @@ for (const width of [390, 1360]) {
     await expect(why).toContainText("Tutti kept its copy. Only you see it, and Inès is not told.");
     const chosen = why.getByRole("switch", { name: "Keep messages that Inès deletes" });
     await expect(chosen).toBeChecked();
+    const drop = why.getByRole("button", { name: "Delete it here too" });
+    await expect(drop).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await shot(page, info, "why");
     await chosen.click();
     await expect(chosen).not.toBeChecked();
@@ -270,7 +286,7 @@ for (const width of [390, 1360]) {
     // The line below a picture without a text opens the same sheet, which shows the last choice.
     await kept.getByText("Kept in Tutti.").click();
     await expect(chosen).not.toBeChecked();
-    await why.getByRole("button", { name: "Delete it here too" }).click();
+    await drop.click();
     await expect(why).toHaveCount(0);
     await expect(kept).toHaveCount(0);
     await expect(bubble(page, "Inès deleted this message")).toBeVisible();
