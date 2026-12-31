@@ -96,6 +96,7 @@ type UserServiceClient interface {
 	// StartGoogle began. Only the browser that called StartGoogle can call it.
 	FinishGoogle(context.Context, *v1.FinishGoogleRequest) (*v1.FinishGoogleResponse, error)
 	// DisconnectGoogle needs a user with a password, who can still log in after it.
+	// It logs out the other devices of the user.
 	DisconnectGoogle(context.Context, *v1.DisconnectGoogleRequest) (*v1.DisconnectGoogleResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
@@ -112,7 +113,7 @@ type UserServiceClient interface {
 	ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error)
 	AddUser(context.Context, *v1.AddUserRequest) (*v1.AddUserResponse, error)
 	// ResetPassword is for a user who forgot the password. It logs out all the
-	// devices of this user.
+	// devices of this user, and disconnects the Google account.
 	ResetPassword(context.Context, *v1.ResetPasswordRequest) (*v1.ResetPasswordResponse, error)
 	// RemoveUser deletes a user with all the data. The networks keep their copy.
 	RemoveUser(context.Context, *v1.RemoveUserRequest) (*v1.RemoveUserResponse, error)
@@ -431,6 +432,7 @@ type UserServiceHandler interface {
 	// StartGoogle began. Only the browser that called StartGoogle can call it.
 	FinishGoogle(context.Context, *v1.FinishGoogleRequest) (*v1.FinishGoogleResponse, error)
 	// DisconnectGoogle needs a user with a password, who can still log in after it.
+	// It logs out the other devices of the user.
 	DisconnectGoogle(context.Context, *v1.DisconnectGoogleRequest) (*v1.DisconnectGoogleResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
@@ -447,7 +449,7 @@ type UserServiceHandler interface {
 	ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error)
 	AddUser(context.Context, *v1.AddUserRequest) (*v1.AddUserResponse, error)
 	// ResetPassword is for a user who forgot the password. It logs out all the
-	// devices of this user.
+	// devices of this user, and disconnects the Google account.
 	ResetPassword(context.Context, *v1.ResetPasswordRequest) (*v1.ResetPasswordResponse, error)
 	// RemoveUser deletes a user with all the data. The networks keep their copy.
 	RemoveUser(context.Context, *v1.RemoveUserRequest) (*v1.RemoveUserResponse, error)

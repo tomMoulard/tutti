@@ -10,7 +10,7 @@ import {
   type LoginForm,
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
-import { GoogleCode, GoogleWait } from "./google";
+import { GoogleCode, GoogleWait, untilBack } from "./google";
 import { NameField, stateOf, useAccounts } from "./NetworksPage";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, T } from "./ui";
@@ -210,27 +210,25 @@ function GoogleForm(props: Login & { name: string; address: string; onStep: (on:
   const { name, address, accountName, onClose, onDone, onStep } = props;
   const [step, setStep] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
+  const trip = useRef(new AbortController());
+  useEffect(() => () => trip.current.abort(), []);
   const ask = (value: { name?: string; address?: string; wait?: boolean; code?: string }) =>
-    api.connectAccount({ accountName, login: { case: "google", value } });
+    api.connectAccount({ accountName, login: { case: "google", value } }, { signal: trip.current.signal });
   const start = () =>
     void run(async () => {
-      let next = await ask({ name, address });
-      setStep(next);
+      trip.current = new AbortController();
+      const page = await ask({ name, address });
+      setStep(page);
       onStep(true);
       // Some browsers open no page after a wait. The user then has the button.
-      void Linking.openURL(next.url).catch(() => undefined);
-      while (open.current && next.next === LoginStep.BROWSER) {
-        next = await ask({ wait: true });
-        setStep(next);
-      }
-      if (open.current && next.next === LoginStep.UNSPECIFIED) onDone();
+      void Linking.openURL(page.url).catch(() => undefined);
+      const next = await untilBack(
+        trip.current.signal,
+        () => ask({ wait: true }),
+        (x) => x.next === LoginStep.BROWSER,
+      );
+      setStep(next);
+      if (next.next === LoginStep.UNSPECIFIED) onDone();
     }).then((ok) => {
       if (ok) return;
       setStep(undefined);

@@ -24,7 +24,10 @@ UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at 
 WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL;
 
 -- name: SetPassword :execrows
-UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now() WHERE id = $1;
+UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now(),
+  google_sub = CASE WHEN @without_google::boolean THEN NULL ELSE google_sub END,
+  google_address = CASE WHEN @without_google::boolean THEN '' ELSE google_address END
+WHERE id = $1;
 
 -- name: ConnectGoogle :execrows
 UPDATE owner SET google_sub = @google_sub::text, google_address = $2 WHERE id = $1 AND google_sub IS NULL;

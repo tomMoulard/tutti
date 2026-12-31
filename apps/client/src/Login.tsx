@@ -13,7 +13,7 @@ import { ContinueWithGoogle } from "./google";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { isStrong, PasswordRule } from "./password";
 import { shell } from "./shell";
-import { installWebStyles, makeTheme, ThemeContext } from "./theme";
+import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { Button, ErrorText, Field, T } from "./ui";
 import { startUpdates } from "./update";
 
@@ -115,6 +115,21 @@ export function Welcome(props: { title: string; text: string }) {
   );
 }
 
+/** A line between two ways to log in. */
+function Or() {
+  const t = useTheme();
+  const line = <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      {line}
+      <T size={14} muted>
+        or
+      </T>
+      {line}
+    </View>
+  );
+}
+
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
   const [{ needsSetUp: first, signUpClosed, google }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
@@ -165,6 +180,8 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 : `On ${location.host}`}
           </T>
         </View>
+        {google && <ContinueWithGoogle onProgress={setAtGoogle} onDone={props.onDone} />}
+        {google && !atGoogle && <Or />}
         {!atGoogle && (
           <>
             <Field
@@ -211,7 +228,6 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
             />
           </>
         )}
-        {google && <ContinueWithGoogle onProgress={setAtGoogle} onDone={props.onDone} />}
         {!first && !atGoogle && (
           <View
             style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}
