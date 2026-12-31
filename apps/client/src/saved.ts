@@ -228,8 +228,12 @@ function dropExpired(answer: Proto): boolean {
   return dropped;
 }
 
-// The files of the messages that delete themselves. The device keeps no copy of
-// them: nobody tells it later that such a file must go away.
+/** The name of the small file with the words of a recording. */
+export const wordsName = (fileId: string) => `words-${fileId}`;
+
+// The files of the messages that delete themselves, and the words of their
+// recordings. The device keeps no copy of them: nobody tells it later that such
+// a file must go away.
 const timedFiles = new Set<string>();
 
 /** Finds these files in an answer, before a screen shows it. A copy from before the timer goes away. */
@@ -241,7 +245,7 @@ export function forgetTimedFiles(answer: Proto) {
     // A search gives each message with its chat.
     const m = ("message" in item ? item.message : item) as Partial<Message> | undefined;
     if (!m?.timerSeconds) continue;
-    for (const { id } of m.attachments ?? []) {
+    for (const id of (m.attachments ?? []).flatMap((a) => [a.id, wordsName(a.id)])) {
       if (timedFiles.has(id)) continue;
       timedFiles.add(id);
       for (const store of ["files", sizes] as const)
@@ -428,7 +432,7 @@ export function smallKeeper() {
   const now = turn;
   return async (id: string, small: Blob) => {
     const data = await small.arrayBuffer();
-    if (now !== turn || !keepsData()) return;
+    if (now !== turn || timedFiles.has(id) || !keepsData()) return;
     const file: SavedFile = { type: small.type, data, used: Date.now() };
     await inStore("files", "readwrite", (s) => s.put(file, id)).catch(() => undefined);
     await noteSize(id, data.byteLength);

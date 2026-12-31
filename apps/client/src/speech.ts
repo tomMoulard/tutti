@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, download, isUnlocked, orSaved } from "./api";
 import type { Attachment, Settings, SpeechFile } from "./gen/tutti/v1/tutti_pb";
 import { usePrefs } from "./prefs";
-import { savedFile, smallKeeper } from "./saved";
+import { savedFile, smallKeeper, wordsName } from "./saved";
 import { shelf } from "./shelf";
 
 // This device writes a voice message as text itself, with the program TinyASR
@@ -146,10 +146,10 @@ export async function wordsOf(recording: Recording, onDevice: boolean): Promise<
   }
 }
 
-/** The device keeps the words as a small file, but never the ones of a hidden chat. */
+/** The device keeps the words as a small file, but never the ones of a hidden chat or of a timed message. */
 async function wordsHere({ file, sound }: Recording): Promise<string> {
   const keep = file.id && !isUnlocked() ? smallKeeper() : undefined;
-  const name = `words-${file.id}`;
+  const name = wordsName(file.id);
   const before = await savedFile(name);
   if (before) return before.text();
   if (file.durationMs > maxMs) throw tooLong();

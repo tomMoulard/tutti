@@ -32,10 +32,11 @@ function recording(level: number): Buffer {
 }
 
 const bob = "+33600000003";
-const receive = (hub: Hub, name: string, data: Buffer, fromAddress = bob) =>
+const receive = (hub: Hub, name: string, data: Buffer, fromAddress = bob, timerSeconds = 0) =>
   hub.call("Receive", {
     network: "sms",
     fromAddress,
+    timerSeconds,
     files: [{ name, mediaType: "audio/x-wav", data: data.toString("base64") }],
   });
 const openBob = (page: Page) =>
@@ -180,6 +181,24 @@ test("the device keeps no text of a hidden chat", async ({ page, hub }) => {
   await expect.poll(() => savedWords(page)).toHaveLength(1);
   await hideBob(page, hub);
   await expect.poll(() => savedWords(page)).toHaveLength(0);
+});
+
+test("the device keeps no text of a voice message that deletes itself", async ({ page, hub }) => {
+  await start(page, hub);
+  // The program writes one recording at a time, so the timed one is over before the last one.
+  await receive(hub, "goes.wav", recording(english), bob, 86_400);
+  await expect(message(page, "goes.wav")).toContainText(said);
+  await receive(hub, "stays.wav", recording(english));
+  await expect(message(page, "stays.wav")).toContainText(said);
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  const { messages: all } = await hub.call("GetPersonChat", { personId });
+  const kept = all
+    .filter((m: { timerSeconds?: number }) => !m.timerSeconds)
+    .flatMap((m: { attachments?: { id: string }[] }) => m.attachments ?? [])
+    .map((a: { id: string }) => `words-${a.id}`);
+  expect(kept).toHaveLength(2);
+  await expect.poll(async () => (await savedWords(page)).toSorted()).toEqual(kept.toSorted());
 });
 
 test("a chat that becomes hidden during the work leaves no text on the device", async ({ page, hub }) => {
