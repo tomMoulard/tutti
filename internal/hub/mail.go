@@ -270,15 +270,15 @@ func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeli
 	if d.TeamID != nil {
 		return h.addTeamMail(ctx, out, d)
 	}
-	out.Subject = d.Subject
 	if d.ThreadID == nil {
+		out.Subject = d.Subject
 		return nil // The account knows the last discussion with this person.
 	}
 	last, err := h.q.LastMailOfThread(ctx, db.LastMailOfThreadParams{OwnerID: h.ownerID, ThreadID: *d.ThreadID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
-	out.ReplyTo = last
+	out.ReplyTo, out.Subject = last.ExternalID, last.Subject
 	return err
 }
 

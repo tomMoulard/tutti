@@ -51,6 +51,44 @@ func TestLaterMessageAsksAgain(t *testing.T) {
 	e.Eventually("the message after the answer of the user", func() bool { return slices.Contains(e.Sent(), "whatsapp:Happy birthday!") })
 }
 
+func TestLaterMessageKnowsWhenTheUserWrote(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	undo := func(seconds int32) { changeSettings(t, e, func(s *v1.Settings) { s.UndoSendSeconds = seconds }) }
+	send := func(person, body string, in time.Duration) string {
+		r := &v1.SendMessageRequest{PersonId: person, Network: "sms", Body: body}
+		if in > 0 {
+			r.SendAt = timestamppb.New(time.Now().Add(in))
+		}
+		return Must(e.SendMessage(ctx, r))(t).MessageId
+	}
+	bob, dan, eve := e.Receive("sms", "+33600000003", "Bob", "b"), e.Receive("sms", "+33600000004", "Dan", "d"), e.Receive("sms", "+33600000005", "Eve", "e")
+
+	// The new message still waits for its undo time when the planned one is due.
+	afterNew := send(bob, "Happy birthday!", 2*time.Second)
+	undo(60)
+	send(bob, "Happy birthday, I could not wait", 0)
+
+	// The user planned a message after the new one, which leaves later.
+	undo(2)
+	send(dan, "The first one", 0)
+	send(dan, "The second one", 4*time.Second)
+
+	// The user sends a planned message at once.
+	early := send(eve, "See you there", time.Hour)
+	afterEarly := send(eve, "Are you there?", 2*time.Second)
+	Must(e.UpdateScheduled(ctx, &v1.UpdateScheduledRequest{MessageId: early, SendNow: true}))(t)
+
+	for person, id := range map[string]string{bob: afterNew, eve: afterEarly} {
+		e.Eventually("the planned message asks", func() bool {
+			return slices.ContainsFunc(chat(t, e, person).Messages, func(m *v1.Message) bool {
+				return m.Id == id && strings.HasPrefix(m.Deliveries[0].Error, "You wrote in this chat")
+			})
+		})
+	}
+	e.Eventually("the message that is newer than the answer", func() bool { return slices.Contains(e.Sent(), "sms:The second one") })
+}
+
 func TestMailContinuesTheSelectedDiscussion(t *testing.T) {
 	t.Parallel()
 	e, ctx := startMail(t), t.Context()
@@ -75,7 +113,7 @@ func TestMailContinuesTheSelectedDiscussion(t *testing.T) {
 	}
 	older := threads()[1]
 	id := Must(e.SendMessage(ctx, request(func(r *v1.SendMessageRequest) { r.ThreadId = older.Id })))(t).MessageId
-	if s := lastSent(t, e, 1); s.ReplyTo != plans || s.NewThread {
+	if s := lastSent(t, e, 1); s.ReplyTo != plans || s.NewThread || s.Subject != "Floor plans" {
 		t.Errorf("sent = %v", s)
 	}
 	if m := byID(t, e, id); m.ThreadId != older.Id || m.ReplyTo != nil || !strings.Contains(bodies(chat(t, e, person).Messages), m.Body) {
@@ -100,8 +138,11 @@ func TestMailContinuesTheSelectedDiscussion(t *testing.T) {
 	for name, change := range map[string]func(*v1.SendMessageRequest){
 		"a subject on a different network": func(r *v1.SendMessageRequest) { r.Network, r.NewEmail = "sms", true },
 		"a new email that answers":         func(r *v1.SendMessageRequest) { r.NewEmail, r.ThreadId = true, older.Id },
-		"no subject":                       func(r *v1.SendMessageRequest) { r.NewEmail, r.Body = true, " " },
-		"a long subject":                   func(r *v1.SendMessageRequest) { r.NewEmail, r.Subject = true, strings.Repeat("a", 301) },
+		"no text":                          func(r *v1.SendMessageRequest) { r.NewEmail, r.Body = true, " " },
+		"no subject": func(r *v1.SendMessageRequest) {
+			r.NewEmail, r.Body, r.Place = true, "", &v1.Place{Latitude: 48.8, Longitude: 2.3}
+		},
+		"a long subject": func(r *v1.SendMessageRequest) { r.NewEmail, r.Subject = true, strings.Repeat("a", 301) },
 	} {
 		if _, err := e.SendMessage(ctx, request(change)); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("%s: %v", name, err)
@@ -110,6 +151,21 @@ func TestMailContinuesTheSelectedDiscussion(t *testing.T) {
 	e.Receive("slack", "U0CAROL", "Carol", "c")
 	_, err := e.SendMessage(ctx, request(func(r *v1.SendMessageRequest) { r.ThreadId = "nothing" }))
 	wantCode(t, err, connect.CodeNotFound)
+}
+
+func TestNewMailWithOnlyAFile(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	mail(t, e, &v1.ReceiveRequest{Subject: "Floor plans", Body: "Here they are."}, ines)
+	lease, _ := upload(t, e, "lease.pdf", "a lease")
+	r := &v1.SendMessageRequest{PersonId: personOf(t, e, ines.Name), Network: "email", NewEmail: true, AttachmentIds: []string{lease}}
+	id := Must(e.SendMessage(ctx, r))(t).MessageId
+	if s := lastSent(t, e, 1); !s.NewThread || s.Subject != "lease.pdf" {
+		t.Errorf("sent = %v", s)
+	}
+	if m := byID(t, e, id); m.Subject != "lease.pdf" || m.ThreadId != "" {
+		t.Errorf("message = %v", m)
+	}
 }
 
 func TestMailToSomeOfThePeople(t *testing.T) {
@@ -143,6 +199,41 @@ func TestMailToSomeOfThePeople(t *testing.T) {
 		if p := prompt(); !strings.Contains(p, "Thank you") || strings.Contains(p, "too much") {
 			t.Errorf("prompt = %s", p)
 		}
+	}
+}
+
+func TestMailToSomeIsNotForTheOthers(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	lease := mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", To: []*v1.FakeContact{camille}}, ines)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", ReplyTo: lease, Body: "I add Paul.", To: []*v1.FakeContact{ines, paul}}, camille)
+	team := mailChats(t, e)[0].GetTeamId()
+	get := func() *v1.GetTeamChatResponse {
+		return Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t)
+	}
+	send := func(body string, to ...*v1.FakeContact) *v1.Message {
+		r := &v1.SendTeamMessageRequest{TeamId: team, Body: body}
+		for _, c := range to {
+			r.Receivers = append(r.Receivers, &v1.Receiver{Address: c.Address})
+		}
+		return byID(t, e, Must(e.SendTeamMessage(ctx, r))(t).MessageId)
+	}
+	isNew := func() bool {
+		return slices.ContainsFunc(get().Teams[0].Members, func(m *v1.TeamMember) bool { return m.Name == paul.Name && m.New })
+	}
+	newEmail := func(on bool) { changeSettings(t, e, func(s *v1.Settings) { s.NewEmail = on }) }
+
+	newEmail(true)
+	aside := send("Who is Paul?", ines, camille)
+	if !isNew() {
+		t.Error("Paul is not new after an answer that he did not get")
+	}
+	newEmail(false)
+	if m := send("Hello Paul", ines, paul); m.ThreadId == aside.Id || m.ThreadId == "" {
+		t.Errorf("the next email continues the one to some of the people: %v", m)
+	}
+	if isNew() {
+		t.Error("Paul is still new after an answer that he got")
 	}
 }
 

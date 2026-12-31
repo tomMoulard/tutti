@@ -1,5 +1,5 @@
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
-import { timestampDate, timestampMs } from "@bufbuild/protobuf/wkt";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
 import {
   type ComponentRef,
@@ -1284,8 +1284,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {late[0]?.waitsSince && (
             <LateCard
               text={summary(m)}
-              why={late[0].error.startsWith("You ") ? late[0].error : undefined}
-              since={timestampMs(late[0].waitsSince)}
+              why={late[0].error}
               goes={late
                 .map(
                   (d) =>

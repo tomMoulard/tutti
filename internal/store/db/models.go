@@ -269,6 +269,7 @@ type Message struct {
 	DeleteError      string
 	AuthorDeletedAt  *time.Time
 	PlannedAt        *time.Time
+	WrittenAt        *time.Time
 	OnlySome         bool
 }
 

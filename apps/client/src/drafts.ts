@@ -17,15 +17,18 @@ export const newClientId = () => `${Date.now().toString(36)}-${Math.random().toS
 /** A name in the text, and the member that the user selected for it. */
 export type NamePick = { at: number; id: string };
 
-/** What makes two messages the same one. */
-export type Content = { text: string; subject: string; target?: string; files: string[] };
+/** What makes two messages the same one. A draft of an older version has no subject. */
+export type Content = { text: string; subject?: string; target?: string; files: string[] };
 
-/** A target that the user did not select yet is not a change. */
+/** Tells if a target is this place, or a discussion in it. */
+const isIn = (target = "", place = "") => !place || target === place || target.startsWith(`${place}/`);
+
+/** A target or a discussion that the user did not select yet is not a change. */
 export const isSame = (a: Content, b: Content) =>
   a.text === b.text &&
-  a.subject === b.subject &&
+  (a.subject ?? "") === (b.subject ?? "") &&
   a.files.join() === b.files.join() &&
-  (!a.target || !b.target || a.target === b.target);
+  (isIn(a.target, b.target) || isIn(b.target, a.target));
 
 /** A message that the user did not send. */
 export type Saved = {

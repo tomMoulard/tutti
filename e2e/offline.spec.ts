@@ -392,6 +392,32 @@ test("a draft from an older version keeps its text, and so do the ones after it"
   await expect(text).toHaveValue("a question");
 });
 
+test("a possibly sent draft of an older version does not leave a second time", async ({ page, hub }) => {
+  const text = page.getByLabel(field, { exact: true });
+  const drafts = () => page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "{}");
+  await row(page, "Bob Chen").click();
+  await text.fill("hello");
+  await expect.poll(drafts).toContain("hello");
+  const [[chat, draft]] = Object.entries<{ picked: string }>(JSON.parse(await drafts())) as [
+    [string, { picked: string }],
+  ];
+  await button(page, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:hello"]);
+  await expect.poll(drafts).toBe("{}");
+  // The older version had no subject.
+  const possiblySent = { text: "hello", target: draft.picked, files: [] };
+  await page.evaluate(
+    (all) => localStorage.setItem("tutti-drafts", all),
+    JSON.stringify({ [chat]: { ...draft, possiblySent } }),
+  );
+  await page.reload();
+  await row(page, "Bob Chen").click();
+  await expect(text).toHaveValue("hello");
+  await button(page, "Send by SMS").click();
+  await expect(text).toHaveValue("");
+  expect(await hub.sent()).toEqual(["sms:hello"]);
+});
+
 test("a new chat list does not bring back a draft that a different window sent", async ({
   page,
   hub,

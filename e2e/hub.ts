@@ -415,7 +415,7 @@ export async function openSettings(page: Page, name: string) {
 /** The button that tells where the next message goes, for one network or for each one. */
 export const nextMessage = (page: Page, label = ".*") =>
   page.getByRole("button", {
-    name: new RegExp(`^(Send (by|to) ${label}\\..*Change|${label === ".*" ? "Select a network" : label})$`),
+    name: new RegExp(`^(Send (by|to) ${label}\\..*|(?=Select a )${label}\\. )Change$`),
   });
 
 /** Expects that the next message goes to this network. */

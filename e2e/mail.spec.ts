@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, messages, nextMessage, openSettings, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  expectTarget,
+  type Hub,
+  messages,
+  nextMessage,
+  openSettings,
+  test,
+} from "./hub.ts";
 
 const ines = { address: "ines@northlight.example", name: "Inès Carrel" };
 const camille = { address: "camille@agence.example", name: "Camille Roy" };
@@ -410,6 +420,56 @@ test("an email to one person continues a discussion, or starts one", async ({ pa
   await expect(page.getByLabel("Subject", { exact: true })).toHaveValue("The door code");
   await expect(text(page)).toHaveValue("It is new.");
   await expect(place).toContainText("New email");
+});
+
+test("a draft stays in its discussion, and asks when the discussion left the list", async ({
+  page,
+  hub,
+}, info) => {
+  await receive(hub, ines, { subject: "Lease", body: "Do you sign?" });
+  const chat = page.getByRole("button", { name: /^Inès Carrel, / });
+  await chat.click();
+  const place = nextMessage(page, "Email");
+  await expect(place).toContainText("LeaseTo Inès");
+  await text(page).fill("I agree, sign it");
+  await receive(hub, ines, { subject: "Floor plans", body: "Here are the floor plans." });
+  await expect(messages(page)).toContainText("Here are the floor plans.");
+  await expect(place).toContainText("LeaseTo Inès");
+
+  for (const subject of ["Keys", "Van", "Boxes", "Paint"])
+    await receive(hub, ines, { subject, body: `About: ${subject}` });
+  await expect(messages(page)).toContainText("About: Paint");
+  await page.reload();
+  await chat.click();
+  await expectTarget(page, "Select a discussion");
+  await page.screenshot({ path: info.outputPath("asks.png") });
+  await text(page).press("Enter");
+  await page.getByRole("button", { name: /^In Van, to Inès/ }).click();
+  expect((await hub.call("ListSent")).messages ?? []).toEqual([]);
+  await text(page).press("Enter");
+  await expect
+    .poll(async () => (await hub.call("ListSent")).messages?.at(-1))
+    .toMatchObject({ body: "I agree, sign it", subject: "Van" });
+});
+
+test("a subject without a text is a draft", async ({ page, hub }) => {
+  await receive(hub, ines, { subject: "Lease", body: "Do you sign?" });
+  const chat = page.getByRole("button", { name: /^Inès Carrel, / });
+  await chat.click();
+  const place = nextMessage(page, "Email");
+  await place.click();
+  await page.getByRole("button", { name: /^New email/ }).click();
+  const subject = page.getByLabel("Subject", { exact: true });
+  await subject.fill("Keys of the flat");
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await expect(page.getByRole("heading", { name: "Bob Chen", exact: true })).toBeVisible();
+  await chat.click();
+  await expect(subject).toHaveValue("Keys of the flat");
+  await expect(place).toContainText("New email");
+  await subject.fill("");
+  await place.click();
+  await page.getByRole("button", { name: /^In Lease, to Inès/ }).click();
+  await expect(subject).toHaveCount(0);
 });
 
 test("the thread of an email has its subject as its title", async ({ page, hub }) => {

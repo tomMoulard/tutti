@@ -437,9 +437,9 @@ func TestScheduledMessages(t *testing.T) {
 		t.Errorf("messages %s, scheduled %s", bodies(c.Messages), bodies(c.Scheduled))
 	}
 	Must(e.CancelScheduled(ctx, &v1.CancelScheduledRequest{MessageId: cancelled}))(t)
+	e.Eventually("scheduled send", func() bool { return slices.Equal(e.Sent(), []string{"sms:soon"}) })
 	Must(e.UpdateScheduled(ctx, &v1.UpdateScheduledRequest{MessageId: now, Body: "now", SendNow: true}))(t)
-	e.Eventually("send now", func() bool { return slices.Equal(e.Sent(), []string{"sms:now"}) })
-	e.Eventually("scheduled send", func() bool { return slices.Equal(e.Sent(), []string{"sms:now", "sms:soon"}) })
+	e.Eventually("send now", func() bool { return slices.Equal(e.Sent(), []string{"sms:soon", "sms:now"}) })
 	_, err = e.CancelScheduled(ctx, &v1.CancelScheduledRequest{MessageId: soon})
 	wantCode(t, err, connect.CodeNotFound)
 

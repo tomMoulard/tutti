@@ -26,7 +26,7 @@ import {
 import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
-import { placeName } from "./targets";
+import { accountName, placeName, readable } from "./targets";
 import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
@@ -62,12 +62,15 @@ function whatIs(messages: Message[]): string {
   return files[0]?.mediaType.startsWith("image/") ? "The photo is" : "The file is";
 }
 
-/** For example "Slack, @theo". Empty for a person who gets nothing. */
-function placeOf(c: Chat, network: string | undefined, label: (id: string) => string): string {
+/** For example "Slack, @theo in Northlight". Empty for a person who gets nothing. */
+function placeOf(c: Chat, network: Network | undefined, accountId: string): string {
   if (!network) return "";
   // With two addresses on a network, the hub selects the one of the last message.
-  const [there, other] = c.identities.filter((i) => i.network === network);
-  return [label(network), !other && placeName(there)].filter(Boolean).join(", ");
+  const [there, other] = c.identities.filter((i) => i.network === network.id);
+  const place = [network.label, !other && placeName(there)].filter(Boolean).join(", ");
+  const account = accountId && accountName(network, accountId);
+  if (!account) return place;
+  return readable(account) ? `${place}, from ${account}` : `${place} in ${account}`;
 }
 
 /** The chats and the networks of a space that can get a copy. The page has the ones of the open space. */
@@ -194,6 +197,9 @@ export function ForwardSheet(props: {
   const others = [...new Set(all.filter((m) => !m.fromMe).map((m) => m.senderName))];
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
+  // Your account that sends the copy to each selected person, on each network.
+  const [accounts, setAccounts] = useState<Record<string, Record<string, string>>>({});
+  const accountOf = (c: Chat) => accounts[chatKey(c)]?.[to[chatKey(c)] ?? ""] ?? "";
   const { forwardSilent, askForward } = usePrefs();
   // Undefined until the user answers.
   const [sayAuthor, setSayAuthor] = useState(
@@ -213,6 +219,12 @@ export function ForwardSheet(props: {
     const network = to[chatKey(c)];
     return network ? `${shortName(c.title)} by ${label(network)}` : c.title;
   };
+  const findAccounts = (c: Chat) =>
+    void run(async () => {
+      const personId = c.target.value;
+      const { defaultAccounts } = await api.getPersonChat({ personId, spaceId, limit: 1 });
+      setAccounts((all) => ({ ...all, [chatKey(c)]: defaultAccounts }));
+    });
   const toggle = (c: Chat) => {
     const next = { ...to };
     if (next[chatKey(c)] !== undefined) delete next[chatKey(c)];
@@ -220,6 +232,7 @@ export function ForwardSheet(props: {
     else {
       const can = usable(c);
       next[chatKey(c)] = can.includes(c.lastNetwork) ? c.lastNetwork : (can[0] ?? "");
+      findAccounts(c);
     }
     setTo(next);
   };
@@ -244,7 +257,7 @@ export function ForwardSheet(props: {
         targets: chosen.map((c) =>
           c.target.case === "teamId"
             ? { teamId: c.target.value }
-            : { personId: c.target.value, network: to[chatKey(c)] },
+            : { personId: c.target.value, network: to[chatKey(c)], accountId: accountOf(c) },
         ),
       });
       if (otherSpace) return setQuestion({ other: otherSpace, to });
@@ -339,7 +352,11 @@ export function ForwardSheet(props: {
                 off
                   ? `${c.networks.map(label).join(" and ")} cannot carry files`
                   : person
-                    ? placeOf(c, to[key], label)
+                    ? placeOf(
+                        c,
+                        networks.find((n) => n.id === to[key]),
+                        accountOf(c),
+                      )
                     : `${c.members} people`
               }
               hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}

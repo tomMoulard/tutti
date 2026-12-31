@@ -16,10 +16,8 @@ function longTime(since: number): string {
 /** Asks if a message still leaves after a long wait. */
 export function LateCard(props: {
   text: string;
-  /** Why it asks, when the wait is not the reason. */
-  why?: string;
-  /** When the wait started. */
-  since: number;
+  /** Why it asks. */
+  why: string;
   /** Where it goes, for example "to Sam by SMS". */
   goes: string;
   busy?: boolean;
@@ -46,7 +44,7 @@ export function LateCard(props: {
             Send “{props.text}”?
           </T>
           <T size={14} muted>
-            {props.why ?? `It waited ${longTime(props.since)}.`} It goes {props.goes}.
+            {props.why} It goes {props.goes}.
           </T>
         </View>
         <Row end>
@@ -81,7 +79,7 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
     return (
       <LateCard
         text={withFiles(x)}
-        since={x.since}
+        why={`It waited ${longTime(x.since)}.`}
         goes={[x.to && `to ${x.to}`, x.way].filter(Boolean).join(" ")}
         onSend={() => sendKept(x)}
         onStop={stop}

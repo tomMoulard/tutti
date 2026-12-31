@@ -69,6 +69,10 @@ export function mailTargets(x: Target, threads: MailThread[], startsNew: boolean
   return startsNew ? [place("", ""), ...old] : [...old, place("", "")];
 }
 
+/** True for a target with a discussion that is not in the list any more. */
+export const lostDiscussion = (targets: Target[], id = "") =>
+  readMail(id).threadId !== undefined && !targets.some((x) => x.id === id);
+
 /** The target with this ID, or the first one of the same network and account. */
 export function findTarget(targets: Target[], id = ""): Target | undefined {
   const { network, accountId } = readTarget(id);

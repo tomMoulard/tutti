@@ -722,6 +722,26 @@ func TestForward(t *testing.T) {
 	}
 }
 
+func TestForwardLeavesFromTheSelectedAccount(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	Must(e.Fake.AddAccount(ctx, &v1.AddAccountRequest{Network: "email", Address: "me@studio.example"}))(t)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "To the first account"}, ines)
+	person := personOf(t, e, ines.Name)
+	before := chat(t, e, person)
+	first := before.DefaultAccounts["email"]
+	Must(e.Fake.Receive(ctx, &v1.ReceiveRequest{Network: "email:me@studio.example", FromAddress: ines.Address, FromName: ines.Name, Body: "To the second account"}))(t)
+	e.Eventually("the usual account changes", func() bool { return chat(t, e, person).DefaultAccounts["email"] != first })
+	r := &v1.ForwardMessageRequest{MessageId: before.Messages[0].Id, Comment: "see this", Targets: []*v1.ForwardTarget{{PersonId: person, Network: "email", AccountId: first}}}
+	Must(e.ForwardMessage(ctx, r))(t)
+	lastSent(t, e, 2)
+	for _, s := range Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages {
+		if s.Network != northlight {
+			t.Errorf("%q left from %s", s.Body, s.Network)
+		}
+	}
+}
+
 func TestForwardOfManyMessages(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

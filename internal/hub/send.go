@@ -48,8 +48,9 @@ type outgoing struct {
 	answers string
 	// thread is the discussion that an email to one person continues.
 	thread string
-	// subject starts a discussion.
-	subject string
+	// newEmail starts a discussion with this subject.
+	newEmail bool
+	subject  string
 	// forwardedFrom is the author of a copied message, when the user names it.
 	forwardedFrom string
 	copied        bool // A copy of a message gets no signature.
@@ -286,7 +287,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	d := draft{personID: personID, msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body, Subject: o.subject}}
+	d := draft{personID: personID, msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body}}
 	e, err := h.prepare(ctx, &d, o, caps.Threads, func(q *tuttiv1.Message, id string) error {
 		if q.TeamId != "" || id != personID || q.Network != network {
 			return invalid("the answer must be on the same network and in the same chat as the question")
@@ -298,6 +299,11 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	})
 	if err != nil {
 		return none, err
+	}
+	if o.newEmail {
+		if d.msg.Subject, err = o.subjectWith(e.files); err != nil {
+			return none, err
+		}
 	}
 	if err := checkFiles(network, caps, e, o.body, core.ForwardBody(o.forwardedFrom, o.body)); err != nil {
 		return none, err
@@ -407,17 +413,18 @@ func (h *Hub) anyThreads(legs []db.ListTeamLegsRow) bool {
 // queue stores a message and its jobs in one transaction. With the same client
 // ID, it returns the first message and does nothing else.
 func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clientID string, sendAt *timestamppb.Timestamp) (string, error) {
-	d.msg.ClientID, d.msg.SentAt = optional(clientID), time.Now()
+	now := time.Now()
+	d.msg.ClientID, d.msg.SentAt = optional(clientID), now
 	switch {
 	case sendAt != nil:
 		at, err := checkSendAt(sendAt)
 		if err != nil {
 			return "", err
 		}
-		d.msg.SentAt, d.msg.ScheduledAt, d.msg.PlannedAt = at, &at, new(time.Now())
+		d.msg.SentAt, d.msg.ScheduledAt, d.msg.PlannedAt = at, &at, &now
 	case d.hold > 0:
-		at := time.Now().Add(d.hold).Truncate(time.Millisecond)
-		d.msg.ScheduledAt, d.msg.Held = &at, true
+		at := now.Add(d.hold).Truncate(time.Millisecond)
+		d.msg.ScheduledAt, d.msg.Held, d.msg.WrittenAt = &at, true, &now
 	}
 	identities, err := h.receiverIdentities(ctx, q, &d)
 	if err != nil {
@@ -445,13 +452,12 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 			return "", invalid("a different message has this file: add it again")
 		}
 	}
-	now := d.msg.ScheduledAt == nil
 	for _, delivery := range d.deliveries {
 		if _, err := h.storeDelivery(ctx, q, id, delivery); err != nil {
 			return "", err
 		}
 	}
-	if now {
+	if d.msg.ScheduledAt == nil {
 		return id, h.leave(ctx, tx, q, id)
 	}
 	if d.msg.Held {
@@ -664,14 +670,24 @@ func addDiscussion(o *outgoing, r *tuttiv1.SendMessageRequest) error {
 	if o.continues() != "" {
 		return invalid("a new email answers no message")
 	}
-	o.subject = cmp.Or(strings.Join(strings.Fields(r.Subject), " "), core.FirstWords(r.Body))
-	switch {
-	case o.subject == "":
-		return invalid("write the subject of the email")
-	case len(o.subject) > maxSubject:
+	o.newEmail, o.subject = true, strings.Join(strings.Fields(r.Subject), " ")
+	if len(o.subject) > maxSubject {
 		return invalid("the subject is too long")
 	}
 	return nil
+}
+
+// subjectWith returns the subject of a new email with these files. Without one
+// of the user, it is the first words, or the name of the first file.
+func (o outgoing) subjectWith(files []string) (string, error) {
+	subject := cmp.Or(o.subject, core.FirstWords(o.body))
+	if subject == "" && len(files) > 0 {
+		subject = files[0]
+	}
+	if subject == "" {
+		return "", invalid("write the subject of the email")
+	}
+	return subject, nil
 }
 
 // startsThread tells if a message starts a new conversation. In a team, the
@@ -899,7 +915,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			if n > 0 {
 				name = fmt.Sprintf("/%d", n)
 			}
-			o := outgoing{body: source.Body, forwardedFrom: author, copied: true, files: files}
+			o := outgoing{accountID: t.AccountId, body: source.Body, forwardedFrom: author, copied: true, files: files}
 			if source.Place != nil {
 				p := readPlace(source.Place)
 				o.place = &p
@@ -911,7 +927,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 		if strings.TrimSpace(r.Comment) == "" {
 			continue
 		}
-		if err := add(outgoing{body: r.Comment}, "/comment"); err != nil {
+		if err := add(outgoing{accountID: t.AccountId, body: r.Comment}, "/comment"); err != nil {
 			return nil, err
 		}
 	}
@@ -1249,7 +1265,7 @@ func (h *Hub) UpdateScheduled(ctx context.Context, r *tuttiv1.UpdateScheduledReq
 			}
 		}
 		var planned *time.Time
-		if !m.Held {
+		if !m.Held && !r.SendNow {
 			planned = new(time.Now())
 		}
 		if err := q.UpdateScheduled(ctx, db.UpdateScheduledParams{ID: m.ID, Body: m.Body, Mentions: m.Mentions, PlannedAt: planned, SendAt: at}); err != nil {

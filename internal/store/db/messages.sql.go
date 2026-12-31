@@ -77,9 +77,9 @@ func (q *Queries) ClearText(ctx context.Context, arg ClearTextParams) error {
 
 const copyText = `-- name: CopyText :exec
 INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied, planned_at, only_some)
+                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied, planned_at, written_at, only_some)
 SELECT $1, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
-       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied, m.planned_at, m.only_some
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied, m.planned_at, m.written_at, m.only_some
 FROM message m WHERE m.owner_id = $2 AND m.id = $3
 `
 
@@ -282,8 +282,8 @@ const createMessage = `-- name: CreateMessage :one
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
                      unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place,
-                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, only_some)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)
+                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, written_at, only_some)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -322,6 +322,7 @@ type CreateMessageParams struct {
 	QuotedName       string
 	QuotedMine       bool
 	PlannedAt        *time.Time
+	WrittenAt        *time.Time
 	OnlySome         bool
 }
 
@@ -361,6 +362,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 		arg.QuotedName,
 		arg.QuotedMine,
 		arg.PlannedAt,
+		arg.WrittenAt,
 		arg.OnlySome,
 	)
 	var id string
@@ -948,7 +950,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, m.timer_seconds, m.expires_at, m.kept, m.place, m.received_at, m.from_quote, m.quoted_text, m.quoted_name, m.quoted_mine, m.delete_due, m.delete_error, m.author_deleted_at, m.planned_at, m.only_some, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, m.timer_seconds, m.expires_at, m.kept, m.place, m.received_at, m.from_quote, m.quoted_text, m.quoted_name, m.quoted_mine, m.delete_due, m.delete_error, m.author_deleted_at, m.planned_at, m.written_at, m.only_some, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(i.person_id, '')::text AS sender_person_id, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id, coalesce(peer.display_name, '')::text AS peer_name,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
@@ -1019,6 +1021,7 @@ type GetMessagesRow struct {
 	DeleteError      string
 	AuthorDeletedAt  *time.Time
 	PlannedAt        *time.Time
+	WrittenAt        *time.Time
 	OnlySome         bool
 	Network          string
 	AccountID        string
@@ -1094,6 +1097,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.DeleteError,
 			&i.AuthorDeletedAt,
 			&i.PlannedAt,
+			&i.WrittenAt,
 			&i.OnlySome,
 			&i.Network,
 			&i.AccountID,
@@ -1151,7 +1155,7 @@ func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdenti
 }
 
 const getText = `-- name: GetText :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at, from_quote, quoted_text, quoted_name, quoted_mine, delete_due, delete_error, author_deleted_at, planned_at, only_some FROM message WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at, from_quote, quoted_text, quoted_name, quoted_mine, delete_due, delete_error, author_deleted_at, planned_at, written_at, only_some FROM message WHERE owner_id = $1 AND id = $2
 `
 
 type GetTextParams struct {
@@ -1209,6 +1213,7 @@ func (q *Queries) GetText(ctx context.Context, arg GetTextParams) (Message, erro
 		&i.DeleteError,
 		&i.AuthorDeletedAt,
 		&i.PlannedAt,
+		&i.WrittenAt,
 		&i.OnlySome,
 	)
 	return i, err
@@ -1447,12 +1452,12 @@ func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkPa
 const listChatFiles = `-- name: ListChatFiles :many
 SELECT m.id
 FROM (
-    SELECT d.id, d.owner_id, d.conversation_id, d.team_id, d.sender_identity_id, d.external_id, d.client_id, d.body, d.notice, d.topic_is_manual, d.topic_id, d.sent_at, d.edited_at, d.deleted_at, d.automated, d.scheduled_at, d.unread, d.reply_to_id, d.thread_id, d.also_in_chat, d.forwarded_from, d.held, d.read_at, d.remind_at, d.pinned_at, d.subject, d.only_identity_id, d.mentions, d.starred_at, d.removed, d.workflow_name, d.copied, d.topic_sorted, d.timer_seconds, d.expires_at, d.kept, d.place, d.received_at, d.from_quote, d.quoted_text, d.quoted_name, d.quoted_mine, d.delete_due, d.delete_error, d.author_deleted_at, d.planned_at, d.only_some, c.network FROM identity peer
+    SELECT d.id, d.owner_id, d.conversation_id, d.team_id, d.sender_identity_id, d.external_id, d.client_id, d.body, d.notice, d.topic_is_manual, d.topic_id, d.sent_at, d.edited_at, d.deleted_at, d.automated, d.scheduled_at, d.unread, d.reply_to_id, d.thread_id, d.also_in_chat, d.forwarded_from, d.held, d.read_at, d.remind_at, d.pinned_at, d.subject, d.only_identity_id, d.mentions, d.starred_at, d.removed, d.workflow_name, d.copied, d.topic_sorted, d.timer_seconds, d.expires_at, d.kept, d.place, d.received_at, d.from_quote, d.quoted_text, d.quoted_name, d.quoted_mine, d.delete_due, d.delete_error, d.author_deleted_at, d.planned_at, d.written_at, d.only_some, c.network FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
     WHERE peer.owner_id = $1 AND peer.person_id = ANY ($2::text[]) AND NOT c.account_id = ANY ($3::text[])
     UNION ALL
-    SELECT g.id, g.owner_id, g.conversation_id, g.team_id, g.sender_identity_id, g.external_id, g.client_id, g.body, g.notice, g.topic_is_manual, g.topic_id, g.sent_at, g.edited_at, g.deleted_at, g.automated, g.scheduled_at, g.unread, g.reply_to_id, g.thread_id, g.also_in_chat, g.forwarded_from, g.held, g.read_at, g.remind_at, g.pinned_at, g.subject, g.only_identity_id, g.mentions, g.starred_at, g.removed, g.workflow_name, g.copied, g.topic_sorted, g.timer_seconds, g.expires_at, g.kept, g.place, g.received_at, g.from_quote, g.quoted_text, g.quoted_name, g.quoted_mine, g.delete_due, g.delete_error, g.author_deleted_at, g.planned_at, g.only_some, coalesce(c.network, '') FROM message g
+    SELECT g.id, g.owner_id, g.conversation_id, g.team_id, g.sender_identity_id, g.external_id, g.client_id, g.body, g.notice, g.topic_is_manual, g.topic_id, g.sent_at, g.edited_at, g.deleted_at, g.automated, g.scheduled_at, g.unread, g.reply_to_id, g.thread_id, g.also_in_chat, g.forwarded_from, g.held, g.read_at, g.remind_at, g.pinned_at, g.subject, g.only_identity_id, g.mentions, g.starred_at, g.removed, g.workflow_name, g.copied, g.topic_sorted, g.timer_seconds, g.expires_at, g.kept, g.place, g.received_at, g.from_quote, g.quoted_text, g.quoted_name, g.quoted_mine, g.delete_due, g.delete_error, g.author_deleted_at, g.planned_at, g.written_at, g.only_some, coalesce(c.network, '') FROM message g
     LEFT JOIN conversation c ON c.id = g.conversation_id
     WHERE (g.team_id = ANY ($2::text[])
            OR g.only_identity_id = ANY (ARRAY(SELECT id FROM identity WHERE person_id = ANY ($2::text[]))))
@@ -1762,7 +1767,7 @@ const listMessagesSince = `-- name: ListMessagesSince :many
 SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
        coalesce(c.network, '')::text AS network
 FROM (
-    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, x.timer_seconds, x.expires_at, x.kept, x.place, x.received_at, x.from_quote, x.quoted_text, x.quoted_name, x.quoted_mine, x.delete_due, x.delete_error, x.author_deleted_at, x.planned_at, x.only_some, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS nth
+    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, x.timer_seconds, x.expires_at, x.kept, x.place, x.received_at, x.from_quote, x.quoted_text, x.quoted_name, x.quoted_mine, x.delete_due, x.delete_error, x.author_deleted_at, x.planned_at, x.written_at, x.only_some, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS nth
     FROM message x
     WHERE x.owner_id = $1 AND x.sent_at >= $2 AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND x.author_deleted_at IS NULL AND NOT x.notice
 ) m
@@ -2907,7 +2912,7 @@ func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksPara
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at, from_quote, quoted_text, quoted_name, quoted_mine, delete_due, delete_error, author_deleted_at, planned_at, only_some FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at, from_quote, quoted_text, quoted_name, quoted_mine, delete_due, delete_error, author_deleted_at, planned_at, written_at, only_some FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -2960,6 +2965,7 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.DeleteError,
 		&i.AuthorDeletedAt,
 		&i.PlannedAt,
+		&i.WrittenAt,
 		&i.OnlySome,
 	)
 	return i, err
@@ -3794,8 +3800,8 @@ SELECT EXISTS (
     SELECT 1 FROM message m
     LEFT JOIN conversation c ON c.id = m.conversation_id
     LEFT JOIN identity i ON i.id = c.identity_id
-    WHERE m.owner_id = $1 AND m.sender_identity_id IS NULL AND m.sent_at > $2::timestamptz
-      AND m.scheduled_at IS NULL AND m.planned_at IS NULL AND NOT m.notice AND NOT m.automated
+    WHERE m.owner_id = $1 AND m.sender_identity_id IS NULL AND coalesce(m.written_at, m.sent_at) > $2::timestamptz
+      AND (m.scheduled_at IS NULL OR m.held) AND m.planned_at IS NULL AND NOT m.notice AND NOT m.automated
       AND coalesce(m.team_id, i.person_id, '') = $3::text
 )
 `
@@ -3807,7 +3813,8 @@ type WroteSinceParams struct {
 }
 
 // True when the owner wrote in the chat of a message after a time, on any of its
-// networks. A message that the owner planned does not count.
+// networks. A message that the owner planned does not count, and one that waits
+// for its undo time does.
 func (q *Queries) WroteSince(ctx context.Context, arg WroteSinceParams) (bool, error) {
 	row := q.db.QueryRow(ctx, wroteSince, arg.OwnerID, arg.Since, arg.ChatID)
 	var exists bool

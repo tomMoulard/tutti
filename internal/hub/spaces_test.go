@@ -209,6 +209,10 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	if chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{SpaceId: private.Id}))(t); chats.SpaceId != private.Id || len(chats.Chats) == 0 {
 		t.Errorf("the space %q has %d chats", chats.SpaceId, len(chats.Chats))
 	}
+	aliceThere := &v1.GetPersonChatRequest{PersonId: person, SpaceId: private.Id}
+	if c := Must(e.GetPersonChat(ctx, aliceThere))(t); len(c.Messages) == 0 || c.DefaultAccounts["whatsapp"] == "" {
+		t.Errorf("the chat with Alice in Private = %v", c)
+	}
 	for _, c := range every.Chats {
 		if want := map[string]string{"Carol": work.Id, "Alice": private.Id, "plum trip": private.Id}[c.Title]; want != "" && c.SpaceId != want {
 			t.Errorf("%s is in the space %q", c.Title, c.SpaceId)
@@ -386,6 +390,7 @@ func TestSpaceThatAsksForThePasskey(t *testing.T) {
 	ctx := t.Context()
 	next := notifications(t, e)
 	receive(t, e, carol("secret"))
+	carolID := personOf(t, e, "Carol")
 	for len(next()) == 0 {
 	}
 	work, private := newSpaces(t, e)
@@ -416,6 +421,10 @@ func TestSpaceThatAsksForThePasskey(t *testing.T) {
 	inWork := &v1.SearchMessagesRequest{Query: "secret", SpaceId: work.Id}
 	if locked, open := Must(e.SearchMessages(ctx, inWork))(t), Must(e.SearchMessages(unlocked, inWork))(t); len(locked.Messages) != 0 || len(open.Messages) != 2 {
 		t.Errorf("a search in the space found %d messages without the passkey, and %d with it", len(locked.Messages), len(open.Messages))
+	}
+	carolThere := &v1.GetPersonChatRequest{PersonId: carolID, SpaceId: work.Id}
+	if locked, open := Must(e.GetPersonChat(ctx, carolThere))(t), Must(e.GetPersonChat(unlocked, carolThere))(t); len(locked.Messages) != 0 || len(open.Messages) != 2 {
+		t.Errorf("the chat has %d messages without the passkey, and %d with it", len(locked.Messages), len(open.Messages))
 	}
 	if s := spaces(unlocked, t, e); s.Spaces[0].Unread != 2 {
 		t.Errorf("an unlocked space = %v", s)

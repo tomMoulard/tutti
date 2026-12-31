@@ -16,7 +16,7 @@ import { api, errorText, useAction } from "./api";
 import { summary } from "./change";
 import { ignoreLift, onlyTouch } from "./device";
 import { type Content, draftOf, isSame, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
-import { EmojiMenu, EmojiSheet } from "./Emoji";
+import { EmojiMenu, EmojiPickerSheet } from "./Emoji";
 import { withEmoji } from "./emoticons";
 import {
   canPickFiles,
@@ -90,7 +90,7 @@ import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useVoiceText, wordsOf } from "./speech";
 import { TimerStrip } from "./Timers";
-import { findTarget } from "./targets";
+import { findTarget, lostDiscussion, readMail } from "./targets";
 import { useTheme } from "./theme";
 import { laterChoices, whenFull, whenLater } from "./time";
 import type { Stopped } from "./Waiting";
@@ -179,7 +179,6 @@ type Waiting = { date?: Date; spot?: Spot };
 
 const noDraft: Saved = { text: "", files: [] };
 
-const selectNetwork = "Select a network";
 export const sendLabel = (x: Target, verb = "Send") =>
   x.people ? `${verb} to ${x.people} people` : `${verb} by ${x.label}`;
 const threadTitle = (x: Target) => (x.people ? sendLabel(x, "Reply") : x.label);
@@ -358,9 +357,11 @@ export function Composer(props: {
     possiblySent.current = undefined;
     clientId.current = newClientId();
   }, [text, subject, picked, uploads.list]);
+  // The subject counts only while the user writes a new email.
+  const hasSubject = subject !== "" && Boolean(readMail(picked ?? "").newEmail);
   const isOffered = text !== "" && text === offered?.text;
   useEffect(() => {
-    if ((text && !isOffered) || uploads.list.length > 0 || reply) {
+    if ((text && !isOffered) || uploads.list.length > 0 || reply || hasSubject) {
       keepDraft(props.draftKey, {
         text,
         picked,
@@ -390,6 +391,7 @@ export function Composer(props: {
     spoken,
     receivers,
     subject,
+    hasSubject,
     names,
   ]);
 
@@ -458,12 +460,6 @@ export function Composer(props: {
   const defaultTarget = hubTarget === undefined ? undefined : (sent?.to ?? hubTarget);
   const hasFiles = uploads.list.length > 0;
   const hasDraft = text !== "" || hasFiles;
-  // A draft fixes its target. If a message from another network arrives while
-  // you type, the text must not go to that network.
-  useEffect(() => {
-    if (hasDraft && defaultTarget && !props.asksNetwork) setPicked((p) => p ?? defaultTarget);
-  }, [hasDraft, defaultTarget, props.asksNetwork]);
-
   const target = findTarget(props.targets, picked ?? defaultTarget);
   const fullQuality = hasFullQuality(target?.id);
   useEffect(() => {
@@ -471,12 +467,20 @@ export function Composer(props: {
     if (!onWay) uploads.follow(fullQuality);
   }, [fullQuality, onWay]);
   const many = props.targets.length > 1;
-  const noNetwork = Boolean(props.asksNetwork) && many && picked === undefined;
+  const isLost = !reply && defaultTarget !== undefined && lostDiscussion(props.targets, picked);
+  const noNetwork = many && (isLost || (Boolean(props.asksNetwork) && picked === undefined));
+  const selectPlace = isLost ? "Select a discussion" : "Select a network";
+  // A draft fixes its target, with the discussion of an email. If a different
+  // message arrives while you type, the text must not go to its place.
+  const fixed = hasDraft && defaultTarget !== undefined && !noNetwork ? target?.id : undefined;
+  useEffect(() => {
+    if (fixed) setPicked(fixed);
+  }, [fixed, picked]);
   const mail = useMailReply(noNetwork ? undefined : target?.mail, props.sender, receivers, setReceivers);
   const people = useAnchor();
   const [warns, setWarns] = useState<Waiting>();
   // The user writes the subject of a new email. An answer has the one of its question.
-  const starts = target?.discussion === "" && !reply;
+  const starts = target?.discussion === "" && !reply && !noNetwork;
   const noFiles = leaves.length > 0 && target !== undefined && !target.files;
   const canLeave =
     defaultTarget !== undefined && target !== undefined && (!mail || mail.ready) && !onWay && !busy;
@@ -572,7 +576,10 @@ export function Composer(props: {
     spotId.current = { of: "", id: "" };
     if (minutes) giveMyPosition(id);
     setReply(undefined);
-    if (!hasDraft) setPicked(undefined);
+    if (!hasDraft) {
+      setPicked(undefined);
+      setSubject("");
+    }
     if (to !== hubTarget) setSent({ to, before: hubTarget, id });
   };
 
@@ -792,7 +799,7 @@ export function Composer(props: {
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
   const usualLine = (x: Target): Line | undefined => {
-    if (noNetwork) return { title: selectNetwork };
+    if (noNetwork) return { title: selectPlace };
     if (noFiles) return { title: x.label, note: `${x.label} cannot carry files`, danger: true };
     return props.thread ? { title: threadTitle(x), note: route(x) } : lineOf(x, props.targets, to, phone);
   };
@@ -800,7 +807,7 @@ export function Composer(props: {
   const placeLabel = !shownTarget
     ? ""
     : noNetwork
-      ? selectNetwork
+      ? `${selectPlace}. Change`
       : [
           sendLabel(shownTarget, props.thread && "Reply"),
           noFiles ? line?.note : whereOf(shownTarget, to),
@@ -887,7 +894,7 @@ export function Composer(props: {
       <ReplyLine reply={mail} anchor={place.behind ? undefined : people.ref} open={people.open} {...place} />
     );
   const sendText = noNetwork
-    ? selectNetwork
+    ? selectPlace
     : mail?.ready
       ? `Send by email to ${mail.who}`
       : target && !mail
@@ -999,7 +1006,10 @@ export function Composer(props: {
             label="Subject"
             placeholder="Subject"
             value={subject}
-            onChangeText={setSubject}
+            onChangeText={(v) => {
+              setSubject(v);
+              if (target) pick(target.id);
+            }}
             style={{ paddingBottom: 12, borderBottomWidth: 1, borderColor: t.line }}
           />
         )}
@@ -1252,7 +1262,7 @@ export function Composer(props: {
         />
       )}
       {emojis && (
-        <EmojiSheet
+        <EmojiPickerSheet
           onPick={(emoji) => {
             setEmojis(false);
             addEmoji(emoji);
@@ -1317,7 +1327,7 @@ export function Composer(props: {
               ref={menu.ref}
               corner="control"
               aria-haspopup="menu"
-              label={noNetwork ? selectNetwork : `Goes by ${target.label}. Change`}
+              label={noNetwork ? selectPlace : `Goes by ${target.label}. Change`}
               onPress={menu.open}
               style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
             >

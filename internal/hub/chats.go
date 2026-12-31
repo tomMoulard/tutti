@@ -274,7 +274,7 @@ func (h *Hub) teamMessages(ctx context.Context, p db.ListTeamMessagesParams) ([]
 
 // GetPersonChat implements the API.
 func (h *Hub) GetPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest) (*tuttiv1.GetPersonChatResponse, error) {
-	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetPersonChatResponse, error) { return h.getPersonChat(ctx, r) })
+	return snapshot(lookAt(ctx, r.SpaceId), h, func(ctx context.Context) (*tuttiv1.GetPersonChatResponse, error) { return h.getPersonChat(ctx, r) })
 }
 
 // usualNetwork returns the network where a message to a person starts, as the

@@ -2092,6 +2092,8 @@ message GetPersonChatRequest {
   int32 limit = 4;
   // Only the messages without a topic.
   bool without_topic = 2050;
+  // Reads the chat in this space in place of the open one.
+  string space_id = 2210;
 }
 message GetPersonChatResponse {
   Person person = 1;
@@ -2289,7 +2291,8 @@ message SendMessageRequest {
   string thread_id = 2210;
   // Only for an email. True starts a discussion.
   bool new_email = 2211;
-  // The subject of a new email. Empty means its first words.
+  // The subject of a new email. Empty means its first words, or
+  // the name of its first file.
   string subject = 2212;
 }
 message SendMessageResponse {
@@ -2331,6 +2334,9 @@ message ForwardTarget {
   // Required for a person.
   string network = 2;
   string team_id = 3;
+  // Your account that sends the copy to a person. Empty means the one that the
+  // latest message used.
+  string account_id = 2210;
 }
 message ForwardMessageRequest {
   string message_id = 1;

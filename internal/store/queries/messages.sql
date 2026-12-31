@@ -12,8 +12,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
                      unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place,
-                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, only_some)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)
+                     from_quote, quoted_text, quoted_name, quoted_mine, planned_at, written_at, only_some)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -872,13 +872,14 @@ WHERE id = $1;
 
 -- name: WroteSince :one
 -- True when the owner wrote in the chat of a message after a time, on any of its
--- networks. A message that the owner planned does not count.
+-- networks. A message that the owner planned does not count, and one that waits
+-- for its undo time does.
 SELECT EXISTS (
     SELECT 1 FROM message m
     LEFT JOIN conversation c ON c.id = m.conversation_id
     LEFT JOIN identity i ON i.id = c.identity_id
-    WHERE m.owner_id = @owner_id AND m.sender_identity_id IS NULL AND m.sent_at > @since::timestamptz
-      AND m.scheduled_at IS NULL AND m.planned_at IS NULL AND NOT m.notice AND NOT m.automated
+    WHERE m.owner_id = @owner_id AND m.sender_identity_id IS NULL AND coalesce(m.written_at, m.sent_at) > @since::timestamptz
+      AND (m.scheduled_at IS NULL OR m.held) AND m.planned_at IS NULL AND NOT m.notice AND NOT m.automated
       AND coalesce(m.team_id, i.person_id, '') = @chat_id::text
 );
 
@@ -902,9 +903,9 @@ SELECT * FROM message WHERE owner_id = $1 AND id = $2;
 -- name: CopyText :exec
 -- A second message with the text of the first one, right after it.
 INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied, planned_at, only_some)
+                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied, planned_at, written_at, only_some)
 SELECT @copy_id, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
-       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied, m.planned_at, m.only_some
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied, m.planned_at, m.written_at, m.only_some
 FROM message m WHERE m.owner_id = @owner_id AND m.id = @id;
 
 -- name: ClearText :exec

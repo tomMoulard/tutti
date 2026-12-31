@@ -41,8 +41,14 @@ WHERE x.subject <> ''
 ORDER BY x.last_at DESC, x.id DESC LIMIT 5;
 
 -- name: LastMailOfThread :one
--- The email that the next one of a discussion with one person answers.
-SELECT x.external_id::text AS external_id FROM (
+-- The email that the next one of a discussion with one person answers, and the
+-- subject of the discussion, as in ListMailThreads.
+SELECT x.external_id::text AS external_id, coalesce((
+    SELECT m.subject FROM message m
+    WHERE m.owner_id = @owner_id AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND m.subject <> ''
+    ORDER BY m.thread_id IS NOT NULL, m.sent_at LIMIT 1
+), '')::text AS subject
+FROM (
     SELECT m.external_id, m.sent_at, m.id FROM message m
     WHERE m.owner_id = @owner_id AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND m.external_id IS NOT NULL
     UNION ALL
@@ -69,7 +75,7 @@ SELECT x.external_id::text AS external_id FROM (
 -- The discussion that the next email of the owner continues.
 SELECT coalesce(m.thread_id, m.id)::text AS thread_id FROM message m
 WHERE m.owner_id = @owner_id AND m.team_id = @team_id::text AND NOT m.notice AND m.scheduled_at IS NULL
-  AND m.deleted_at IS NULL AND m.only_identity_id IS NULL
+  AND m.deleted_at IS NULL AND m.only_identity_id IS NULL AND NOT m.only_some
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 1;
 
 -- name: ListMailTeams :many

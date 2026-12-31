@@ -40,7 +40,7 @@ export function findEmoji(names: Record<string, string[]>, text: string): string
 }
 
 /** The emoji in a sheet, for a phone. */
-export function EmojiSheet(props: { onPick: (emoji: string) => void; onClose: () => void }) {
+export function EmojiPickerSheet(props: { onPick: (emoji: string) => void; onClose: () => void }) {
   return (
     <Sheet title="Emoji" onClose={props.onClose}>
       <Picker columns={7} onPick={props.onPick} />
@@ -76,7 +76,7 @@ export function EmojiMenu(props: {
           />
         )}
       </View>
-      {anchor && phone && <EmojiSheet onPick={pick} onClose={close} />}
+      {anchor && phone && <EmojiPickerSheet onPick={pick} onClose={close} />}
       {anchor && !phone && (
         <Popover anchor={anchor} label="Emoji" width={440} height={420} radius={20} onClose={close}>
           <View style={{ padding: 8 }}>

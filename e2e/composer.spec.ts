@@ -360,3 +360,25 @@ test("a later message asks again when the user wrote in the chat after it", asyn
   await messages(page).getByRole("button", { name: "Send it now" }).click();
   await expect.poll(hub.sent).toEqual(["sms:I am there at six", "sms:Are we still on for today?"]);
 });
+
+test("a forward says which account sends the copy", async ({ page, hub }, info) => {
+  await hub.call("AddAccount", { network: "slack", address: "me@studio.example" });
+  await hub.call("Receive", {
+    network: "slack:me@studio.example",
+    fromAddress: "U0THEO",
+    fromName: "Theo Okafor",
+    body: "Hi",
+  });
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  const message = messages(page).getByRole("article").first();
+  await message.hover();
+  await message.getByRole("button", { name: "Forward" }).click();
+  await dialog(page)
+    .getByRole("checkbox", { name: /^Theo Okafor/ })
+    .click();
+  await expect(dialog(page)).toContainText("from me@studio.example");
+  await page.screenshot({ path: info.outputPath("forward.png") });
+  await dialog(page).getByRole("button", { name: "Forward the message" }).click();
+  await expect.poll(hub.sent).toHaveLength(1);
+  await expect(dialog(page)).toHaveCount(0);
+});

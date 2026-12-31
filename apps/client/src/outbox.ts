@@ -232,7 +232,7 @@ export function sendKept(x: Kept) {
 /** The user stopped the message. */
 export const remove = (x: Kept) => change((all) => all.filter((y) => y.clientId !== x.clientId));
 
-/** The files of a message, for the message field. */
 /** The subject of a new email, or nothing. */
 export const subjectOf = (x: Kept) => (x.person ? fromJson(SendMessageRequestSchema, x.person).subject : "");
+/** The files of a message, for the message field. */
 export const filesOf = (x: Kept) => x.files.map((f) => fromJson(AttachmentSchema, f));

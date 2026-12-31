@@ -13303,7 +13303,9 @@ type GetPersonChatRequest struct {
 	// 0 means 200.
 	Limit int32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	// Only the messages without a topic.
-	WithoutTopic  bool `protobuf:"varint,2050,opt,name=without_topic,json=withoutTopic,proto3" json:"without_topic,omitempty"`
+	WithoutTopic bool `protobuf:"varint,2050,opt,name=without_topic,json=withoutTopic,proto3" json:"without_topic,omitempty"`
+	// Reads the chat in this space in place of the open one.
+	SpaceId       string `protobuf:"bytes,2210,opt,name=space_id,json=spaceId,proto3" json:"space_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13371,6 +13373,13 @@ func (x *GetPersonChatRequest) GetWithoutTopic() bool {
 		return x.WithoutTopic
 	}
 	return false
+}
+
+func (x *GetPersonChatRequest) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
 }
 
 type GetPersonChatResponse struct {
@@ -14826,7 +14835,8 @@ type SendMessageRequest struct {
 	ThreadId string `protobuf:"bytes,2210,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
 	// Only for an email. True starts a discussion.
 	NewEmail bool `protobuf:"varint,2211,opt,name=new_email,json=newEmail,proto3" json:"new_email,omitempty"`
-	// The subject of a new email. Empty means its first words.
+	// The subject of a new email. Empty means its first words, or
+	// the name of its first file.
 	Subject       string `protobuf:"bytes,2212,opt,name=subject,proto3" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -15458,8 +15468,11 @@ type ForwardTarget struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	PersonId string                 `protobuf:"bytes,1,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
 	// Required for a person.
-	Network       string `protobuf:"bytes,2,opt,name=network,proto3" json:"network,omitempty"`
-	TeamId        string `protobuf:"bytes,3,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	Network string `protobuf:"bytes,2,opt,name=network,proto3" json:"network,omitempty"`
+	TeamId  string `protobuf:"bytes,3,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	// Your account that sends the copy to a person. Empty means the one that the
+	// latest message used.
+	AccountId     string `protobuf:"bytes,2210,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15511,6 +15524,13 @@ func (x *ForwardTarget) GetNetwork() string {
 func (x *ForwardTarget) GetTeamId() string {
 	if x != nil {
 		return x.TeamId
+	}
+	return ""
+}
+
+func (x *ForwardTarget) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
 	}
 	return ""
 }
@@ -32067,13 +32087,14 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x0eUnlockResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"\r\n" +
 	"\vLockRequest\"\x0e\n" +
-	"\fLockResponse\"\xa6\x01\n" +
+	"\fLockResponse\"\xc2\x01\n" +
 	"\x14GetPersonChatRequest\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x1a\n" +
 	"\bnetworks\x18\x02 \x03(\tR\bnetworks\x12\x19\n" +
 	"\btopic_id\x18\x03 \x01(\tR\atopicId\x12\x14\n" +
 	"\x05limit\x18\x04 \x01(\x05R\x05limit\x12$\n" +
-	"\rwithout_topic\x18\x82\x10 \x01(\bR\fwithoutTopic\"\x9f\a\n" +
+	"\rwithout_topic\x18\x82\x10 \x01(\bR\fwithoutTopic\x12\x1a\n" +
+	"\bspace_id\x18\xa2\x11 \x01(\tR\aspaceId\"\x9f\a\n" +
 	"\x15GetPersonChatResponse\x12(\n" +
 	"\x06person\x18\x01 \x01(\v2\x10.tutti.v1.PersonR\x06person\x12-\n" +
 	"\bmessages\x18\x02 \x03(\v2\x11.tutti.v1.MessageR\bmessages\x12\x19\n" +
@@ -32236,11 +32257,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\"7\n" +
 	"\x16ResendDeliveryResponse\x12\x1d\n" +
 	"\n" +
-	"message_id\x18\x01 \x01(\tR\tmessageId\"_\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\"\x7f\n" +
 	"\rForwardTarget\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x17\n" +
-	"\ateam_id\x18\x03 \x01(\tR\x06teamId\"\xf5\x02\n" +
+	"\ateam_id\x18\x03 \x01(\tR\x06teamId\x12\x1e\n" +
+	"\n" +
+	"account_id\x18\xa2\x11 \x01(\tR\taccountId\"\xf5\x02\n" +
 	"\x15ForwardMessageRequest\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x121\n" +

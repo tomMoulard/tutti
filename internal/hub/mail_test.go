@@ -188,8 +188,8 @@ func TestPeopleJoinAndLeaveAMail(t *testing.T) {
 		t.Errorf("sent = %v", s)
 	}
 	personOf(t, e, "new@person.example")
-	if last().New {
-		t.Error("Paul is still new after an answer")
+	if !last().New {
+		t.Error("Paul is not new after an answer that he did not get")
 	}
 	if got := people(team().Mail.Everyone); got != "Inès Carrel, Camille Roy" {
 		t.Errorf("everyone after an answer to others = %s", got)
