@@ -62,9 +62,9 @@ test("sends the place where the user is", async ({ page, hub, context }) => {
   await expect(place).toContainText(/Within 10 m, at \d/);
   await expect(place.getByRole("button", { name: "Directions" })).toHaveCount(0);
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("The text stays");
-  expect(await hub.sent()).toEqual([
-    "sms:14 rue Oberkampf, Paris\nhttps://www.openstreetmap.org/?mlat=48.864500&mlon=2.367200",
-  ]);
+  await expect
+    .poll(hub.sent)
+    .toEqual(["sms:14 rue Oberkampf, Paris\nhttps://www.openstreetmap.org/?mlat=48.864500&mlon=2.367200"]);
   await place.hover();
   await button(page, "More actions").last().click();
   await expect(dialog(page).getByRole("button", { name: "Edit" })).toHaveCount(0);
@@ -92,8 +92,9 @@ test("selects a place by its name, near the user, and on the map", async ({ page
   await expect(sheet).not.toContainText("as a map link");
   await button(page, "Send the place by Telegram").click();
   await expect(card(page, "Agence Roy")).toContainText("3 rue Oberkampf");
-  const [sent] = await places(hub);
-  expect(sent.place).toMatchObject({ ...agency, address: "3 rue Oberkampf, Paris" });
+  await expect
+    .poll(async () => (await places(hub))[0]?.place)
+    .toMatchObject({ ...agency, address: "3 rue Oberkampf, Paris" });
 });
 
 test("a late position does not take the place that the user selected", async ({ page, hub }) => {
@@ -116,7 +117,7 @@ test("a late position does not take the place that the user selected", async ({ 
   await expect(sheet.getByRole("button", { name: "Square Gardette" })).toBeVisible();
   await button(page, "Send the place by Telegram").click();
   await expect(card(page, "Agence Roy")).toBeVisible();
-  expect((await places(hub))[0].place).toMatchObject({ latitude: agency.latitude });
+  await expect.poll(async () => (await places(hub))[0]?.place).toMatchObject({ latitude: agency.latitude });
 });
 
 test("the user moves the map and changes its scale", async ({ page, context, hub }) => {
@@ -231,9 +232,10 @@ test("the locked screen shows the live location without a name, and stops it", a
   context,
 }) => {
   await permit(context);
-  await hub.call("SetPassphrase", { new: "open sesame" });
+  await open(page, "Dan Okafor"); // Without a touch before it, the lock starts at once.
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, lockMinutes: 1 } });
+  await hub.call("SetPassphrase", { new: "open sesame" });
   await page.clock.install();
   await page.reload();
   await locate(page, "Dan Okafor");
