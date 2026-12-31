@@ -198,7 +198,7 @@ for (const device of ["mac", "android", "iphone"] as const)
     test("the page offers no app that opens a different server", async ({ page }) => {
       await openPage(page, ownServer);
       await expect(page.getByText("so this server does not offer them")).toBeVisible();
-      await expect(page.getByText("They open only this server")).toBeHidden();
+      await expect(page.getByText("The Android app can also open your own server")).toBeHidden();
       for (const name of ["Android", "Mac"]) await expect(card(page, name)).toBeHidden();
       await expect(
         card(page, device === "iphone" ? "iPhone" : "Browser").getByText("This device"),
