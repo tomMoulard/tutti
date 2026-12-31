@@ -26,6 +26,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
   networks: [
     "Show in the composer: hide",
     "Place in the list: order",
+    "Old messages: pause import how far back",
     "Import older messages: history",
     "Tell people you read their message: receipts",
     "Save files by itself: download photos",

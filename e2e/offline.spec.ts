@@ -582,3 +582,40 @@ test("the oldest files make place for a new one, and no file is read or written 
   await expect.poll(async () => (await calls("tutti-sizes/sizes.put")).length).toBeGreaterThanOrEqual(2);
   expect(await calls("tutti-saved/files.put")).toEqual([]);
 });
+
+test("a search in a closed space keeps the copy and the drafts of the open one", async ({ page, hub }) => {
+  const { accounts } = await hub.call("ListAccounts");
+  const isWork = (a: { network: string }) => ["slack", "email"].includes(a.network);
+  const save = async (name: string, list: { id: string }[]) =>
+    (await hub.call("SaveSpace", { space: { name, accountIds: list.map((a) => a.id) } })).space.id;
+  await save(
+    "Work",
+    accounts.filter((a: { network: string }) => isWork(a)),
+  );
+  const home = await save(
+    "Private",
+    accounts.filter((a: { id: string; network: string }) => a.id && !isWork(a)),
+  );
+  await hub.call("OpenSpace", { spaceId: home });
+  const bob = `GetPersonChat/${await personOf(hub, "Bob Chen")}`;
+  await expect.poll(() => saved(page), { timeout: 15_000 }).toContain(bob);
+
+  const list = page.getByLabel("Find a chat");
+  await list.fill("bob");
+  await list.press("Enter");
+  const answer = page.waitForResponse(
+    (r) => r.url().endsWith("/ListChats") && r.request().postData()?.includes("spaceId") === true,
+  );
+  await page.getByRole("group", { name: "Where to search" }).getByRole("button", { name: "Work" }).click();
+  await answer;
+  await page.waitForTimeout(2500); // The device cleans its copy a moment after a new list.
+  expect(await saved(page)).toContain(bob);
+
+  await page.getByRole("group", { name: "Where to search" }).getByRole("button", { name: "Private" }).click();
+  await page.getByRole("list", { name: "People" }).getByRole("button", { name: "Bob Chen" }).click();
+  await page.getByLabel(field, { exact: true }).fill("See you at the station");
+  await page.waitForTimeout(1000); // The draft goes to the disk.
+  await page.reload();
+  await row(page, "Bob Chen").click();
+  await expect(page.getByLabel(field, { exact: true })).toHaveValue("See you at the station");
+});

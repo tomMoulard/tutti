@@ -188,12 +188,7 @@ func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]str
 
 // SearchMessages implements the API.
 func (h *Hub) SearchMessages(ctx context.Context, r *tuttiv1.SearchMessagesRequest) (*tuttiv1.SearchMessagesResponse, error) {
-	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.SearchMessagesResponse, error) {
-		if r.AllSpaces {
-			ctx = everywhere(ctx)
-		} else if r.SpaceId != "" {
-			ctx = lookIn(ctx, r.SpaceId)
-		}
+	return snapshot(lookWhere(ctx, r), h, func(ctx context.Context) (*tuttiv1.SearchMessagesResponse, error) {
 		return h.searchMessages(ctx, r)
 	})
 }

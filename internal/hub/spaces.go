@@ -58,6 +58,22 @@ func lookIn(ctx context.Context, space string) context.Context {
 // everywhere makes a context see all the accounts.
 func everywhere(ctx context.Context) context.Context { return lookIn(ctx, everything) }
 
+// lookWhere makes a context see what a search asks for: all the accounts, one
+// space, or the open space.
+func lookWhere(ctx context.Context, r interface {
+	GetAllSpaces() bool
+	GetSpaceId() string
+},
+) context.Context {
+	if r.GetAllSpaces() {
+		return everywhere(ctx)
+	}
+	if r.GetSpaceId() != "" {
+		return lookIn(ctx, r.GetSpaceId())
+	}
+	return ctx
+}
+
 // workView is what a workflow reads and writes in. A text for the user goes to
 // the conversation with the assistant, see talkIn.
 func workView(w db.Workflow, plan *tuttiv1.WorkflowPlan) view {

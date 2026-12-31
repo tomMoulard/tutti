@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, messages, startMailServer, test } from "./hub.ts";
+import { button, expect, type Hub, messages, openSettings, startMailServer, test } from "./hub.ts";
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
@@ -13,6 +13,44 @@ const importYear = async (hub: Hub, ...networks: string[]) => {
   await hub.call("UpdateSettings", { settings: { ...settings, networkRules } });
 };
 
+type Server = Awaited<ReturnType<typeof startMailServer>>;
+
+async function connectZulip(page: Page, server: Server) {
+  await button(page, "Connect Zulip").click();
+  await page.getByLabel("Address of your Zulip").fill(server.zulip);
+  await page.getByLabel("Your email address in Zulip").fill(server.address);
+  await page.getByLabel("API key", { exact: true }).fill(server.password);
+  await button(page, "Connect Zulip").last().click();
+  await expect(region(page, "Zulip")).toContainText("Connected. Which space?");
+}
+
+async function connectIrc(page: Page, server: Server) {
+  await button(page, "Connect IRC").click();
+  await page.getByLabel("Server", { exact: true }).fill(server.irc);
+  await page.getByLabel("Nickname", { exact: true }).fill("sam");
+  await page.getByLabel("Password of the nickname").fill(server.password);
+  await page.getByLabel("Channels").fill("#tutti");
+  await button(page, "Connect IRC").last().click();
+}
+
+/** Changes what the page gets about the accounts of a network. */
+const change = (page: Page, network: string, values: () => object) =>
+  page.route("**/ListAccounts", async (r) => {
+    const answer = await r.fetch();
+    const body = await answer.json();
+    for (const a of body.accounts) if (a.network === network && a.id) Object.assign(a, values());
+    await r.fulfill({ response: answer, json: body });
+  });
+
+/** The number of accounts in Work and in Private. */
+const inSpaces = async (hub: Hub) =>
+  Object.fromEntries(
+    ((await hub.call("ListSpaces")).spaces ?? []).map((s: { name: string; accountIds?: string[] }) => [
+      s.name,
+      s.accountIds?.length ?? 0,
+    ]),
+  );
+
 test.describe("a new user", () => {
   test.use({ simulated: false });
 
@@ -23,13 +61,8 @@ test.describe("a new user", () => {
       const irc = region(page, "IRC");
       await expect(page.getByRole("heading", { name: "Connect your first network" })).toBeVisible();
       await expect(button(page, "Open Tutti")).toHaveCount(0);
-      await button(page, "Connect Zulip").click();
-      await page.getByLabel("Address of your Zulip").fill(server.zulip);
-      await page.getByLabel("Your email address in Zulip").fill(server.address);
-      await page.getByLabel("API key", { exact: true }).fill(server.password);
-      await button(page, "Connect Zulip").last().click();
+      await connectZulip(page, server);
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(zulip).toContainText("Connected. Which space?");
       await expect(page.getByRole("heading", { name: "Add another, or start" })).toBeVisible();
       await expect(page.getByText("1 network", { exact: true })).toBeVisible();
       // Zulip is for work, until the user says something different.
@@ -38,12 +71,7 @@ test.describe("a new user", () => {
       await space("Private").click();
       await expect(space("Private")).toHaveAttribute("aria-pressed", "true");
 
-      await button(page, "Connect IRC").click();
-      await page.getByLabel("Server", { exact: true }).fill(server.irc);
-      await page.getByLabel("Nickname", { exact: true }).fill("sam");
-      await page.getByLabel("Password of the nickname").fill(server.password);
-      await page.getByLabel("Channels").fill("#tutti");
-      await button(page, "Connect IRC").last().click();
+      await connectIrc(page, server);
       await expect(irc).toContainText("Connected. Which space?");
       await expect(page.getByText("2 networks", { exact: true })).toBeVisible();
       await page.screenshot({ path: info.outputPath("first.png") });
@@ -54,20 +82,86 @@ test.describe("a new user", () => {
       await button(page, "Open Tutti").click();
       await expect(page.getByRole("heading", { name: incoming })).toBeVisible();
       await expect(zulip).toContainText("Coming in");
-      await expect.poll(async () => (await hub.call("ListSpaces")).spaces[1].accountIds?.length).toBe(2);
-      const { spaces } = await hub.call("ListSpaces");
-      expect(
-        spaces.map((s: { name: string; accountIds?: string[] }) => [s.name, s.accountIds?.length]),
-      ).toEqual([
-        ["Work", undefined],
-        ["Private", 2],
-      ]);
+      await expect.poll(() => inSpaces(hub)).toEqual({ Work: 0, Private: 2 });
       await page.getByRole("button", { name: /^Alice Martin/ }).click();
       await expect(messages(page)).toContainText("Did you see the new release?");
     } finally {
       server.stop();
     }
   });
+
+  test("keeps the choice of a space that is still on its way", async ({ page, hub }) => {
+    const server = await startMailServer();
+    try {
+      await connectZulip(page, server);
+      // A server far away.
+      await page.route("**/SaveSpace", async (r) => {
+        await new Promise((done) => setTimeout(done, 300));
+        await r.continue();
+      });
+      await group(page, "Space of Zulip").getByRole("button", { name: "Private" }).click();
+      const saved = page.waitForResponse(
+        (r) => r.url().endsWith("/SaveSpace") && r.request().postData()?.includes("accountIds") === true,
+      );
+      await button(page, "Open Tutti").click();
+      await saved;
+      await page.waitForTimeout(1500); // A second save follows only when the choice is lost.
+      expect(await inSpaces(hub)).toEqual({ Work: 0, Private: 1 });
+    } finally {
+      server.stop();
+    }
+  });
+
+  test("gives a space to a network that still connects", async ({ page, hub }) => {
+    const server = await startMailServer();
+    try {
+      await change(page, "irc", () => ({ state: "ACCOUNT_STATE_CONNECTING" }));
+      await connectIrc(page, server);
+      await expect(region(page, "IRC").getByRole("status")).toHaveText("Connecting");
+      await connectZulip(page, server);
+      await button(page, "Open Tutti").click();
+      await expect.poll(() => inSpaces(hub)).toEqual({ Work: 1, Private: 1 });
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      server.stop();
+    }
+  });
+
+  test("repairs a network that failed, in its row", async ({ page }, info) => {
+    const server = await startMailServer();
+    let signedOut = false;
+    try {
+      await change(page, "zulip", () => (signedOut ? { state: "ACCOUNT_STATE_FAILED", signedOut } : {}));
+      await connectZulip(page, server);
+      server.stop();
+      const zulip = region(page, "Zulip");
+      await expect(zulip).toContainText("No answer from Zulip", { timeout: 30_000 });
+      await page.setViewportSize(phone);
+      await page.screenshot({ path: info.outputPath("failed.png") });
+      signedOut = true;
+      const retry = page.waitForRequest("**/RetryAccount");
+      await zulip.getByRole("button", { name: "Try again" }).click();
+      await retry;
+      await expect(zulip).toContainText("Signed out");
+      await zulip.getByRole("button", { name: "Sign in again" }).click();
+      await expect(page.getByRole("dialog", { name: "Connect Zulip" })).toBeVisible();
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      server.stop();
+    }
+  });
+});
+
+test("the page of the networks opens the old messages, also when all of them are here", async ({
+  page,
+}, info) => {
+  await openSettings(page, "Networks");
+  await page.screenshot({ path: info.outputPath("networks.png") });
+  await button(page, "Old messages").click();
+  await expect(page.getByRole("heading", { name: "Your old messages are here" })).toBeVisible();
+  await expect(group(page, "How far back")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(page.getByRole("heading", { name: "Your networks" })).toBeVisible();
 });
 
 test("the old messages have a page with the progress, the period, and a pause", async ({

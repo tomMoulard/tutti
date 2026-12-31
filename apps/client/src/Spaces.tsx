@@ -135,7 +135,7 @@ export const startNames = ["Work", "Private"];
 /** Puts accounts in the space with this name, and in no other one. */
 export async function putInSpace(accounts: Account[], name: string) {
   const { spaces } = await api.listSpaces({});
-  if (spaces.length === 0) for (const name of startNames) await api.saveSpace({ space: { name } });
+  if (spaces.length === 0) for (const start of startNames) await api.saveSpace({ space: { name: start } });
   for (const { id } of accounts) await putAccount(id, (s) => s.name === name);
 }
 
@@ -288,7 +288,7 @@ export function rememberAccounts(networks: { accounts: Account[] }[], spaces: Sp
   const known = networks.flatMap((n) => n.accounts).filter((a) => !isNew(a) || hasSpace(a, spaces));
   localStorage.setItem(before(), JSON.stringify(known.map((a) => a.id)));
 }
-const hasSpace = (a: Account, spaces: Space[]) => spaces.some((s) => s.accountIds.includes(a.id));
+export const hasSpace = (a: Account, spaces: Space[]) => spaces.some((s) => s.accountIds.includes(a.id));
 function isNew(a: Account): boolean {
   const known = localStorage.getItem(before());
   return known !== null && !(JSON.parse(known) as string[]).includes(a.id);

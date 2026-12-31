@@ -14,6 +14,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { UserService } from "./gen/tutti/v1/users_pb";
 import {
+  asksOpenSpace,
   chatChanged,
   chatsAre,
   completeChat,
@@ -38,7 +39,7 @@ const addUnlock: Interceptor = (next) => async (req) => {
   try {
     const res = await next(req);
     if (!res.stream) {
-      if (req.method.name === "ListChats" && !(req.message as ListChatsRequest).allSpaces)
+      if (req.method.name === "ListChats" && asksOpenSpace(req.message as ListChatsRequest))
         listed(res.message as ListChatsResponse, token !== "");
       forgetTimedFiles(res.message);
       keep?.(res.message);

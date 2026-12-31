@@ -211,6 +211,22 @@ test("the search page looks in the open space, in the other one, or in both", as
   await expect(messages(page)).toContainText("The plan");
 });
 
+test("the search tells the results of an account without a space", async ({ page, hub }) => {
+  const { home } = await twoSpaces(hub);
+  const [telegram] = await onNetworks(hub, "telegram");
+  const accountIds = home.accountIds.filter((id: string) => id !== telegram);
+  await hub.call("SaveSpace", { space: { ...home, accountIds } });
+  await hub.call("Receive", {
+    network: "telegram",
+    fromAddress: "@dan",
+    fromName: "Dan Okafor",
+    body: "The marmalade is ready.",
+  });
+  await page.getByLabel("Find a chat").fill("marmalade");
+  await page.getByLabel("Find a chat").press("Enter");
+  await expect(page.getByText("1 more elsewhere")).toBeVisible();
+});
+
 test("a closed space shows nothing, a dot, or a number", async ({ page, hub }, info) => {
   await twoSpaces(hub);
   await title(page, "Private").click();

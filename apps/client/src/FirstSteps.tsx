@@ -1,14 +1,28 @@
 import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AddAccount, wayOf } from "./Accounts";
+import { api } from "./api";
 import { Contacts } from "./Contacts";
 import { type Account, AccountState, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, ListRow, Net, Segments, T } from "./kit";
-import { type OneNetwork, stateOf, useAccounts } from "./NetworksPage";
-import { putInSpace, startNames, useSpaces } from "./Spaces";
+import { isBroken, type OneNetwork, Repair, stateOf, useAccounts } from "./NetworksPage";
+import { hasSpace, putInSpace, startNames, useSpaces } from "./Spaces";
 import { spaces as gaps, sizes, useTheme } from "./theme";
 
 const isConnected = (a: Account) => a.state === AccountState.CONNECTED;
+
+type SpaceName = (n: OneNetwork) => string | undefined;
+
+/** Gives a space to each account that has none, also to one that still connects. */
+async function fillSpaces(networks: OneNetwork[], usualSpaceOf: SpaceName) {
+  // The last choice of the user can be newer than the screen.
+  const { spaces } = await api.listSpaces({});
+  for (const n of networks) {
+    const usual = usualSpaceOf(n);
+    const left = n.accounts.filter((a) => !hasSpace(a, spaces));
+    if (usual && left.length > 0) await putInSpace(left, usual);
+  }
+}
 
 /** The first screen: each network connects in its row, and gets its space there. */
 export function FirstSteps(props: { networks: Network[]; onDone: () => void }) {
@@ -17,24 +31,19 @@ export function FirstSteps(props: { networks: Network[]; onDone: () => void }) {
   const accounts = useAccounts();
   const { networks, all } = accounts;
   const { spaces, error: spaceError, change } = useSpaces();
-  const [adds, setAdds] = useState<string>();
-  const connected = networks.filter((n) => n.accounts.some(isConnected));
-  const done = connected.length > 0;
+  const [adds, setAdds] = useState<{ network: string; account?: Account }>();
+  const connected = networks.filter((n) => n.accounts.some(isConnected)).length;
+  const done = connected > 0;
   const names = spaces.length > 0 ? spaces.map((s) => s.name) : startNames;
-  const spaceOf = (n: OneNetwork) =>
+  const spaceOf: SpaceName = (n) =>
     spaces.find((s) => n.accounts.some((a) => s.accountIds.includes(a.id)))?.name;
   /** The space of a network when the user selects nothing. */
-  const usualSpaceOf = (n: OneNetwork) => {
+  const usualSpaceOf: SpaceName = (n) => {
     const isForWork = props.networks.find((x) => x.id === n.id)?.work;
     return names.find((name) => name === (isForWork ? "Work" : "Private"));
   };
   const finish = () => {
-    change(async () => {
-      for (const n of connected) {
-        const usual = usualSpaceOf(n);
-        if (usual && !spaceOf(n)) await putInSpace(n.accounts, usual);
-      }
-    });
+    change(() => fillSpaces(networks, usualSpaceOf));
     // At once, so it takes the user away from nothing that they open next.
     props.onDone();
   };
@@ -71,47 +80,56 @@ export function FirstSteps(props: { networks: Network[]; onDone: () => void }) {
                 names={names}
                 space={spaceOf(n) ?? usualSpaceOf(n)}
                 onSpace={(name) => change(() => putInSpace(n.accounts, name))}
-                onConnect={() => setAdds(n.id)}
+                onConnect={(account) => setAdds({ network: n.id, account })}
               />
             ))}
           </Card>
           {all.some((a) => !a.simulated && isConnected(a)) && <Contacts onlyQuestion />}
         </View>
       </ScrollView>
-      {done && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: phone ? "space-between" : "center",
-            gap: 16,
-            paddingVertical: 14,
-            paddingHorizontal: phone ? gaps.side : gaps.page,
-            borderTopWidth: 1,
-            borderColor: t.line,
-            backgroundColor: t.surface,
-          }}
-        >
-          <T size={sizes.text.second} muted>
-            {connected.length === 1 ? "1 network" : `${connected.length} networks`}
-          </T>
-          <Button kind="solid" label="Open Tutti" onPress={finish} />
-        </View>
-      )}
-      {adds && <AddAccount first accounts={accounts} network={adds} onClose={() => setAdds(undefined)} />}
+      {done && <StartBar connected={connected} onStart={finish} />}
+      {adds && <AddAccount first accounts={accounts} {...adds} onClose={() => setAdds(undefined)} />}
     </View>
   );
 }
 
-function FirstRow(props: {
+function StartBar(props: { connected: number; onStart: () => void }) {
+  const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: phone ? "space-between" : "center",
+        gap: 16,
+        paddingVertical: 14,
+        paddingHorizontal: phone ? gaps.side : gaps.page,
+        borderTopWidth: 1,
+        borderColor: t.line,
+        backgroundColor: t.surface,
+      }}
+    >
+      <T size={sizes.text.second} muted>
+        {props.connected === 1 ? "1 network" : `${props.connected} networks`}
+      </T>
+      <Button kind="solid" label="Open Tutti" onPress={props.onStart} />
+    </View>
+  );
+}
+
+type RowProps = {
   network: OneNetwork;
   /** One clear way to start. */
   first: boolean;
   names: string[];
   space?: string;
   onSpace: (name: string) => void;
-  onConnect: () => void;
-}) {
+  /** With an account, it is a new login of this one. */
+  onConnect: (account?: Account) => void;
+};
+
+function FirstRow(props: RowProps) {
   const { network: n } = props;
   const state = stateOf(n);
   const connected = n.accounts.some(isConnected);
@@ -122,34 +140,43 @@ function FirstRow(props: {
         title={n.label}
         subtitle={connected ? "Connected. Which space?" : state.danger ? state.text : wayOf(n.id, false)}
         danger={!connected && state.danger}
-        right={
-          connected ? (
-            <View role="group" aria-label={`Space of ${n.label}`}>
-              <Segments
-                low
-                options={props.names.map((name) => ({ label: name, value: name }))}
-                value={props.space}
-                onChange={props.onSpace}
-              />
-            </View>
-          ) : state.busy ? (
-            <View role="status">
-              <T size={sizes.text.second} muted>
-                {state.text}
-              </T>
-            </View>
-          ) : (
-            n.accounts.length === 0 && (
-              <Button
-                kind={props.first ? "solid" : "soft"}
-                label="Connect"
-                hint={`Connect ${n.label}`}
-                onPress={props.onConnect}
-              />
-            )
-          )
-        }
+        right={<NextStep {...props} />}
       />
     </View>
+  );
+}
+
+/** What the user does next with a network. */
+function NextStep(props: RowProps) {
+  const { network: n, onConnect } = props;
+  const state = stateOf(n);
+  const broken = n.accounts.find(isBroken);
+  if (n.accounts.some(isConnected))
+    return (
+      <View role="group" aria-label={`Space of ${n.label}`}>
+        <Segments
+          low
+          options={props.names.map((name) => ({ label: name, value: name }))}
+          value={props.space}
+          onChange={props.onSpace}
+        />
+      </View>
+    );
+  if (broken) return <Repair account={broken} onLogin={() => onConnect(broken)} />;
+  if (state.busy)
+    return (
+      <View role="status">
+        <T size={sizes.text.second} muted>
+          {state.text}
+        </T>
+      </View>
+    );
+  return (
+    <Button
+      kind={props.first ? "solid" : "soft"}
+      label="Connect"
+      hint={`Connect ${n.label}`}
+      onPress={() => onConnect()}
+    />
   );
 }

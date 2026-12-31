@@ -14,7 +14,7 @@ import {
   SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { periods } from "./Import";
+import { ImportPage, periods, useImports } from "./Import";
 import { Down, ErrorMark, More, Next, Pencil, Person, Plus, Trash, Up } from "./icons";
 import {
   Button,
@@ -74,7 +74,7 @@ export function useAccounts() {
   return { all, networks, google: data?.google ?? false, error };
 }
 
-const isBroken = (a: Account) => a.state === AccountState.FAILED;
+export const isBroken = (a: Account) => a.state === AccountState.FAILED;
 export const needsYou = (n: OneNetwork) => n.accounts.some(isBroken);
 /** The Messages app is on a Mac, and the user knows this one by its name. */
 const placeOf = (n: { network?: string; id?: string; label: string }) =>
@@ -117,6 +117,8 @@ export function NetworksPage(
   const accounts = useAccounts();
   const { all, networks, error } = accounts;
   const [add, setAdd] = useState<{ network?: string; account?: Account }>();
+  const imports = useImports();
+  const [oldMessages, setOldMessages] = useState(false);
   const now = networks.find((n) => n.id === props.open) ?? (both ? networks[0] : undefined);
   const simulated = all.some((a) => a.simulated);
   const { error: spaceError } = useSpaces();
@@ -138,6 +140,7 @@ export function NetworksPage(
     />
   );
   const sheet = add && <AddAccount accounts={accounts} {...add} onClose={() => setAdd(undefined)} />;
+  if (oldMessages) return <ImportPage imports={imports} settings={s} onBack={() => setOldMessages(false)} />;
   if (now && !both) {
     return (
       <View style={{ flex: 1 }}>
@@ -178,6 +181,18 @@ export function NetworksPage(
               onOpen={props.onOpen}
               onOrder={(networkOrder) => set({ networkOrder })}
             />
+            {imports.length > 0 && (
+              <View role="group" aria-label="Old messages">
+                <Card>
+                  <ListRow
+                    title="Old messages"
+                    subtitle="How far back Tutti reads, for all your networks"
+                    opens
+                    onPress={() => setOldMessages(true)}
+                  />
+                </Card>
+              </View>
+            )}
             {simulated ? (
               <T size={14} muted>
                 These networks are simulated, so you cannot connect a real account here. Start Tutti with
@@ -657,7 +672,6 @@ const lastAnswer = (a: Account) =>
 function Broken(props: { account: Account; many: boolean; onLogin: () => void }) {
   const t = useTheme();
   const { account: a, many } = props;
-  const { run, error, busy } = useAction();
   const mac = a.network === "imessage";
   const title = a.signedOut ? `${a.label} signed you out` : `Tutti cannot reach ${placeOf(a)}`;
   const text = a.signedOut
@@ -691,17 +705,26 @@ function Broken(props: { account: Account; many: boolean; onLogin: () => void })
           )}
         </View>
       </View>
-      {a.signedOut && !a.simulated ? (
-        <Button kind="solid" label="Sign in again" onPress={props.onLogin} />
-      ) : (
-        <Button
-          kind="solid"
-          label="Try again"
-          disabled={busy}
-          onPress={() => void run(() => api.retryAccount({ accountId: a.id }))}
-        />
-      )}
-      <ErrorText text={error} />
+      <Repair account={a} onLogin={props.onLogin} />
     </View>
+  );
+}
+
+/** What the user does for a broken account: a new login, or one more try. */
+export function Repair(props: { account: Account; onLogin: () => void }) {
+  const { account: a } = props;
+  const { run, error, busy } = useAction();
+  if (a.signedOut && !a.simulated)
+    return <Button kind="solid" label="Sign in again" onPress={props.onLogin} />;
+  return (
+    <>
+      <Button
+        kind="solid"
+        label="Try again"
+        disabled={busy}
+        onPress={() => void run(() => api.retryAccount({ accountId: a.id }))}
+      />
+      <ErrorText text={error} />
+    </>
   );
 }

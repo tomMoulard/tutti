@@ -133,13 +133,13 @@ const plain = new Set([
   "ListDeviceFiles",
 ]);
 
+/** True for the chats of the open space. A search asks for the ones of a different space, or of all of them. */
+export const asksOpenSpace = (r: ListChatsRequest) => !r.allSpaces && !r.spaceId;
+
 /** The name of an answer. Undefined for an answer that the device does not keep. */
 function keyOf(schema: DescMessage, method: string, input: Proto, writes: boolean): string | undefined {
   // The answer to a search has the chats of the closed spaces.
-  if (method === "ListChats") {
-    const { allSpaces, spaceId } = input as ListChatsRequest;
-    if (allSpaces || spaceId) return undefined;
-  }
+  if (method === "ListChats" && !asksOpenSpace(input as ListChatsRequest)) return undefined;
   if (plain.has(method)) return `${method}/${toJsonString(schema, input)}`;
   if (method === "GetPersonChat") {
     const r = input as GetPersonChatRequest;

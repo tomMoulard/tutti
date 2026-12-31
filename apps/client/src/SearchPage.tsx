@@ -75,7 +75,8 @@ export function SearchPage(props: {
   const isOpen = where === (open?.id ?? everything);
   const chats = useChatsOf(where, isOpen, props.chats);
   const allChats = useChatsOf(everything, !open, props.chats);
-  const { found, inAll, asked, error } = useFound(query, limit, where);
+  const other = spaces.length === 2 ? spaces.find((s) => s.id !== where) : undefined;
+  const { found, inAll, inOther, asked, error } = useFound(query, limit, where, other?.id);
   const words = wordsOf(query);
   // A filter is about messages, so it finds no people.
   const plain = !found || found.words.length === wordsOf(asked).length;
@@ -91,6 +92,13 @@ export function SearchPage(props: {
   };
   const all = totals.people + totals.messages + totals.files;
   const more = inAll ? peopleIn(allChats).length + inAll.messagesTotal + inAll.filesTotal - all : 0;
+  // An account can be in none of the spaces.
+  const isAllInOther =
+    inAll &&
+    inOther &&
+    peopleIn(allChats).every((c) => c.spaceId) &&
+    inAll.messagesTotal <= totals.messages + inOther.messagesTotal &&
+    inAll.filesTotal <= totals.files + inOther.filesTotal;
   const openChat = (c: Chat) => {
     const isOnScreen = where === everything && props.chats.some((x) => chatKey(x) === chatKey(c));
     if (isOpen || isOnScreen) props.onChat(c);
@@ -324,7 +332,7 @@ export function SearchPage(props: {
           {more > 0 && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14 }}>
               <T size={14} muted>
-                {`${more} more ${spaces.length === 2 ? `in ${spaces.find((s) => s.id !== where)?.name}` : "elsewhere"}`}
+                {`${more} more ${isAllInOther ? `in ${other?.name}` : "elsewhere"}`}
               </T>
               <Button
                 kind="quiet"
@@ -356,32 +364,34 @@ export function SearchPage(props: {
 
 /**
  * Asks the hub a moment after the last key. The last answer stays until the next one.
- * For one space, `inAll` has the totals of all of them.
+ * For one space, `inAll` has the totals of all of them, and `inOther` the ones of the other space.
  */
-function useFound(query: string, limit: number, spaceId: string) {
+function useFound(query: string, limit: number, spaceId: string, otherId?: string) {
   const [asked, setAsked] = useState(query);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
   const { data, error } = useLive(
-    `search/${limit}/${spaceId}/${asked}`,
+    `search/${limit}/${spaceId}/${otherId}/${asked}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
     async (hub) => {
       const open = isUnlocked();
       const ask = (request: { limit: number; spaceId?: string; allSpaces?: boolean }) =>
         asked ? hub.searchMessages({ query: asked, ...request }) : create(SearchMessagesResponseSchema);
       const isPart = spaceId !== everything;
-      const [found, inAll] = await Promise.all([
+      const [found, inAll, inOther] = await Promise.all([
         ask({ limit, spaceId, allSpaces: !isPart }),
         isPart ? ask({ limit: 1, allSpaces: true }) : undefined,
+        isPart && otherId ? ask({ limit: 1, spaceId: otherId }) : undefined,
       ]);
-      return { found, inAll, open };
+      return { found, inAll, inOther, open };
     },
   );
   const last = useRef<{
     found: SearchMessagesResponse;
     inAll?: SearchMessagesResponse;
+    inOther?: SearchMessagesResponse;
     asked: string;
     open: boolean;
   }>(undefined);
@@ -390,7 +400,13 @@ function useFound(query: string, limit: number, spaceId: string) {
   // this answer, when the hub is slow or away.
   if (last.current?.open && !isUnlocked()) last.current = undefined;
   const kept = query ? last.current : undefined;
-  return { found: kept?.found, inAll: kept?.inAll, asked: kept?.asked ?? "", error };
+  return {
+    found: kept?.found,
+    inAll: kept?.inAll,
+    inOther: kept?.inOther,
+    asked: kept?.asked ?? "",
+    error,
+  };
 }
 
 /** The chats of a space. The ones of the open space are on the screen already. */
