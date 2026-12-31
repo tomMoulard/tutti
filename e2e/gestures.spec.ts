@@ -233,6 +233,24 @@ test.describe("with a finger", () => {
     await expect(messages(page)).not.toContainText("in the train");
   });
 
+  test("what a hold opens stays open on a slow phone", async ({ page, context }) => {
+    const cdp = await context.newCDPSession(page);
+    const at = await middle(page, "Bob Chen");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    const last = page.getByRole("log", { name: "Last messages" });
+    await expect(last).toContainText("in the train");
+    // The finger goes up, and a slow phone sends its click late.
+    await page.evaluate(async ({ x, y }) => {
+      document.dispatchEvent(new Event("touchend"));
+      await new Promise((done) => setTimeout(done, 200));
+      (document.elementFromPoint(x, y) as HTMLElement).click();
+    }, at);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await expect(last).toBeVisible();
+    await button(page, "Open the chat").click();
+    await expect(messages(page)).toContainText("in the train");
+  });
+
   test("a pull at the top of the list opens the search", async ({ page, context, hub }) => {
     const cdp = await context.newCDPSession(page);
     await expect(chat(page, "Bob Chen")).toBeVisible();
