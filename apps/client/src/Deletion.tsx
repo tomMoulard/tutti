@@ -139,6 +139,8 @@ export function DeleteSheet(props: { message: Message; networks: Network[]; onCl
 function DeleteButtons(props: {
   close: string;
   label: string;
+  /** White, because the user can also keep the message. */
+  quiet?: boolean;
   onDelete: () => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -154,7 +156,8 @@ function DeleteButtons(props: {
           <Button
             wide
             height={48}
-            kind="danger"
+            danger={props.quiet}
+            kind={props.quiet ? "light" : "danger"}
             label={props.label}
             disabled={busy}
             onPress={() => void run(props.onDelete).then((ok) => ok && props.onClose())}
@@ -181,6 +184,7 @@ export function KeptSheet(props: { message: Message; chat?: Chat; onClose: () =>
       <DeleteButtons
         close="Close"
         label="Delete it here too"
+        quiet
         onDelete={() => remove(m, false)}
         onClose={props.onClose}
       />
@@ -266,7 +270,7 @@ export function StillThere(props: { message: Message; networks: Network[] }) {
 function Places(props: { message: Message; networks: Network[] }) {
   const t = useTheme();
   const { networks } = props;
-  const { copies } = props.message;
+  const copies = props.message.copies.toSorted((a, b) => Number(b.deleted) - Number(a.deleted));
   const state = (c: MessageCopy) => {
     if (c.deleted) return "Deleted";
     if (c.error) return refusal(c);

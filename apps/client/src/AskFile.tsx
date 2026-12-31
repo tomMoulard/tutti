@@ -222,6 +222,7 @@ export function AskPanel(props: {
             </View>
             <IconButton
               solid
+              strong
               round
               label={`Ask ${model}`}
               icon={Send}
@@ -237,7 +238,7 @@ export function AskPanel(props: {
 
 function Mine(props: { text: string }) {
   return (
-    <View role="article" aria-label={`You: ${props.text}`} style={{ alignSelf: "flex-end", maxWidth: "88%" }}>
+    <View role="article" aria-label={`You: ${props.text}`} style={{ alignSelf: "flex-end", maxWidth: "94%" }}>
       <BubbleText kind="mine">{props.text}</BubbleText>
     </View>
   );

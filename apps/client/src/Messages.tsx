@@ -273,6 +273,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     a.onlyPersonId === b.onlyPersonId &&
     !a.onlySome &&
     !b.onlySome &&
+    a.authorDeleted === b.authorDeleted &&
     a.topicId === b.topicId &&
     a.automated === b.automated &&
     a.workflowName === b.workflowName &&
@@ -906,7 +907,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   ).filter(Boolean);
   // The reason of the failure takes the place of the time.
   const onlyTime = (refused || (failed.length > 0 && nobody(m))) && details.every((x) => x === at);
-  const untold = details.length === 0 && !step && !many && !over && !m.expiresAt && !m.authorDeleted;
+  const untold = details.length === 0 && !step && !many && !m.expiresAt && !m.authorDeleted && !m.deletedByMe;
   const noLine = (onlyTime || untold) && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
   const places = placesOf(m);
@@ -1106,6 +1107,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 messageId={m.id}
                 list={m.attachments}
                 said={said}
+                kept={m.authorDeleted}
                 translateInto={translateOnDevice ? m.translateInto : ""}
                 viewer={{
                   ...aboutMessage(m),
@@ -1130,7 +1132,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               >
                 {m.replyTo && !m.deleted && !props.inThread && (
                   <QuoteBox
-                    name={senderOf(m.replyTo)}
+                    name={m.replyTo.deleted ? "" : senderOf(m.replyTo)}
                     body={
                       m.replyTo.deleted
                         ? "Deleted message"
@@ -1247,6 +1249,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               (last ||
                 open ||
                 m.authorDeleted ||
+                m.expiresAt ||
                 m.remindAt ||
                 m.pinned ||
                 m.reactions.length > 0 ||
@@ -1255,7 +1258,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
                 {m.authorDeleted && (
-                  <T size={13} muted onPress={explain}>
+                  <T size={13} onPress={explain} style={{ color: t.muted, textDecorationLine: "none" }}>
                     {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${networkLabel(props.networks, m.network)}.`}
                   </T>
                 )}

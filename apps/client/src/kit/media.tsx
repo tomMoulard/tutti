@@ -1,9 +1,22 @@
 import type { ComponentRef, ReactNode, Ref } from "react";
 import { useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Pause, PlayFull } from "../icons";
-import { corners, sizes, spaces, useTheme } from "../theme";
+import { corners, sizes, spaces, type Theme, useTheme } from "../theme";
 import { Tap, Touch } from "./press";
 import { ErrorText, T } from "./text";
+
+/** The line around something that its author deleted, and that Tutti keeps. */
+const keptEdge = (t: Theme) => ({ borderWidth: 1.5, borderStyle: "dashed", borderColor: t.strong }) as const;
+
+/** Around a picture or a recording that Tutti keeps. */
+export function KeptFrame(props: { children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ ...keptEdge(t), maxWidth: "100%", borderRadius: t.radius, overflow: "hidden" }}>
+      {props.children}
+    </View>
+  );
+}
 
 /** The frame of a file or of a page in a message. A press opens it. */
 export function MediaCard(
@@ -14,6 +27,8 @@ export function MediaCard(
     size?: "fit" | "wide";
     /** Something is wrong with the file. */
     danger?: boolean;
+    /** Its author deleted it, and Tutti keeps a copy. */
+    kept?: boolean;
     children: ReactNode;
   } & (
     | { label: string; role?: "button" | "link"; busy?: boolean; onPress: () => void }
@@ -39,6 +54,7 @@ export function MediaCard(
         borderRadius: t.radius,
         borderWidth: 1,
         borderColor: props.danger ? t.danger : t.line,
+        ...(props.kept && keptEdge(t)),
         backgroundColor: t.surface,
       }}
     >

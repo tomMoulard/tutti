@@ -4,6 +4,7 @@ import { onlyTouch } from "../device";
 import { type Icon, Next } from "../icons";
 import { sizes, spaces, useTheme } from "../theme";
 import { Below } from "./below";
+import { Card } from "./cards";
 import { CheckBox, Switch } from "./fields";
 import { Tap, Touch } from "./press";
 import { T } from "./text";
@@ -233,14 +234,16 @@ export function CheckRow(props: {
   );
 }
 
-/** Two or more answers to one question, each with what it does. */
-export function ChoiceCards<V>(props: {
+type Choices<V> = {
   /** Read by a screen reader. */
   label: string;
   value: V;
   options: { title: string; text: string; value: V }[];
   onChange: (value: V) => void;
-}) {
+};
+
+/** Two or more answers to one question, each with what it does. */
+export function ChoiceCards<V>(props: Choices<V>) {
   return (
     <View role="radiogroup" aria-label={props.label} style={{ gap: spaces.gap }}>
       {props.options.map((o) => {
@@ -272,6 +275,54 @@ export function ChoiceCards<V>(props: {
           </Tap>
         );
       })}
+    </View>
+  );
+}
+
+/** The same answers as the rows of one card, for a sheet that asks more than this. */
+export function ChoiceRows<V>(props: Choices<V>) {
+  const t = useTheme();
+  return (
+    <View role="radiogroup" aria-label={props.label}>
+      <Card>
+        {props.options.map((o) => {
+          const on = o.value === props.value;
+          return (
+            <Tap
+              key={o.title}
+              role="radio"
+              label={`${o.title}. ${o.text}`}
+              aria-checked={on}
+              onPress={() => props.onChange(o.value)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spaces.near,
+                minHeight: sizes.row,
+                paddingVertical: spaces.gap,
+                paddingHorizontal: spaces.side,
+              }}
+            >
+              <View
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  borderWidth: on ? 7 : 1.5,
+                  borderColor: on ? t.ink : t.strong,
+                  backgroundColor: t.surface,
+                }}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T weight="medium">{o.title}</T>
+                <T size={sizes.text.second} muted>
+                  {o.text}
+                </T>
+              </View>
+            </Tap>
+          );
+        })}
+      </Card>
     </View>
   );
 }

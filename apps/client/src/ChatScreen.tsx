@@ -534,6 +534,12 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     >
       <Header
         title={name}
+        // As in the mockups, only a chat with a timer has the photo here.
+        left={
+          timers.timers.some((x) => x.seconds > 0) && (
+            <Avatar name={name} of={{ case: "personId", value: personId }} size={sizes.avatar.list} />
+          )
+        }
         onBack={props.onBack}
         titleHint="About this chat"
         onTitle={() => openPage("about")}

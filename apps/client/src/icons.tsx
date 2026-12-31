@@ -315,6 +315,12 @@ export const ErrorMark = icon(
     <Path d="M10 6.5v4M10 13.2v.1" />
   </>,
 );
+export const Info = icon(
+  <>
+    <Circle cx={10} cy={10} r={7} />
+    <Path d="M10 9v5M10 6h.01" />
+  </>,
+);
 export const Camera = icon(
   <>
     <Path d="M3 6.5h3.2L7.6 4.5h4.8l1.4 2H17v9H3z" />

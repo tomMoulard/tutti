@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { api, inOrder, useAction } from "./api";
 import {
   type Chat,
@@ -10,10 +10,10 @@ import {
   type Message,
   type Network,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Clock } from "./icons";
-import { Button, Card, ErrorText, ListRow, Net, Section, Segments, Sheet, SheetButtons, T, Tap } from "./kit";
+import { Clock } from "./icons";
+import { Button, ChoiceRows, ErrorText, InfoBox, Net, Row, Section, Segments, Sheet, T, Tap } from "./kit";
 import { accountName, readTarget } from "./targets";
-import { useTheme } from "./theme";
+import { spaces, useTheme } from "./theme";
 
 // The messages that delete themselves: the network gives the time, and Tutti
 // deletes its copy at the end, or keeps it when the user wants that.
@@ -74,11 +74,10 @@ export function TimeLeft(props: { message: Message; networks: Network[] }) {
   }, [last]);
   const network = m.network || m.deliveries[0]?.network;
   const label = props.networks.find((n) => n.id === network)?.label;
-  const color = last ? t.ink : t.muted;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Clock size={14} color={color} />
-      <T size={13} weight={last ? "medium" : undefined} color={color}>
+      <Clock size={14} color={t.muted} />
+      <T size={13} bold={last} muted={!last}>
         {leftText(left)} left{m.keepsCopy && label ? ` on ${label}` : ""}
       </T>
     </View>
@@ -125,6 +124,7 @@ export function timerOf(place: Place, target: string, to: string): string | unde
 /** Below the name of a chat with a timer. It opens the options. */
 export function TimerBar(props: Place & { to: string; onOpen: () => void }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   const timed = props.timers.filter((x) => x.seconds > 0);
   if (timed.length === 0) return null;
   const kept = timed.every((x) => keeps(x, props.chat));
@@ -141,55 +141,22 @@ export function TimerBar(props: Place & { to: string; onOpen: () => void }) {
           alignItems: "center",
           gap: 12,
           minHeight: 52,
-          paddingHorizontal: 20,
+          paddingHorizontal: phone ? spaces.side : spaces.page,
           paddingVertical: 6,
         }}
       >
         <Clock size={20} color={t.ink} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={14} weight="medium" lines={1}>
+          <T size={14} weight="medium" lines={2}>
             {title}
           </T>
           <T size={13} muted lines={1}>
             {text}
           </T>
         </View>
-        <T size={14} style={{ textDecorationLine: "underline" }}>
+        <T size={14} weight="medium" style={{ textDecorationLine: "underline" }}>
           Options
         </T>
-      </Tap>
-    </View>
-  );
-}
-
-/** The network of the next message, and what happens to the message there. */
-export function TimerStrip(props: { network: string; label: string; text: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <View style={{ borderBottomWidth: 1, borderColor: t.line }}>
-      <Tap
-        label={`Goes by ${props.label}. ${props.text}. Change`}
-        onPress={props.onPress}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          minHeight: 50,
-          paddingHorizontal: 14,
-          paddingVertical: 4,
-          borderTopLeftRadius: 17,
-          borderTopRightRadius: 17,
-        }}
-      >
-        <Net network={props.network} next />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium" lines={1}>
-            {props.label}
-          </T>
-          <T size={13} muted lines={1}>
-            {props.text}
-          </T>
-        </View>
       </Tap>
     </View>
   );
@@ -207,7 +174,6 @@ export function TimerSheet(
   },
 ) {
   const { chat, timers } = props;
-  const t = useTheme();
   const { run, error, busy } = useAction();
   // Show the choice immediately. The chat loads again a moment later.
   const [keep, setKeep] = useState(chat?.options?.keepTimed);
@@ -232,42 +198,31 @@ export function TimerSheet(
   const choices = [
     {
       title: "Does as in settings",
-      subtitle: `Now: ${bySettings ? "keeps" : "deletes"} its copy`,
+      text: `Now: ${bySettings ? "keeps" : "deletes"} its copy`,
       value: undefined,
     },
-    { title: "Deletes its copy", subtitle: "The message goes everywhere", value: false },
-    { title: "Keeps its copy", subtitle: "The message stays here, and only here", value: true },
+    { title: "Deletes its copy", text: "The message goes everywhere", value: false },
+    { title: "Keeps its copy", text: "The message stays here, and only here", value: true },
   ];
   return (
-    <Sheet
-      title="Messages that delete themselves"
-      width={480}
-      onClose={props.onClose}
-      footer={
-        <SheetButtons>
-          <Button kind="solid" label="Done" onPress={props.onClose} />
-        </SheetButtons>
-      }
-    >
+    <Sheet title="Messages that delete themselves" width={480} onClose={props.onClose}>
       {timers.map((x) => {
         const name = nameOf(x, props);
         if (x.choices.length === 0)
           return (
-            <Card key={x.network + x.accountId + x.teamId}>
-              <ListRow
-                left={<Net network={x.network} />}
-                title={name}
-                subtitle={x.seconds > 0 ? `${timerText(x.seconds)}, set in ${name}` : `Off, set in ${name}`}
-              />
-            </Card>
+            <Row key={x.network + x.accountId + x.teamId}>
+              <Net network={x.network} />
+              <T bold style={{ flex: 1 }}>
+                {name}
+              </T>
+              <T size={14} muted>
+                {x.seconds > 0 ? timerText(x.seconds) : "Off"}, set in {name}
+              </T>
+            </Row>
           );
         const all = [...new Set([0, ...x.choices, x.seconds])].toSorted((a, b) => a - b);
         return (
-          <Section
-            key={x.network + x.accountId + x.teamId}
-            title={`Timer on ${name}`}
-            note={`For new messages. ${props.to} sees this change.`}
-          >
+          <Section key={x.network + x.accountId + x.teamId} title={`Timer on ${name}`} network={x.network}>
             <View role="group" aria-label={`Timer on ${name}`} aria-busy={busy}>
               <Segments
                 fill
@@ -282,47 +237,22 @@ export function TimerSheet(
                 }}
               />
             </View>
+            <T size={14} muted>
+              For new messages. {props.to} sees this change.
+            </T>
           </Section>
         );
       })}
       <ErrorText text={error} />
       <Section title="When the time is over, Tutti">
-        <View role="radiogroup" aria-label="When the time is over, Tutti">
-          <Card>
-            {choices.map((c) => (
-              <Tap
-                key={c.title}
-                role="radio"
-                label={`${c.title}. ${c.subtitle}`}
-                aria-checked={keep === c.value}
-                onPress={() => change(c.value)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  minHeight: 60,
-                  paddingHorizontal: 16,
-                  paddingVertical: 8,
-                }}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <T weight="medium">{c.title}</T>
-                  <T size={14} muted>
-                    {c.subtitle}
-                  </T>
-                </View>
-                {keep === c.value && <Check color={t.ink} />}
-              </Tap>
-            ))}
-          </Card>
-        </View>
-        {(keep ?? bySettings) && (
-          <T size={14} muted>
-            {props.to} expects these messages to go. {names} {many ? "do" : "does"} not tell that you keep
-            them. Messages that are already gone do not come back.
-          </T>
-        )}
+        <ChoiceRows label="When the time is over, Tutti" value={keep} options={choices} onChange={change} />
       </Section>
+      {(keep ?? bySettings) && (
+        <InfoBox
+          text={`${props.to} expects these messages to go. ${names} ${many ? "do" : "does"} not tell that you keep them. Messages that are already gone do not come back.`}
+        />
+      )}
+      <Button wide kind="solid" label="Done" onPress={props.onClose} />
     </Sheet>
   );
 }

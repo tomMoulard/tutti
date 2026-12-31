@@ -98,9 +98,9 @@ export function AttachSheet(props: {
   uploads: ReturnType<typeof useUploads>;
   text: string;
   onText: (text: string) => void;
-  /** Sends a place in place of files. */
+  /** Sends a place alone. The files wait in the message field. */
   onLocation: () => void;
-  /** Sends a GIF, a poll, or an event in place of files. */
+  /** Sends a GIF, a poll, or an event alone. The files wait too. */
   onExtra: (x: Extra) => void;
   onClose: () => void;
   /** The place where the message goes, and the button that sends it. */
@@ -129,11 +129,10 @@ export function AttachSheet(props: {
             onPress={() => pickFiles(addFiles, { only: "image/*", camera: true })}
           />
         )}
-        {list.length === 0 &&
-          extras.map((x) => (
-            <Button key={x.id} label={x.label} icon={x.icon} onPress={() => props.onExtra(x.id)} />
-          ))}
-        {list.length === 0 && <Button label="Location" icon={MapPin} onPress={props.onLocation} />}
+        {extras.map((x) => (
+          <Button key={x.id} label={x.label} icon={x.icon} onPress={() => props.onExtra(x.id)} />
+        ))}
+        <Button label="Location" icon={MapPin} onPress={props.onLocation} />
       </View>
       <Field
         multiline

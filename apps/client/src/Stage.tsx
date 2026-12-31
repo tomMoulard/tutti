@@ -326,7 +326,7 @@ export function Stage(
                     bottom: 0,
                     left: i * width,
                     width,
-                    padding: bare ? 0 : phone ? 16 : 36,
+                    padding: bare || phone ? 0 : 36,
                     ...(i === at && {
                       transform: [{ translateX: zoom.x }, { translateY: zoom.y }, { scale: zoom.scale }],
                     }),

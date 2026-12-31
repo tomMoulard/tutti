@@ -266,6 +266,7 @@ export function Beside(props: {
 
 /** The text that a message answers. `on` is the color behind it. onPress opens the thread of the two. */
 export function QuoteBox(props: {
+  /** Empty for a message without an author to show. */
   name: string;
   body: string;
   color?: string;
@@ -289,7 +290,7 @@ export function QuoteBox(props: {
       onPress={props.onPress}
       style={() => ({ borderLeftWidth: 3, borderColor: t.strong, paddingLeft: 10, marginBottom: 6 })}
     >
-      {!props.short && (
+      {!props.short && props.name !== "" && (
         <T size={14} color={text} lines={1}>
           {props.name}
         </T>

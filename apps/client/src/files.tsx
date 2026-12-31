@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   createContext,
   createElement,
+  Fragment,
   type RefObject,
   useContext,
   useEffect,
@@ -18,9 +19,19 @@ import { type Attachment, AttachmentSchema, Clear, type Message } from "./gen/tu
 import { MovingPicture } from "./gifs";
 import { Close, Download, File as FileIcon, Mic, Play, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
-import { Button, ErrorText, IconButton, LineLink, MediaCard, MediaFrame, PlayButton, T } from "./kit";
+import {
+  Button,
+  ErrorText,
+  IconButton,
+  KeptFrame,
+  LineLink,
+  MediaCard,
+  MediaFrame,
+  PlayButton,
+  T,
+} from "./kit";
 import { languageName } from "./languages";
-import { firstName, senderOf } from "./names";
+import { firstName } from "./names";
 import { OnceCard } from "./Once";
 import { MissingLanguage } from "./onDevice";
 import { closePdf, drawPage, openPdf } from "./pdf";
@@ -221,7 +232,7 @@ export type ViewerActions = {
 
 /** What the viewer tells about a message: who sent it, when, and where. */
 export const aboutMessage = (m: Message) => ({
-  from: `${senderOf(m)}, ${dayAt(m.sentAt)}`,
+  from: `${m.fromMe ? "You" : firstName(m.senderName)}, ${dayAt(m.sentAt)}`,
   network: m.network,
   to: m.fromMe || m.teamId ? undefined : firstName(m.senderName),
 });
@@ -240,6 +251,8 @@ export function Attachments(props: {
   said: string;
   /** The language that this device translates the words of a recording into, or nothing. */
   translateInto: string;
+  /** The author deleted the message, and Tutti keeps a copy. */
+  kept: boolean;
 }) {
   const album = useContext(AlbumContext);
   const { messageId, viewer } = props;
@@ -252,40 +265,51 @@ export function Attachments(props: {
   const clear = list.filter((a) => isPhoto(a) && isClear(a) && !a.gif);
   const photos = list.filter((a) => isPhoto(a) && !isClear(a) && !a.gif);
   const many = photos.length > 1;
+  const Frame = props.kept ? KeptFrame : Fragment;
   return (
     <>
       {once.map((a) => (
         <OnceCard key={a.id} file={a} network={viewer.network} from={viewer.from} />
       ))}
       {clear.map((a) => (
-        <Photo key={a.id} file={a} onPress={() => album?.open(a.id)} />
+        <Frame key={a.id}>
+          <Photo file={a} onPress={() => album?.open(a.id)} />
+        </Frame>
       ))}
       {photos.length > 0 && (
-        <View
-          style={{
-            width: many ? 300 : "auto",
-            maxWidth: "100%",
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: 4,
-            borderRadius: t.radius,
-            overflow: "hidden",
-          }}
-        >
-          {photos.map((a) => (
-            <Photo key={a.id} file={a} cell={many} onPress={() => album?.open(a.id)} />
-          ))}
-        </View>
+        <Frame>
+          <View
+            style={{
+              width: many ? 300 : "auto",
+              maxWidth: "100%",
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 4,
+              borderRadius: t.radius,
+              overflow: "hidden",
+            }}
+          >
+            {photos.map((a) => (
+              <Photo key={a.id} file={a} cell={many} onPress={() => album?.open(a.id)} />
+            ))}
+          </View>
+        </Frame>
       )}
       {list.map((a) =>
         a.gif ? (
-          <GifFrame key={a.id} file={a} onOpen={() => album?.open(a.id)} />
+          <Frame key={a.id}>
+            <GifFrame file={a} onOpen={() => album?.open(a.id)} />
+          </Frame>
         ) : isPhoto(a) ? null : isSound(a) ? (
-          <Sound key={a.id} file={a} said={props.said} into={props.translateInto} />
+          <Frame key={a.id}>
+            <Sound file={a} said={props.said} into={props.translateInto} />
+          </Frame>
         ) : isVideo(a) && Platform.OS === "web" ? (
-          <Video key={a.id} file={a} onPress={() => album?.open(a.id)} />
+          <Frame key={a.id}>
+            <Video file={a} onPress={() => album?.open(a.id)} />
+          </Frame>
         ) : (
-          <FileCard key={a.id} file={a} onPress={() => album?.open(a.id)} />
+          <FileCard key={a.id} file={a} kept={props.kept} onPress={() => album?.open(a.id)} />
         ),
       )}
     </>
@@ -435,13 +459,14 @@ function Video(props: { file: Attachment; onPress: () => void }) {
 }
 
 /** A file that is not a picture. A press opens it in the viewer. */
-function FileCard(props: { file: Attachment; onPress: () => void }) {
+function FileCard(props: { file: Attachment; kept: boolean; onPress: () => void }) {
   const { file: a } = props;
   const [error, setError] = useState("");
   return (
     <View style={{ gap: 4 }}>
       <MediaCard
         label={`Open ${a.name}`}
+        kept={props.kept}
         right={
           <IconButton
             label={`Download ${a.name}`}
@@ -469,8 +494,8 @@ export function FileLine(props: { file: Attachment; note?: string; danger?: bool
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 8 }}>
       <View
         style={{
-          width: 60,
-          height: 52,
+          width: 62,
+          height: 54,
           borderRadius: 9,
           borderWidth: isClear(a) ? 0 : 1,
           borderColor: t.line,
@@ -704,8 +729,16 @@ export function SpeechOffer(props: { language: string; onDone?: () => void }) {
   );
 }
 
-/** Plays a recording. The address comes at the first play. */
-function usePlayer(address: () => Promise<string>, ms: number, speed: number) {
+/**
+ * Plays a recording. The address comes at the first play. Some networks do not
+ * tell the length, and then the file tells it when the user sees the `place`.
+ */
+function usePlayer(
+  address: () => Promise<string>,
+  ms: number,
+  speed: number,
+  place?: RefObject<ComponentRef<typeof View> | null>,
+) {
   const player = useRef<HTMLAudioElement>(null);
   const [at, setAt] = useState(0);
   const [total, setTotal] = useState(ms);
@@ -715,23 +748,33 @@ function usePlayer(address: () => Promise<string>, ms: number, speed: number) {
   useEffect(() => {
     if (player.current) player.current.playbackRate = speed;
   }, [speed]);
+  const open = async () => {
+    if (player.current) return player.current;
+    const url = await address();
+    player.current ??= new Audio(url);
+    const p = player.current;
+    p.ontimeupdate = () => setAt(p.currentTime * 1000);
+    p.onloadedmetadata = () => {
+      if (Number.isFinite(p.duration)) setTotal(p.duration * 1000);
+    };
+    p.onpause = () => setPlays(false);
+    p.onplay = () => setPlays(true);
+    p.onended = () => setAt(0);
+    return p;
+  };
+  useEffect(() => {
+    if (ms > 0 || !place) return;
+    // The play button tells the problem of a file that does not load.
+    const load = () => void open().catch(() => undefined);
+    return whenStays(place.current, load, () => undefined);
+  }, [ms, place]);
   const toggle = async () => {
     setError("");
     try {
-      if (!player.current) {
-        const p = new Audio(await address());
-        p.ontimeupdate = () => setAt(p.currentTime * 1000);
-        p.onloadedmetadata = () => {
-          if (Number.isFinite(p.duration)) setTotal(p.duration * 1000);
-        };
-        p.onpause = () => setPlays(false);
-        p.onplay = () => setPlays(true);
-        p.onended = () => setAt(0);
-        player.current = p;
-      }
-      player.current.playbackRate = speed;
-      if (player.current.paused) await player.current.play();
-      else player.current.pause();
+      const p = await open();
+      p.playbackRate = speed;
+      if (p.paused) await p.play();
+      else p.pause();
     } catch (e) {
       setError(errorText(e));
     }
@@ -750,6 +793,7 @@ function PlayLine(props: {
   const t = useTheme();
   const { at, total, plays, toggle } = props.player;
   const part = total > 0 ? at / total : 0;
+  const started = plays || at > 0;
   return (
     <>
       <PlayButton
@@ -787,7 +831,7 @@ function PlayLine(props: {
         ))}
       </View>
       <T size={13} muted>
-        {lengthText(plays || at > 0 ? at : total)}
+        {(started || total > 0) && lengthText(started ? at : total)}
       </T>
     </>
   );
@@ -798,8 +842,8 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
   const t = useTheme();
   const { file: a } = props;
   const [speed, setSpeed] = useVoiceSpeed();
-  const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed);
   const words = useTranscript(a, props.said);
+  const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed, words.view);
   const { run, error: problem } = useAction();
   const { translation, busy, error, offer } = useTranslation(
     { id: a.id, into: props.into, text: words.text ?? "" },

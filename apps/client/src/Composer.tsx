@@ -52,7 +52,6 @@ import {
   Check,
   Clock,
   Close,
-  Down,
   Draft,
   Hide,
   Mic,
@@ -104,7 +103,6 @@ import { PlaceSheet, type Spot } from "./PlaceSheet";
 import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useVoiceText, wordsOf } from "./speech";
-import { TimerStrip } from "./Timers";
 import { fileNotes, findTarget, lostDiscussion, readMail, sendsLink } from "./targets";
 import { useTheme } from "./theme";
 import { laterChoices, whenFull, whenLater } from "./time";
@@ -252,6 +250,11 @@ function lineOf(x: Target, all: Target[], to: string, phone: boolean): Line | un
   }
   return x.name && sameNetwork.length > 1 ? { title: x.name, note: x.label } : undefined;
 }
+/** The time of a message comes after the rest of the note. */
+const withTimer = (line: Line, timer: string): Line =>
+  line.note
+    ? { ...line, whole: true, note: `${line.note.replace(/\.$/, "")}. ${timer}` }
+    : { ...line, note: timer };
 const neverWrote = (to: string) => `You never sent ${to} an email from Tutti`;
 
 /** For example "Goes to +33600000001." */
@@ -860,7 +863,8 @@ export function Composer(props: {
     const known = props.thread
       ? { title: threadTitle(x), note: route(x) }
       : lineOf(x, props.targets, to, phone);
-    return known && filesText ? { ...known, note: filesText } : known;
+    const shown = known && filesText ? { ...known, note: filesText } : known;
+    return x.timer ? withTimer(shown ?? { title: x.label, note: filesText }, x.timer) : shown;
   };
   const line = shownTarget && !mail ? usualLine(shownTarget) : undefined;
   const placeLabel = !shownTarget
@@ -870,12 +874,11 @@ export function Composer(props: {
       : [
           sendLabel(shownTarget, props.thread && "Reply"),
           noFiles ? line?.note : filesText.replace(/\.$/, "") || whereOf(shownTarget, to),
+          shownTarget.timer,
           "Change",
         ]
           .filter(Boolean)
           .join(". ");
-  // Beside the button of the files, a large screen has space for the address.
-  const lineInFooter = phone || noFiles || noNetwork ? line : undefined;
   // A pointer on the icon tells the address, which the menu also shows.
   const tip = target && !noNetwork ? [target.label, route(target)].filter(Boolean).join(". ") : "";
   useEffect(() => {
@@ -883,7 +886,7 @@ export function Composer(props: {
     if (el) el.title = tip;
   });
   /** The icon of the place where the message goes. It opens the list of the networks. */
-  const targetButton = (complete: boolean) =>
+  const targetButton = () =>
     target &&
     (many || !mail) && (
       <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
@@ -899,31 +902,18 @@ export function Composer(props: {
             minHeight: 44,
             flexDirection: "row",
             alignItems: "center",
-            justifyContent: complete ? "flex-start" : "center",
+            justifyContent: "center",
             gap: 10,
-            paddingHorizontal: complete || filesText ? 8 : 0,
+            paddingHorizontal: filesText ? 8 : 0,
             paddingVertical: 2,
           }}
         >
           {/* The people of an email are above the text, with the icon of the next message. */}
           {targetMark(target, !mail && !noNetwork)}
-          {!complete && filesText !== "" && (
+          {filesText !== "" && (
             <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
               {linkDays ? `Sends a link for ${linkDays} days` : filesText}
             </T>
-          )}
-          {complete && (
-            <View style={{ flexShrink: 1, minWidth: 0 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-                  {sendLabel(target, props.thread && "Reply")}
-                </T>
-                <Down size={16} color={t.ink} />
-              </View>
-              <T size={13} muted lines={target.from || filesText ? 2 : 1}>
-                {filesText || route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
-              </T>
-            </View>
           )}
         </Tap>
       </Swipe>
@@ -1000,6 +990,7 @@ export function Composer(props: {
   // Something beside the chat, or above it, sends the next message.
   const aside = attach || Boolean(extra ?? locates);
   const pad = phone ? 10 : 14;
+  const side = phone ? 12 : props.thread ? 20 : target?.mail || target?.timer ? 16 : 28;
   // The buttons of the row are higher than wide, so that all of them fit on a phone.
   const width = phone ? 44 : 38;
   const lineHeight = Math.round(15 * t.scale * 1.45);
@@ -1012,7 +1003,7 @@ export function Composer(props: {
       {...(!props.hidden && !props.inCard && { dataSet: { composer: "" } })}
       style={{
         display: props.hidden ? "none" : "flex",
-        paddingHorizontal: props.inCard ? 0 : phone ? 12 : props.thread ? 20 : target?.mail ? 16 : 28,
+        paddingHorizontal: props.inCard ? 0 : side,
         paddingBottom: props.inCard ? 0 : phone ? 28 : 20,
         paddingTop: props.inCard ? 0 : 4,
         gap: 6,
@@ -1097,14 +1088,6 @@ export function Composer(props: {
             style={{ paddingBottom: 12, borderBottomWidth: 1, borderColor: t.line }}
           />
         )}
-        {target?.timer && props.onTimer && (
-          <TimerStrip
-            network={target.network}
-            label={target.label}
-            text={target.timer}
-            onPress={props.onTimer}
-          />
-        )}
         {focus && <MentionList {...naming} />}
         {reply && (
           <View
@@ -1128,7 +1111,7 @@ export function Composer(props: {
           </View>
         )}
         <PendingFiles
-          list={uploads.list.filter((p) => p !== voice)}
+          list={attach ? [] : uploads.list.filter((p) => p !== voice)}
           onRemove={uploads.remove}
           onRetry={uploads.retry}
         />
@@ -1177,7 +1160,7 @@ export function Composer(props: {
             {...naming.field}
             spellCheck={spelling}
             rows={1}
-            value={text}
+            value={attach ? "" : text} // The panel has it.
             onChangeText={(v) => {
               setText(v);
               // The browser moves the cursor before it tells the new text.
@@ -1246,9 +1229,7 @@ export function Composer(props: {
           >
             {!line && (
               <View style={{ flex: 1, minWidth: mail && !many ? 0 : 44, alignItems: "flex-start" }}>
-                {aside
-                  ? target && !mail && <Behind>{targetMark(target, false)}</Behind>
-                  : targetButton(false)}
+                {aside ? target && !mail && <Behind>{targetMark(target, false)}</Behind> : targetButton()}
               </View>
             )}
             <View
@@ -1395,11 +1376,9 @@ export function Composer(props: {
               )}
               {(many || !mail) && (
                 <View
-                  style={
-                    lineInFooter ? { flexBasis: "100%" } : { flex: 1, minWidth: 0, alignItems: "flex-start" }
-                  }
+                  style={line ? { flexBasis: "100%" } : { flex: 1, minWidth: 0, alignItems: "flex-start" }}
                 >
-                  {lineInFooter ? targetLine(lineInFooter) : targetButton(!phone)}
+                  {line ? targetLine(line) : targetButton()}
                 </View>
               )}
               {sendButton(

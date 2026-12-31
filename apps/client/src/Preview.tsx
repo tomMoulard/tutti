@@ -75,7 +75,6 @@ export function PdfPages(props: { file: Attachment }) {
 }
 
 function PdfPage(props: { pdf: Pdf; at: number; shape: number; width: number; name: string }) {
-  const t = useTheme();
   const { pdf, at, width } = props;
   const place = useRef<ComponentRef<typeof View>>(null);
   const [page, setPage] = useState<{ url: string; shape: number }>();
@@ -107,11 +106,7 @@ function PdfPage(props: { pdf: Pdf; at: number; shape: number; width: number; na
       style={{
         width,
         aspectRatio: page?.shape ?? props.shape,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: t.line,
         backgroundColor: "#FFFFFF",
-        overflow: "hidden",
       }}
     >
       {!page && <ErrorText text={error} />}

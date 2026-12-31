@@ -210,7 +210,7 @@ function Viewer(
     <FullScreen title={a.name} onClose={bare ? flip : close}>
       <View style={{ flex: 1, flexDirection: "row" }}>
         {/* The file keeps its place below a panel that covers it. */}
-        <View style={{ flex: 1, minWidth: 0, display: panel && !beside ? "none" : "flex" }}>
+        <View style={{ flex: 1, minWidth: 0, display: panel && !beside && !bare ? "none" : "flex" }}>
           <View style={{ display: bare ? "none" : "flex" }}>
             <Header
               title={a.name}
@@ -304,7 +304,13 @@ function Viewer(
         </View>
         {panel && (
           <View
-            style={{ width: beside ? 380 : "100%", borderLeftWidth: beside ? 1 : 0, borderColor: t.line }}
+            style={{
+              // It keeps the question that the user writes.
+              display: bare ? "none" : "flex",
+              width: beside ? 380 : "100%",
+              borderLeftWidth: beside ? 1 : 0,
+              borderColor: t.line,
+            }}
           >
             {panel}
           </View>
@@ -343,9 +349,7 @@ function VideoSign() {
   const t = useTheme();
   return (
     <View style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center" }}>
-      <View style={{ padding: 4, borderRadius: 14, backgroundColor: t.surface }}>
-        <PlayFull size={16} color={t.ink} />
-      </View>
+      <PlayFull color={t.ink} />
     </View>
   );
 }

@@ -47,6 +47,7 @@ import {
   Chip,
   ChipRow,
   ChoiceCards,
+  ChoiceRows,
   CodeField,
   CodeText,
   Column,
@@ -60,7 +61,9 @@ import {
   FullScreen,
   Header,
   IconButton,
+  InfoBox,
   Input,
+  KeptFrame,
   LineLink,
   LineTab,
   ListRow,
@@ -280,10 +283,10 @@ function CheckLineExample() {
   return <CheckLine label="Also show in Studio move" on={on} onChange={setOn} />;
 }
 
-function ChoiceCardsExample() {
+function ChoicesExample({ as: Choices }: { as: typeof ChoiceCards }) {
   const [everyone, setEveryone] = useState(true);
   return (
-    <ChoiceCards
+    <Choices
       label="For whom"
       value={everyone}
       onChange={setEveryone}
@@ -874,12 +877,17 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       ChoiceCards: () => (
         <>
           <Shown name="Rest" wide>
-            <ChoiceCardsExample />
+            <ChoicesExample as={ChoiceCards} />
           </Shown>
           <Focus wide>
-            <ChoiceCardsExample />
+            <ChoicesExample as={ChoiceCards} />
           </Focus>
         </>
+      ),
+      ChoiceRows: () => (
+        <Shown name="Rest" wide>
+          <ChoicesExample as={ChoiceRows} />
+        </Shown>
       ),
       OptionRow: () => (
         <>
@@ -951,15 +959,34 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       Section: () => (
+        <>
+          <Shown name="Rest" wide>
+            <Section
+              title="Section, card and list row"
+              note="A section has a title, a line of help and one card."
+            >
+              <Card>
+                <ListRow title="Telegram" subtitle="Telegram signed you out" />
+              </Card>
+            </Section>
+          </Shown>
+          <Shown name="About a network" wide>
+            <Section title="Timer on Signal" network="signal">
+              <T>1 day</T>
+            </Section>
+          </Shown>
+        </>
+      ),
+      InfoBox: () => (
         <Shown name="Rest" wide>
-          <Section
-            title="Section, card and list row"
-            note="A section has a title, a line of help and one card."
-          >
-            <Card>
-              <ListRow title="Telegram" subtitle="Telegram signed you out" />
-            </Card>
-          </Section>
+          <InfoBox text="Messages that are already gone do not come back." />
+        </Shown>
+      ),
+      KeptFrame: () => (
+        <Shown name="Around a recording" wide>
+          <KeptFrame>
+            <T style={{ padding: spaces.side }}>Voice message</T>
+          </KeptFrame>
         </Shown>
       ),
       MediaCard: () => (
@@ -980,6 +1007,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="As wide as its content" wide>
             <MediaCard size="fit">
+              <T style={{ padding: spaces.side }}>Plan A.pdf</T>
+            </MediaCard>
+          </Shown>
+          <Shown name="Deleted by its author" wide>
+            <MediaCard kept size="wide">
               <T style={{ padding: spaces.side }}>Plan A.pdf</T>
             </MediaCard>
           </Shown>

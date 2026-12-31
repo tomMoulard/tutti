@@ -38,7 +38,7 @@ export function SendBox(props: {
 export function Destination(props: {
   mark: ReactNode;
   title: string;
-  /** An address must be complete, also on two lines. */
+  /** An address and its note must be complete, also on two lines. */
   whole?: boolean;
   note?: string;
   danger?: boolean;
@@ -51,7 +51,7 @@ export function Destination(props: {
           {props.title}
         </T>
         {props.note ? (
-          <T size={13} muted={!props.danger} danger={props.danger} lines={1}>
+          <T size={13} muted={!props.danger} danger={props.danger} lines={props.whole ? 2 : 1}>
             {props.note}
           </T>
         ) : null}
