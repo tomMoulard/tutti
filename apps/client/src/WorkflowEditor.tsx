@@ -77,6 +77,7 @@ export function WorkflowEditor(props: {
   const sends = result === WorkflowResult.UNSPECIFIED;
   const changed = JSON.stringify(form) !== JSON.stringify(saved);
   const missing = missingIn(form);
+  const isDraft = !form.id && !form.enabled;
   const ifComplete = (act: () => void) => () => {
     setTried(true);
     if (missing) select(missing[0]);
@@ -85,7 +86,7 @@ export function WorkflowEditor(props: {
   const save = ifComplete(
     () =>
       void run(async () => {
-        await api.saveWorkflow({ workflow: toWorkflow(form) });
+        await api.saveWorkflow({ workflow: toWorkflow({ ...form, enabled: form.enabled || isDraft }) });
         if (!form.id) return props.onClose();
         setSaved(form);
       }),
@@ -207,7 +208,12 @@ export function WorkflowEditor(props: {
           />
         )}
         {(wide || changed || !form.id) && (
-          <Button kind="solid" label="Save" disabled={busy || (!changed && form.id !== "")} onPress={save} />
+          <Button
+            kind="solid"
+            label={isDraft ? "Turn it on" : "Save"}
+            disabled={busy || (!changed && form.id !== "")}
+            onPress={save}
+          />
         )}
       </Header>
       {problem !== "" && (

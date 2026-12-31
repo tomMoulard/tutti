@@ -3268,6 +3268,8 @@ message RunStep {
   string title = 1;
   string detail = 2;
   StepStatus status = 3;
+  // When it started to wait. Only for a step that waits, or that waited.
+  google.protobuf.Timestamp since = 2270;
 }
 message ListRunsRequest {}
 message ListRunsResponse {

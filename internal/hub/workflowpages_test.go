@@ -50,7 +50,7 @@ func TestARunThatWaitsTellsItsAddress(t *testing.T) {
 		t.Errorf("steps = %v", run.Steps)
 	}
 	if said := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages; len(said) != 1 ||
-		!strings.HasPrefix(said[0].Body, "Bob wrote at ") || said[0].WorkflowName != "Check in" {
+		!strings.HasPrefix(said[0].Body, "A message came at ") || strings.Contains(said[0].Body, "Bob") || said[0].WorkflowName != "Check in" {
 		t.Errorf("the assistant said %v", said)
 	}
 	Must(e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: run.Id}))(t)
@@ -123,6 +123,15 @@ func TestPermissionsOfAStep(t *testing.T) {
 			t.Errorf("%s: run = %v", name, run)
 		}
 	}
+	each := agents()
+	each.Plan.HideNewMessage = true
+	Must(e.TestWorkflow(ctx, &v1.TestWorkflowRequest{Workflow: each, MessageId: idOf(t, e, "The word is cherry")}))(t)
+	if p := prompt.Load().(string); !strings.Contains(p, "Name: Bob") || !strings.Contains(p, "plum") || strings.Contains(p, "cherry") {
+		t.Errorf("the question about the sender: %s", p)
+	}
+	each.Plan.About = "a flat"
+	_, err := e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: each})
+	wantCode(t, err, connect.CodeInvalidArgument)
 	// A text that knows the other chats never leaves alone.
 	allDay(t, e, workflow(bob, true, "hi"), &v1.WorkflowPlan{Trigger: onMessage, ReadOtherChats: true})
 	e.Receive("sms", "+33600000003", "Bob", "And now?")
@@ -132,7 +141,7 @@ func TestPermissionsOfAStep(t *testing.T) {
 	team, _, _ := relayTeam(t, e)
 	w := answerTo("")
 	w.Target, w.Plan = &v1.Workflow_TeamId{TeamId: team.Id}, &v1.WorkflowPlan{Trigger: onMessage, ReadOtherChats: true}
-	_, err := e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w})
+	_, err = e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w})
 	wantCode(t, err, connect.CodeInvalidArgument)
 	w.Plan = &v1.WorkflowPlan{OnFailure: 9}
 	_, err = e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w})
@@ -201,6 +210,66 @@ func TestAWorkflowWithAnOldMessage(t *testing.T) {
 	if len(e.Sent()) != 0 || len(runs(t, e)) != 0 || len(Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows) != 0 {
 		t.Error("a test sent or stored something")
 	}
+}
+
+func TestAnOldMessageAfterAMerge(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	bob := e.Receive("sms", "+33600000003", "Bob", "Can we meet?")
+	script(t, e, says("x"))
+	w := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: answerTo(bob)}))(t).Workflow
+	other := e.Receive("sms", "+33600000004", "Bob D", "my new number")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: other, MergePersonId: bob}))(t)
+	w.Target = &v1.Workflow_PersonId{PersonId: other}
+	list := Must(e.ListTestMessages(ctx, &v1.ListTestMessagesRequest{Workflow: w}))(t).Messages
+	if bodies(list) != "my new number|Can we meet?" {
+		t.Errorf("messages = %s", bodies(list))
+	}
+	run := Must(e.TestWorkflow(ctx, &v1.TestWorkflowRequest{Workflow: w, MessageId: idOf(t, e, "Can we meet?")}))(t).Run
+	if run.Body != "See you there" || run.To.GetAddress() != "+33600000003" {
+		t.Errorf("run = %v", run)
+	}
+}
+
+func TestAStepTellsSinceWhenItWaits(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	bob := e.Receive("sms", "+33600000003", "Bob", "hello")
+	script(t, e, says("x"))
+	w := answerTo(bob)
+	w.Plan.Steps = []*v1.WorkflowStep{{Kind: message, Text: "Which day?"}, {Kind: wait, Wait: durationpb.New(time.Hour)}}
+	Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w}))(t)
+	e.Receive("sms", "+33600000003", "Bob", "Can we meet?")
+	Must(e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: onlyRun(t, e, v1.RunStatus_RUN_STATUS_WAITING).Id}))(t)
+	onlyRun(t, e, v1.RunStatus_RUN_STATUS_PAUSED)
+	answered := time.Now()
+	e.Receive("sms", "+33600000003", "Bob", "Monday")
+	run := onlyRun(t, e, v1.RunStatus_RUN_STATUS_WAITING)
+	if waits := run.Steps[len(run.Steps)-2]; waits.Title != "Waits for you" || waits.Since.AsTime().Before(answered) {
+		t.Errorf("waits = %v, and the answer came at %v", waits, answered)
+	}
+}
+
+func TestAWorkflowForEachPersonTriesAgain(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	e.Receive("sms", "+33600000003", "Bob", "hello")
+	assistantReads(t, e)
+	var asked atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if asked.Add(1) == 1 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices": [{"message": {"role": "assistant", "content": "Yes"}}]}`))
+	}))
+	t.Cleanup(model.Close)
+	setLLM(t, e, model.URL, "")
+	w := agents()
+	w.AutoSend, w.Plan.OnFailure = false, v1.OnFailure_ON_FAILURE_TRY_AGAIN
+	Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w}))(t)
+	e.Receive("sms", "+33600000003", "Bob", "the flat is free")
+	onlyRun(t, e, v1.RunStatus_RUN_STATUS_WAITING)
 }
 
 func TestARunTriesAgain(t *testing.T) {
@@ -318,6 +387,16 @@ func TestTheAssistantDraftsAWorkflow(t *testing.T) {
 	if p := prompt.Load().(string); !strings.Contains(p, "The workflow until now is for Bob:") || strings.Contains(p, bob) {
 		t.Errorf("prompt = %s", p)
 	}
+	// The LLM cannot change the networks of the chat, and it sees where a "no" goes on.
+	if other := e.Receive("whatsapp", "+33600000003", "Bob", "x"); other != bob {
+		Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: bob, MergePersonId: other}))(t)
+	}
+	w.Plan.Networks, w.Plan.Steps = []string{"sms", "whatsapp"}, []*v1.WorkflowStep{{Kind: condition, Text: "Is there a date?", GoOn: true}}
+	answer.Store("Done.\n```workflow\n{\"person\": \"Bob\", \"network\": \"sms\", \"name\": \"Hello\", \"instructions\": \"be polite\", \"trigger\": \"message\", \"steps\": [{\"kind\": \"condition\", \"text\": \"Is there a date?\", \"go_on\": true}]}\n```")
+	w = Must(draft(w, "be more polite"))(t).Workflow
+	if !slices.Equal(w.GetPlan().GetNetworks(), []string{"sms", "whatsapp"}) || len(w.Plan.Steps) != 1 || !w.Plan.Steps[0].GoOn {
+		t.Errorf("workflow = %v", w)
+	}
 	carolFlow := answerTo(personOf(t, e, "Carol"))
 	if Must(draft(carolFlow, "say hello"))(t); !strings.Contains(prompt.Load().(string), "a chat that you cannot see") {
 		t.Errorf("prompt = %s", prompt.Load())
@@ -356,7 +435,19 @@ func TestTheWordsOfTheUserTurnTheProposalOn(t *testing.T) {
 		t.Error("the workflow is on")
 	}
 	ask("make a workflow for Bob")
-	Must(e.DeleteWorkflow(ctx, &v1.DeleteWorkflowRequest{WorkflowId: Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0].Id}))(t)
+	for _, body := range []string{"Do not, for now, turn it on.", "When I am back, turn it on."} {
+		if ask(body); isOn() {
+			t.Errorf("%q turned the workflow on", body)
+		}
+	}
+	for _, w := range Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows {
+		Must(e.DeleteWorkflow(ctx, &v1.DeleteWorkflowRequest{WorkflowId: w.Id}))(t)
+	}
+	ask("make a workflow for Bob")
+	// A different workflow writes before the user answers.
+	if _, err := e.Pool.Exec(ctx, "INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_name) SELECT id || '0', owner_id, false, 'x', 'Other' FROM assistant_message ORDER BY id DESC LIMIT 1"); err != nil {
+		t.Fatal(err)
+	}
 	if got := ask("Good. Turn it on."); got != "Fake workflow is on." || !isOn() {
 		t.Errorf("answer = %q, on %v", got, isOn())
 	}

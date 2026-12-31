@@ -14,10 +14,14 @@ A run belongs to one chat. While it waits there, a new message continues it and 
 
 A change of the workflow, its switch, or a stop also stops the runs that work or wait for an answer. A message that waits for the user stays, but the old steps after it do not run.
 
-A workflow can start for each person of a kind, such as an estate agent. It then reads only the chats that the assistant can read, and never a hidden chat. The answer goes to the person who wrote, on the network that this person used. When it sends alone, the rules of the assistant are also true: it asks before a message about a code, a password, or money, and before the first message to a person. It looks at the text and at each message of the person since the start of the run. If the model has a problem before it knows that the message starts the workflow, the log of the hub has the problem and the user sees no run.
+A workflow can start for each person of a kind, such as an estate agent. It then reads only the chats that the assistant can read, and never a hidden chat. The answer goes to the person who wrote, on the network that this person used. When it sends alone, the rules of the assistant are also true: it asks before a message about a code, a password, or money, and before the first message to a person. It looks at the text and at each message of the person since the start of the run. If the model has a problem before it knows that the message starts the workflow, the log of the hub has the problem and the user sees no run. This is also true after the three tries of "Try again".
 
 Each workflow has the limit of messages in one day that the assistant has. After it, each message waits for the user.
 
 A workflow for many chats has no person to write to, so its text goes to the user only. This text is in the conversation with the assistant. The assistant does not read it again, because the workflow can have more chats than the question.
 
 A draft of a workflow stays in the hub until a message field takes it. The hub gives it to one device only, so the user cannot send it two times.
+
+When an answer waits for the user, the conversation with the assistant tells it without the name of the person. This conversation stays open when the user hides a chat later.
+
+These controls of the mockups are not in Tutti, because the hub has no function behind them: a picture for the assistant, and the workflow steps that send a picture, a video, or a voice message, start a call, run an agent, or run code.

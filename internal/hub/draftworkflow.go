@@ -17,7 +17,8 @@ import (
 const draftPrompt = `You help %s to build one workflow inside Tutti, the message app. You see the names of the chats, and no message. Be short. Answer in the language of the user. %s
 
 If you do not know who the workflow is for or what it does, ask one short question. If not, write one or two sentences, and then this block with the complete workflow, also after a small change:
-` + workflowBlock
+` + workflowBlock + `
+Only the user changes, with the button "Edit steps", what the workflow reads, the networks where one person starts it, and if it asks before it sends.`
 
 // maxTalk is the number of texts that the LLM reads.
 const maxTalk = 20
@@ -125,7 +126,7 @@ func talkText(talk []*tuttiv1.AssistantMessage) string {
 }
 
 // keepChoices keeps what only the user decides: the LLM never permits a workflow
-// to read more, or to send without a question.
+// to read more or less, or to send without a question.
 func keepChoices(w, old *tuttiv1.Workflow) {
 	if old == nil {
 		return
@@ -136,6 +137,9 @@ func keepChoices(w, old *tuttiv1.Workflow) {
 	w.Plan.OnlyNewMessage, w.Plan.HideNewMessage, w.Plan.ReadCalendar = was.GetOnlyNewMessage(), was.GetHideNewMessage(), was.GetReadCalendar()
 	if !hasChat(w) && w.Plan.Sender == "" && hasChat(old) {
 		w.Target, w.Network = old.Target, old.Network
+	}
+	if person := w.GetPersonId(); person != "" && person == old.GetPersonId() && byMessage(w.Plan) && len(was.GetNetworks()) > 0 {
+		w.Network, w.Plan.Networks = old.Network, was.GetNetworks()
 	}
 	w.Plan.ReadOtherChats = was.GetReadOtherChats() && w.GetTeamId() == ""
 }

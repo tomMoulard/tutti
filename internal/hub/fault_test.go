@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -138,6 +139,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	share := func() string {
 		return left(t, w.Env, Must(w.SendMessage(t.Context(), &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60}))(t).MessageId).Id
 	}
+	inSMS := w.id("SELECT m.id FROM message m JOIN conversation c ON c.id = m.conversation_id JOIN identity i ON i.id = m.sender_identity_id WHERE i.person_id = $1 AND c.network = 'sms' LIMIT 1", w.sam)
 	reads := map[string]func(context.Context) error{
 		"ListLive":              run1(h.ListLive, &v1.ListLiveRequest{}),
 		"ListAccounts":          run1(h.ListAccounts, &v1.ListAccountsRequest{}),
@@ -182,12 +184,19 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListRuns":              run1(h.ListRuns, &v1.ListRunsRequest{}),
 		"ListWorkflows":         run1(h.ListWorkflows, &v1.ListWorkflowsRequest{}),
 		"ListTestMessages":      run1(h.ListTestMessages, &v1.ListTestMessagesRequest{Workflow: workflow(w.sam, false, "say hi")}),
-		"DraftWorkflow":         run1(h.DraftWorkflow, &v1.DraftWorkflowRequest{Talk: []*v1.AssistantMessage{{FromMe: true, Body: "a workflow for Sam"}}}),
-		"GetSettings":           run1(h.GetSettings, &v1.GetSettingsRequest{}),
-		"ListSections":          run1(h.ListSections, &v1.ListSectionsRequest{}),
-		"ListPasskeys":          run1(h.ListPasskeys, &v1.ListPasskeysRequest{}),
-		"the export":            func(ctx context.Context) error { return h.Export(ctx, io.Discard) },
-		"TranslateMessage":      run1(h.TranslateMessage, &v1.TranslateMessageRequest{MessageId: w.question}),
+		"TestWorkflow": func(ctx context.Context) error {
+			r, err := h.TestWorkflow(ctx, &v1.TestWorkflowRequest{Workflow: workflow(w.sam, false, "say hi"), MessageId: inSMS})
+			if problem := r.GetRun().GetError(); problem != "" {
+				return errors.New(problem) // The result shows a problem of the steps.
+			}
+			return err
+		},
+		"DraftWorkflow":    run1(h.DraftWorkflow, &v1.DraftWorkflowRequest{Talk: []*v1.AssistantMessage{{FromMe: true, Body: "a workflow for Sam"}}}),
+		"GetSettings":      run1(h.GetSettings, &v1.GetSettingsRequest{}),
+		"ListSections":     run1(h.ListSections, &v1.ListSectionsRequest{}),
+		"ListPasskeys":     run1(h.ListPasskeys, &v1.ListPasskeysRequest{}),
+		"the export":       func(ctx context.Context) error { return h.Export(ctx, io.Discard) },
+		"TranslateMessage": run1(h.TranslateMessage, &v1.TranslateMessageRequest{MessageId: w.question}),
 	}
 	// These can run again with the same values.
 	changes := map[string]func(context.Context) error{
@@ -470,6 +479,11 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			return run1(h.DismissRun, &v1.DismissRunRequest{RunId: w.newRun()})
 		},
 		"StopRun": func() func(context.Context) error { return run1(h.StopRun, &v1.StopRunRequest{RunId: w.newRun()}) },
+		"RetryRun": func() func(context.Context) error {
+			run := w.newRun()
+			w.exec(`UPDATE workflow_run SET status = 'failed', state = '{"plan": {}, "instructions": "say hi", "started": true}' WHERE id = $1`, run)
+			return run1(h.RetryRun, &v1.RetryRunRequest{RunId: run})
+		},
 		"SetPassphrase": func() func(context.Context) error {
 			w.exec("UPDATE settings SET passphrase_hash = NULL")
 			return run1(h.SetPassphrase, &v1.SetPassphraseRequest{New: "correct horse"})

@@ -212,6 +212,9 @@ func TestUsersAreSeparate(t *testing.T) {
 	if n := len(spaces(ctx, t, ana).Spaces); n != 0 {
 		t.Errorf("Ana sees %d spaces of Tom", n)
 	}
+	flow := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: answerTo(sam)}))(t).Workflow
+	run := Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: flow.Id}))(t).Run.Id
+	setLLM(t, ana, e.URL+"/fake/llm/v1", "") // Without a model, each workflow fails.
 	for name, err := range map[string]error{
 		"OpenSpace":        run1(ana.OpenSpace, &v1.OpenSpaceRequest{SpaceId: space.Id})(ctx),
 		"DeleteSpace":      run1(ana.DeleteSpace, &v1.DeleteSpaceRequest{SpaceId: space.Id})(ctx),
@@ -262,6 +265,10 @@ func TestUsersAreSeparate(t *testing.T) {
 		"UpdateAccount":    run1(ana.UpdateAccount, &v1.UpdateAccountRequest{AccountId: account, NewChats: true})(ctx),
 		"RetryAccount":     run1(ana.RetryAccount, &v1.RetryAccountRequest{AccountId: account})(ctx),
 		"MoveLive":         run1(ana.MoveLive, &v1.MoveLiveRequest{MessageId: live, Place: here})(ctx),
+		"TestWorkflow":     run1(ana.TestWorkflow, &v1.TestWorkflowRequest{Workflow: flow, MessageId: m.Id})(ctx),
+		"ListTestMessages": run1(ana.ListTestMessages, &v1.ListTestMessagesRequest{Workflow: flow})(ctx),
+		"StopRun":          run1(ana.StopRun, &v1.StopRunRequest{RunId: run})(ctx),
+		"RetryRun":         run1(ana.RetryRun, &v1.RetryRunRequest{RunId: run})(ctx),
 		"UpdateCall":       run1(ana.UpdateCall, &v1.UpdateCallRequest{CallId: call})(ctx),
 	} {
 		if err == nil {
@@ -277,7 +284,6 @@ func TestUsersAreSeparate(t *testing.T) {
 		t.Error("Ana has a photo of Tom")
 	}
 	receive(t, e, withFile(alice("for Tom"), "secret.png", "image/png", 9))
-	setLLM(t, ana, e.URL+"/fake/llm/v1", "")
 	permitDrafts(t, ana)
 	if d := digest(t, ana, 0); d.MessageCount != 2 || d.ChatCount != 1 { // Her own two messages.
 		t.Errorf("digest of Ana = %v", d)

@@ -91,6 +91,35 @@ test("an idea starts a workflow, and its steps open in the editor", async ({ pag
   await button(page, "Edit steps").click();
   await expect(button(page, "When: A courier writes")).toBeVisible();
   await expect(button(page, "Send: On the network they used")).toBeVisible();
+  await expect(page.getByText("Off. Asks you first.")).toBeVisible();
+  await button(page, "Turn it on").click();
+  await expect(page.getByRole("switch", { name: "Answer couriers is on" })).toBeVisible();
+});
+
+test("a workflow from the page of a chat is a draft too, and the card tells where a no goes on", async ({
+  page,
+  hub,
+}) => {
+  await addModel(hub);
+  const { workflow } = await hub.call("DraftWorkflow", {
+    talk: [{ fromMe: true, body: "make a workflow for Bob Chen" }],
+  });
+  const asked: { enabled?: boolean }[] = [];
+  await page.route("**/DraftWorkflow", async (route) => {
+    asked.push(route.request().postDataJSON().workflow);
+    const steps = [{ kind: "STEP_KIND_CONDITION", text: "Is there a date?", goOn: true }];
+    await route.fulfill({
+      json: { answer: "Done.", workflow: { ...workflow, plan: { ...workflow.plan, steps } } },
+    });
+  });
+  await button(page, /^Bob Chen/).click();
+  await button(page, "More").click();
+  await dialog(page).getByRole("button", { name: "Workflows" }).click();
+  await button(page, "New workflow").click();
+  await page.getByLabel("Ask the assistant").fill("Say hello");
+  await button(page, "Send to the assistant").click();
+  await expect(page.getByRole("region", { name: "Workflow Fake workflow" })).toContainText("If no: go on");
+  expect(asked[0]?.enabled ?? false).toBe(false);
 });
 
 test("a text for the assistant comes back when the assistant does not answer", async ({ page, hub }) => {
@@ -194,6 +223,13 @@ test("the user selects what the LLM reads, and what happens after a failure", as
   const flip = (name: string) => page.getByRole("switch", { name }).click();
   await flip("This message");
   await flip("Earlier messages");
+  await button(page, "When: Bob Chen writes").click();
+  await page.getByLabel("Only when the message is about").fill("a meeting");
+  await button(page, "Save").click();
+  await expect(page.getByText(/^Turn on "This message"/)).toBeVisible();
+  await button(page, "When: Bob Chen writes about a meeting").click();
+  await page.getByLabel("Only when the message is about").fill("");
+  await button(page, "AI: Write an answer").click();
   await flip("Free and busy times");
   await flip("Other chats");
   await expect(page.getByText(/it always asks you before a message leaves/)).toBeVisible();

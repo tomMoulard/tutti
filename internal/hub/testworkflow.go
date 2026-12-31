@@ -38,13 +38,17 @@ func (h *Hub) messagesForTest(ctx context.Context, wf db.Workflow) ([]*tuttiv1.M
 	if len(networks) == 0 {
 		networks = []string{wf.Network}
 	}
+	personID, err := h.workflowPerson(ctx, wf)
+	if err != nil {
+		return nil, err
+	}
 	const rows = 2 * testMessages // Some of them are of the user.
 	var messages []*tuttiv1.Message
 	switch {
 	case wf.TeamID != nil:
 		messages, err = h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: []string{*wf.TeamID}, MaxRows: rows, Replies: true})
-	case wf.PersonID != nil:
-		messages, err = h.personMessages(ctx, db.ListPersonMessagesParams{PersonID: value(wf.PersonID), Networks: networks, MaxRows: rows, Replies: true})
+	case personID != "":
+		messages, err = h.personMessages(ctx, db.ListPersonMessagesParams{PersonID: personID, Networks: networks, MaxRows: rows, Replies: true})
 	case byMessage(plan):
 		messages, err = h.messagesOfPersons(ctx, networks, rows)
 	default:
@@ -138,13 +142,13 @@ func (h *Hub) testTask(ctx context.Context, t task) *tuttiv1.WorkflowRun {
 		case now.gaveUp != "":
 			return end("stopped", now.gaveUp, runStep{Title: t.destination(), Status: stepStopped})
 		case now.wait > 0:
-			return end("paused", "", runStep{waitForAnswer, core.InWords(now.wait) + " at most. The test ends here", stepWaits})
+			return end("paused", "", runStep{Title: waitForAnswer, Detail: core.InWords(now.wait) + " at most. The test ends here", Status: stepWaits})
 		case now.last && now.body == "":
 			return end("skipped", "", runStep{Title: t.destination(), Status: stepStopped})
 		case now.last:
 			run.Body = now.body
 			return end("waiting", "", runStep{Title: t.destination(), Status: stepNotStarted})
 		}
-		steps = append(steps, runStep{t.destination(), now.body, stepNotStarted})
+		steps = append(steps, runStep{Title: t.destination(), Detail: now.body, Status: stepNotStarted})
 	}
 }

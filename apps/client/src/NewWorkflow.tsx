@@ -24,6 +24,9 @@ const ideas = [
 
 const said = (body: string, fromMe: boolean) => create(AssistantMessageSchema, { body, fromMe });
 
+/** A new workflow is off until the user turns it on. */
+const toDraft = (f: Form) => create(WorkflowSchema, toWorkflow({ ...f, enabled: f.id !== "" && f.enabled }));
+
 /** The assistant writes a workflow, or changes one. Nothing is saved before the user says it. */
 export function NewWorkflow(props: {
   /** The workflow that changes. */
@@ -40,7 +43,7 @@ export function NewWorkflow(props: {
   const { start } = props;
   const phone = useWindowDimensions().width < 600;
   const [talk, setTalk] = useState<AssistantMessage[]>([]);
-  const [draft, setDraft] = useState(start && create(WorkflowSchema, toWorkflow(start)));
+  const [draft, setDraft] = useState(start && toDraft(start));
   const [text, setText] = useState("");
   const { run, error, busy } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -49,7 +52,7 @@ export function NewWorkflow(props: {
     const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 0);
     return () => clearTimeout(timer);
   }, [talk.length]);
-  const ofChat = props.chat && toWorkflow(newForm(props.chat));
+  const ofChat = props.chat && toDraft(newForm(props.chat));
   const ask = (body: string) => {
     const asked = [...talk, said(body.trim(), true)];
     setTalk(asked);

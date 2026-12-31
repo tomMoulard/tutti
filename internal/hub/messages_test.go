@@ -876,6 +876,9 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
 	secret := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Alice", ""), PersonId: person}))(t).Contact.Id
 	team, hiddenTeam := groupOf(t, e, "Office", "U0CAROL"), groupOf(t, e, "Party", "U0CAROL", "U0ERIN")
+	flow := workflow(person, false, "hi")
+	flow.Network = "whatsapp"
+	run := Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: flow}))(t).Workflow.Id}))(t).Run.Id
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_TeamId{TeamId: hiddenTeam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
@@ -968,6 +971,8 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.DraftWorkflow(ctx, &v1.DraftWorkflowRequest{Workflow: workflow(person, false, "hi"), Talk: []*v1.AssistantMessage{{FromMe: true, Body: "hi"}}})
 			return err
 		},
+		"StopRun":  func() error { _, err := e.StopRun(ctx, &v1.StopRunRequest{RunId: run}); return err },
+		"RetryRun": func() error { _, err := e.RetryRun(ctx, &v1.RetryRunRequest{RunId: run}); return err },
 		"GetStorage of the chat": func() error {
 			_, err := e.GetStorage(ctx, &v1.GetStorageRequest{Check: &v1.KeepRule{PersonId: person}})
 			return err

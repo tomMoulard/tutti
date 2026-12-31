@@ -210,6 +210,8 @@ export function missingIn(f: Form): [Selected, string] | undefined {
     if (!f.sender.trim() && !f.about.trim())
       return ["when", "Tell who writes, or what the message is about."];
   }
+  if (startsByMessage(f) && f.about.trim() && !f.newMessage)
+    return ["write", 'Turn on "This message". The model reads it to know what it is about.'];
   const wrong = tree.problem(f.steps);
   if (wrong) return [`step:${wrong[0]}`, wrong[1]];
   if (!f.instructions.trim()) return ["write", "Tell the LLM what to write."];
@@ -318,13 +320,20 @@ export function stepLine(s: tree.Step, ai: string): Line {
   return { title: titleOf(s), text: usesModel ? ai : (kindOf(s.kind)?.about ?? "") };
 }
 
+/** What happens after "no". The steps of Else have their own lines. */
+function ifNo(s: tree.Step): string {
+  if (s.no.length > 0) return "";
+  if (s.goOn) return "If no: go on";
+  return s.otherwise && `If no: ${s.otherwise}`;
+}
+
 /** The steps of a workflow as short lines, for the cards of the assistant. */
 export function summary(f: Form, chat: string, networks: Network[]): Line[] {
   const lines = (steps: tree.Step[], start: string): Line[] =>
     steps.flatMap((s) => {
       const { title, text } = stepLine(s, "By the model");
       return [
-        { title: start + title, text: s.otherwise ? `If no: ${s.otherwise}` : text },
+        { title: start + title, text: ifNo(s) || text },
         ...lines(s.yes, "Then: "),
         ...lines(s.no, "Else: "),
         ...lines(s.again, `At most ${s.times} times: `),

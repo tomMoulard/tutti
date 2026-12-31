@@ -2,7 +2,6 @@ package core
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -65,18 +64,9 @@ func IsYes(answer string) bool {
 	return strings.HasPrefix(word, "yes") || strings.HasPrefix(word, "oui")
 }
 
-var turnOnWords = []string{
-	"turn it on", "switch it on", "start it", "active-le", "allume-le", "schalte es ein", "actívalo",
-}
+var turnOn = regexp.MustCompile(`(?i)^((yes|good|great|perfect|ok|okay|oui|sí|ja)[\s,.!]+)?` +
+	`(turn it on|switch it on|start it|active-le|allume-le|schalte es ein|actívalo)([\s,]+please)?[\s.!]*$`)
 
 // TurnsOn tells that a text of the user turns on what the assistant proposed.
-// The complete sentence must say it, so "do not turn it on" does nothing.
-func TurnsOn(text string) bool {
-	isEnd := func(r rune) bool { return strings.ContainsRune(".!,\n", r) }
-	for _, sentence := range strings.FieldsFunc(strings.ToLower(text), isEnd) {
-		if slices.Contains(turnOnWords, strings.TrimSuffix(strings.TrimSpace(sentence), " please")) {
-			return true
-		}
-	}
-	return false
-}
+// The complete text must say it, so "when I am back, turn it on" does nothing.
+func TurnsOn(text string) bool { return turnOn.MatchString(strings.TrimSpace(text)) }

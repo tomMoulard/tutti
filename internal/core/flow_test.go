@@ -117,6 +117,9 @@ func TestSeconds(t *testing.T) {
 func TestTurnsOn(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Turn it on.": true, "Good. Turn it on, please": true, "turn it on please": true, "Active-le !": true,
+		"Yes, turn it on": true, "OK turn it on": true, "Oui, active-le": true,
+		"Do not, for now, turn it on.": false, "When I am back, turn it on.": false, "Not yet... turn it on": false,
+		"Turn it on. No, wait": false, "Is it good? Turn it on": false,
 		"Do not turn it on": false, "Turn it on?": false, "Turn it on tomorrow": false, "": false,
 	} {
 		if got := TurnsOn(text); got != want {

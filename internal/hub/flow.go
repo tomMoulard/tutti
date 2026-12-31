@@ -262,7 +262,7 @@ func failedStep(t task, problem error) runStep {
 	if errors.As(problem, &e) {
 		title = e.title
 	}
-	return runStep{title, connectMessage(problem), stepFailed}
+	return runStep{Title: title, Detail: connectMessage(problem), Status: stepFailed}
 }
 
 const maxTries = 3
@@ -271,7 +271,7 @@ const maxTries = 3
 func (h *Hub) patientTurn(ctx context.Context, t task, st *runState, steps *[]runStep, start func() error) (turn, error) {
 	for try := 1; ; try++ {
 		now, err := h.nextTurn(ctx, t, st, steps, start)
-		if err == nil || now.ignored || errors.Is(err, errOpenRun) || errors.Is(err, errChanged) || t.plan.GetOnFailure() != tuttiv1.OnFailure_ON_FAILURE_TRY_AGAIN {
+		if err == nil || errors.Is(err, errOpenRun) || errors.Is(err, errChanged) || t.plan.GetOnFailure() != tuttiv1.OnFailure_ON_FAILURE_TRY_AGAIN {
 			return now, err
 		}
 		if try == maxTries {
@@ -368,6 +368,10 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 		}
 		if next.Status == "paused" || run.ReadTo != "" {
 			next.ReadTo = st.Read
+		}
+		if last.Status == stepWaits {
+			now := time.Now()
+			last.Since = &now
 		}
 		log := append(slices.Clone(steps), last)
 		if last.Title == waitsForYou {
@@ -478,8 +482,8 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 }
 
 // tellWaiting writes in the conversation with the assistant that an answer waits
-// for the user. This conversation is always open, so it says nothing about a
-// closed chat.
+// for the user. This conversation is always open, and the user can hide the chat
+// later, so the text has no name.
 func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, personID string) error {
 	if t.workflowID == nil || t.source == nil || personID == "" {
 		return nil
@@ -488,13 +492,9 @@ func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, perso
 	if err != nil || closed.hasAny(run.Accounts, "") || h.mayTell(ctx, t) != nil {
 		return err
 	}
-	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
-	if err != nil {
-		return err
-	}
 	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{
 		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space),
-		Body: fmt.Sprintf("%s wrote at %s and I have an answer ready for you.", person.Name, t.source.SentAt.AsTime().In(t.loc).Format("15:04")),
+		Body: fmt.Sprintf("A message came at %s and I have an answer ready for you.", t.source.SentAt.AsTime().In(t.loc).Format("15:04")),
 	})
 	h.assistantChanged()
 	return err
@@ -711,7 +711,7 @@ func (w writer) add(title, detail string, status tuttiv1.StepStatus) {
 	if r := []rune(detail); len(r) > 500 {
 		detail = string(r[:500]) + "..."
 	}
-	*w.steps = append(*w.steps, runStep{title, detail, status})
+	*w.steps = append(*w.steps, runStep{Title: title, Detail: detail, Status: status})
 }
 
 // readCalendar writes the busy times in the facts.
@@ -947,8 +947,11 @@ func (w writer) starts(ctx context.Context) (bool, error) {
 	}
 	w.add("Message arrived", w.t.source.SentAt.AsTime().In(w.t.loc).Format("15:04")+" by "+core.Label(w.t.source.Network), stepDone)
 	if sender := w.t.plan.GetSender(); sender != "" {
-		answer, err := w.ask(ctx, yesNoRule, "Question: did a person of this kind write the last message: "+sender+"?\nName: "+w.t.source.SenderName+
-			"\nLast message: "+w.t.source.Body+"\nMessages until now:\n"+w.transcript)
+		known := "\nName: " + w.t.source.SenderName
+		if !w.t.plan.GetHideNewMessage() {
+			known += "\nLast message: " + w.t.source.Body
+		}
+		answer, err := w.ask(ctx, yesNoRule, "Question: did a person of this kind write the last message: "+sender+"?"+known+"\nMessages until now:\n"+w.transcript)
 		if err != nil {
 			return false, stepError{"Could not see who wrote", err}
 		}

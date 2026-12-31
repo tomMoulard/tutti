@@ -46,6 +46,7 @@ type runStep struct {
 	Title  string             `json:"title"`
 	Detail string             `json:"detail,omitempty"`
 	Status tuttiv1.StepStatus `json:"status"`
+	Since  *time.Time         `json:"since,omitempty"` // When it started to wait.
 }
 
 func readSteps(text []byte) []runStep {
@@ -59,7 +60,7 @@ func protoSteps(text []byte) []*tuttiv1.RunStep { return listSteps(readSteps(tex
 func listSteps(steps []runStep) []*tuttiv1.RunStep {
 	var out []*tuttiv1.RunStep
 	for _, s := range steps {
-		out = append(out, &tuttiv1.RunStep{Title: s.Title, Detail: s.Detail, Status: s.Status})
+		out = append(out, &tuttiv1.RunStep{Title: s.Title, Detail: s.Detail, Status: s.Status, Since: timestamp(s.Since)})
 	}
 	return out
 }
@@ -346,6 +347,9 @@ func checkPlan(w *tuttiv1.Workflow) ([]byte, error) {
 	}
 	if p.ReadOtherChats && w.GetTeamId() != "" {
 		return nil, invalid("a workflow of a team cannot read the other chats, because all the members see its messages")
+	}
+	if p.HideNewMessage && strings.TrimSpace(p.About) != "" {
+		return nil, invalid("the model must read the message to know what it is about")
 	}
 	for i, n := range p.Networks {
 		if _, ok := core.FindNetwork(n); !ok || slices.Contains(p.Networks[:i], n) {
