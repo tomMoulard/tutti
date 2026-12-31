@@ -1291,29 +1291,7 @@
               <div class="code">
                 <pre data-for="home" tabindex="0">
 mkdir -p ~/tutti-home &amp;&amp; cd ~/tutti-home
-cat &gt; compose.yaml &lt;&lt; 'END'
-name: tutti-home
-services:
-  tutti:
-    image: ghcr.io/tommoulard/tutti:latest
-    platform: linux/amd64
-    ports: ["127.0.0.1:8080:7800"]
-    volumes: ["tutti:/data"]
-    environment:
-      TUTTI_DATABASE_URL: postgres://postgres:tutti@database/postgres
-    depends_on:
-      database: { condition: service_healthy }
-    restart: unless-stopped
-  database:
-    image: postgres:17
-    volumes: ["database:/var/lib/postgresql/data"]
-    environment: { POSTGRES_PASSWORD: tutti }
-    healthcheck: { test: pg_isready -h 127.0.0.1, interval: 2s, start_period: 60s }
-    restart: unless-stopped
-volumes:
-  tutti:
-  database:
-END
+curl -fsSLO https://github.com/tomMoulard/tutti/releases/latest/download/compose.yaml
 docker compose up -d</pre>
                 <pre data-for="domain" tabindex="0" hidden>
 mkdir -p ~/tutti-server &amp;&amp; cd ~/tutti-server

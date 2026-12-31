@@ -97,8 +97,12 @@ test("the commands for an own server can be copied", async ({ page, context }) =
   const copied = () => page.evaluate(() => navigator.clipboard.readText());
   await start.getByRole("button", { name: "Copy" }).click();
   await expect(start.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await copied()).toMatch(
-    /^mkdir -p ~\/tutti-home && cd ~\/tutti-home\ncat > compose.*start_period: 60s.*\ndocker compose up -d$/s,
+  expect(await copied()).toBe(
+    [
+      "mkdir -p ~/tutti-home && cd ~/tutti-home",
+      "curl -fsSLO https://github.com/tomMoulard/tutti/releases/latest/download/compose.yaml",
+      "docker compose up -d",
+    ].join("\n"),
   );
   await expect(start.getByText("localhost:8080", { exact: true })).toBeVisible();
 
