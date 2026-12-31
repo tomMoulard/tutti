@@ -279,7 +279,7 @@ export function PeopleSheet(props: {
                 left={
                   <>
                     {chosen && <CheckBox on={on} />}
-                    <Avatar name={c.title} of={c.target} size={40} />
+                    <Avatar name={c.title} of={c.target} size={40} selected={on} />
                   </>
                 }
                 title={c.title}

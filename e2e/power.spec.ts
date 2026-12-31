@@ -32,14 +32,20 @@ const chat = (page: Page, name: string) =>
 const outside = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
 /** A model, and a workflow for a person. The default one asks before it sends. */
-async function addWorkflow(hub: Hub, trigger: string, person = "Bob Chen", network = "sms") {
+async function addWorkflow(
+  hub: Hub,
+  trigger: string,
+  person = "Bob Chen",
+  network = "sms",
+  name = "Meetings",
+) {
   await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
   await change(hub, { assistant: { level: "ASSISTANT_LEVEL_DRAFT" } });
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: Json) => c.title === person);
   await hub.call("SaveWorkflow", {
     workflow: {
-      name: "Meetings",
+      name,
       personId,
       network,
       instructions: "Say yes",
@@ -217,13 +223,24 @@ test("the palette has the networks of a person, and what the user can do", async
   expect(await hub.sent()).toEqual([]);
 });
 
-test("the palette shows a loose match only when it finds no better one", async ({ page }) => {
+test("the palette shows a loose match only when it finds no better one", async ({ page, hub }) => {
   const names = palette(page).getByRole("group");
   await find(page, "bob");
   await expect(names).toHaveCount(1);
   await expect(names).toHaveAccessibleName("Bob Chen");
   await find(page, "bbchn");
   await expect(palette(page).getByRole("group", { name: "Bob Chen" })).toBeVisible();
+
+  // This name has the letters of "bob" in their order.
+  await addWorkflow(hub, "TRIGGER_KIND_UNSPECIFIED", "Carol Diaz", "slack", "Big door bell");
+  await page.reload();
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await find(page, "bell");
+  await expect(names).toHaveCount(1);
+  await expect(names).toHaveAccessibleName("Workflows");
+  await find(page, "bob");
+  await expect(names).toHaveCount(1);
+  await expect(names).toHaveAccessibleName("Bob Chen");
 });
 
 test("the palette never sends the text of the composer", async ({ page, hub }) => {

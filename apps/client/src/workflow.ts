@@ -13,6 +13,7 @@ import {
 import { chatKey } from "./prefs";
 import { kindOf, span, titleOf } from "./StepForm";
 import * as tree from "./steps";
+import { inWords } from "./targets";
 import { clock, minutesOfDay, shownZone } from "./time";
 import { type At, atText, validDay } from "./WhenForm";
 
@@ -222,9 +223,9 @@ export function missingIn(f: Form): [Selected, string] | undefined {
 
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** For example "SMS, WhatsApp or email". Only email is a word, and not a name. */
+/** For example "SMS, WhatsApp or email". */
 function labels(ids: string[], networks: Network[]): string {
-  const names = ids.map((id) => (id === "email" ? id : (networks.find((n) => n.id === id)?.label ?? id)));
+  const names = ids.map((id) => inWords(networks.find((n) => n.id === id)?.label ?? id));
   const last = names.pop() ?? "";
   return names.length > 0 ? `${names.join(", ")} or ${last}` : last;
 }
@@ -312,7 +313,7 @@ export function endLines(
 function sendLine(f: Form, chat: string, networks: Network[]): Line {
   if (answersThere(f)) return { title: "Send on the network they used", text: "Never on another one" };
   const by = networks.find((n) => n.id === f.network)?.label;
-  if (by) return { title: `Send by ${by}`, text: `To ${chat}` };
+  if (by) return { title: `Send by ${inWords(by)}`, text: `To ${chat}` };
   return { title: `Send to ${chat}`, text: "Each person gets it on their own network" };
 }
 

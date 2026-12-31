@@ -33,7 +33,15 @@ export function ChatsSheet(props: {
           <MenuRow
             key={chatKey(c)}
             label={c.title}
-            left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={30} />}
+            left={
+              <Avatar
+                name={c.title}
+                of={c.target}
+                group={c.target.case === "teamId"}
+                size={30}
+                selected={isOn(c)}
+              />
+            }
             selected={isOn(c)}
             onPress={() => void run(() => props.onChange(c, !isOn(c)))}
           />

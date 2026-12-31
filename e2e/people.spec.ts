@@ -157,6 +157,11 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   await expect(button(page, "Create team")).toBeDisabled();
   await page.getByLabel("Team name").fill("Studio move");
   await addTo(page, "Bob Chen, SMS", "Carol Diaz, Slack", "Alice Martin, WhatsApp", "Dan Okafor, Telegram");
+  // The circle of the initials does not disappear on the color of a selected row.
+  await expect(button(page, "Member Bob Chen, SMS").getByText("BC").locator("..")).toHaveCSS(
+    "background-color",
+    "rgb(205, 205, 202)",
+  );
   await page.getByLabel("Find a person").fill("zzz");
   await expect(dialog(page)).toContainText("No person matches this search.");
   await page.getByLabel("Find a person").fill("dan");

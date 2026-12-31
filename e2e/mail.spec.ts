@@ -58,6 +58,25 @@ test.beforeEach(async ({ hub }) => {
   await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
 });
 
+test("the activity shows the people of an email before its subject", async ({ page, hub }) => {
+  const replyTo = await openLease(page, hub);
+  await text(page).fill("Thank you both");
+  await button(page, "Send by email to Inès and Camille").click();
+  await expect.poll(() => lastSent(hub)).toBeTruthy();
+  await receive(hub, ines, {
+    subject: "Lease for rue Oberkampf",
+    body: "And the keys.",
+    copy: [camille],
+    replyTo,
+  });
+  await button(page, "Activity").first().click();
+  await expect(
+    page
+      .getByRole("list", { name: "Activity" })
+      .getByText("In Inès Carrel, Camille Roy: Lease for rue Oberkampf", { exact: true }),
+  ).toBeVisible();
+});
+
 test("an email with several people is one chat, and each reply shows who gets it", async ({ page, hub }) => {
   await openLease(page, hub);
   await expect(page.getByRole("heading", { name: "Inès Carrel, Camille Roy" })).toBeVisible();

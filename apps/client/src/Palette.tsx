@@ -76,6 +76,9 @@ type Group = { title: string; items: Item[] };
 
 const mostItems = 30;
 
+/** The item matches with this score or a better one. */
+const fits = (item: Item, query: string, worst: number) => (match(item.label, query) ?? Infinity) <= worst;
+
 /** The items that match with this score or a better one, and the best score of them. */
 function search(title: string, items: Item[], query: string, worst: number): Group & { score: number } {
   const found = items
@@ -184,7 +187,7 @@ export function Palette(
     of: w.target.value,
     run: () => props.onRun(w),
   }));
-  const isFound = [...chats, ...ready].some((item) => (match(item.label, query) ?? loose) < loose);
+  const isFound = [...chats, ...ready, ...workflows].some((item) => fits(item, query, loose - 1));
   const worst = isFound ? loose - 1 : loose;
   const foundChats = search("Chats", chats, query, worst);
   const foundActions = search("Commands", ready, query, worst);
@@ -201,7 +204,7 @@ export function Palette(
         {
           title: "Workflows",
           items: workflows.filter(
-            (w) => match(w.label, query) !== undefined || (ofPerson && w.of === ofPerson.target.value),
+            (w) => fits(w, query, worst) || (ofPerson && w.of === ofPerson.target.value),
           ),
         },
       ]

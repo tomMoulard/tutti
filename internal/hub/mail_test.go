@@ -230,6 +230,17 @@ func TestPeopleJoinAndLeaveAMail(t *testing.T) {
 	}
 }
 
+func TestActivityHasThePeopleOfAnEmail(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	lease := mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille}}, ines)
+	Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: mailChats(t, e)[0].GetTeamId(), Body: "Thank you"}))(t)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", ReplyTo: lease, Body: "And the keys", Copy: []*v1.FakeContact{camille}}, ines)
+	if a := activity(t, e, v1.ActivityKind_ACTIVITY_KIND_THREAD).Items; len(a) != 1 || a[0].Title != "Lease" || strings.Join(a[0].People, ", ") != "Inès Carrel, Camille Roy" {
+		t.Errorf("activity = %v", a)
+	}
+}
+
 // The names of the contacts are private, and each receiver sees the header.
 func TestMailHasNoNameOfTheContacts(t *testing.T) {
 	t.Parallel()

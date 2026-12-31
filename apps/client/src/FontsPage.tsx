@@ -194,7 +194,7 @@ function OwnFonts(props: {
                   paddingVertical: 8,
                 }}
               >
-                <Avatar name={c.title} of={c.target} size={36} />
+                <Avatar name={c.title} of={c.target} size={36} selected={c === props.selected} />
                 <FontOf name={c.title} font={c.options?.font ?? ""} />
               </Tap>
               <IconButton

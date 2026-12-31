@@ -52,7 +52,6 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
-import { spaced } from "./phone";
 import { sizes, useTheme } from "./theme";
 import { howLong, whenShort } from "./time";
 
@@ -91,6 +90,14 @@ function text(a: Activity): string {
   if (a.kind === ActivityKind.REMINDER) return `Reminder: ${a.body || "a file"}`;
   if (a.kind === ActivityKind.CALL) return `Missed call, ${howLong(a.rangSeconds)}`;
   return a.body;
+}
+
+/** Where it happened. The title of an email is only its subject, so its people are before it. */
+function placeOf(a: Activity): string {
+  if (a.kind === ActivityKind.FAILED) return "Open to retry";
+  if (a.people.length > 0) return `In ${a.people.join(", ")}: ${a.title}`;
+  if (a.kind === ActivityKind.REMINDER || a.title === a.name) return "Direct chat";
+  return a.title;
 }
 
 /** Adds the value to the list, or removes it. */
@@ -550,16 +557,17 @@ function Line(props: {
 function WaitItem(props: { waits: Waits; wide: boolean; stacked: boolean; onPress: () => void }) {
   const t = useTheme();
   const { run, name, to } = props.waits;
+  const workflow = run.workflowId ? name : undefined;
   const text = to ? `An answer to ${to} waits for you` : "A message waits for you";
   return (
     <Line
-      label={`Assistant, ${text}`}
+      label={["Assistant", workflow, text].filter(Boolean).join(", ")}
       name="Assistant"
       avatar={<Avatar name="Assistant" short="Ai" size={32} group />}
       mark={<Check color={t.ink} />}
       text={text}
       sign={<AssistantMark />}
-      place={run.workflowId ? name : undefined}
+      place={workflow}
       time={whenShort(run.createdAt)}
       unread
       wide={props.wide}
@@ -589,7 +597,6 @@ function Item(props: {
   const own = failed || a.kind === ActivityKind.REMINDER;
   const Kind = icons[a.kind];
   const name = own ? a.title : a.name || "You";
-  const place = failed ? "Open to retry" : own || a.title === a.name ? "Direct chat" : spaced(a.title);
   const words = text(a);
   // Beside the text, a phone has a place for the first name of a person.
   const person = !props.wide && !props.stacked && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);
@@ -635,7 +642,7 @@ function Item(props: {
       }
       text={words}
       sign={a.network !== "" && <Net network={a.network} />}
-      place={place}
+      place={placeOf(a)}
       time={whenShort(a.at)}
       unread={a.unread}
       danger={failed}

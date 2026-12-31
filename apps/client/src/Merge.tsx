@@ -241,7 +241,7 @@ export function MergeSheet(props: {
         left={
           <>
             <CheckBox on={on} />
-            <Avatar name={e.name} of={{ case: "personId", value: e.id }} size={40} />
+            <Avatar name={e.name} of={{ case: "personId", value: e.id }} size={40} selected={on} />
           </>
         }
         title={e.name}

@@ -83,6 +83,9 @@ test("the activity shows a message that waits with the name of its workflow, in 
   await button(page, "Activity").first().click();
   const waits = lines.filter({ hasText: "An answer to Bob Chen waits for you" });
   await expect(waits).toContainText(/^AiAssistant.*Meetings/);
+  await expect(waits.getByRole("button")).toHaveAccessibleName(
+    "Assistant, Meetings, An answer to Bob Chen waits for you",
+  );
   await expect(lines.first()).toContainText("waits for you");
   await hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000002", body: "Are you there?" });
   await expect(lines.filter({ hasText: "Are you there?" })).toBeVisible();

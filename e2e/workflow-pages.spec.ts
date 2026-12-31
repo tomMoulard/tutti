@@ -101,6 +101,7 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
   hub,
 }) => {
   await addModel(hub);
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
   const { workflow } = await hub.call("DraftWorkflow", {
     talk: [{ fromMe: true, body: "make a workflow for Bob Chen" }],
   });
@@ -109,7 +110,7 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
     asked.push(route.request().postDataJSON().workflow);
     const steps = [{ kind: "STEP_KIND_CONDITION", text: "Is there a date?", goOn: true }];
     await route.fulfill({
-      json: { answer: "Done.", workflow: { ...workflow, plan: { ...workflow.plan, steps } } },
+      json: { answer: "Done.", workflow: { ...workflow, network: "email", plan: { steps } } },
     });
   });
   await button(page, /^Bob Chen/).click();
@@ -118,7 +119,9 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
   await button(page, "New workflow").click();
   await page.getByLabel("Ask the assistant").fill("Say hello");
   await button(page, "Send to the assistant").click();
-  await expect(page.getByRole("region", { name: "Workflow Fake workflow" })).toContainText("If no: go on");
+  const draft = page.getByRole("region", { name: "Workflow Fake workflow" });
+  await expect(draft).toContainText("If no: go on");
+  await expect(draft).toContainText("Send by email");
   expect(asked[0]?.enabled ?? false).toBe(false);
 });
 
