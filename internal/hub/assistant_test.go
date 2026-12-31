@@ -34,6 +34,22 @@ func TestTimeZoneKeepsTheOtherOptions(t *testing.T) {
 	wantCode(t, err, connect.CodeInvalidArgument)
 }
 
+func TestDeviceKeepsTheSelectedTimeZone(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	zoneAfter := func(own bool) string {
+		changeSettings(t, e, func(s *v1.Settings) { s.TimeZone, s.OwnTimeZone = "Europe/Paris", own })
+		Must(e.SetTimeZone(ctx, &v1.SetTimeZoneRequest{TimeZone: "Asia/Tokyo"}))(t)
+		return Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings.TimeZone
+	}
+	if zone := zoneAfter(true); zone != "Europe/Paris" {
+		t.Errorf("a device changed the selected time zone to %s", zone)
+	}
+	if zone := zoneAfter(false); zone != "Asia/Tokyo" {
+		t.Errorf("the time zone of the device is %s", zone)
+	}
+}
+
 func setAssistant(t *testing.T, e *Env, a *v1.AssistantSettings) {
 	t.Helper()
 	s := Must(e.GetSettings(t.Context(), &v1.GetSettingsRequest{}))(t).Settings

@@ -155,13 +155,15 @@ export function LookPage(props: {
               ]}
             />
           </OptionRow>
-          <ListRow
-            opens
-            title="Fonts"
-            hint={`Fonts, ${props.fonts} in use`}
-            right={<T size={14} muted>{`${props.fonts} in use`}</T>}
-            onPress={props.onFonts}
-          />
+          <View role="group" aria-label="Fonts">
+            <ListRow
+              opens
+              title="Fonts"
+              hint={`Fonts, ${props.fonts} in use`}
+              right={<T size={14} muted>{`${props.fonts} in use`}</T>}
+              onPress={props.onFonts}
+            />
+          </View>
           <BackgroundRow
             value={s.background}
             onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}

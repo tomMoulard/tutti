@@ -8,7 +8,9 @@ SELECT * FROM settings WHERE owner_id = $1;
 UPDATE settings SET options = $2 WHERE owner_id = $1;
 
 -- name: SetTimeZone :exec
-UPDATE settings SET options = options || jsonb_build_object('timeZone', @time_zone::text) WHERE owner_id = $1;
+-- A device can have old options, so it does not know that the user selected a zone.
+UPDATE settings SET options = options || jsonb_build_object('timeZone', @time_zone::text)
+WHERE owner_id = $1 AND NOT coalesce((options ->> 'ownTimeZone')::boolean, false);
 
 -- name: SetPassphrase :exec
 UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3, passphrase_set_at = now() WHERE owner_id = $1;

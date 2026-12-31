@@ -169,7 +169,7 @@ test.describe("the gallery of the parts", () => {
     await sound.click();
     await expect(sounds).toHaveText(["Short tone"]);
     await page.keyboard.press("Escape");
-    const models = part(page, "PickList");
+    const models = state(page, "PickList", "With a search");
     await models.getByRole("button", { name: "Phi-4 mini" }).click();
     await expect(models.getByRole("button", { name: "Phi-4 mini" })).toHaveAttribute("aria-pressed", "true");
     await models.getByLabel("Search models").fill("nothing");

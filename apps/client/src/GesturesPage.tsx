@@ -85,6 +85,25 @@ const onMessage: Option<MessageAction>[] = [
   { label: "Nothing", value: MessageAction.NONE, icon: Close },
 ];
 
+/** One gesture, and what it does on a chat and on a message. */
+type Gesture = {
+  title: string;
+  chat: ChatAction;
+  setChat: (v: ChatAction) => void;
+  message: MessageAction;
+  setMessage: (v: MessageAction) => void;
+  options?: Option<ChatAction>[];
+};
+type Cell = { wide?: boolean; tight?: boolean };
+
+const chatSelect = (g: Gesture, cell?: Cell) => (
+  <Select {...cell} label={g.title} options={g.options ?? onChat} value={g.chat} onChange={g.setChat} />
+);
+const nameOnMessage = (g: Gesture) => `Message ${g.title.toLowerCase()}`;
+const messageSelect = (g: Gesture, cell?: Cell) => (
+  <Select {...cell} label={nameOnMessage(g)} options={onMessage} value={g.message} onChange={g.setMessage} />
+);
+
 const pickNote = "Pick what each gesture does. “Nothing” is also a choice.";
 const emojiNote = "“My top emoji” is the reaction you use most.";
 
@@ -94,14 +113,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
   const t = useTheme();
   const { settings: s, set } = props;
   const { chat, message } = gesturesOf(s);
-  const touch: {
-    title: string;
-    chat: ChatAction;
-    setChat: (v: ChatAction) => void;
-    message: MessageAction;
-    setMessage: (v: MessageAction) => void;
-    options?: Option<ChatAction>[];
-  }[] = [
+  const touch: Gesture[] = [
     {
       title: "Swipe right",
       chat: chat.right,
@@ -161,6 +173,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
     },
   ];
   const phone = useWindowDimensions().width < 600;
+  const cell = { wide: true, tight: true };
   // The name of a gesture takes 30 of 100 parts.
   const part = (flexGrow: number) => ({ flexGrow, flexShrink: 1, flexBasis: 0, minWidth: 0 });
   const head = (text: string) => (
@@ -188,12 +201,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
               <Card>
                 {touch.map((g) => (
                   <OptionRow key={g.title} title={g.title}>
-                    <Select
-                      label={g.title}
-                      options={g.options ?? onChat}
-                      value={g.chat}
-                      onChange={g.setChat}
-                    />
+                    {chatSelect(g)}
                   </OptionRow>
                 ))}
                 {pageSwipe}
@@ -202,13 +210,8 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             <Section title="On a message" note={emojiNote}>
               <Card>
                 {touch.map((g) => (
-                  <OptionRow key={g.title} title={g.title} name={`Message ${g.title.toLowerCase()}`}>
-                    <Select
-                      label={`Message ${g.title.toLowerCase()}`}
-                      options={onMessage}
-                      value={g.message}
-                      onChange={g.setMessage}
-                    />
+                  <OptionRow key={g.title} title={g.title} name={nameOnMessage(g)}>
+                    {messageSelect(g)}
                   </OptionRow>
                 ))}
               </Card>
@@ -250,26 +253,8 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                   <T weight="medium" style={{ ...part(30), paddingLeft: 10 }}>
                     {g.title}
                   </T>
-                  <View style={part(35)}>
-                    <Select
-                      wide
-                      tight
-                      label={g.title}
-                      options={g.options ?? onChat}
-                      value={g.chat}
-                      onChange={g.setChat}
-                    />
-                  </View>
-                  <View style={part(35)}>
-                    <Select
-                      wide
-                      tight
-                      label={`Message ${g.title.toLowerCase()}`}
-                      options={onMessage}
-                      value={g.message}
-                      onChange={g.setMessage}
-                    />
-                  </View>
+                  <View style={part(35)}>{chatSelect(g, cell)}</View>
+                  <View style={part(35)}>{messageSelect(g, cell)}</View>
                 </View>
               ))}
               {pageSwipe}

@@ -221,7 +221,7 @@ export function ChatRail(props: ListProps) {
   const row = (c: Chat) => (
     <View key={chatKey(c)} role="listitem">
       {item(
-        `${c.title}${c.failed ? ", not sent" : c.flags?.muted ? "" : more(c.unread)}`,
+        `${c.title}${c.failed ? ", not sent" : isMuted(c) ? "" : more(c.unread)}`,
         props.selected === chatKey(c),
         () => props.onSelect(c),
         <>

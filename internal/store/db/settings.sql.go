@@ -423,7 +423,8 @@ func (q *Queries) SetPassphrase(ctx context.Context, arg SetPassphraseParams) er
 }
 
 const setTimeZone = `-- name: SetTimeZone :exec
-UPDATE settings SET options = options || jsonb_build_object('timeZone', $2::text) WHERE owner_id = $1
+UPDATE settings SET options = options || jsonb_build_object('timeZone', $2::text)
+WHERE owner_id = $1 AND NOT coalesce((options ->> 'ownTimeZone')::boolean, false)
 `
 
 type SetTimeZoneParams struct {
@@ -431,6 +432,7 @@ type SetTimeZoneParams struct {
 	TimeZone string
 }
 
+// A device can have old options, so it does not know that the user selected a zone.
 func (q *Queries) SetTimeZone(ctx context.Context, arg SetTimeZoneParams) error {
 	_, err := q.db.Exec(ctx, setTimeZone, arg.OwnerID, arg.TimeZone)
 	return err

@@ -2,7 +2,7 @@
 SELECT name FROM font WHERE owner_id = $1 ORDER BY added_at, name;
 
 -- name: GetFont :one
-SELECT data FROM font WHERE owner_id = $1 AND name = $2;
+SELECT data, added_at FROM font WHERE owner_id = $1 AND name = $2;
 
 -- name: AddFont :execrows
 -- A name that the user has already changes nothing.

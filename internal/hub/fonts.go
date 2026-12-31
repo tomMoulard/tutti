@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -110,7 +111,8 @@ func (h *Hub) DeleteFont(ctx context.Context, r *tuttiv1.DeleteFontRequest) (*tu
 // serveFont gives a device one file. A file of the user has only one cut.
 func (h *Hub) serveFont(w http.ResponseWriter, r *http.Request) {
 	name, cut := r.PathValue("name"), r.PathValue("cut")
-	data, err := h.q.GetFont(r.Context(), db.GetFontParams{OwnerID: h.ownerID, Name: name})
+	own, err := h.q.GetFont(r.Context(), db.GetFontParams{OwnerID: h.ownerID, Name: name})
+	data := own.Data
 	switch {
 	case err == nil && cut == "bold":
 		err = fonts.ErrNoBold
@@ -131,5 +133,10 @@ func (h *Hub) serveFont(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "font/sfnt")
 	// The device keeps it, so the font is there without a connection.
 	w.Header().Set("Cache-Control", "private, max-age=2592000")
+	if own.Data != nil {
+		// The user can give the same name to a different file.
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("ETag", fmt.Sprintf(`"%d"`, own.AddedAt.UnixMicro()))
+	}
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }

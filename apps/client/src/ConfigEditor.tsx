@@ -263,7 +263,10 @@ function History(props: {
 export function ResetAll(props: { onClose: () => void }) {
   const { run, error, busy } = useAction();
   const reset = () =>
-    run(() => replaceSettings((now) => read("", now, []).settings)).then((ok) => ok && props.onClose());
+    run(() =>
+      // The file does not have the time zone.
+      replaceSettings((now) => ({ ...read("", now, []).settings, ownTimeZone: false })),
+    ).then((ok) => ok && props.onClose());
   return (
     <Sheet title="Reset all settings?" onClose={props.onClose}>
       <T>
@@ -283,4 +286,5 @@ export function ResetAll(props: { onClose: () => void }) {
 }
 
 /** True when an option differs from its default. */
-export const isAnyChanged = (s: Settings) => differences(configFile(s), configFile(startSettings)).length > 0;
+export const isAnyChanged = (s: Settings) =>
+  s.ownTimeZone || differences(configFile(s), configFile(startSettings)).length > 0;

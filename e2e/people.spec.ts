@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, messages, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
 
 const chat = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
@@ -26,6 +26,19 @@ async function noSuggestions(hub: Hub) {
   for (const s of suggestions ?? [])
     await hub.call("DismissMergeSuggestion", { personId: s.keep.id, otherPersonId: s.merge.id });
 }
+
+test("the chat list asks nothing when the user turns the suggestions off", async ({ page }) => {
+  await expect(samePerson(page)).toBeVisible();
+  await openSettings(page, "People");
+  const suggest = page.getByRole("switch", { name: "Suggest chats of the same person" });
+  await expect(button(page, "Not the same").first()).toBeVisible();
+  await suggest.click();
+  await expect(button(page, "Not the same")).toHaveCount(0);
+  await expect(suggest).not.toBeChecked();
+  await button(page, "Chats").click();
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  await expect(samePerson(page)).toHaveCount(0);
+});
 
 test("the chat list asks about each suggestion, and a merge has a way back", async ({ page, hub }) => {
   const total = (await hub.call("ListMergeSuggestions")).suggestions.length;

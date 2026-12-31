@@ -87,7 +87,7 @@ export function useTranslation({ id, into, text }: Asked, view: RefObject<Visibl
   const [packs, setPacks] = useState(0);
   const wanted = into !== "" && text !== "";
   const before = wanted && translateOnDevice ? madeHere(text, into, read) : undefined;
-  const key = [id, into, translateOnDevice && read, text].join("/");
+  const key = [id, into, translateOnDevice, read, text].join("/");
   const now = wanted && result?.key === key ? result : undefined;
   const missing = now?.missing;
   const ask = wanted && !before && (!now || (missing !== undefined && now.packs !== packs));

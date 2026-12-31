@@ -46,8 +46,9 @@ const places = [
 type Place = (typeof places)[number];
 
 const fontIn = (s: Settings, place: Place) => s[place.option] || place.start;
-/** The font at the start is no change. */
-const choice = (place: Place, name: string) => ({ [place.option]: name === place.start ? "" : name });
+/** Gives places one font. Without a name, each gets its font of the start, which is no change. */
+const inPlaces = (list: readonly Place[], font: string): Partial<Record<Place["option"], string>> =>
+  Object.fromEntries(list.map((p) => [p.option, font === p.start ? "" : font]));
 const withFont = (chats: Chat[]) => chats.filter((c) => c.options?.font);
 
 /** How many different fonts the user sees. */
@@ -74,16 +75,21 @@ export function FontsPage(props: {
   const now = chat?.options?.font || fontIn(s, place);
   const select = (font: string) => {
     if (chat) void run(() => changeChat(chat, { font }));
-    else set(choice(place, font));
+    else set(inPlaces([place], font));
+  };
+  const removeFrom = (list: Chat[]) => {
+    for (const c of list) void run(() => changeChat(c, { font: "" }));
   };
   const everywhere = () => {
-    set(Object.assign({}, ...places.map((p) => choice(p, now))));
-    for (const c of own) void run(() => changeChat(c, { font: "" }));
+    set(inPlaces(places, now));
+    removeFrom(own);
   };
   const remove = (name: string) =>
     void run(async () => {
+      const used = places.filter((p) => fontIn(s, p) === name);
       await api.deleteFont({ name });
-      set(Object.assign({}, ...places.filter((p) => fontIn(s, p) === name).map((p) => choice(p, p.start))));
+      set(inPlaces(used, ""));
+      removeFrom(own.filter((c) => c.options?.font === name));
       fonts.reload();
     });
 
@@ -110,48 +116,16 @@ export function FontsPage(props: {
   const buttons = (
     <Row wrap>
       <Button label="Use one font everywhere" onPress={everywhere} />
-      <Button
-        kind="quiet"
-        label="Back to Geist"
-        onPress={() => set({ font: "", messageFont: "", emailFont: "", codeFont: "" })}
-      />
+      <Button kind="quiet" label="Back to Geist" onPress={() => set(inPlaces(places, ""))} />
     </Row>
   );
   const chats = (
-    <Section title="Chats with their own font" note="Add one from the options of a chat. Only you see it.">
-      {own.length > 0 && (
-        <Card>
-          {own.map((c) => (
-            <View key={chatKey(c)} style={{ flexDirection: "row", alignItems: "center", paddingRight: 8 }}>
-              <Tap
-                label={`${c.title}: ${c.options?.font}`}
-                corner="frame"
-                selected={c === chat}
-                onPress={() => setChatId(chatKey(c))}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: sizes.row,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  paddingHorizontal: 14,
-                  paddingVertical: 8,
-                }}
-              >
-                <Avatar name={c.title} of={c.target} size={36} />
-                <FontOf name={c.title} font={c.options?.font ?? ""} />
-              </Tap>
-              <IconButton
-                label={`Remove the font of ${c.title}`}
-                icon={Close}
-                onPress={() => void run(() => changeChat(c, { font: "" }))}
-              />
-            </View>
-          ))}
-        </Card>
-      )}
-    </Section>
+    <OwnFonts
+      chats={own}
+      selected={chat}
+      onPick={(c) => setChatId(chatKey(c))}
+      onRemove={(c) => removeFrom([c])}
+    />
   );
   const preview = <Preview chat={chat} networks={props.networks} />;
   const list = (
@@ -160,7 +134,7 @@ export function FontsPage(props: {
     </Section>
   );
   const sources = <Sources own={fonts.own} run={run} onAdd={fonts.reload} onRemove={remove} />;
-  const errors = <ErrorText text={props.error ?? error ?? fonts.error} />;
+  const errors = <ErrorText text={props.error || error || fonts.error} />;
   if (phone)
     return (
       <Column>
@@ -189,6 +163,50 @@ export function FontsPage(props: {
         {list}
       </Column>
     </>
+  );
+}
+
+function OwnFonts(props: {
+  chats: Chat[];
+  selected?: Chat;
+  onPick: (chat: Chat) => void;
+  onRemove: (chat: Chat) => void;
+}) {
+  return (
+    <Section title="Chats with their own font" note="Add one from the options of a chat. Only you see it.">
+      {props.chats.length > 0 && (
+        <Card>
+          {props.chats.map((c) => (
+            <View key={chatKey(c)} style={{ flexDirection: "row", alignItems: "center", paddingRight: 8 }}>
+              <Tap
+                label={`${c.title}: ${c.options?.font}`}
+                corner="frame"
+                selected={c === props.selected}
+                onPress={() => props.onPick(c)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: sizes.row,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                }}
+              >
+                <Avatar name={c.title} of={c.target} size={36} />
+                <FontOf name={c.title} font={c.options?.font ?? ""} />
+              </Tap>
+              <IconButton
+                label={`Remove the font of ${c.title}`}
+                icon={Close}
+                onPress={() => props.onRemove(c)}
+              />
+            </View>
+          ))}
+        </Card>
+      )}
+    </Section>
   );
 }
 

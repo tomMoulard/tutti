@@ -47,7 +47,12 @@ export function ChatLook(props: { chat?: Chat; children: ReactNode }) {
   const px = options?.textPx;
   // The same theme object, so the messages do not draw again for each event.
   const theme = useMemo(
-    () => ({ ...t, messageFont: font || t.messageFont, scale: px ? px / 15 : t.scale }),
+    () => ({
+      ...t,
+      messageFont: font || t.messageFont,
+      emailFont: font || t.emailFont,
+      scale: px ? px / 15 : t.scale,
+    }),
     [t, font, px],
   );
   return (

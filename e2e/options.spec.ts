@@ -506,6 +506,63 @@ test("each place has its own font, also one of Google Fonts and one of the user"
   await expect(at("Code and numbers: JetBrains Mono")).toBeVisible();
 });
 
+test("a refused font tells why, and a new file replaces a deleted one everywhere", async ({ page, hub }) => {
+  const add = async (name: string, buffer: Buffer) => {
+    const choose = page.waitForEvent("filechooser");
+    await button(page, "Add a file").click();
+    await (await choose).setFiles({ name, mimeType: "font/ttf", buffer });
+  };
+  const file = (path: string) => readFileSync(new URL(path, import.meta.url));
+  const width = () =>
+    page.evaluate(() => {
+      const c = document.createElement("canvas").getContext("2d");
+      if (!c) throw new Error("no canvas");
+      c.font = '40px "My hand", monospace';
+      return c.measureText("The letters of this font").width;
+    });
+  await hub.call("Receive", { ...bob, body: "Hello" });
+  const bobChat = async () =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await openSettings(page, "Appearance");
+  await button(page, /^Fonts, /).click();
+  await add("My hand.ttf", Buffer.from("This is a text."));
+  await expect(page.getByText("this file is not a .woff2, .ttf, or .otf font")).toBeVisible();
+
+  const none = await width();
+  await add("My hand.ttf", file("../internal/fonts/simulated.ttf"));
+  await expect(button(page, "Delete the font My hand")).toBeVisible();
+  await expect.poll(width).not.toBe(none);
+  const wrong = await width();
+  await hub.call("SetChatOptions", { personId: (await bobChat()).personId, options: { font: "My hand" } });
+  await expect(button(page, "Bob Chen: My hand")).toBeVisible();
+  await button(page, "Delete the font My hand").click();
+  await expect(button(page, "Delete the font My hand")).toHaveCount(0);
+  await expect(button(page, "Bob Chen: My hand")).toHaveCount(0);
+  expect((await bobChat()).options?.font ?? "").toBe("");
+
+  await add("My hand.ttf", file("../node_modules/@expo-google-fonts/lora/400Regular/Lora_400Regular.ttf"));
+  await expect(button(page, "Delete the font My hand")).toBeVisible();
+  await expect.poll(width).not.toBe(wrong);
+  expect(await width()).not.toBe(none);
+});
+
+test("the font of a chat is also for its emails", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "email",
+    fromAddress: "agency@example.com",
+    fromName: "Agency",
+    subject: "The lease",
+    body: "Here is the lease.",
+  });
+  const chat = page.getByRole("button", { name: row("Agency") });
+  await expect(chat).toBeVisible();
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Agency");
+  await hub.call("SetChatOptions", { personId, options: { font: "Lora" } });
+  await chat.click();
+  await expect(page.getByRole("article").getByText("Here is the lease.")).toHaveCSS("font-family", /Lora/);
+});
+
 test("a mark tells that a chat is pinned or archived where its section does not", async ({ page, hub }) => {
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");

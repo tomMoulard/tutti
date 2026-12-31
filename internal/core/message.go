@@ -95,7 +95,7 @@ var plainReasons = []struct {
 	raw   *regexp.Regexp
 	plain string
 }{
-	{regexp.MustCompile(`(?i)mailbox (is )?full|over ?quota|quota exceeded`), "the mailbox is full"},
+	{regexp.MustCompile(`(?i)mailbox (is )?full|over ?quota|(^|[ -])[45]\.2\.2 `), "the mailbox is full"},
 	{regexp.MustCompile(`(?i)^no (signal|service)$`), "your phone has no signal"},
 	{regexp.MustCompile(`(?i)no such user|user unknown`), "this address does not exist"},
 }

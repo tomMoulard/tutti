@@ -88,16 +88,24 @@ const loadFont = (name: string) =>
   });
 
 /** Gives the browser a file of the hub. A font without a bold file has an empty one. */
-async function add(family: string, cut: "regular" | "bold" | "sample", name: string, cache?: RequestCache) {
-  const answer = await download(`/fonts/${cut}/${encodeURIComponent(name)}`, { cache });
+async function add(family: string, cut: "regular" | "bold" | "sample", name: string) {
+  const path = `/fonts/${cut}/${encodeURIComponent(name)}`;
+  // Without a connection, the copy of the device is good enough.
+  const answer = await download(path).catch(() => download(path, { cache: "force-cache" }));
   const file = await answer.arrayBuffer();
   if (file.byteLength === 0) return;
   const face = new FontFace(family, file, { weight: weights[cut === "bold" ? "semibold" : "regular"] });
   document.fonts.add(await face.load());
 }
 
-/** Shows a new file of the user. The browser can have an older one with the same name. */
-export const addOwnFont = (name: string) => once(name, () => add(name, "regular", name, "reload"));
+/** Shows a new file of the user. The page can have an older one with the same name. */
+export function addOwnFont(name: string): Promise<void> {
+  const families = [name, sampleOf(name)];
+  for (const family of families) loads.delete(family);
+  for (const face of [...document.fonts])
+    if (families.includes(face.family.replaceAll('"', ""))) document.fonts.delete(face);
+  return loadFont(name);
+}
 
 /** Tells when the first screen can show its texts. A font of the hub can arrive later. */
 export function useFont(name: string): boolean {

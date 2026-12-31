@@ -258,6 +258,8 @@ func TestPlainReason(t *testing.T) {
 	for problem, want := range map[string]string{
 		"552 5.2.2 The recipient's mailbox is full": "the mailbox is full",
 		"452 4.2.2 Over quota":                      "the mailbox is full",
+		"552-5.2.2 The inbox is out of space":       "the mailbox is full",
+		"550 5.4.5 Daily sending quota exceeded":    "550 5.4.5 Daily sending quota exceeded",
 		"no signal":                                 "your phone has no signal",
 		"550 5.1.1 User unknown":                    "this address does not exist",
 		"SMS is not connected":                      "SMS is not connected",

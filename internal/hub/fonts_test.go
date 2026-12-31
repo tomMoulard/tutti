@@ -62,6 +62,37 @@ func TestFonts(t *testing.T) {
 	wantCode(t, add("One more"), connect.CodeInvalidArgument)
 }
 
+func TestDeviceGetsTheNewFileOfAFont(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	add := func(data string) {
+		Must(e.AddFont(ctx, &v1.AddFontRequest{Name: "My hand", Data: []byte(data)}))(t)
+	}
+	get := func(tag string) (int, string) {
+		req := Must(http.NewRequestWithContext(ctx, http.MethodGet, e.URL+"/fonts/regular/My%20hand", nil))(t)
+		req.Header.Set("If-None-Match", tag)
+		res, err := e.HTTP.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if c := res.Header.Get("Cache-Control"); c != "private, no-cache" {
+			t.Errorf("Cache-Control = %q", c)
+		}
+		return res.StatusCode, res.Header.Get("ETag")
+	}
+	add("OTTO wrong")
+	_, wrong := get("")
+	if status, _ := get(wrong); status != http.StatusNotModified {
+		t.Errorf("the same file again = %d", status)
+	}
+	Must(e.DeleteFont(ctx, &v1.DeleteFontRequest{Name: "My hand"}))(t)
+	add("OTTO right")
+	if status, _ := get(wrong); status != http.StatusOK {
+		t.Errorf("a new file with the same name = %d", status)
+	}
+}
+
 func TestTheUpdateKeepsTheFont(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()

@@ -62,6 +62,15 @@ test("the config file has each option, and changes them", async ({ page, hub }) 
   expect(await settings(hub)).toMatchObject({ enterIsSend: true, autoLockMinutes: 5 });
   expect((await settings(hub)).undoSendSeconds).toBeUndefined();
   expect((await settings(hub)).groupMinutes).toBeUndefined();
+
+  // The file has no time zone, but it is also a setting of the user.
+  await hub.call("UpdateSettings", {
+    settings: { ...(await settings(hub)), ownTimeZone: true, timeZone: "Pacific/Auckland" },
+  });
+  await button(page, "Reset all settings").click();
+  await dialog(page).getByRole("button", { name: "Reset all settings" }).click();
+  await expect(button(page, "Reset all settings")).toHaveCount(0);
+  await expect.poll(async () => (await settings(hub)).timeZone).not.toBe("Pacific/Auckland");
 });
 
 test("the config file shows each value as it is", async ({ page, hub }) => {

@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const addFont = `-- name: AddFont :execrows
@@ -46,7 +47,7 @@ func (q *Queries) DeleteFont(ctx context.Context, arg DeleteFontParams) (int64, 
 }
 
 const getFont = `-- name: GetFont :one
-SELECT data FROM font WHERE owner_id = $1 AND name = $2
+SELECT data, added_at FROM font WHERE owner_id = $1 AND name = $2
 `
 
 type GetFontParams struct {
@@ -54,11 +55,16 @@ type GetFontParams struct {
 	Name    string
 }
 
-func (q *Queries) GetFont(ctx context.Context, arg GetFontParams) ([]byte, error) {
+type GetFontRow struct {
+	Data    []byte
+	AddedAt time.Time
+}
+
+func (q *Queries) GetFont(ctx context.Context, arg GetFontParams) (GetFontRow, error) {
 	row := q.db.QueryRow(ctx, getFont, arg.OwnerID, arg.Name)
-	var data []byte
-	err := row.Scan(&data)
-	return data, err
+	var i GetFontRow
+	err := row.Scan(&i.Data, &i.AddedAt)
+	return i, err
 }
 
 const listFonts = `-- name: ListFonts :many
