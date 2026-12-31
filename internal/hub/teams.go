@@ -73,7 +73,7 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		if core.Mode(t.Mode) == core.Relay {
 			mode = tuttiv1.TeamMode_TEAM_MODE_RELAY
 		}
-		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag, CreatedAt: timestamppb.New(t.CreatedAt)}
+		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag, MembersKnown: t.MembersKnown, CreatedAt: timestamppb.New(t.CreatedAt)}
 		people[t.ID] = nil
 	}
 	own, err := h.readMailTeams(ctx, d)

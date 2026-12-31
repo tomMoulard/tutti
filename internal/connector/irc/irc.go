@@ -291,6 +291,7 @@ func (c *Connector) conversation(id, name string) connector.Conversation {
 				out.Members = append(out.Members, c.contact(in.members[simple]))
 			}
 		}
+		out.Partial = len(in.members) > maxMembers+1 // The owner is also in the channel.
 	}
 	return out
 }

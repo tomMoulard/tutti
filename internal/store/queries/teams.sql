@@ -64,6 +64,9 @@ WHERE l.owner_id = $1;
 -- name: RenameTeam :exec
 UPDATE team SET name = $3 WHERE owner_id = $1 AND id = $2;
 
+-- name: SetMembersKnown :exec
+UPDATE team SET members_known = $3 WHERE owner_id = $1 AND id = $2;
+
 -- name: RemoveTeamMember :exec
 DELETE FROM team_member WHERE owner_id = $1 AND team_id = $2 AND identity_id = $3;
 

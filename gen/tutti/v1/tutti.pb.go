@@ -24507,7 +24507,10 @@ type Team struct {
 	// can go there.
 	Left bool `protobuf:"varint,274,opt,name=left,proto3" json:"left,omitempty"`
 	// When Tutti got the group, or when you made the relay.
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,2150,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,2150,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// True when members has all the people of the group. Some networks do not give
+	// the list, or only a part of it.
+	MembersKnown  bool `protobuf:"varint,2500,opt,name=members_known,json=membersKnown,proto3" json:"members_known,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -24624,6 +24627,13 @@ func (x *Team) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Team) GetMembersKnown() bool {
+	if x != nil {
+		return x.MembersKnown
+	}
+	return false
 }
 
 type ChangeTeamRequest struct {
@@ -34480,7 +34490,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\amembers\x18\x02 \x03(\v2\x19.tutti.v1.TeamMemberInputR\amembers\x12!\n" +
 	"\faccept_relay\x18\x03 \x01(\bR\vacceptRelay\"8\n" +
 	"\x12CreateTeamResponse\x12\"\n" +
-	"\x04team\x18\x01 \x01(\v2\x0e.tutti.v1.TeamR\x04team\"\x85\x03\n" +
+	"\x04team\x18\x01 \x01(\v2\x0e.tutti.v1.TeamR\x04team\"\xab\x03\n" +
 	"\x04Team\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12&\n" +
@@ -34496,7 +34506,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\tcan_leave\x18\x91\x02 \x01(\bR\bcanLeave\x12\x13\n" +
 	"\x04left\x18\x92\x02 \x01(\bR\x04left\x12:\n" +
 	"\n" +
-	"created_at\x18\xe6\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xe6\x01\n" +
+	"created_at\x18\xe6\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12$\n" +
+	"\rmembers_known\x18\xc4\x13 \x01(\bR\fmembersKnown\"\xe6\x01\n" +
 	"\x11ChangeTeamRequest\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x14\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x12-\n" +

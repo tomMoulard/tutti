@@ -364,6 +364,19 @@ func TestEditOfAQuoteInATopic(t *testing.T) {
 	}
 }
 
+func TestLargeStreamHasOnlyAPartOfItsMembers(t *testing.T) {
+	t.Parallel()
+	for _, large := range []bool{false, true} {
+		s := start(t)
+		s.Large = large
+		next, _ := listen(t, connect(t, s))
+		s.SayIn(zuliptest.Alice, "release", "hi")
+		if m := received(t, next()); len(m.Conversation.Members) == 0 || m.Conversation.Partial != large {
+			t.Errorf("large = %v: %+v", large, m.Conversation)
+		}
+	}
+}
+
 func TestEvents(t *testing.T) {
 	t.Parallel()
 	s := start(t)

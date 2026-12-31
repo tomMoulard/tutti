@@ -225,6 +225,40 @@ func TestFileDownloadedTwoTimesIsKeptOneTime(t *testing.T) {
 	}
 }
 
+// The page tells who is in a group only when it knows all the people.
+func TestTeamTellsIfItKnowsAllItsMembers(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	alice, bob := connector.Contact{Address: "+33600000002", Name: "Alice"}, connector.Contact{Address: "+33600000003", Name: "Bob"}
+	carol := connector.Contact{Address: "+33600000004", Name: "Carol"}
+	both := []connector.Contact{alice, carol} // Two groups with the same people are one chat.
+	for _, tt := range []struct {
+		title   string
+		group   connector.Conversation
+		sender  *connector.Contact
+		members int
+		known   bool
+	}{
+		{"a complete list", connector.Conversation{ID: "all", Members: []connector.Contact{alice, bob}}, &alice, 2, true},
+		{"no list", connector.Conversation{ID: "none"}, &alice, 1, false},
+		{"no list for a message of the owner", connector.Conversation{ID: "mine"}, nil, 0, false},
+		{"a part of the list", connector.Conversation{ID: "part", Members: both, Partial: true}, &alice, 2, false},
+		{"the list comes later", connector.Conversation{ID: "part", Members: both}, &alice, 2, true},
+		{"a message without the list changes nothing", connector.Conversation{ID: "part"}, &alice, 2, true},
+		{"the group is now too large", connector.Conversation{ID: "part", Members: both, Partial: true}, &alice, 2, false},
+	} {
+		tt.group.Title = "Group " + tt.group.ID
+		err := e.Hub.Ingest(ctx, "whatsapp", connector.MessageReceived{Conversation: tt.group, Sender: tt.sender, ExternalID: tt.title, Body: "hi", At: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		chat := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: chatOf(t, e, tt.group.Title).GetTeamId()}))(t)
+		if team := chat.Teams[0]; len(team.Members) != tt.members || team.MembersKnown != tt.known {
+			t.Errorf("%s: %d members, known = %v", tt.title, len(team.Members), team.MembersKnown)
+		}
+	}
+}
+
 // A bridge gives no members for a group that the network does not describe.
 func TestMessageWithoutMembersKeepsTheTeam(t *testing.T) {
 	t.Parallel()

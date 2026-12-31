@@ -433,6 +433,7 @@ func (c *Connector) conversation(ctx context.Context, m message) (connector.Conv
 		c.mu.Unlock()
 	}
 	out.Members = members
+	out.Partial = len(members) == maxMembers // The list stops there.
 	return out, nil
 }
 

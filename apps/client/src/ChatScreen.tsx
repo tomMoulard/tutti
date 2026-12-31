@@ -863,7 +863,7 @@ function TeamView(props: Common & { teamId: string }) {
   const group = teams.length === 1 && !mail && teams[0]?.mode === TeamMode.NATIVE ? teams[0] : undefined;
   const subtitle = mail
     ? props.chat?.subject || mail.name
-    : group
+    : group?.membersKnown
       ? groupLine(group, label(group.members[0]?.network ?? ""), phone)
       : everyone.join(", ");
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");

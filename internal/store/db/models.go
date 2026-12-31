@@ -474,12 +474,13 @@ type SpaceChat struct {
 }
 
 type Team struct {
-	ID        string
-	OwnerID   string
-	Name      string
-	Mode      string
-	Tag       string
-	CreatedAt time.Time
+	ID           string
+	OwnerID      string
+	Name         string
+	Mode         string
+	Tag          string
+	CreatedAt    time.Time
+	MembersKnown bool
 }
 
 type TeamLeg struct {

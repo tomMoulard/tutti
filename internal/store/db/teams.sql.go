@@ -93,7 +93,7 @@ func (q *Queries) DeleteTeamLegs(ctx context.Context, arg DeleteTeamLegsParams) 
 }
 
 const getTeam = `-- name: GetTeam :one
-SELECT id, owner_id, name, mode, tag, created_at FROM team WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, name, mode, tag, created_at, members_known FROM team WHERE owner_id = $1 AND id = $2
 `
 
 type GetTeamParams struct {
@@ -111,6 +111,7 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 		&i.Mode,
 		&i.Tag,
 		&i.CreatedAt,
+		&i.MembersKnown,
 	)
 	return i, err
 }
@@ -392,7 +393,7 @@ func (q *Queries) ListTeamTags(ctx context.Context, ownerID string) ([]string, e
 }
 
 const listTeams = `-- name: ListTeams :many
-SELECT id, owner_id, name, mode, tag, created_at FROM team WHERE owner_id = $1 ORDER BY id
+SELECT id, owner_id, name, mode, tag, created_at, members_known FROM team WHERE owner_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListTeams(ctx context.Context, ownerID string) ([]Team, error) {
@@ -411,6 +412,7 @@ func (q *Queries) ListTeams(ctx context.Context, ownerID string) ([]Team, error)
 			&i.Mode,
 			&i.Tag,
 			&i.CreatedAt,
+			&i.MembersKnown,
 		); err != nil {
 			return nil, err
 		}
@@ -423,7 +425,7 @@ func (q *Queries) ListTeams(ctx context.Context, ownerID string) ([]Team, error)
 }
 
 const listTeamsOfConversation = `-- name: ListTeamsOfConversation :many
-SELECT t.id, t.owner_id, t.name, t.mode, t.tag, t.created_at FROM team_leg l JOIN team t ON t.id = l.team_id
+SELECT t.id, t.owner_id, t.name, t.mode, t.tag, t.created_at, t.members_known FROM team_leg l JOIN team t ON t.id = l.team_id
 WHERE l.owner_id = $1 AND l.conversation_id = $2
 `
 
@@ -448,6 +450,7 @@ func (q *Queries) ListTeamsOfConversation(ctx context.Context, arg ListTeamsOfCo
 			&i.Mode,
 			&i.Tag,
 			&i.CreatedAt,
+			&i.MembersKnown,
 		); err != nil {
 			return nil, err
 		}
@@ -502,6 +505,21 @@ type RenameTeamParams struct {
 
 func (q *Queries) RenameTeam(ctx context.Context, arg RenameTeamParams) error {
 	_, err := q.db.Exec(ctx, renameTeam, arg.OwnerID, arg.ID, arg.Name)
+	return err
+}
+
+const setMembersKnown = `-- name: SetMembersKnown :exec
+UPDATE team SET members_known = $3 WHERE owner_id = $1 AND id = $2
+`
+
+type SetMembersKnownParams struct {
+	OwnerID      string
+	ID           string
+	MembersKnown bool
+}
+
+func (q *Queries) SetMembersKnown(ctx context.Context, arg SetMembersKnownParams) error {
+	_, err := q.db.Exec(ctx, setMembersKnown, arg.OwnerID, arg.ID, arg.MembersKnown)
 	return err
 }
 

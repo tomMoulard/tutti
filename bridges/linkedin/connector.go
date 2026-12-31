@@ -675,7 +675,7 @@ func (l *linkedIn) message(m linkedingo.Message, seen bool) []connector.Event {
 		from := l.contact(m.Sender)
 		e.Sender = &from
 		if e.Conversation.Peer == nil && len(e.Conversation.Members) == 0 {
-			e.Conversation.Members = []connector.Contact{from}
+			e.Conversation.Members, e.Conversation.Partial = []connector.Contact{from}, true
 		}
 	}
 	out := []connector.Event{e}

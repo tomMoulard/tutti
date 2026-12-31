@@ -3302,6 +3302,9 @@ message Team {
   bool left = 274;
   // When Tutti got the group, or when you made the relay.
   google.protobuf.Timestamp created_at = 2150;
+  // True when members has all the people of the group. Some networks do not give
+  // the list, or only a part of it.
+  bool members_known = 2500;
 }
 message ChangeTeamRequest {
   string team_id = 1;

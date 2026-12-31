@@ -464,6 +464,8 @@ type Conversation struct {
 	// Title and Members describe a group. Members excludes the owner.
 	Title   string
 	Members []Contact
+	// Partial tells that the group has more people than Members.
+	Partial bool
 }
 
 // MessageReceived is a message from another person, or a message that the owner

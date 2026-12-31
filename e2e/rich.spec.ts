@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   button,
   dialog,
@@ -8,6 +8,7 @@ import {
   type Hub,
   type Json,
   messages,
+  nextMessage,
   openMerged,
   sendWith,
   test,
@@ -118,7 +119,16 @@ test("answers a poll and an event of a group", async ({ page, hub }, info) => {
   await page.screenshot({ path: info.outputPath("cards.png") });
   await add(page, "Poll");
   await writePoll(page, "Who books the restaurant?", ["Inès", "Me"]);
-  await expect(dialog(page)).toContainText("To Weekend in Lille");
+  // The text is beside the icon, and not beside its larger touch area.
+  const left = async (what: Locator) => (await what.boundingBox())?.x ?? 0;
+  const place = dialog(page).getByText("To Weekend in Lille");
+  expect((await left(place)) - (await left(dialog(page).getByText("Question")))).toBeCloseTo(31, 0);
+  await page.keyboard.press("Escape");
+
+  await page.getByLabel("Message", { exact: true }).fill("See you there");
+  await nextMessage(page).click();
+  await button(page, "Send later").click();
+  await expect(dialog(page)).toContainText("If you write to the group before then, Tutti asks again.");
   await page.keyboard.press("Escape");
 
   const file = page.waitForEvent("download");
@@ -253,6 +263,19 @@ test("a GIF without a background shows directly on the chat", async ({ page, hub
   const gif = button(page, "Play the GIF");
   await expect(gif).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(gif.locator("canvas")).toHaveCSS("object-fit", "contain");
+});
+
+test("a group without a list of its members shows only the people that Tutti knows", async ({
+  page,
+  hub,
+}) => {
+  const { groupId } = await hub.call("CreateGroup", { network: "telegram", title: "Chess club" });
+  const zoe = { network: "telegram", fromAddress: "@zoe", fromName: "Zoe Martin" };
+  await hub.call("Receive", { ...zoe, groupId, body: "Hello all" });
+  await chat(page, "Chess club").click();
+  await expect(messages(page).getByText("Hello all")).toBeVisible();
+  await expect(page.getByText("Zoe Martin", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/and you$/)).toHaveCount(0);
 });
 
 test("a phone shows only the people of a group, and the pane as a sheet", async ({ page, hub }) => {

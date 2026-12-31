@@ -51,6 +51,8 @@ type Server struct {
 	Realm Object
 	// Status is what Alice does now: "active" or "idle".
 	Status string
+	// Large gives each stream more than 100 people.
+	Large bool
 	// Reply makes Alice answer each direct message.
 	Reply bool
 }
@@ -338,7 +340,13 @@ func (s *Server) do(r *http.Request, path string) (Object, error) {
 		maps.Copy(out, s.Realm)
 		return out, nil
 	case parts[0] == "streams":
-		return Object{"subscribers": []int{Me, Alice, Bob}}, nil
+		people := []int{Me, Alice, Bob}
+		if s.Large {
+			for id := range 100 {
+				people = append(people, 1000+id)
+			}
+		}
+		return Object{"subscribers": people}, nil
 	case path == "typing":
 		return nil, nil
 	case path == "messages/flags/narrow":

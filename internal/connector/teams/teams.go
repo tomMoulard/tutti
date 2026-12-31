@@ -475,7 +475,7 @@ func (c *Connector) load(ctx context.Context, id string) (*chat, error) {
 		}
 	}
 	if ch.info.Kind != "oneOnOne" {
-		ch.conv.Title = ch.info.Topic
+		ch.conv.Title, ch.conv.Partial = ch.info.Topic, members.Next != ""
 	} else if ch.conv.Peer == nil {
 		ch.conv.Peer = &connector.Contact{Address: me.ID, Name: me.Name} // The chat with yourself.
 	}

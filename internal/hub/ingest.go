@@ -506,7 +506,7 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 	}
 	if len(teams) > 0 {
 		if core.Mode(teams[0].Mode) == core.Native && !core.IsMail(conv.Network) {
-			err = h.syncMembers(ctx, q, teams[0], e.Conversation.Members)
+			err = h.syncMembers(ctx, q, teams[0], e.Conversation)
 		}
 		return &teams[0], e.Body, err
 	}
@@ -537,20 +537,26 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 	if err != nil {
 		return nil, "", err
 	}
-	members := e.Conversation.Members
-	if len(members) == 0 && e.Sender != nil {
+	group := e.Conversation
+	if len(group.Members) == 0 && e.Sender != nil {
 		// The network could not describe the group. Its first known member
 		// is the person who wrote.
-		members = []connector.Contact{*e.Sender}
+		group.Members, group.Partial = []connector.Contact{*e.Sender}, true
 	}
-	return &team, e.Body, h.syncMembers(ctx, q, team, members)
+	return &team, e.Body, h.syncMembers(ctx, q, team, group)
 }
 
 // syncMembers makes the members of a native team equal to the group. The
 // context must be on the transaction of q.
-func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, members []connector.Contact) error {
+func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, group connector.Conversation) error {
+	members := group.Members
 	if len(members) == 0 {
 		return nil // The network did not give the list.
+	}
+	if known := !group.Partial; known != team.MembersKnown {
+		if err := q.SetMembersKnown(ctx, db.SetMembersKnownParams{OwnerID: h.ownerID, ID: team.ID, MembersKnown: known}); err != nil {
+			return err
+		}
 	}
 	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: team.ID})
 	if err != nil {

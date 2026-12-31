@@ -262,6 +262,9 @@ func text(all []connector.Event) string {
 			if e.Conversation.Peer != nil {
 				title = e.Conversation.Peer.Name
 			}
+			if e.Conversation.Partial {
+				title += " and others"
+			}
 			out = append(out, fmt.Sprintf("%s to %s: %s %t", who(e.Sender), title, e.Body, e.Seen))
 		case connector.MessageEdited:
 			out = append(out, "edited "+e.Body)
@@ -322,7 +325,7 @@ func TestEvents(t *testing.T) {
 		{received(message("d", "ALICE", "x"), func(m *linkedingo.Message) { m.Conversation = linkedingo.Conversation{} }), ""},
 		{received(message("e", "BOB", "x"), func(m *linkedingo.Message) {
 			m.Conversation = linkedingo.Conversation{GroupChat: true, EntityURN: linkedingo.NewURN("urn:li:msg_conversation:g")}
-		}), "bob to LinkedIn group: x false"},
+		}), "bob to LinkedIn group and others: x false"},
 		{chat(false), ""},
 		{chat(true), "read urn:li:msg_message:a by me true"},
 		{types("ALICE"), "ALICE types"},

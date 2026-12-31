@@ -44,6 +44,7 @@ type server struct {
 	files    map[string][]byte
 	pending  int    // The answers "authorization_pending" that are left.
 	deny     string // The error of the login.
+	large    bool   // A group has more than one page of members.
 	busy     bool   // The next read gets "too many requests".
 	status   int    // The error of each request to Graph.
 	calls    []string
@@ -256,11 +257,15 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 2:
 		answer(200, object{"id": parts[1], "chatType": map[bool]string{true: "group", false: "oneOnOne"}[parts[1] == group], "topic": s.topic, "tenantId": "acme"})
 	case parts[2] == "members":
-		answer(200, object{"value": []object{
+		list := object{"value": []object{
 			{"id": "m1", "userId": "me", "displayName": "Tom", "email": "tom@acme.example"},
 			{"id": "m2", "userId": "alice", "displayName": "Alice", "email": "alice@acme.example"},
 			{"displayName": "no ID"},
-		}})
+		}}
+		if s.large {
+			list["@odata.nextLink"] = "https://graph.example/more"
+		}
+		answer(200, list)
 	case parts[2] == "markChatReadForUser":
 		answer(200, object{})
 	case r.Method == http.MethodGet:
@@ -390,6 +395,18 @@ func TestEvents(t *testing.T) {
 	s.change(first, func(m object) { m["deletedDateTime"] = s.now() })
 	if e, ok := next().(connector.MessageDeleted); !ok || e.ExternalID != first {
 		t.Errorf("deletion = %+v", e)
+	}
+}
+
+func TestLargeGroupHasOnlyAPartOfItsMembers(t *testing.T) {
+	t.Parallel()
+	for _, large := range []bool{false, true} {
+		s := start(t)
+		s.large = large
+		ch, err := s.connect(t, nil).load(t.Context(), group)
+		if err != nil || len(ch.conv.Members) != 1 || ch.conv.Partial != large {
+			t.Errorf("large = %v: %+v, %v", large, ch, err)
+		}
 	}
 }
 

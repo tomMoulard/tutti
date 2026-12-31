@@ -392,6 +392,22 @@ func closed(t *testing.T) net.Conn {
 	return a
 }
 
+func TestLargeChannelHasOnlyAPartOfItsMembers(t *testing.T) {
+	t.Parallel()
+	s := start(t, irctest.Options{Modern: true})
+	next, _ := listen(t, connect(t, Login{Server: s.Addr, Nick: "Sam", Channels: []string{"#Tutti"}}, nil))
+	if m := next(); m.Conversation.Partial {
+		t.Errorf("a small channel = %+v", m.Conversation)
+	}
+	for i := range maxMembers {
+		s.Raw(fmt.Sprintf(":guest%d!a@b JOIN #tutti", i))
+	}
+	s.Say("alice", "#tutti", "hi")
+	if m := next(); len(m.Conversation.Members) != maxMembers || !m.Conversation.Partial {
+		t.Errorf("%d members, partial = %v", len(m.Conversation.Members), m.Conversation.Partial)
+	}
+}
+
 func TestChannels(t *testing.T) {
 	t.Parallel()
 	s := start(t, irctest.Options{Modern: true})
