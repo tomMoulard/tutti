@@ -136,6 +136,30 @@ func TestMailWithManyPeople(t *testing.T) {
 	}
 }
 
+func TestAnswersOfAMailAreInItsChat(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	ctx := t.Context()
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille}}, ines)
+	id := mailChats(t, e)[0].GetTeamId()
+	get := func() []*v1.Message {
+		return Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: id}))(t).Messages
+	}
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: id, Body: "One month is enough", ReplyTo: get()[0].Id}))(t)
+	if got := bodies(get()); got != "Lease\n\nHere is the lease.|One month is enough" {
+		t.Errorf("the chat has %s", got)
+	}
+
+	// The answers from before this version were only in the thread.
+	if _, err := e.Pool.Exec(ctx, "UPDATE message SET also_in_chat = false"); err != nil {
+		t.Fatal(err)
+	}
+	migrateAgain(t, e, "mail_answers")
+	if got := bodies(get()); got != "Lease\n\nHere is the lease.|One month is enough" {
+		t.Errorf("after the update, the chat has %s", got)
+	}
+}
+
 func hide(t *testing.T, e *Env, team string) {
 	t.Helper()
 	ctx := t.Context()

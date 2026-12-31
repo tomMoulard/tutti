@@ -26,11 +26,14 @@ export const nobody = (m: Message) =>
 export const failedOf = (m: Message) =>
   m.deleted ? [] : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED && !d.waitsSince);
 
+/** A message that one person of a team did not get. */
+export type MissedMessage = { message: Message; delivery: Delivery };
+
 /**
  * The last message that each person of a team missed, while other people got it.
  * It is old news when a later message reached the person.
  */
-export function missedOf(messages: Message[]): { message: Message; delivery: Delivery }[] {
+export function missedOf(messages: Message[]): MissedMessage[] {
   const told = new Set<string>();
   return messages
     .filter((m) => m.teamId && !m.deleted && !moves(m))

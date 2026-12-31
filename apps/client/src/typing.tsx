@@ -45,15 +45,10 @@ export function TypingBubble(props: {
         <View style={{ flexDirection: "row", gap: 8, paddingTop: 14 }}>
           <SenderMark
             first
+            person={{ id: personId, name: person?.name ?? first.name }}
+            places={[first.network]}
             networks={[]}
-            message={{
-              network: first.network,
-              fromMe: false,
-              senderName: person?.name ?? first.name,
-              senderPersonId: personId,
-              teamId: person ? "" : "team",
-              deliveries: [],
-            }}
+            team={!person}
           />
           <View style={{ alignItems: "flex-start", gap: 5 }}>
             <View

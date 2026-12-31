@@ -615,10 +615,10 @@ test("a message that one person did not get stays solid, and one that nobody got
       .locator("xpath=ancestor::*[contains(@style, 'background-color')][1]");
   await expect(bubble(page, "the van")).toContainText("1 of 2 people");
   await expect(bubble(page, "the van").getByRole("button", { name: /Show when$/ })).toHaveCount(0);
-  await expect(button(page, "Retry for Bob Chen by SMS")).toHaveText("Retry for Bob");
   await expect(back("I bring the van.")).toHaveCSS("background-color", "rgb(24, 25, 27)");
-  // The end of the chat tells the reason, and the list keeps the last message.
+  // Only the end of the chat tells the reason, and the list keeps the last message.
   await expect(bubble(page, "the van").getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Retry for Bob Chen/ })).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveText("Bob did not get this. Your phone has no signal.");
   await expect(page.getByRole("list", { name: "Chats" })).not.toContainText("Not sent.");
   await hub.call("SetBehavior", { network: "sms" });
@@ -642,6 +642,42 @@ test("a message that one person did not get stays solid, and one that nobody got
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, messageLines: true } });
   await expect(reason).toHaveCSS("text-align", "left");
+});
+
+test("each message that a part of a team missed tells why, one time", async ({ page, hub }) => {
+  await hub.call("Receive", { network: "slack", fromAddress: "U0NOOR", fromName: "Noor Haddad", body: "Hi" });
+  await expect(page.getByRole("list", { name: "Chats" })).toContainText("Noor Haddad");
+  const { chats } = await hub.call("ListChats");
+  const id = (n: string) => chats.find((c: Json) => c.title === n).personId;
+  const { team } = await hub.call("CreateTeam", {
+    name: "Climbers",
+    acceptRelay: true,
+    members: [
+      { personId: id("Bob Chen"), network: "sms" },
+      { personId: id("Carol Diaz"), network: "slack" },
+      { personId: id("Noor Haddad"), network: "slack" },
+    ],
+  });
+  const send = async (body: string, broken?: string) => {
+    for (const network of ["sms", "slack"])
+      await hub.call("SetBehavior", { network, sendError: network === broken ? "no signal" : "" });
+    await hub.call("SendTeamMessage", { teamId: team.id, body });
+    await expect(bubble(page, body)).toContainText(broken ? "1 of 2 people" : /\d\d:\d\d/);
+  };
+  await open(page, "Climbers");
+  await send("I bring the van.", "sms");
+  await expect(bubble(page, "the van").getByRole("alert")).toHaveCount(0);
+  // Bob gets the next message, so the end of the chat is not about him any more.
+  await send("I bring the food.", "slack");
+  await expect(bubble(page, "the van").getByRole("alert")).toHaveText(
+    "Bob did not get this. Your phone has no signal.",
+  );
+  await expect(
+    bubble(page, "the van").getByRole("button", { name: "Retry for Bob Chen by SMS", exact: true }),
+  ).toHaveText("Retry for Bob");
+  // A group has no name for the end of the chat.
+  await expect(bubble(page, "the food").getByRole("alert")).toContainText("Not sent.");
+  await expect(page.getByRole("alert")).toHaveCount(2);
 });
 
 for (const [name, width, height] of [

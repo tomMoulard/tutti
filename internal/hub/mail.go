@@ -225,10 +225,14 @@ func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, chos
 }
 
 // continueMail puts an email that the user writes in the chat in the discussion
-// that it continues.
+// that it continues. The chat has no threads, so it also shows each answer.
 func (h *Hub) continueMail(ctx context.Context, d *draft) error {
+	if d.msg.ThreadID != nil {
+		d.msg.AlsoInChat = true
+		return nil
+	}
 	s, err := h.options(ctx)
-	if err != nil || s.NewEmail || d.private || d.msg.ThreadID != nil {
+	if err != nil || s.NewEmail || d.private {
 		return err
 	}
 	thread, err := h.q.LastMailThread(ctx, db.LastMailThreadParams{OwnerID: h.ownerID, TeamID: *d.msg.TeamID})

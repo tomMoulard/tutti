@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { api, useAction } from "./api";
 import { cardNotes } from "./cards";
 import { summary } from "./change";
-import { missedOf, nobody } from "./delivery";
+import { type MissedMessage, nobody } from "./delivery";
 import type { Delivery, Message, Network } from "./gen/tutti/v1/tutti_pb";
 import { FailOptions, type Run } from "./InPlace";
 import { Button, Card, ErrorText, fullSentence, ListRow, Net, Row, T } from "./kit";
@@ -94,8 +94,6 @@ export function Failed(
     delivery: Delivery;
     /** The message is on the right side. */
     right: boolean;
-    /** The end of the chat tells the reason, see Missed. */
-    toldBelow: boolean;
   },
 ) {
   const { message: m, delivery: d, right } = props;
@@ -104,13 +102,11 @@ export function Failed(
   const textAlign = right ? "right" : "left";
   return (
     <View style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
-      {!props.toldBelow && (
-        <View role="alert" style={{ paddingHorizontal: 4 }}>
-          <T size={13} danger style={{ textAlign }}>
-            {reasonOf(m, d)}
-          </T>
-        </View>
-      )}
+      <View role="alert" style={{ paddingHorizontal: 4 }}>
+        <T size={13} danger style={{ textAlign }}>
+          {reasonOf(m, d)}
+        </T>
+      </View>
       <Row end={right}>
         {ways.map((w, i) => (
           <Button
@@ -170,11 +166,11 @@ export function MoreWays(props: FailedProps & { failed: Delivery[]; onDone: () =
 }
 
 /** The people of a team who did not get a message that the other ones have, at the end of the chat. */
-export function Missed(props: { messages: Message[]; networks: Network[] }) {
+export function Missed(props: { missed: MissedMessage[]; networks: Network[] }) {
   const { run, error, busy } = useAction();
   return (
     <>
-      {missedOf(props.messages).map(({ message: m, delivery: d }) => (
+      {props.missed.map(({ message: m, delivery: d }) => (
         <View key={d.id} style={{ paddingTop: 14 }}>
           <Row>
             <Net network={d.network} />

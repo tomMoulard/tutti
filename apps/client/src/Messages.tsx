@@ -19,6 +19,7 @@ import { CodeButton, EditSheet, EmojiSheet, summary, useOldCode } from "./change
 import { DeleteSheet, goneText, Refused, refusals, StillThere, someHaveIt } from "./Deletion";
 import {
   failedOf,
+  missedOf,
   moves,
   nobody,
   progress,
@@ -235,6 +236,7 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     !a.noMark === !b.noMark &&
     !a.found === !b.found &&
     !a.fullName === !b.fullName &&
+    a.toldBelow?.join() === b.toldBelow?.join() &&
     a.today === b.today &&
     samePosition(a.ownLive, b.ownLive) &&
     a.showSender === b.showSender &&
@@ -332,6 +334,7 @@ export function MessageList(
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
+  const missed = useMemo(() => missedOf(messages), [messages]);
   const shared = useMemo(() => sharedFirstNames(messages), [messages]);
   const newLine = props.newFrom ?? firstNew;
   // The line stays until the user answers, or leaves the chat.
@@ -543,6 +546,7 @@ export function MessageList(
                     }
                     found={isFound(m)}
                     fullName={shared.has(firstName(m.senderName))}
+                    toldBelow={missed.filter((x) => x.message === m).map((x) => x.delivery.id)}
                     after={next?.fromMe ? next.body : undefined}
                     today={today}
                     ownLive={m.live && !m.fromMe ? ownLive : undefined}
@@ -579,7 +583,7 @@ export function MessageList(
             <Outbox list={props.outbox} onStop={props.onStop} />
           </View>
         </Album>
-        <Missed messages={messages} networks={props.networks} />
+        <Missed missed={missed} networks={props.networks} />
         {props.writers}
         {messages.length + held.length + props.outbox.length === 0 && (
           <T muted style={{ textAlign: "center", padding: 16 }}>
@@ -721,6 +725,8 @@ type BubbleProps = Common & {
   found?: boolean;
   /** An other person of the chat has the same first name. */
   fullName?: boolean;
+  /** The deliveries that failed, and that the end of the chat tells, see Missed. */
+  toldBelow?: string[];
   /** The next text of the user. Some networks get the words of a recording as a second message. */
   after?: string;
   /** Your live location in the same chat, when this is the one of the other person. */
@@ -1053,7 +1059,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             {at}
           </T>
         )}
-        <SenderMark message={m} networks={props.networks} first={first} noMark={props.noMark} />
+        <SenderMark
+          person={mine ? undefined : { id: m.senderPersonId, name: m.senderName }}
+          places={places}
+          networks={props.networks}
+          team={m.teamId !== ""}
+          first={first}
+          noMark={props.noMark}
+        />
         {oneLine && <View style={{ paddingTop: lineTop }}>{title}</View>}
         <View
           style={{
@@ -1244,7 +1257,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${networkLabel(props.networks, m.network)}.`}
                   </T>
                 )}
-                {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, placesOf(m)[0] ?? "")}.`}
+                {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, places[0] ?? "")}.`}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>
                     .{" "}
@@ -1328,15 +1341,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             />
           )}
           {refused && <Refused message={m} right={right} />}
-          {failed.map((d) => (
-            <Failed
-              key={d.id}
-              {...ways}
-              delivery={d}
-              right={right}
-              toldBelow={!nobody(m) && !props.inThread}
-            />
-          ))}
+          {failed
+            .filter((d) => !props.toldBelow?.includes(d.id))
+            .map((d) => (
+              <Failed key={d.id} {...ways} delivery={d} right={right} />
+            ))}
           <ErrorText text={error} />
         </View>
         {sheet && (
@@ -1351,7 +1360,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               }}
             >
               <Row gap={7}>
-                <Mark message={m} networks={props.networks} />
+                <Mark places={placesOf(m)} networks={props.networks} />
                 <T size={13} muted>
                   {aboutMessage(m).from}
                 </T>
@@ -1505,8 +1514,8 @@ function Scheduled(props: Common & { message: Message }) {
       role="article"
       style={{ alignSelf: "flex-end", maxWidth: "94%", flexDirection: "row-reverse", gap: 8 }}
     >
-      <View style={{ width: markWidth(m), alignItems: "center", paddingTop: 12 }}>
-        <Mark message={m} networks={props.networks} />
+      <View style={{ width: markWidth(placesOf(m)), alignItems: "center", paddingTop: 12 }}>
+        <Mark places={placesOf(m)} networks={props.networks} />
       </View>
       <View style={{ flexShrink: 1, maxWidth: 560, minWidth: 220, gap: 5, alignItems: "flex-end" }}>
         {text === undefined ? (

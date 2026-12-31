@@ -24,13 +24,13 @@ type chatExtras struct {
 	flags    map[string]db.ChatFlag
 	unread   map[string]int32
 	vip      map[string]bool
-	failed   map[string]string // The network that failed.
+	failed   map[string]db.ListFailedChatsRow
 	files    map[string]time.Time
 	sections []core.Section
 }
 
 func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag, closed []string) (chatExtras, error) {
-	x := chatExtras{flags: flags, unread: map[string]int32{}, vip: map[string]bool{}, failed: map[string]string{}, files: map[string]time.Time{}}
+	x := chatExtras{flags: flags, unread: map[string]int32{}, vip: map[string]bool{}, failed: map[string]db.ListFailedChatsRow{}, files: map[string]time.Time{}}
 	unread, err := h.q.ListUnreadCounts(ctx, db.ListUnreadCountsParams{OwnerID: h.ownerID, Closed: closed})
 	if err != nil {
 		return x, err
@@ -43,7 +43,7 @@ func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag, clos
 		return x, err
 	}
 	for _, r := range failed {
-		x.failed[r.ChatID] = r.Network
+		x.failed[r.ChatID] = r
 	}
 	sections, err := h.sections(ctx)
 	for _, s := range sections {
@@ -62,10 +62,11 @@ func (h *Hub) addLastFiles(ctx context.Context, x chatExtras, closed []string) e
 
 func (x chatExtras) fill(c *tuttiv1.Chat, ids ...string) error {
 	byHand := false
+	var failed db.ListFailedChatsRow
 	for _, id := range ids {
 		c.Unread += x.unread[id]
-		if network := x.failed[id]; network != "" && !c.Failed {
-			c.Failed, c.FailedNetwork = true, network
+		if f := x.failed[id]; f.SentAt.After(failed.SentAt) {
+			failed = f
 		}
 		c.VipUnread = c.VipUnread || x.vip[id] && !c.Flags.GetHidden()
 		if at, ok := x.files[id]; ok && at.After(c.LastFileAt.AsTime()) {
@@ -75,6 +76,7 @@ func (x chatExtras) fill(c *tuttiv1.Chat, ids ...string) error {
 			byHand, c.SectionByHand, c.SectionId = true, true, value(f.SectionID)
 		}
 	}
+	c.Failed, c.FailedNetwork = failed.Network != "", failed.Network
 	if !byHand {
 		c.SectionId = core.SectionOf(x.sections, c.Networks)
 	}

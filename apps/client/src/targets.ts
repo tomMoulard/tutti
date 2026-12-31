@@ -98,6 +98,9 @@ export const fileNotes = (networks: Network[]) =>
     )
     .join(" ");
 
+/** The network where the other person wrote last. */
+export const lastNetworkOf = (messages: Message[]) => messages.findLast((m) => !m.fromMe)?.network;
+
 /** The ones of these networks that can send a failed message in place of its own. The usual one is the first. */
 export const othersFor = (networks: Network[], m: Message, usual = "") =>
   networks

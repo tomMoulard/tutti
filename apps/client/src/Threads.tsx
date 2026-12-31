@@ -47,7 +47,7 @@ import { spaced } from "./phone";
 import { PlaceContext, usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { sharedFirstNames } from "./Sender";
-import { accountName, networksOf, othersFor, wayOf } from "./targets";
+import { accountName, lastNetworkOf, networksOf, othersFor, wayOf } from "./targets";
 import { spaces, useTheme } from "./theme";
 import { whenShort } from "./time";
 import { Outbox, type Stopped } from "./Waiting";
@@ -74,10 +74,10 @@ const chatName = ({ chat, title }: GetThreadResponse) =>
 function useOthers({ chat, messages }: GetThreadResponse, networks: Network[]): (m: Message) => Network[] {
   const failed = messages.some((m) => m.deliveries.some((d) => d.status === DeliveryStatus.FAILED));
   const personId = failed && chat.case === "personId" ? chat.value : "";
-  const { data } = useLive(`thread-person/${personId}`, [ChangeKind.DIRECTORY], async (hub) =>
-    personId ? hub.getPersonChat({ personId, limit: 1 }) : undefined,
+  const { data } = useLive(`thread-person/${personId}`, kinds, async (hub) =>
+    personId ? hub.getPersonChat({ personId }) : undefined,
   );
-  return (m) => othersFor(networksOf(networks, data?.person), m, data?.defaultNetwork);
+  return (m) => othersFor(networksOf(networks, data?.person), m, lastNetworkOf(data?.messages ?? []));
 }
 
 /** The messages of a thread. A click on "more" shows the hidden ones. */

@@ -1663,7 +1663,7 @@ func (q *Queries) ListExternalIDs(ctx context.Context, arg ListExternalIDsParams
 }
 
 const listFailedChats = `-- name: ListFailedChats :many
-SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network
+SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network, m.sent_at
 FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
@@ -1684,6 +1684,7 @@ type ListFailedChatsParams struct {
 type ListFailedChatsRow struct {
 	ChatID  string
 	Network string
+	SentAt  time.Time
 }
 
 // The network of the newest message that nobody got. A message that failed is old
@@ -1697,7 +1698,7 @@ func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams
 	items := []ListFailedChatsRow{}
 	for rows.Next() {
 		var i ListFailedChatsRow
-		if err := rows.Scan(&i.ChatID, &i.Network); err != nil {
+		if err := rows.Scan(&i.ChatID, &i.Network, &i.SentAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

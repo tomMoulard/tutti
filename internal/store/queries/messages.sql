@@ -639,7 +639,7 @@ GROUP BY 1;
 -- name: ListFailedChats :many
 -- The network of the newest message that nobody got. A message that failed is old
 -- news when a later message of the owner left.
-SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network
+SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network, m.sent_at
 FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id

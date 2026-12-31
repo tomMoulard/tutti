@@ -290,7 +290,6 @@ test("the options say who gets a reply, and when Tutti asks", async ({ page, hub
 test("the answers of an email are plain messages in its chat", async ({ page, hub }) => {
   const replyTo = await openLease(page, hub);
   await receive(hub, camille, { subject: "Lease", body: "We ask for a deposit.", replyTo, to: [ines] });
-  await change(hub, { repliesInChat: true });
   await expect(messages(page)).toContainText("We ask for a deposit.");
   await expect(page.getByRole("button", { name: /^Open the thread of/ })).toHaveCount(0);
   await expect(messages(page).getByRole("button", { name: /^1 reply/ })).toHaveCount(0);
@@ -299,7 +298,11 @@ test("the answers of an email are plain messages in its chat", async ({ page, hu
   await answer.hover();
   await answer.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Change people$/ })).toBeVisible();
+  await expect(line(page)).toBeVisible();
+  await text(page).fill("One month is enough");
+  await button(page, "Send by email to Camille and Inès").click();
+  await expect(messages(page)).toContainText("One month is enough");
+  await expect.poll(async () => (await lastSent(hub))?.[0]).toBe("One month is enough");
 });
 
 test("the people of a reply stay with its draft", async ({ page, hub }) => {

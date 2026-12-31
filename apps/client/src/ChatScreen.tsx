@@ -61,6 +61,7 @@ import { TimerBar, TimerSheet, timerOf } from "./Timers";
 import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
 import {
   accountName,
+  lastNetworkOf,
   mailTargets,
   networksOf,
   offered,
@@ -303,10 +304,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = networksOf(props.networks, data?.person);
-  // The networks stay in the header while a filter loads.
-  const [known, setKnown] = useState({ networks: mine, person: data?.person, topics: data?.topics ?? [] });
+  const facts = {
+    networks: mine,
+    person: data?.person,
+    topics: data?.topics ?? [],
+    lastNetwork: lastNetworkOf(data?.messages ?? []),
+  };
+  // The networks stay in the header while a filter loads. A filter also hides who wrote last, and where.
+  const [known, setKnown] = useState(facts);
   if (data && data.person !== known.person)
-    setKnown({ networks: mine, person: data.person, topics: data.topics });
+    setKnown(filterKey === "/" ? facts : { ...facts, lastNetwork: known.lastNetwork });
   const topics = topicsOf(props.topics, known.topics);
   const [put, setPut] = useState(() => putOf(props.focus));
   // A merge can delete the topic of the filter. The page of the person needs the chat until it closes.
@@ -324,7 +331,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const addresses = known.person?.identities ?? [];
   const answers = (id: string) => addresses.some((i) => i.network === id && !i.noReply);
   const silent = addresses.length > 0 && addresses.every((i) => i.noReply);
-  const lastNetwork = data?.messages.findLast((m) => !m.fromMe)?.network;
   const outbox = useOutbox(personId);
   const reading = useReadUpTo({ case: "personId", value: personId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
@@ -638,7 +644,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             }}
             onUndo={(message) => setPut({ undo: { message, target: undoneTarget(props.networks, message) } })}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
-            others={(m) => othersFor(mine, m, lastNetwork)}
+            others={(m) => othersFor(mine, m, known.lastNetwork)}
           />
         )}
       </View>

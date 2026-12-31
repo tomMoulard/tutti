@@ -718,6 +718,48 @@ func TestFailedNetworkOfAChat(t *testing.T) {
 	}
 }
 
+func TestFailedNetworkIsTheNewestOfTheGroups(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	groups := map[string]string{}
+	for network, addresses := range map[string][]string{"slack": {"U0CAROL", "U0ERIN"}, "telegram": {"@carol", "@erin"}} {
+		members := []*v1.FakeContact{{Address: addresses[0], Name: "Carol"}, {Address: addresses[1], Name: "Erin"}}
+		id := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: network, Title: network, Members: members}))(t).GroupId
+		for _, m := range members {
+			receive(t, e, &v1.ReceiveRequest{Network: network, FromAddress: m.Address, FromName: m.Name, GroupId: id, Body: "hi from " + m.Address})
+		}
+		for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
+			if c.Title == network {
+				groups[network] = c.GetTeamId()
+			}
+		}
+		Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: network, SendError: "offline"}))(t)
+	}
+	mergeByName(t, e, "Carol")
+	mergeByName(t, e, "Erin")
+	for _, network := range []string{"slack", "telegram", "slack"} {
+		Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: groups[network], Body: "by " + network}))(t)
+		e.Eventually("the failure on "+network, func() bool {
+			for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
+				if len(c.Networks) == 2 && c.GetTeamId() != "" {
+					return c.FailedNetwork == network
+				}
+			}
+			return false
+		})
+	}
+}
+
+// mergeByName makes one person of the two people with this name.
+func mergeByName(t *testing.T, e *Env, name string) {
+	t.Helper()
+	var ids []string
+	if err := e.Pool.QueryRow(t.Context(), "SELECT array_agg(id) FROM person WHERE name = $1", name).Scan(&ids); err != nil || len(ids) != 2 {
+		t.Fatalf("persons = %v, %v", ids, err)
+	}
+	Must(e.MergePersons(t.Context(), &v1.MergePersonsRequest{KeepPersonId: ids[0], MergePersonId: ids[1]}))(t)
+}
+
 func TestSendByADifferentNetwork(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

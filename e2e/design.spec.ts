@@ -295,6 +295,11 @@ test("a failed message has two buttons, and its menu has the other networks", as
   await expect(button(page, "Retry by SMS")).toHaveText("Retry");
   await expect(button(page, "Send by Telegram instead")).toHaveText("Send");
   await expect(button(page, "Send by WhatsApp instead")).toHaveCount(0);
+  // A filter hides the message of Telegram, and changes no button.
+  await button(page, "Show only SMS").click();
+  await expect(messages(page)).not.toContainText("Me too");
+  await expect(failed.getByRole("button", { name: "Send by Telegram instead" })).toBeVisible();
+  await button(page, "Show all").click();
   // The list shows the network that failed, also after a message on a different one.
   await expect(page.getByRole("list", { name: chats })).toContainText("Not sent. Open to retry.");
   await expect(
