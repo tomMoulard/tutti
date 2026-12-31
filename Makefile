@@ -69,13 +69,13 @@ web:
 bin:
 	go build -o bin/ ./cmd/...
 
-## bridges: the programs for WhatsApp, Signal, SMS, LinkedIn, Instagram, Messenger, Google Voice, X, and Google Chat.
+## bridges: the programs for WhatsApp, Signal, SMS, LinkedIn, Instagram, Messenger, Google Voice, X, Google Chat, and Discord.
 ## Their license is not the license of the hub, so they are a separate module.
 .PHONY: bridges test-bridges
 bridges:
 	mkdir -p bin/bridges
 	./scripts/get-googlechat-key.sh bridges/googlechat/key/key.txt
-	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin ./instagram ./messenger ./gvoice ./x ./googlechat ./signal
+	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin ./instagram ./messenger ./gvoice ./x ./googlechat ./discord ./signal
 
 ## web-cover, bin-cover: the same code, but it counts which statements run. The
 ## browser tests use these builds.

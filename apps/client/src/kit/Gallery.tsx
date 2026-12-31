@@ -309,7 +309,7 @@ function PopoverExample() {
 
 const kinds = ["solid", "soft", "quiet", "light", "danger", "inside"] as const;
 const networks =
-  "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky gvoice x googlechat phone";
+  "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky gvoice x googlechat discord phone";
 const text = "I will be there at 18:00.";
 const photoSize = { width: 180, height: 118 };
 

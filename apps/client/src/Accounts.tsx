@@ -39,6 +39,7 @@ const ways: Record<string, { first: string; more?: string }> = {
   irc: { first: "Choose a server and a nickname", more: "Connect to another server" },
   bluesky: { first: "Use an app password", more: "Sign in to another account" },
   googlechat: { first: copied, more: "Sign in to another account" },
+  discord: { first: copied, more: "Sign in to another account" },
   imessage: { first: "Needs a Mac that is on" },
 };
 export const wayOf = (network: string, more: boolean) => {
@@ -64,6 +65,7 @@ const titles: Record<string, string> = {
   irc: "Add an IRC server",
   bluesky: "Add a Bluesky account",
   googlechat: "Add a Google Chat account",
+  discord: "Add a Discord account",
   imessage: "Add Apple Messages",
 };
 

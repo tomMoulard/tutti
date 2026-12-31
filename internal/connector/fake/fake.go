@@ -174,6 +174,9 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"googlechat": {
 			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always,
 		},
+		"discord": {
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, OwnReceipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Block: true, Unblock: true,
+		},
 	}
 	var out []*Network
 	for _, n := range core.Networks {

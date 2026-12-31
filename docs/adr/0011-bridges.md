@@ -1,6 +1,6 @@
 # 11. Bridges and the new networks
 
-WhatsApp, Signal, Google Messages, LinkedIn, Instagram, Messenger, and Google Voice have no official API for a personal account. The one of X needs a paid app, and the one of Google Chat needs the account of a company. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
+WhatsApp, Signal, Google Messages, LinkedIn, Instagram, Messenger, Google Voice, and Discord have no official API for a personal account. The one of X needs a paid app, and the one of Google Chat needs the account of a company. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
 
 A bridge uses the contract of a connector, so the same contract tests apply. The hub gives the login to the bridge at each start. The bridge gets no variable of the hub, because the variables can hold the password of the database. The hub shows a network only when its program is in `bin/bridges/`.
 
@@ -43,6 +43,7 @@ The rules of the networks are different:
   - Google keeps each call in its own thread. Tutti puts the calls, the voicemails, and the texts with a person in one chat. The ID of a chat is its numbers, so Tutti knows it before the first message.
   - A message has one picture, with 2 MB at most. Google Voice has no read receipts. Thus Tutti has no such option for it, and a chat that the user reads in Tutti stays unread on the website.
 - Google Chat: Tutti uses the session of chat.google.com. See the section below.
+- Discord: Tutti uses the session of discord.com, from one copied request. See the section below.
 - X: Tutti uses the cookies of x.com, and it reads only the messages without encryption.
   - X moves its chats to end-to-end encryption, and [names 31 December 2026 as the last day](https://docs.x.com/xchat/migrate-from-legacy-dms) before the direct chats between two persons with X Chat change. These chats never go back. The keys are behind a passcode of the user. X tells programs never to ask for it, and some wrong tries delete the keys. Thus Tutti does not ask.
   - The chats without encryption are the message requests, the chats with a person who has no X Chat, some groups, and the older messages. For these chats, the older service continues, and X tells no end date for it.
@@ -109,6 +110,22 @@ Tutti uses the website, because the user has a private account. If the user gets
 - Tutti tells Google that a page is open, because Google sends no events without it. The other persons can thus see the user as active.
 - An invitation to a space, a person in the list of blocked people, and a hidden chat do not come to Tutti. Accept the invitation in Google Chat first.
 - A message that Tutti cannot read, for example the card of an app, shows a line that tells it. Tutti has no calls, no own emoji of a company, and no picture of a space. It does not convert bold text.
+
+## Discord
+
+The official API of Discord is for bots. A bot has its own account, and it cannot read the direct messages of a person. Discord [closes an account that a program operates](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots) when it finds one. The form tells this.
+
+- Tutti does not use the library of mautrix-discord. This library tells Discord that it is Chrome on Windows, makes a false proof of an unchanged app, and imitates the encrypted connection of Chrome. Tutti does not hide, as for Instagram. The library also repeats a message after a problem of the server. The protocol is JSON on HTTPS and on one WebSocket, so `bridges/discord` speaks it itself. It contains no code with a copyleft license.
+- The requests have the token, the name of the browser, and the description of the browser from the copied request. This description gets older while the real browser gets new versions. A new copy of the request makes it new.
+- Tutti sends the token only to discord.com and to the live connection on discord.gg. The files are on two other sites, which get no token.
+- Tutti shows the direct messages and the groups. A server can have thousands of messages each day. Thus Tutti shows a message of a server only if Discord notifies the user about it. The settings of Discord decide: the level of the channel, of its category, or of the server, then the pauses. A mention of the user, of a role, or of everyone counts as in Discord.
+- For a large server, Discord can send the messages only after a program asks for its channels. Tutti does not ask, because this is a sign of a program that collects messages. Such a server can thus show only the mentions.
+- Tutti tells Discord that the user is invisible and away. Thus the phone continues to get its notifications, and the other persons do not see the user as online because of Tutti.
+- At the start, Tutti reads the chats with a new message, 30 at most, or 200 for a long period. It reads 100 messages of each one, and waits two seconds between two chats. The older messages arrive when the user asks for them.
+- Tutti sends each message one time. It repeats a request only after Discord refused it because of too many requests, and only for a short wait. Without an answer, the message fails, and the user looks at Discord. When Discord asks for a proof that the user is a person, the message fails too, and the user continues in Discord.
+- Discord tells nobody who read a message. The option for the read messages only marks them as read in the other apps of the user.
+- The end of a block uses the same request as the end of a friendship. Tutti sends it only for a person that the user blocked.
+- Tutti has no calls on Discord. A voice message from Tutti arrives as a sound file. A reaction with the own emoji of a server shows its name.
 
 An unofficial network can block the account of the user. The form shows this before the login, and no network connects without the user.
 

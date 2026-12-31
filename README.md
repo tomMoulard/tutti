@@ -2,7 +2,7 @@
 
 One chat per person, across every network.
 
-Tutti connects email, Telegram, WhatsApp, Signal, SMS, Slack, Teams, Zulip, IRC, LinkedIn, Instagram, Messenger, Bluesky, Google Voice, X, and Google Chat. Some of these connections are not official. The settings tell you which ones, before you connect. [docs/human-steps.md](docs/human-steps.md) lists what each network needs from you.
+Tutti connects email, Telegram, WhatsApp, Signal, SMS, Slack, Teams, Zulip, IRC, LinkedIn, Instagram, Messenger, Bluesky, Google Voice, X, Google Chat, and Discord. Some of these connections are not official. The settings tell you which ones, before you connect. [docs/human-steps.md](docs/human-steps.md) lists what each network needs from you.
 
 ## Start it with Docker
 

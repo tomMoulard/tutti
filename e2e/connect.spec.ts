@@ -73,7 +73,7 @@ test.describe("with the programs of the networks", () => {
     await expect(page.getByRole("region", { name: "WhatsApp", exact: true })).toContainText(
       "Link your phone with a code",
     );
-    for (const network of ["Messenger", "X", "Google Chat"]) {
+    for (const network of ["Messenger", "X", "Google Chat", "Discord"]) {
       await expect(page.getByRole("region", { name: network, exact: true })).toContainText(
         "Copy a request from your browser",
       );

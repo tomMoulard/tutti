@@ -15,5 +15,6 @@ These programs contain libraries with a copyleft license. If you give a program 
 | `gvoice` | libgv of mautrix-gvoice | AGPL 3.0 |
 | `x` | twittermeow of mautrix-twitter | AGPL 3.0 |
 | `googlechat` | gchatmeow of Deniel9204/mautrix-googlechat | AGPL 3.0 |
+| `discord` | None with a copyleft license. The program speaks to Discord itself. | The license of Tutti |
 
 Never import these libraries in the module of the hub. The linter refuses it.

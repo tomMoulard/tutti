@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// A simulated bridge for Discord, with a person, a group, and a channel of a
+// server. It refuses a request with an old session.
+import { event, forever, serve } from "./serve.mjs";
+
+const alice = { Address: "20", Name: "Alice Martin" };
+const bruno = { Address: "21", Name: "Bruno Costa" };
+const direct = { ID: "300", Peer: alice };
+const group = { ID: "301", Title: "Trip", Members: [alice, bruno] };
+const channel = { ID: "401", Title: "#general, Climbers" };
+const received = (Conversation, Sender, ExternalID, Body, more) =>
+  event("MessageReceived", { Conversation, Sender, ExternalID, Body, At: new Date(), ...more });
+
+serve({
+  async login({ request }) {
+    if (request.includes("old")) throw new Error("Discord ended the session, so copy the request again");
+    return { Kind: "done", Login: { Me: "1" }, Address: "ada" };
+  },
+  async run() {
+    await event("Connected", {});
+    await received(channel, bruno, "10", "Who has a rope?", { Mentioned: true });
+    await received(group, bruno, "11", "We leave at 8");
+    await received(direct, alice, "12", "Hello from Discord");
+    await forever();
+  },
+  async direct() {
+    return direct.ID;
+  },
+  async send({ ConversationID, Ref, Body, ReplyTo }) {
+    const chat = [direct, group, channel].find((c) => c.ID === ConversationID);
+    setTimeout(() => received(chat, alice, `${Ref}2`, `You wrote: ${Body}`, { ReplyTo }), 100);
+    return `${Ref}1`;
+  },
+});

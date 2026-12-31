@@ -197,4 +197,24 @@ var all = []Driver{
 			Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always,
 		},
 	},
+	{
+		Name: "discord",
+		Login: connector.Form{
+			Help: "Tutti shows your direct messages and your groups. From a channel of a server, it shows only the messages that Discord notifies you about. " +
+				"To get all the messages of a channel, select \"All Messages\" in its notification settings in Discord. " +
+				"Tutti uses the session of your browser. Log in to Discord in the browser of a computer, open the developer tools (F12), then \"Network\", and then open a chat of Discord. " +
+				"Click the request with the name \"messages\" with the right button, and select \"Copy as cURL\". Then paste the text here. Do not log out in the browser, because this also ends the session of Tutti.",
+			Warning: "Discord does not permit this. It can close your account. Tutti reads slowly to reduce the danger, but it cannot remove it. " +
+				"The copied text opens your complete Discord account, so give it only to a Tutti that you trust.",
+			Links: []connector.Link{{Label: "Open Discord", URL: "https://discord.com/channels/@me"}},
+			Fields: []connector.Field{
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://discord.com/...", Secret: true},
+			},
+			Action: "Connect Discord",
+		},
+		Capabilities: connector.Capabilities{
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, OwnReceipts: true, Typing: true,
+			History: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Block: true, Unblock: true,
+		},
+	},
 }

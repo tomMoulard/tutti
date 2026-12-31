@@ -20,6 +20,7 @@ const signs: Record<string, I.Icon> = {
   gvoice: I.GoogleVoice,
   x: I.XCom,
   googlechat: I.GoogleChat,
+  discord: I.Discord,
   phone: I.Phone,
 };
 

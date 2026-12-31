@@ -83,6 +83,10 @@ export const Bluesky = path(
 export const GoogleChat = path(
   "M5 3.5h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-3.5 2.7v-2.7H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 8.8c.6 1.2 1.7 1.9 3 1.9s2.4-.7 3-1.9",
 );
+/** A headset. */
+export const Discord = path(
+  "M4 12v-2a6 6 0 0 1 12 0v2M4 11.5h2.2v4.2H5.2A1.2 1.2 0 0 1 4 14.5zM16 11.5h-2.2v4.2h1a1.2 1.2 0 0 0 1.2-1.2zM15.5 15.5c-.5 1.4-2 1.8-3.8 1.8",
+);
 export const Irc = path("M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2");
 export const Group = icon(
   <>
