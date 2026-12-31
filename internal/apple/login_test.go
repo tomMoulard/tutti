@@ -20,6 +20,9 @@ func TestAppleTellsWhoItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(u.RawQuery, "scope=name%20email") {
+		t.Errorf("Apple does not know this scope: %s", u.RawQuery)
+	}
 	for key, want := range map[string]string{
 		"client_id": "app.example.login", "redirect_uri": redirect, "response_type": "code", "response_mode": "form_post",
 		"scope": "name email", "state": "state", "nonce": "nonce",

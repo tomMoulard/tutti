@@ -135,10 +135,7 @@ func (g *Google) Who(ctx context.Context, code, nonce, verifier string) (core.Lo
 		return core.LoginClaims{}, err
 	}
 	who := core.ReadLoginClaims(t.ID)
-	if problem := who.Problem(core.Google, g.ID, nonce, time.Now()); problem != "" {
-		return core.LoginClaims{}, fmt.Errorf("Tutti cannot trust the answer of Google: %s", problem) //nolint:staticcheck,revive // Tutti is a name.
-	}
-	return who, nil
+	return who.Check(core.Google, g.ID, nonce, time.Now())
 }
 
 func addressOf(token string) (string, error) {

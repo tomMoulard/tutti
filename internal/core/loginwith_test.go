@@ -27,21 +27,27 @@ func TestLoginClaims(t *testing.T) {
 	} {
 		c := good
 		x.change(&c)
-		if got := c.Problem(Google, "id", "n", now); got != x.want {
+		if got := c.problem(Google, "id", "n", now); got != x.want {
 			t.Errorf("%s: %q, want %q", name, got, x.want)
 		}
 	}
 	empty := good
 	empty.Audience, empty.Nonce = "", ""
-	if empty.Problem(Google, "", "n", now) == "" || good.Problem(Google, "id", "", now) == "" {
+	if empty.problem(Google, "", "n", now) == "" || good.problem(Google, "id", "", now) == "" {
 		t.Error("an empty value is a proof")
+	}
+	if who, err := good.Check(Google, "id", "n", now); err != nil || who != good {
+		t.Errorf("check = %+v, %v", who, err)
+	}
+	if who, err := empty.Check(Google, "id", "n", now); who != (LoginClaims{}) || err == nil || err.Error() != "Tutti cannot trust the answer of Google: it is for a different app" {
+		t.Errorf("check of a wrong token = %+v, %v", who, err)
 	}
 	apple := good
 	apple.Issuer = "https://appleid.apple.com"
-	if got := apple.Problem(Apple, "id", "n", now); got != "" {
+	if got := apple.problem(Apple, "id", "n", now); got != "" {
 		t.Errorf("a token of Apple: %q", got)
 	}
-	if got := good.Problem(Apple, "id", "n", now); got != "it does not come from Apple" {
+	if got := good.problem(Apple, "id", "n", now); got != "it does not come from Apple" {
 		t.Errorf("a token of Google at Apple: %q", got)
 	}
 }

@@ -60,10 +60,12 @@ func NewLogin(r Registration) (*Login, error) {
 // describes no verifier (PKCE), so the nonce alone ties the answer to this login.
 // With the name and the address, Apple answers only with a form.
 func (l *Login) LoginPage(state, nonce, _ string) string {
-	return l.AuthURL + "?" + url.Values{
+	values := url.Values{
 		"client_id": {l.ID}, "redirect_uri": {l.Redirect}, "response_type": {"code"}, "response_mode": {"form_post"},
 		"scope": {"name email"}, "state": {state}, "nonce": {nonce},
-	}.Encode()
+	}
+	// Apple wants "%20" for a space. With a "+", it can refuse the scope.
+	return l.AuthURL + "?" + strings.ReplaceAll(values.Encode(), "+", "%20")
 }
 
 // Who changes the code that Apple gave to the browser into the person. An
@@ -75,10 +77,7 @@ func (l *Login) Who(ctx context.Context, code, nonce, _ string) (core.LoginClaim
 	}
 	who := core.ReadLoginClaims(token)
 	who.Address = cmp.Or(who.Address, "Your Apple account")
-	if problem := who.Problem(core.Apple, l.ID, nonce, time.Now()); problem != "" {
-		return core.LoginClaims{}, fmt.Errorf("Tutti cannot trust the answer of Apple: %s", problem) //nolint:staticcheck,revive // Tutti is a name.
-	}
-	return who, nil
+	return who.Check(core.Apple, l.ID, nonce, time.Now())
 }
 
 func (l *Login) idToken(ctx context.Context, code string) (string, error) {

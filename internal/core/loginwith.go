@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -45,9 +46,17 @@ func ReadLoginClaims(token string) (claims LoginClaims) {
 	return claims
 }
 
-// Problem tells why the claims prove nothing to this client, or is empty. The
-// nonce makes sure that the token is the answer to the question of this login.
-func (c LoginClaims) Problem(from LoginIssuer, client, nonce string, now time.Time) string {
+// Check returns the claims, or tells why they prove nothing to this client.
+func (c LoginClaims) Check(from LoginIssuer, client, nonce string, now time.Time) (LoginClaims, error) {
+	if problem := c.problem(from, client, nonce, now); problem != "" {
+		return LoginClaims{}, fmt.Errorf("Tutti cannot trust the answer of %s: %s", from.Name, problem) //nolint:staticcheck,revive // Tutti is a name.
+	}
+	return c, nil
+}
+
+// problem is empty for good claims. The nonce makes sure that the token is the
+// answer to the question of this login.
+func (c LoginClaims) problem(from LoginIssuer, client, nonce string, now time.Time) string {
 	switch {
 	case !slices.Contains(from.URLs, c.Issuer):
 		return "it does not come from " + from.Name
