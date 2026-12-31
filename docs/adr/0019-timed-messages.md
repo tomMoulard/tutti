@@ -8,6 +8,7 @@ When the time of a message is over, Tutti deletes its copy with its files. The u
 - A message that you send gets its time from the answer of the network, after it left. A message that waits or that failed has no time. A message that left in many conversations at once has no time either, because each one can have a different timer.
 - On Signal, the time of a received message starts when you read it. On the other networks, it starts when the message is sent.
 - When Tutti keeps a message at the end of its time, it keeps this message for good, also when the user turns the option off later.
+- When two chats become one, the new chat keeps these messages if one of the two did. A part that leaves a chat keeps its value.
 - A network can give an old message again. If its time is over and the user does not keep it, Tutti does not store it.
 - The device hides a message at the end of its time, also without a connection, and removes it from its copy when it opens the chat. It keeps no copy of the files of these messages, so they do not open without a connection. The last line of a chat in the list stays on the device until the hub answers.
 - The other people see a new timer. They do not see that you keep the messages, and Tutti says this in its options.

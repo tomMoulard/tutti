@@ -125,7 +125,20 @@ func (o oldTimes) list(ctx context.Context, q *db.Queries, ownerID string, most 
 type keepRules struct {
 	all             int32
 	networks, chats map[string]int32
+	timed           timedRules
 	flags           map[string]db.ChatFlag
+}
+
+// timedRules tell if Tutti keeps its copy of the messages that delete themselves.
+type timedRules struct {
+	all             bool
+	networks, chats map[string]*bool
+}
+
+// keeps looks at the value of the chat, then of the network, then of the
+// settings.
+func (r timedRules) keeps(chatID, network string) bool {
+	return core.KeepsCopy(r.chats[chatID], r.networks[network], r.all)
 }
 
 // times counts the days from now.
@@ -161,7 +174,10 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 	if err != nil {
 		return keepRules{}, err
 	}
-	r := keepRules{all: s.KeepDays, networks: map[string]int32{}, chats: map[string]int32{}, flags: flags}
+	r := keepRules{
+		all: s.KeepDays, networks: map[string]int32{}, chats: map[string]int32{}, flags: flags,
+		timed: timedRules{all: s.KeepTimed, networks: map[string]*bool{}, chats: map[string]*bool{}},
+	}
 	set := func(rules map[string]int32, id string, days *int32) {
 		if delete(rules, id); days != nil {
 			rules[id] = *days
@@ -169,6 +185,7 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 	}
 	for id, rule := range s.NetworkRules {
 		set(r.networks, id, rule.KeepDays)
+		r.timed.networks[id] = rule.KeepTimed
 	}
 	for id, f := range flags {
 		options, err := readChatOptions(f)
@@ -176,6 +193,9 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 			return r, err
 		}
 		set(r.chats, id, options.KeepDays)
+		if options.KeepTimed != nil {
+			r.timed.chats[id] = options.KeepTimed
+		}
 	}
 	switch chat := check.GetPersonId() + check.GetTeamId(); {
 	case check.GetResetNetworks():
@@ -193,7 +213,7 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 	case check != nil:
 		r.all = check.GetDays()
 	}
-	if len(r.chats) == 0 {
+	if len(r.chats) == 0 && len(r.timed.chats) == 0 {
 		return r, nil
 	}
 	// A new group with the same people is the same chat, so it has its rule.
@@ -204,6 +224,11 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 				r.chats[id] = days
 			}
 		}
+		if keeps, ok := r.timed.chats[chat[0]]; ok {
+			for _, id := range chat {
+				r.timed.chats[id] = keeps
+			}
+		}
 	}
 	return r, err
 }
@@ -211,7 +236,7 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 // join gives the same values to chats that become one chat. networks has the
 // networks of each chat.
 func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, networks map[string][]string) error {
-	values := &tuttiv1.ChatOptions{KeepDays: r.joinDays(networks)}
+	values := &tuttiv1.ChatOptions{KeepDays: r.joinDays(networks), KeepTimed: r.timed.join(networks)}
 	for id := range networks {
 		options, err := readChatOptions(r.flags[id])
 		if err != nil {
@@ -256,6 +281,25 @@ func (r keepRules) joinDays(networks map[string][]string) *int32 {
 	return &days
 }
 
+// join keeps the messages when one of the chats keeps them, so a merge never
+// deletes one. Nil means that no chat has its own value.
+func (r timedRules) join(networks map[string][]string) *bool {
+	own, keeps := false, false
+	for id, used := range networks {
+		if value := r.chats[id]; value != nil {
+			own, keeps = true, keeps || *value
+			continue
+		}
+		for _, network := range used {
+			keeps = keeps || r.keeps(id, network)
+		}
+	}
+	if !own {
+		return nil
+	}
+	return &keeps
+}
+
 // joinTeams gives the same values to the teams that are one chat now. rules are the
 // ones from before the change that made them one chat.
 func (h *Hub) joinTeams(ctx context.Context, q *db.Queries, rules keepRules) error {
@@ -287,7 +331,7 @@ func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, 
 	if err != nil {
 		return err
 	}
-	options.KeepDays, options.SaveFiles, options.CameraRoll, options.Vip = values.KeepDays, values.SaveFiles, values.CameraRoll, values.Vip
+	options.KeepDays, options.KeepTimed, options.SaveFiles, options.CameraRoll, options.Vip = values.KeepDays, values.KeepTimed, values.SaveFiles, values.CameraRoll, values.Vip
 	text, err := protojson.Marshal(options)
 	if err != nil {
 		return err

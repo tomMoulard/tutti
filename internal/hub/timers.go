@@ -97,32 +97,10 @@ func (h *Hub) deleteExpired(ctx context.Context) (time.Duration, error) {
 }
 
 // keeper returns a function that tells if Tutti keeps its copy of a message that
-// deletes itself: the value of the chat, then of the network, then of the
-// settings.
+// deletes itself.
 func (h *Hub) keeper(ctx context.Context) (func(chatID, network string) bool, error) {
-	s, err := h.options(ctx)
-	if err != nil {
-		return nil, err
-	}
-	flags, err := h.chatFlags(ctx)
-	if err != nil {
-		return nil, err
-	}
-	chats := map[string]*bool{}
-	for id, f := range flags {
-		o, err := readChatOptions(f)
-		if err != nil {
-			return nil, err
-		}
-		chats[id] = o.KeepTimed
-	}
-	return func(chatID, network string) bool {
-		var rule *bool
-		if r := s.NetworkRules[network]; r != nil {
-			rule = r.KeepTimed
-		}
-		return core.KeepsCopy(chats[chatID], rule, s.KeepTimed)
-	}, nil
+	r, err := h.keepRules(ctx, nil)
+	return r.timed.keeps, err
 }
 
 // setTimer gives a new message its time. It returns false for a message whose

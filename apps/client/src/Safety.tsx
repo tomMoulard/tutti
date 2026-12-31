@@ -6,6 +6,7 @@ import { pickFiles } from "./files";
 import { ChangeKind, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
 import { Picture } from "./icons";
 import { shrink } from "./pictures";
+import { readable } from "./targets";
 import { dayAt } from "./time";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Section, Sheet, T } from "./ui";
 
@@ -95,6 +96,10 @@ export function BlockButton(props: { name: string; identity: Identity; network?:
   );
 }
 
+/** Many networks have only a code for an address, and a code tells nothing. */
+const blockedName = (p: { name: string; address: string }) =>
+  p.name || readable(p.address) || "A person without a name";
+
 /** All the people that you blocked, on each network. */
 export function BlockedPeople() {
   const { data: nets } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
@@ -114,13 +119,13 @@ export function BlockedPeople() {
             <ListRow
               key={`${p.network}/${p.address}`}
               left={<Net network={p.network} />}
-              title={p.name || p.address}
+              title={blockedName(p)}
               subtitle={network(p.network)?.canUnblock ? label(p.network) : `Unblock in ${label(p.network)}`}
               right={
                 network(p.network)?.canUnblock && (
                   <Button
                     label="Unblock"
-                    hint={`Unblock ${p.name || p.address} on ${label(p.network)}`}
+                    hint={`Unblock ${blockedName(p)} on ${label(p.network)}`}
                     disabled={busy}
                     onPress={() =>
                       void run(() =>

@@ -236,3 +236,77 @@ func TestDatabaseProblemKeepsATimedMessage(t *testing.T) {
 		return run1(e.Hub.SetTimer, &v1.SetTimerRequest{PersonId: person, AccountId: account, Network: "whatsapp", Seconds: 86400})
 	})
 }
+
+// A merge keeps the timed messages when one of the chats keeps them, and a chat
+// that leaves another one has its value.
+func TestMergeAndSplitKeepTheTimedMessages(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+	for name, x := range map[string]struct {
+		slack, kept, moved, want *bool
+	}{
+		"the moved chat keeps them":             {moved: &on, want: &on},
+		"the kept chat keeps them":              {kept: &on, moved: &off, want: &on},
+		"the network of the moved chat does it": {slack: &on, kept: &off, want: &on},
+		"both chats delete them":                {slack: &on, kept: &off, moved: &off, want: &off},
+		"no chat has a value":                   {slack: &on},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, ctx := Start(t), t.Context()
+			kept := e.Receive("whatsapp", "+33600000002", "Alice", "one")
+			moved := e.Receive("slack", "U0ALICE", "Alice at work", "two")
+			changeSettings(t, e, func(s *v1.Settings) {
+				s.NetworkRules = map[string]*v1.NetworkRules{"slack": {KeepTimed: x.slack}}
+			})
+			choose := func(person string, value *bool) {
+				t.Helper()
+				Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{KeepTimed: value}}))(t)
+			}
+			same := func(when, person string, want *bool) {
+				t.Helper()
+				got := Must(e.Hub.ChatOptions(ctx, person))(t).KeepTimed
+				if (got == nil) != (want == nil) || got != nil && *got != *want {
+					t.Errorf("%s: keeps = %v, want %v", when, got, want)
+				}
+			}
+			choose(kept, x.kept)
+			choose(moved, x.moved)
+			merge := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t).MergeId
+			same("after the merge", kept, x.want)
+			choose(kept, &on)
+			Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: merge}))(t)
+			same("after the undo", moved, &on)
+			Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t)
+			choose(kept, &on)
+			split := Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: kept, IdentityId: identity(t, e, kept, "slack")}))(t).PersonId
+			same("after the split", split, &on)
+		})
+	}
+}
+
+// A new group with the same people is the same chat, so its value counts from
+// the first message.
+func TestANewGroupKeepsTheTimedMessages(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	send := func(network, title, body string, seconds int32) string {
+		t.Helper()
+		r := timed(network, body, seconds)
+		r.GroupId = Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: network, Title: title, Members: []*v1.FakeContact{
+			{Address: "+33600000002", Name: "Alice"}, {Address: "+33600000003", Name: "Bob"},
+		}}))(t).GroupId
+		id, _ := receive(t, e, r)
+		return id
+	}
+	send("whatsapp", "Climbing", "hello", 0)
+	team := chatOf(t, e, "Climbing").GetTeamId()
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: team}, Options: keepTimed(true)}))(t)
+	id := send("whatsapp", "Climbing again", "kept", 1)
+	if got := count(t, e, "SELECT count(DISTINCT team_id) FROM message"); got != 2 {
+		t.Fatalf("%d teams, want 2", got)
+	}
+	e.Eventually("the end of the time", func() bool {
+		return count(t, e, "SELECT count(*) FROM message WHERE id = $1 AND kept", id) == 1
+	})
+}
