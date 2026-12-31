@@ -688,6 +688,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     networkNames,
     plainText,
     quickReactions,
+    quotesInChat,
   } = usePrefs();
   const { run, error } = useAction();
   const user = useUser()?.name ?? "";
@@ -994,7 +995,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     }
                     color={color}
                     on={back}
-                    onPress={props.onThread && (() => props.onThread?.(m.id))}
+                    short={!m.replyTo.messageId}
+                    onPress={props.onThread && m.replyTo.messageId ? () => props.onThread?.(m.id) : undefined}
                   />
                 )}
                 {topic !== "" && (
@@ -1092,7 +1094,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               ))}
             </View>
           )}
-          {m.thread && !props.inThread && props.onThread && (
+          {m.thread && !(m.thread.fromQuotes && quotesInChat) && !props.inThread && props.onThread && (
             <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
           )}
           {(translation ||

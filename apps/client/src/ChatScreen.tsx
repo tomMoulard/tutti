@@ -149,13 +149,14 @@ function OnlyChat(props: {
   networks: Network[];
   onMessage: (m: Message) => void;
   onThread: (id: string) => void;
+  onChat: () => void;
   onBack: () => void;
 }) {
-  const { page, id, networks, onMessage, onThread, onBack } = props;
+  const { page, id, networks, onMessage, onThread, onChat, onBack } = props;
   const wide = useWindowDimensions().width >= 820;
   const [query, setQuery] = useState("");
   if (page === "threads")
-    return <ThreadsPage only={id} networks={networks} onThread={onThread} onBack={onBack} />;
+    return <ThreadsPage only={id} networks={networks} onThread={onThread} onChat={onChat} onBack={onBack} />;
   return (
     <SearchPage
       only={id}
@@ -266,7 +267,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
   const [timing, setTiming] = useState(false);
-  const { asksNetwork } = usePrefs();
+  const { asksNetwork, threadsOn } = usePrefs();
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error, old, reload } = useLive(
     `${personId}/${filterKey}`,
@@ -316,7 +317,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   };
   const reply = (m: Message, text?: string) => {
     if (!answers(m.network)) return;
-    if (network(m.network)?.hasThreads) {
+    if (threadsOn(network(m.network))) {
       setThread(m.threadId || m.id);
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: targetOf(props.networks, m) }, text });
@@ -488,6 +489,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           showMessage(m);
         }}
         onThread={openThread}
+        onChat={() => setPage(undefined)}
         onBack={() => setPage("about")}
       />
     );
@@ -608,7 +610,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
                 clientId,
               })
             }
-            threads={(m) => Boolean(network(m.network)?.hasThreads)}
+            threads={(m) => threadsOn(network(m.network))}
             onReply={reply}
             onForward={(m) => setForward([m])}
             onThread={setThread}
@@ -713,6 +715,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [forward, setForward] = useState<Message[]>();
   const [newFrom, setNewFrom] = useState<string>();
   const [threadPut, setThreadPut] = useState<Put>();
+  const { threadsOn } = usePrefs();
   const canDraft = useDrafts();
   const { run, error: flagError } = useAction();
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
@@ -747,7 +750,7 @@ function TeamView(props: Common & { teamId: string }) {
     return props.networks.some((n) => can(n) && members.some((m) => m.network === n.id));
   };
   const reply = (m: Message, text?: string) => {
-    if (some(m.teamId, (n) => n.hasThreads)) {
+    if (some(m.teamId, threadsOn)) {
       setThread(m.threadId || m.id);
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: m.teamId }, text });
@@ -899,6 +902,7 @@ function TeamView(props: Common & { teamId: string }) {
           showMessage(m);
         }}
         onThread={openThread}
+        onChat={() => setPage(undefined)}
         onBack={() => setPage("about")}
       />
     );
@@ -971,7 +975,7 @@ function TeamView(props: Common & { teamId: string }) {
             onUnread={markUnread}
             selection={selection}
             onSelect={select.start}
-            threads={(m) => some(m.teamId, (n) => n.hasThreads)}
+            threads={(m) => some(m.teamId, threadsOn)}
             canReact={(m) => some(m.teamId, (n) => n.canReact)}
             emojiTo={(m) => {
               const x = teams.find((team) => team.id === m.teamId);

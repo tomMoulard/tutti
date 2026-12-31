@@ -71,6 +71,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Keep the order while you look",
     "Sections: groups pinned",
     "Show threads: replies",
+    "Build threads from quotes: whatsapp sms telegram",
     "Follow a thread",
     "Lines of text for each chat: preview",
     "Show drafts that are ready",

@@ -243,9 +243,12 @@ export function QuoteBox(props: {
   body: string;
   color?: string;
   on?: string;
+  /** The name and the text are in one line. */
+  short?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
+  const body = props.body || "File";
   const { color = t.ink, on = t.surface } = props;
   const softer = mix(on, color, 0.8);
   // The colors of the user can be near each other, and then the text keeps its own one.
@@ -253,17 +256,19 @@ export function QuoteBox(props: {
   return (
     <Touch
       role={props.onPress && "button"}
-      aria-label={props.onPress && `Open the thread of ${props.name}: ${props.body || "File"}`}
+      aria-label={props.onPress && `Open the thread of ${props.name}: ${body}`}
       tabIndex={props.onPress ? undefined : -1}
       disabled={!props.onPress}
       onPress={props.onPress}
       style={() => ({ borderLeftWidth: 3, borderColor: t.strong, paddingLeft: 10, marginBottom: 6 })}
     >
-      <T size={14} color={text} lines={1}>
-        {props.name}
-      </T>
+      {!props.short && (
+        <T size={14} color={text} lines={1}>
+          {props.name}
+        </T>
+      )}
       <T size={14} color={text} lines={2}>
-        {props.body || "File"}
+        {props.short && props.name ? `${props.name}: ${body}` : body}
       </T>
     </Touch>
   );

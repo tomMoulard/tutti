@@ -9,6 +9,7 @@ import {
   ChatOptionsSchema,
   Density,
   MessageAction,
+  type Network,
   ReplyBy,
   type Settings,
   SettingsSchema,
@@ -83,6 +84,9 @@ export function usePrefs() {
     enterIsSend: s.enterIsSend,
     composerSwipe: s.composerSwipe,
     repliesInChat: s.repliesInChat,
+    quotesInChat: s.quotesInChat,
+    /** A reply there goes in a thread: the one of the network, or the one that Tutti builds from quotes. */
+    threadsOn: (n?: Network) => Boolean(n?.hasThreads) || !s.quotesInChat,
     linkPreviews: !s.hideLinkPreviews,
     longPreviews: s.longPreviews,
     textEmoji: s.textEmoji,

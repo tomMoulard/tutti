@@ -111,6 +111,12 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
+            <SwitchRow
+              title="Build threads from quotes"
+              subtitle="WhatsApp, SMS, Telegram and others"
+              on={!s.quotesInChat}
+              onChange={(on) => set({ quotesInChat: !on })}
+            />
             <OptionRow title="Follow a thread" subtitle="New replies show in Threads">
               <Select
                 label="Follow a thread"

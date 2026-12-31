@@ -1,13 +1,18 @@
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, type ChatId, idOf, useAction, useLive } from "./api";
 import { useBack } from "./back";
-import { Composer, type Put, type Target } from "./Composer";
+import { Composer, type Put, route, sendLabel, shortName, type Target, targetMark } from "./Composer";
+import { hasDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
 import {
   ChangeKind,
+  DeliveryStatus,
   type GetThreadResponse,
+  type ListThreadsRequestSchema,
+  type ListThreadsResponse,
   type Message,
   type Network,
   TeamMode,
@@ -17,34 +22,34 @@ import {
   Avatar,
   Badge,
   Button,
+  Card,
+  Chip,
+  ChipRow,
+  Destination,
   ErrorText,
   Header,
   IconButton,
   Net,
   Page,
-  Select,
   Separator,
   T,
   Tap,
 } from "./kit";
 import { Bubble } from "./Messages";
+import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
 import { names } from "./names";
 import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { accountName, wayOfPlaces } from "./targets";
-import { useTheme } from "./theme";
+import { spaces, useTheme } from "./theme";
+import { whenShort } from "./time";
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
-const empty = {
-  all: "No message has a reply yet.",
-  mine: "The threads where you write show here.",
-  unread: "You read all the replies to you.",
-};
-
 const firstLine = (m: Message) => (placeWords(m) ?? m.body).trim().split("\n")[0] ?? "";
+const draftKey = (root: Message) => `thread/${root.id}`;
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
 /** For example "Noor, Theo and you". */
@@ -109,31 +114,21 @@ function ThreadMessages(props: {
   );
 }
 
-function ThreadComposer(props: {
-  thread: GetThreadResponse;
-  networks: Network[];
-  put?: Put;
-  inCard?: boolean;
-}) {
-  const { thread } = props;
-  const { repliesInChat } = usePrefs();
+/** Where a reply in a thread goes, and the message that it answers. */
+function useReply(thread: GetThreadResponse, networks: Network[]) {
   const root = thread.messages[0];
   const teamId = root?.teamId ?? "";
   const { data: teams } = useLive(`thread-team/${teamId}`, [ChangeKind.DIRECTORY], async (hub) =>
     teamId ? (await hub.getTeamChat({ teamId, limit: 1 })).teams : undefined,
   );
   const team = teams?.find((x) => x.id === teamId);
-  // Teams with the same people are one chat, and the list of the chats names
-  // it with its first team. The draft needs this name to know a hidden chat.
-  const chat = teamId ? (teams?.[0]?.id ?? thread.chat.value) : thread.chat.value;
-  if (!root) return null;
+  const quotes = (id: string) => !networks.find((n) => n.id === id)?.hasThreads;
+  const id = team?.members[0]?.network ?? root?.network ?? "";
+  const network = networks.find((n) => n.id === id);
+  // A network without threads shows the first words of a message above the reply.
+  const quoted = (team?.members ?? []).filter((m) => quotes(m.network)).map((m) => m.name);
   const relay = team?.mode === TeamMode.RELAY;
-  // A network without threads shows the first words of the message above the reply.
-  const quoted = (team?.members ?? [])
-    .filter((m) => !props.networks.find((n) => n.id === m.network)?.hasThreads)
-    .map((m) => m.name);
-  const id = team ? (team.members[0]?.network ?? "") : root.network;
-  const network = props.networks.find((n) => n.id === id);
+  const fromQuotes = relay ? quoted.length === team.members.length : quotes(id);
   const target: Target = relay
     ? {
         id: teamId,
@@ -144,42 +139,71 @@ function ThreadComposer(props: {
         people: team.members.length,
         files: true,
         ...wayOfPlaces(
-          props.networks.filter((n) => team.members.some((m) => m.network === n.id)),
+          networks.filter((n) => team.members.some((m) => m.network === n.id)),
           true,
         ),
-        names: choicesOf(team, props.networks),
+        names: choicesOf(team, networks),
       }
     : {
         id: teamId || id,
         label: network?.label ?? id,
         network: id,
-        detail: `To ${thread.title}`,
-        from: accountName(network, root.accountId),
+        detail: fromQuotes ? "Goes with a quote of the last reply" : `To ${thread.title}`,
+        from: accountName(network, root?.accountId ?? ""),
         files: network?.canSendFiles,
         ...wayOfPlaces(network ? [network] : []),
         signature: network?.signature,
         mail: team?.mail && team,
-        names: choicesOf(team, props.networks),
+        names: choicesOf(team, networks),
       };
-  // An email answers the last mail of the other person. Slack needs the first
-  // message of the thread.
-  const last = thread.messages.findLast((m) => !m.fromMe);
-  const replyTo = root.network === "email" ? (last ?? root).id : root.id;
-  // A mail always shows in the chat, because a chat of mails has nothing else.
-  const alsoIn = repliesInChat || id === "email" ? undefined : thread.title;
+  const theirs = thread.messages.findLast((m) => !m.fromMe);
+  // An email answers the last mail of the other person, and a quote shows the last message that
+  // left. A network with threads needs the first message.
+  const answered = id === "email" ? theirs : fromQuotes ? thread.messages.findLast(hasLeft) : root;
+  return {
+    target,
+    /** False while the team loads. */
+    ready: !teamId || team !== undefined,
+    replyTo: (answered ?? root)?.id ?? "",
+    sender: theirs?.senderAddress,
+    // Teams with the same people are one chat, and the list of the chats names
+    // it with its first team. The draft needs this name to know a hidden chat.
+    chat: teams?.[0]?.id ?? thread.chat.value,
+    // The chat has a mail anyway, and it never has a reply with a quote.
+    canShowInChat: !fromQuotes && id !== "email",
+  };
+}
+
+const hasLeft = (m: Message) =>
+  !m.deleted && !m.held && m.deliveries.every((d) => d.status === DeliveryStatus.SENT);
+
+function ThreadComposer(props: {
+  thread: GetThreadResponse;
+  reply: ReturnType<typeof useReply>;
+  put?: Put;
+  inCard?: boolean;
+}) {
+  const { thread, reply } = props;
+  const { repliesInChat } = usePrefs();
+  const { replyTo } = reply;
+  const root = thread.messages[0];
+  if (!root) return null;
   return (
     <Composer
       inCard={props.inCard}
-      draftKey={`thread/${root.id}`}
+      draftKey={draftKey(root)}
       to={thread.title}
-      targets={[target]}
-      defaultTarget={!teamId || team ? target.id : undefined}
+      targets={[reply.target]}
+      defaultTarget={reply.ready ? reply.target.id : undefined}
       filterKey=""
       put={props.put}
-      thread={{ alsoIn, chat }}
-      sender={last?.senderAddress}
+      thread={{
+        alsoIn: reply.canShowInChat && !repliesInChat ? thread.title : undefined,
+        chat: reply.chat,
+      }}
+      sender={reply.sender}
       onSend={({ target: to, receivers, mentions, ...m }) =>
-        teamId
+        root.teamId
           ? api.sendTeamMessage({ ...m, receivers, mentions, teamId: to, replyTo })
           : api.sendMessage({ ...m, personId: thread.chat.value ?? "", network: to, replyTo })
       }
@@ -220,7 +244,12 @@ export function ThreadPanel(props: {
       <Header
         start={side}
         title={root ? (root.fromMe ? "Replies to you" : `Replies to ${root.senderName}`) : "Thread"}
-        subtitle={root && (firstLine(root) || `${replies(count)}. ${people(data?.messages ?? [])}.`)}
+        subtitle={
+          root &&
+          (root.thread?.fromQuotes
+            ? "Built from the quotes in this chat"
+            : firstLine(root) || `${replies(count)}. ${people(data?.messages ?? [])}.`)
+        }
       >
         <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />
       </Header>
@@ -250,70 +279,114 @@ export function ThreadPanel(props: {
           />
         )}
       </ScrollView>
-      {data && <ThreadComposer thread={data} networks={props.networks} put={props.put} />}
+      {data && <PanelComposer thread={data} networks={props.networks} put={props.put} />}
     </View>
   );
 }
 
-/** The threads of all the chats or of one chat, or only those where the user takes part. */
+function PanelComposer(props: { thread: GetThreadResponse; networks: Network[]; put?: Put }) {
+  const reply = useReply(props.thread, props.networks);
+  return <ThreadComposer thread={props.thread} reply={reply} put={props.put} />;
+}
+
+type Filter = { label: string; count: number; ask: MessageInitShape<typeof ListThreadsRequestSchema> };
+
+/** The chips above the threads: all, the new ones, one for each network, and the ones from quotes. */
+function filtersOf(data: ListThreadsResponse | undefined, networks: Network[]): Filter[] {
+  if (!data) return [];
+  const some = [
+    ...networks.map((n) => ({ label: n.label, count: data.networks[n.id] ?? 0, ask: { network: n.id } })),
+    { label: "From quotes", count: data.fromQuotes, ask: { onlyFromQuotes: true } },
+  ];
+  return [
+    { label: "All", count: data.total, ask: {} },
+    { label: "New", count: data.unread, ask: { onlyUnread: true } },
+    ...some.filter((x) => x.count > 0),
+  ];
+}
+
+const unreadOf = (x: GetThreadResponse) => x.messages[0]?.thread?.unread ?? 0;
+/** A thread with new replies for the user, or with a draft, has a card. */
+const hasCard = (x: GetThreadResponse) => {
+  const root = x.messages[0];
+  return root !== undefined && ((unreadOf(x) > 0 && root.thread?.mine) || hasDraft(draftKey(root)));
+};
+
+/** The threads of all the chats, or of one chat. The ones with new replies are cards, and the other ones are rows. */
 export function ThreadsPage(props: {
   /** The chat of the threads. */
   only?: ChatId;
   networks: Network[];
   onThread: (id: string) => void;
+  onChat: (chat: GetThreadResponse["chat"]) => void;
   onBack?: () => void;
 }) {
   const phone = useWindowDimensions().width < 600;
-  const [show, setShow] = useState<keyof typeof empty>("all");
   const { only } = props;
+  const [show, setShow] = useState("All");
+  const [ask, setAsk] = useState<Filter["ask"]>({});
   const { data, error } = useLive(`threads/${show}/${only && idOf(only)}`, kinds, (hub) =>
-    hub.listThreads({ ...only, onlyUnread: show === "unread", onlyMine: show === "mine" }),
+    hub.listThreads({ ...only, ...ask }),
   );
   const { run, error: readError } = useAction();
+  // The chips stay while the threads of a different one load.
+  const [counts, setCounts] = useState(data);
+  if (data && data !== counts) setCounts(data);
   const threads = data?.threads ?? [];
-  const unread = threads.reduce((sum, x) => sum + (x.messages[0]?.thread?.unread ?? 0), 0);
+  const cards = threads.filter(hasCard);
+  const rows = threads.filter((x) => !hasCard(x));
   const markAll = () =>
     void run(() =>
       Promise.all(
-        threads
-          .filter((x) => x.messages[0]?.thread?.unread)
-          .map((x) =>
-            api.markRead({
-              target: { case: "threadId", value: x.messages[0]?.id ?? "" },
-              lastMessageId: x.messages.at(-1)?.id,
-            }),
-          ),
+        threads.filter(unreadOf).map((x) =>
+          api.markRead({
+            target: { case: "threadId", value: x.messages[0]?.id ?? "" },
+            lastMessageId: x.messages.at(-1)?.id,
+          }),
+        ),
       ),
     );
   return (
     <View style={{ flex: 1 }}>
       <Header
         title={only ? "Threads in this chat" : "Threads"}
-        subtitle={unread === 0 ? "No new replies" : unread === 1 ? "1 new reply" : `${unread} new replies`}
+        subtitle={counts && countWords(counts)}
         onBack={props.onBack}
       >
-        <Select
-          look="quiet"
-          label="Threads to show"
-          value={show}
-          onChange={setShow}
-          options={[
-            { label: "Everything", value: "all" },
-            { label: "Yours", value: "mine" },
-            { label: "Unread", value: "unread" },
-          ]}
+        <IconButton
+          label="Mark all as read"
+          icon={Check}
+          disabled={!threads.some(unreadOf)}
+          onPress={markAll}
         />
-        <IconButton label="Mark all as read" icon={Check} disabled={unread === 0} onPress={markAll} />
       </Header>
       <Page max={760}>
         <View style={{ width: "100%", gap: phone ? 26 : 30 }}>
           <ErrorText text={error ?? readError} />
+          {counts && counts.total > 0 && (
+            <View role="group" aria-label="Which threads">
+              <ChipRow side={spaces.side} gap={6}>
+                {filtersOf(counts, props.networks).map((f) => (
+                  <Chip
+                    key={f.label}
+                    block="wide"
+                    label={`${f.label} ${f.count}`}
+                    selected={f.label === show}
+                    onPress={() => {
+                      setShow(f.label);
+                      setAsk(f.ask);
+                    }}
+                  />
+                ))}
+              </ChipRow>
+            </View>
+          )}
           {data && threads.length === 0 && (
             <T muted style={{ textAlign: "center", padding: 24 }}>
-              {empty[show]}
+              {data.total > 0 ? "No thread is here now." : "No message has a reply yet."}
             </T>
           )}
-          {threads.map((x, i) => (
+          {cards.map((x, i) => (
             <ThreadCard
               // The newest thread is ready for an answer.
               ready={i === 0}
@@ -321,11 +394,82 @@ export function ThreadsPage(props: {
               thread={x}
               networks={props.networks}
               onOpen={() => props.onThread(x.messages[0]?.id ?? "")}
+              onChat={() => props.onChat(x.chat)}
             />
           ))}
+          {rows.length > 0 && (
+            <View style={{ gap: 10 }}>
+              <T size={13} weight="medium" muted heading style={{ paddingHorizontal: 4 }}>
+                {rows.some(unreadOf) ? "Other threads" : "Read"}
+              </T>
+              <Card>
+                {rows.map((x) => (
+                  <ThreadRow
+                    key={x.messages[0]?.id}
+                    thread={x}
+                    onPress={() =>
+                      x.people.length > 0 ? props.onChat(x.chat) : props.onThread(x.messages[0]?.id ?? "")
+                    }
+                  />
+                ))}
+              </Card>
+            </View>
+          )}
         </View>
       </Page>
     </View>
+  );
+}
+
+/** For example "9 threads, 2 with new replies". */
+const countWords = (c: ListThreadsResponse) =>
+  `${c.total === 1 ? "1 thread" : `${c.total} threads`}, ${c.unread || "none"} with new replies`;
+
+/** The network of a thread. A thread of a relay team has many, and then it has none here. */
+const networkOf = (x: GetThreadResponse) =>
+  x.messages.find((m) => m.network)?.network ?? x.messages[0]?.deliveries[0]?.network ?? "";
+
+/** A thread in one row: its first message, its chat, and its last reply. */
+function ThreadRow(props: { thread: GetThreadResponse; onPress: () => void }) {
+  const { thread } = props;
+  const root = thread.messages[0];
+  const last = thread.messages.at(-1);
+  if (!root || !last) return null;
+  const title = thread.subject || firstLine(root) || "File";
+  const count = `${thread.title}, ${(root.thread?.replies ?? 0) + 1} messages`;
+  const text = `${last.fromMe ? "You" : shortName(last.senderName)}: ${firstLine(last) || "File"}`;
+  return (
+    <Tap
+      label={`${title}. ${count}. ${text}`}
+      onPress={props.onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        minHeight: 68,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+      }}
+    >
+      <Net network={networkOf(thread)} />
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <T weight="medium" lines={1} style={{ flex: 1, minWidth: 0 }}>
+            {title}
+          </T>
+          <T size={13} muted>
+            {whenShort(last.sentAt)}
+          </T>
+        </View>
+        <T size={14} muted lines={1}>
+          {count}
+        </T>
+        <T size={14} muted lines={1}>
+          {text}
+        </T>
+      </View>
+      <Badge value={unreadOf(thread)} />
+    </Tap>
   );
 }
 
@@ -334,36 +478,46 @@ function ThreadCard(props: {
   networks: Network[];
   ready: boolean;
   onOpen: () => void;
+  onChat: () => void;
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const { thread } = props;
-  // It stays open when a different thread becomes the newest one.
-  const [writes, setWrites] = useState(props.ready);
   const root = thread.messages[0];
-  const network = props.networks.find((n) => n.id === root?.network);
+  const mail = thread.people.length > 0;
+  const reply = useReply(thread, props.networks);
+  // It stays open when a different thread becomes the newest one.
+  const [writes, setWrites] = useState(props.ready || (root && hasDraft(draftKey(root))));
   return (
     <View role="region" aria-label={`Thread in ${thread.title}`} style={{ gap: 10 }}>
-      <View
+      <Tap
+        corner="control"
+        label={`Open the chat ${thread.title}`}
+        onPress={props.onChat}
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
+          minHeight: 44,
           paddingHorizontal: 4,
           paddingVertical: 2,
         }}
       >
-        <Avatar name={thread.title} of={thread.chat} group={thread.chat.case === "teamId"} size={40} />
+        {mail ? (
+          <PeopleAvatar names={thread.people} ids={thread.peopleIds} size={40} />
+        ) : (
+          <Avatar name={thread.title} of={thread.chat} group={thread.chat.case === "teamId"} size={40} />
+        )}
         <View style={{ flex: 1, minWidth: 0 }}>
           <T bold lines={1}>
             {thread.title}
           </T>
           <T size={13} muted lines={1}>
-            {people(thread.messages)}
+            {thread.subject || people(thread.messages)}
           </T>
         </View>
-        <Badge value={root?.thread?.unread ?? 0} />
-      </View>
+        <Badge value={unreadOf(thread)} />
+      </Tap>
       <View
         style={{
           padding: phone ? 12 : 18,
@@ -377,31 +531,44 @@ function ThreadCard(props: {
       >
         {/* The name of the first sender has a little more space above it. */}
         <View style={{ marginTop: 8 }}>
-          <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
+          <ThreadMessages
+            thread={thread}
+            networks={props.networks}
+            onMore={mail ? props.onChat : props.onOpen}
+          />
         </View>
         {writes ? (
-          <ThreadComposer inCard thread={thread} networks={props.networks} />
+          <ThreadComposer inCard thread={thread} reply={reply} />
         ) : (
-          <Tap
-            kind="card"
-            corner="bar"
-            label={`Reply in the thread of ${thread.title}`}
-            onPress={() => setWrites(true)}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              minHeight: 46,
-              paddingHorizontal: 12,
-            }}
-          >
-            {network && <Net network={network.id} />}
-            <T muted>
-              Reply{network ? ` by ${network.id === "email" ? "email" : network.label}` : " in this thread"}
-            </T>
-          </Tap>
+          <ClosedField reply={reply} onPress={() => setWrites(true)} />
         )}
       </View>
     </View>
+  );
+}
+
+/** The place of the message field, until the user presses it. */
+function ClosedField(props: { reply: ReturnType<typeof useReply>; onPress: () => void }) {
+  const { target, sender } = props.reply;
+  const mail = useMailReply(target.mail, sender, undefined, () => {});
+  const title = mail?.list ? `Reply to ${mail.who}` : mail ? "Reply" : sendLabel(target, "Reply");
+  const note = mail ? mail.why : route(target);
+  return (
+    <Tap
+      kind="card"
+      corner="bar"
+      label={[title, note].filter(Boolean).join(". ")}
+      onPress={props.onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 54,
+        paddingHorizontal: 14,
+        paddingVertical: 4,
+      }}
+    >
+      <Destination mark={targetMark(target, true)} title={title} note={note} />
+    </Tap>
   );
 }

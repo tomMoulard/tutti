@@ -216,7 +216,9 @@ function isNew(answer: Proto, input: { limit: number }): boolean {
   const row = rows?.get("personId" in request ? request.personId : request.teamId);
   if (!row?.lastAt || (a.hasMore && a.messages.length < request.limit)) return false;
   const at = timestampMs(row.lastAt);
-  const same = (m: Message) => m.sentAt !== undefined && timestampMs(m.sentAt) === at;
+  // The list also counts the replies of a thread, which the chat does not show.
+  const same = (m: Message) =>
+    [m.sentAt, m.thread?.lastAt].some((x) => x !== undefined && timestampMs(x) === at);
   // The list does not count the answer to only one person of an email, nor a
   // removed first message of a thread. A chat can end with them.
   const person = "personId" in request;

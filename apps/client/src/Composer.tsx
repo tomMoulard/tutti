@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ScrollView, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
+import { type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
 import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, errorText, useAction } from "./api";
@@ -54,7 +54,9 @@ import {
   Card,
   CheckLine,
   Chip,
+  ChipRow,
   Count,
+  Destination,
   ErrorText,
   Field,
   IconButton,
@@ -156,12 +158,13 @@ type Waiting = { date?: Date; spot?: Spot };
 const noDraft: Saved = { text: "", files: [] };
 
 const selectNetwork = "Select a network";
-const sendLabel = (x: Target, verb = "Send") =>
+export const sendLabel = (x: Target, verb = "Send") =>
   x.people ? `${verb} to ${x.people} people` : `${verb} by ${x.label}`;
+const threadTitle = (x: Target) => (x.people ? sendLabel(x, "Reply") : x.label);
 /** Where a message goes. Your own address comes first, because only you select it. */
-const route = (x: Target) => (x.from ? `From ${x.from}` : x.detail);
+export const route = (x: Target) => (x.from ? `From ${x.from}` : x.detail);
 /** The first name of a person. A number, or a name without letters, stays complete. */
-const shortName = (name: string) => (/^\p{L}/u.test(name) ? (name.split(/\s+/)[0] ?? name) : name);
+export const shortName = (name: string) => (/^\p{L}/u.test(name) ? (name.split(/\s+/)[0] ?? name) : name);
 /** What the icon of a network does not say. Empty when the icon is enough. */
 function placeWords(x: Target, all: Target[], to: string, noFiles: boolean): string {
   if (noFiles) return `${x.label} cannot carry files`;
@@ -193,7 +196,7 @@ const waysToSend: { label: string; value: SendAs; share: number }[] = [
 ];
 const sendVoice = { voice: "Send voice", both: "Send voice and text", text: "Send" };
 const countFiles = (n: number) => (n === 1 ? "1 file" : `${n} files`);
-const mark = (x: Target, next: boolean) =>
+export const targetMark = (x: Target, next: boolean) =>
   x.people ? <Count value={x.people} next={next} /> : <Net network={x.network} next={next} />;
 
 export function Composer(props: {
@@ -741,7 +744,7 @@ export function Composer(props: {
           }}
         >
           {/* The people of an email are above the text, with the icon of the next message. */}
-          {mark(target, !mail && !noNetwork)}
+          {targetMark(target, !mail && !noNetwork)}
           {complete ? (
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -767,6 +770,33 @@ export function Composer(props: {
         </Tap>
       </Swipe>
     );
+  /** The place where a reply in a thread goes, above the text. */
+  const threadLine = target && props.thread && !mail && (
+    <View style={{ borderBottomWidth: 1, borderColor: t.line }}>
+      <Tap
+        ref={attach ? undefined : menu.ref}
+        corner="bar"
+        aria-haspopup="menu"
+        label={`${[threadTitle(target), noFiles ? place : route(target)].filter(Boolean).join(". ")}. Change`}
+        onPress={menu.open}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          minHeight: 50,
+          paddingHorizontal: 14,
+          paddingVertical: 4,
+        }}
+      >
+        <Destination
+          mark={targetMark(target, !attach)}
+          title={threadTitle(target)}
+          note={noFiles ? place : route(target)}
+          danger={noFiles}
+        />
+      </Tap>
+    </View>
+  );
   /** The people who get an email. */
   const replyLine = (place: { above?: boolean; behind?: boolean }) =>
     mail &&
@@ -801,7 +831,6 @@ export function Composer(props: {
   );
 
   const pad = phone ? 10 : 14;
-  const chips = changes.map((c) => <Chip key={c} label={c} selected={false} onPress={() => draft(c)} />);
   // The buttons of the row are higher than wide, so that all of them fit on a phone.
   const width = phone ? 40 : 38;
   const line = Math.round(15 * t.scale * 1.45);
@@ -855,20 +884,11 @@ export function Composer(props: {
               onPress={() => draft(change.trim())}
             />
           </View>
-          {phone ? (
-            // One row that moves to the side, up to the edges of the panel.
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              style={{ marginHorizontal: -pad }}
-              contentContainerStyle={{ gap: 8, paddingHorizontal: pad }}
-            >
-              {chips}
-            </ScrollView>
-          ) : (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{chips}</View>
-          )}
+          <ChipRow side={pad}>
+            {changes.map((c) => (
+              <Chip key={c} label={c} selected={false} onPress={() => draft(c)} />
+            ))}
+          </ChipRow>
         </View>
       )}
       {onWay && (
@@ -887,6 +907,7 @@ export function Composer(props: {
       )}
       <SendBox ref={box} focus={focus} hidden={Boolean(onWay)}>
         {replyLine({ above: true, behind: attach })}
+        {threadLine}
         {target?.timer && props.onTimer && (
           <TimerStrip
             network={target.network}
@@ -1030,20 +1051,22 @@ export function Composer(props: {
               paddingTop: 4,
             }}
           >
-            <View
-              style={{
-                flexGrow: 1,
-                flexShrink: 1,
-                // Words that do not fit beside the buttons go to their own row, complete.
-                flexBasis: place ? "auto" : mail && !many ? 0 : 44,
-                minWidth: 0,
-                alignItems: "flex-start",
-              }}
-            >
-              {attach
-                ? target && !mail && <Behind>{mark(target, false)}</Behind>
-                : !locates && targetButton(false)}
-            </View>
+            {!props.thread && (
+              <View
+                style={{
+                  flexGrow: 1,
+                  flexShrink: 1,
+                  // Words that do not fit beside the buttons go to their own row, complete.
+                  flexBasis: place ? "auto" : mail && !many ? 0 : 44,
+                  minWidth: 0,
+                  alignItems: "flex-start",
+                }}
+              >
+                {attach
+                  ? target && !mail && <Behind>{targetMark(target, false)}</Behind>
+                  : !locates && targetButton(false)}
+              </View>
+            )}
             <View
               style={{
                 flexShrink: 1,
@@ -1174,7 +1197,7 @@ export function Composer(props: {
               onPress={menu.open}
               style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
             >
-              {mark(target, !noNetwork)}
+              {targetMark(target, !noNetwork)}
             </Tap>
           }
           onSend={(spot) => void send(undefined, false, spot)}
@@ -1189,7 +1212,7 @@ export function Composer(props: {
               label={x.label}
               hint={x.from ? `Send with ${x.label} from ${x.from}` : `Send with ${x.label}`}
               detail={route(x)}
-              left={mark(x, x.id === target.id && !noNetwork)}
+              left={targetMark(x, x.id === target.id && !noNetwork)}
               selected={x.id === target.id && !noNetwork}
               onPress={() => {
                 menu.close();

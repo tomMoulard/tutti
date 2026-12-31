@@ -575,7 +575,14 @@ function Main(props: {
         />
       )}
       {place === "threads" &&
-        beside(<ThreadsPage networks={nets} onThread={setThread} onBack={backToChats} />)}
+        beside(
+          <ThreadsPage
+            networks={nets}
+            onThread={setThread}
+            onChat={(chat) => openChat(chat as Chat["target"])}
+            onBack={backToChats}
+          />,
+        )}
       {place === "calls" && (
         <CallsPage onOpen={(value) => openChat({ case: "personId", value })} onBack={backToChats} />
       )}

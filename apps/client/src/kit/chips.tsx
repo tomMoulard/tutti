@@ -1,5 +1,5 @@
-import { useContext } from "react";
-import { View, type ViewStyle } from "react-native";
+import { type ReactNode, useContext } from "react";
+import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { Icon } from "../icons";
 import { corners, sizes, useTheme } from "../theme";
 import { Below } from "./below";
@@ -15,8 +15,8 @@ export function Chip(props: {
   onPress: () => void;
   network?: string;
   icon?: Icon;
-  /** Has the shape of a button, for a short word such as a day. */
-  block?: boolean;
+  /** Has the shape of a button, for a short word such as a day. "wide" is for a longer one, such as a filter. */
+  block?: boolean | "wide";
 }) {
   const t = useTheme();
   const { block } = props;
@@ -35,7 +35,7 @@ export function Chip(props: {
         justifyContent: "center",
         minWidth: sizes.touch,
         gap: 7,
-        paddingHorizontal: block ? 8 : 14,
+        paddingHorizontal: block === "wide" ? 13 : block ? 8 : 14,
         borderRadius: block ? corners.control : sizes.touch / 2,
         borderWidth: 1,
         borderColor: props.selected ? t.ink : block ? t.soft : t.edge,
@@ -62,6 +62,29 @@ export function Chip(props: {
         {props.label}
       </T>
     </Touch>
+  );
+}
+
+/**
+ * Chips in one row. On a phone the row moves to the side, up to the edges of
+ * the place around it, and `side` is the space there.
+ */
+export function ChipRow(props: { side: number; gap?: number; children: ReactNode }) {
+  const phone = useWindowDimensions().width < 600;
+  if (!phone)
+    return (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: props.gap ?? 8 }}>{props.children}</View>
+    );
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      style={{ marginHorizontal: -props.side }}
+      contentContainerStyle={{ gap: props.gap ?? 8, paddingHorizontal: props.side }}
+    >
+      {props.children}
+    </ScrollView>
   );
 }
 

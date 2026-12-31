@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useTheme } from "../theme";
 import { Input } from "./fields";
 import { ShownState } from "./press";
+import { T } from "./text";
 
 /** The place where the user writes a message: the text, and the buttons that send it. */
 export function SendBox(props: {
@@ -30,6 +31,25 @@ export function SendBox(props: {
     >
       {props.children}
     </View>
+  );
+}
+
+/** Where a message goes, for a line that the user presses: its mark, a title, and a note. */
+export function Destination(props: { mark: ReactNode; title: string; note?: string; danger?: boolean }) {
+  return (
+    <>
+      {props.mark}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T bold lines={1}>
+          {props.title}
+        </T>
+        {props.note ? (
+          <T size={13} muted={!props.danger} danger={props.danger} lines={1}>
+            {props.note}
+          </T>
+        ) : null}
+      </View>
+    </>
   );
 }
 

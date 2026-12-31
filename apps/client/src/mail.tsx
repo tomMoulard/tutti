@@ -3,7 +3,20 @@ import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
 import { ChangeKind, MailReply, type Message, type Receiver, type Team } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
-import { type Anchor, Avatar, Button, Field, Net, Popover, Row, Segments, Sheet, T, Tap } from "./kit";
+import {
+  type Anchor,
+  Avatar,
+  Button,
+  Destination,
+  Field,
+  Net,
+  Popover,
+  Row,
+  Segments,
+  Sheet,
+  T,
+  Tap,
+} from "./kit";
 import { names } from "./names";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
@@ -254,17 +267,11 @@ export function ReplyLine(props: {
           paddingRight: r.list ? 8 : 0,
         }}
       >
-        <Net network="email" next={r.ready && !props.behind} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T bold lines={1}>
-            {r.who}
-          </T>
-          {r.why !== "" && (
-            <T size={13} muted lines={1}>
-              {r.why}
-            </T>
-          )}
-        </View>
+        <Destination
+          mark={<Net network="email" next={r.ready && !props.behind} />}
+          title={r.who}
+          note={r.why}
+        />
       </Tap>
       {!r.list ? (
         <>

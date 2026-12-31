@@ -32,10 +32,12 @@ import {
   CheckLine,
   CheckRow,
   Chip,
+  ChipRow,
   CodeField,
   CodeText,
   Column,
   Count,
+  Destination,
   EmojiButton,
   ErrorText,
   FactRow,
@@ -521,7 +523,19 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <Chip block label="Mon" selected onPress={nothing} />
             <Chip block label="Sat" selected={false} onPress={nothing} />
           </Shown>
+          <Shown name="Wide block">
+            <Chip block="wide" label="Email 4" selected={false} onPress={nothing} />
+          </Shown>
         </>
+      ),
+      ChipRow: () => (
+        <Shown name="Filters" wide>
+          <ChipRow side={0} gap={6}>
+            {["All 9", "New 2", "Email 4", "Slack 2", "From quotes 2"].map((label, i) => (
+              <Chip key={label} block="wide" label={label} selected={i === 0} onPress={nothing} />
+            ))}
+          </ChipRow>
+        </Shown>
       ),
       LineTab: () => (
         <>
@@ -624,6 +638,29 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <SwitchExample on />
           </Focus>
         </>
+      ),
+      Destination: () => (
+        <Shown name="In a line that the user presses" wide>
+          <Tap
+            kind="card"
+            corner="bar"
+            label="Reply to Inès and Camille"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              minHeight: 54,
+              paddingHorizontal: 14,
+            }}
+            onPress={nothing}
+          >
+            <Destination
+              mark={<Net network="email" next />}
+              title="Reply to Inès and Camille"
+              note="Everyone in this email"
+            />
+          </Tap>
+        </Shown>
       ),
       SendField: () => (
         <Shown name="In its box" wide>
@@ -1331,6 +1368,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <>
           <Shown name="Rest">
             <QuoteBox name="Inès" body="Are you still in the old flat?" />
+          </Shown>
+          <Shown name="Without its message">
+            <QuoteBox short name="Inès" body="Are you still in the old flat?" />
           </Shown>
           <Shown name="Opens the thread">
             <QuoteBox name="Inès" body="Are you still in the old flat?" onPress={nothing} />
