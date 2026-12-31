@@ -390,6 +390,8 @@ message Network {
   // True when messages on this network usually belong to a company.
   bool work = 5;
   bool can_send_files = 6;
+  // True when a PNG loses its clear background on the network.
+  bool fills_clear = 2200;
   bool can_react = 7;
   // True when replies form a thread. If not, a reply shows a quote.
   bool has_threads = 8;

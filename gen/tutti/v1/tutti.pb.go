@@ -2573,7 +2573,9 @@ type Network struct {
 	// True when messages on this network usually belong to a company.
 	Work         bool `protobuf:"varint,5,opt,name=work,proto3" json:"work,omitempty"`
 	CanSendFiles bool `protobuf:"varint,6,opt,name=can_send_files,json=canSendFiles,proto3" json:"can_send_files,omitempty"`
-	CanReact     bool `protobuf:"varint,7,opt,name=can_react,json=canReact,proto3" json:"can_react,omitempty"`
+	// True when a PNG loses its clear background on the network.
+	FillsClear bool `protobuf:"varint,2200,opt,name=fills_clear,json=fillsClear,proto3" json:"fills_clear,omitempty"`
+	CanReact   bool `protobuf:"varint,7,opt,name=can_react,json=canReact,proto3" json:"can_react,omitempty"`
 	// True when replies form a thread. If not, a reply shows a quote.
 	HasThreads bool `protobuf:"varint,8,opt,name=has_threads,json=hasThreads,proto3" json:"has_threads,omitempty"`
 	// True when persons can see that you read their messages.
@@ -2682,6 +2684,13 @@ func (x *Network) GetWork() bool {
 func (x *Network) GetCanSendFiles() bool {
 	if x != nil {
 		return x.CanSendFiles
+	}
+	return false
+}
+
+func (x *Network) GetFillsClear() bool {
+	if x != nil {
+		return x.FillsClear
 	}
 	return false
 }
@@ -31003,14 +31012,16 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x13\n" +
 	"\x04name\x18\xd2\x01 \x01(\tR\x04name\x12\x1c\n" +
-	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\"\xe0\x06\n" +
+	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\"\x82\a\n" +
 	"\aNetwork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12(\n" +
 	"\x10can_create_group\x18\x03 \x01(\bR\x0ecanCreateGroup\x12\x19\n" +
 	"\bcan_call\x18\x04 \x01(\bR\acanCall\x12\x12\n" +
 	"\x04work\x18\x05 \x01(\bR\x04work\x12$\n" +
-	"\x0ecan_send_files\x18\x06 \x01(\bR\fcanSendFiles\x12\x1b\n" +
+	"\x0ecan_send_files\x18\x06 \x01(\bR\fcanSendFiles\x12 \n" +
+	"\vfills_clear\x18\x98\x11 \x01(\bR\n" +
+	"fillsClear\x12\x1b\n" +
 	"\tcan_react\x18\a \x01(\bR\bcanReact\x12\x1f\n" +
 	"\vhas_threads\x18\b \x01(\bR\n" +
 	"hasThreads\x12!\n" +

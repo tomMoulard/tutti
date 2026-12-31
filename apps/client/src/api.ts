@@ -4,6 +4,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { draftChatsAre } from "./drafts";
 import {
+  type Attachment,
   ChangeKind,
   type Chat,
   type ListChatsRequest,
@@ -113,7 +114,7 @@ export async function download(path: string, init: RequestInit = {}): Promise<Re
 }
 
 /**
- * Gives a file to the hub, and returns its ID. It tells which part of the file
+ * Gives a file to the hub, and returns its ID and its clear background. It tells which part of the file
  * is there, from 0 to 1. The function fetch cannot tell this.
  */
 export function upload(
@@ -121,7 +122,7 @@ export function upload(
   data: Blob,
   signal: AbortSignal,
   onPart: (part: number) => void,
-): Promise<string> {
+): Promise<Pick<Attachment, "id" | "clear">> {
   return new Promise((done, fail) => {
     if (signal.aborted) throw new Error("Stopped.");
     const r = new XMLHttpRequest();
@@ -132,7 +133,7 @@ export function upload(
     r.upload.onprogress = (e) => onPart(e.total > 0 ? e.loaded / e.total : 0);
     r.onload = () => {
       if (r.status === 401) void leave();
-      if (r.status === 200) done((JSON.parse(r.responseText) as { id: string }).id);
+      if (r.status === 200) done(JSON.parse(r.responseText));
       else fail(new Error(r.responseText.trim()));
     };
     r.onerror = () => fail(new TypeError("no connection"));

@@ -25,7 +25,7 @@ import { usePrefs } from "./prefs";
 import { takeMoves } from "./Swipe";
 import { useTheme } from "./theme";
 import { skip } from "./VideoBar";
-import { atRest, moved, type Point, type Zoom, zoomed } from "./zoom";
+import { atRest, moved, type Point, type Size, type Zoom, zoomed } from "./zoom";
 
 /** True for a file that takes all the gestures. The pages of a PDF scroll and keep the gestures of the browser. */
 export const takesTouches = (a: Attachment) => isPhoto(a) || isVideo(a);
@@ -65,6 +65,9 @@ export function Stage(
     at: number;
     /** The buttons are hidden, and the file has the complete screen. */
     bare: boolean;
+    /** The size of this part of the screen, which it measures. */
+    size: Size;
+    onSize: (size: Size) => void;
     zoom: Zoom;
     onZoom: (zoom: Zoom) => void;
     video: HTMLVideoElement | null;
@@ -73,10 +76,9 @@ export function Stage(
   },
 ) {
   const t = useTheme();
-  const { files, at, bare, zoom } = props;
+  const { files, at, bare, size, zoom } = props;
   const phone = useWindowDimensions().width < 600;
   const { swipeDistance, times } = usePrefs();
-  const [size, setSize] = useState({ width: 0, height: 0 });
   const { width } = size;
   const x = useRef(new Animated.Value(0)).current;
   const y = useRef(new Animated.Value(0)).current;
@@ -306,7 +308,7 @@ export function Stage(
       ref={element}
       role="group"
       aria-label={touches ? `Select to ${bare ? "show" : "hide"} the buttons` : undefined}
-      onLayout={(e) => setSize(e.nativeEvent.layout)}
+      onLayout={(e) => props.onSize(e.nativeEvent.layout)}
       style={[{ flex: 1, backgroundColor: bare ? empty : t.soft }, still, touches ? allTouches : sideTouches]}
       {...pan.panHandlers}
     >

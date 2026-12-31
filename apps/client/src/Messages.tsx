@@ -337,6 +337,7 @@ export function MessageList(
     setShownHere(id);
   };
   useEffect(() => setShownHere(undefined), [jump]);
+  const isFound = (m: Message) => m.id === (shownHere ?? found?.id);
   const jumpTo = found === jump ? undefined : jump?.id;
   // A change of the layout must not move the view, unless it is at the end.
   const atEnd = useRef(true);
@@ -524,7 +525,7 @@ export function MessageList(
                       m.edited ||
                       state(m) !== (next && state(next))
                     }
-                    found={m.id === (shownHere ?? found?.id)}
+                    found={isFound(m)}
                     fullName={shared.has(firstName(m.senderName))}
                     after={next?.fromMe ? next.body : undefined}
                     today={today}
@@ -555,7 +556,9 @@ export function MessageList(
               })}
             </NearList>
             {held.map((m) => (
-              <Bubble key={m.id} message={m} first last today={today} {...common} />
+              <View key={m.id} id={`message-${m.id}`}>
+                <Bubble message={m} first last found={isFound(m)} today={today} {...common} />
+              </View>
             ))}
             <Outbox list={props.outbox} onStop={props.onStop} />
           </View>

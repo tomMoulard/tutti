@@ -31,7 +31,7 @@ import {
 import { Stage, takesTouches } from "./Stage";
 import { useTheme } from "./theme";
 import { playOrPause, skip, VideoBar } from "./VideoBar";
-import { atRest, type Zoom, zoomed } from "./zoom";
+import { atRest, type Size, type Zoom, zoomed } from "./zoom";
 
 type Picture = { file: Attachment; message: Message };
 
@@ -97,12 +97,12 @@ function Viewer(
   const [menu, setMenu] = useState(false);
   const [sized, setSized] = useState<{ id: string; zoom: Zoom }>();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const a = pictures[at]?.file;
   // Each file starts in its own size.
   const zoom = sized && sized.id === a?.id ? sized.zoom : atRest;
   const setZoom = (zoom: Zoom) => a && setSized({ id: a.id, zoom });
-  const zoomBy = (by: number) =>
-    setZoom(zoomed(zoom, zoom.scale * by, middle, { width: innerWidth, height: innerHeight }));
+  const zoomBy = (by: number) => setZoom(zoomed(zoom, zoom.scale * by, middle, size));
   // A PDF scrolls, and a press on it does nothing.
   const bare = hidden && a !== undefined && takesTouches(a);
   const close = () => props.setOpen(undefined);
@@ -250,6 +250,8 @@ function Viewer(
             files={pictures.map((p) => p.file)}
             at={at}
             bare={bare}
+            size={size}
+            onSize={setSize}
             zoom={zoom}
             onZoom={setZoom}
             video={video}

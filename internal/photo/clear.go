@@ -40,34 +40,51 @@ const (
 	videoTimeout      = 10 * time.Second
 )
 
-// CanBeClear tells if a file of this type can have clear pixels.
+// oneFilm keeps the other films waiting, because ffmpeg takes a complete
+// processor.
+var oneFilm = make(chan struct{}, 1)
+
+// CanBeClear tells if a picture of this type can have clear pixels.
 func CanBeClear(mediaType string) bool {
-	return slices.Contains([]string{"image/png", "image/gif", "image/webp", "video/webm"}, mediaType)
+	return slices.Contains([]string{"image/png", "image/gif", "image/webp"}, mediaType)
 }
 
-// LookClear reads the pixels of a picture, or the first ones of a film. At
-// least one half of the edge is clear, or the background is not. A white
-// background is not clear.
-func LookClear(ctx context.Context, data []byte) Clear {
-	if hasAlphaTrack(data) {
-		data = firstFrame(ctx, data)
-	}
-	size, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || size.Width <= 0 || size.Height <= 0 || size.Width > maxClearPixels/size.Height {
+// LookClear reads the pixels of a picture. At least one half of the edge is
+// clear, or the background is not. A white background is not clear.
+func LookClear(data []byte) Clear {
+	// The library reads no animated WebP, but the first picture in it. A
+	// stranger writes the two sizes, so each one has the limit.
+	first := stillWebP(data)
+	size, fits := sizeOf(data)
+	if _, firstFits := sizeOf(first); !fits || !firstFits {
 		return NotClear
 	}
-	// The library reads no animated WebP, but the first picture in it.
-	in, _, err := image.Decode(bytes.NewReader(stillWebP(data)))
+	in, _, err := image.Decode(bytes.NewReader(first))
 	if err != nil {
 		return NotClear
 	}
 	// The first picture of an animation can be smaller than the animation.
-	full := image.NewNRGBA(image.Rect(0, 0, size.Width, size.Height))
+	full := image.NewNRGBA(size)
 	draw.Draw(full, in.Bounds(), in, in.Bounds().Min, draw.Src)
 	if !clearEdge(full) {
 		return NotClear
 	}
 	return shade(full)
+}
+
+// LookFilm reads the first picture of a WebM film in the same way.
+func LookFilm(ctx context.Context, film []byte) Clear {
+	if !hasAlphaTrack(film) {
+		return NotClear
+	}
+	return LookClear(firstFrame(ctx, film))
+}
+
+// sizeOf reads the size of a picture, and tells if it is below the limit.
+func sizeOf(data []byte) (size image.Rectangle, fits bool) {
+	c, _, err := image.DecodeConfig(bytes.NewReader(data))
+	fits = err == nil && c.Width > 0 && c.Height > 0 && c.Width <= maxClearPixels/c.Height
+	return image.Rect(0, 0, c.Width, c.Height), fits
 }
 
 func clearEdge(m *image.NRGBA) bool {
@@ -126,6 +143,12 @@ func hasAlphaTrack(data []byte) bool {
 // program ffmpeg, there is none. A stranger can send the film, so ffmpeg reads
 // this format only.
 func firstFrame(ctx context.Context, film []byte) []byte {
+	select {
+	case oneFilm <- struct{}{}:
+		defer func() { <-oneFilm }()
+	case <-ctx.Done():
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, videoTimeout)
 	defer cancel()
 	// Only this decoder reads the clear pixels.

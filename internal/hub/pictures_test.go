@@ -2,10 +2,12 @@ package hub_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"strings"
 	"testing"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
@@ -71,6 +73,53 @@ func TestClearBackgroundOfAnUpload(t *testing.T) {
 	files := last(t, e, person).Attachments
 	if files[0].Clear != v1.Clear_CLEAR_DARK || files[1].Clear != v1.Clear_CLEAR_LIGHT {
 		t.Errorf("clear = %v", files)
+	}
+}
+
+func TestUploadTellsTheComposerOfItsClearBackground(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	send := func(name, content string) (out struct {
+		ID    string
+		Clear v1.Clear
+	},
+	) {
+		r, err := e.HTTP.Post(e.URL+"/files?name="+name, "application/octet-stream", strings.NewReader(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = r.Body.Close() }()
+		if err := json.NewDecoder(r.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := send("dark.png", sticker(t, color.Black)); got.Clear != v1.Clear_CLEAR_DARK {
+		t.Errorf("a dark picture = %v", got)
+	}
+	// A film takes long, so Tutti looks at its first download.
+	film := send("film.webm", "a film")
+	looked := func() (yes bool) {
+		if err := e.Pool.QueryRow(ctx, "SELECT clear IS NOT NULL FROM attachment WHERE id = $1", film.ID).Scan(&yes); err != nil {
+			t.Fatal(err)
+		}
+		return yes
+	}
+	if film.Clear != v1.Clear_CLEAR_UNSPECIFIED || looked() {
+		t.Error("the upload waited for a look at the film")
+	}
+	download(t, e, film.ID, "")
+	if !looked() {
+		t.Error("nothing looked at the film")
+	}
+}
+
+func TestOnlyTelegramFillsAClearBackground(t *testing.T) {
+	t.Parallel()
+	for _, n := range Must(Start(t).ListNetworks(t.Context(), &v1.ListNetworksRequest{}))(t).Networks {
+		if n.FillsClear != (n.Id == "telegram") {
+			t.Errorf("%s: %t", n.Id, n.FillsClear)
+		}
 	}
 }
 

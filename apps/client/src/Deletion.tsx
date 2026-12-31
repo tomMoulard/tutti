@@ -3,11 +3,10 @@ import { View } from "react-native";
 import { api, useAction } from "./api";
 import { summary } from "./change";
 import { nobody } from "./delivery";
-import { firstName } from "./files";
 import type { Chat, Message, MessageCopy, Network } from "./gen/tutti/v1/tutti_pb";
 import { Check } from "./icons";
 import { Button, Card, ChoiceCards, ErrorText, LineLink, ListRow, Net, Sheet, SwitchRow, T } from "./kit";
-import { names } from "./names";
+import { firstName, names } from "./names";
 import { changeChat, PrefsContext } from "./prefs";
 import { timerText } from "./Timers";
 import { corners, spaces, useTheme } from "./theme";
@@ -24,7 +23,7 @@ const labelsOf = (copies: MessageCopy[], networks: Network[]) =>
 function peopleOf(copies: MessageCopy[]): string {
   const people = [...new Set(copies.flatMap((c) => c.people))];
   if (people.length > 3) return `${people.length} people`;
-  return names(people.map((name) => firstName(name) ?? name)) || "the group";
+  return names(people.map(firstName)) || "the group";
 }
 
 /** What the place of a deleted message says. */

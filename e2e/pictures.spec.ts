@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from "@playwright/test";
+import type { CDPSession, Locator, Page } from "@playwright/test";
 import {
   button,
   dialog,
@@ -439,6 +439,23 @@ test("the keyboard and the mouse operate the viewer", async ({ page, hub }, info
   await dialog(page).getByRole("button", { name: "Zoom out" }).click();
   await expect.poll(height).toBe(normal);
 
+  // Beside a panel, a large picture leaves no empty strip in its part of the screen.
+  await viewer.getByRole("button", { name: "Ask about this file" }).click();
+  const stage = viewer.getByRole("group", { name: /^Select to/ });
+  const right = async (part: Locator) => {
+    const box = await part.boundingBox();
+    return Math.round((box?.x ?? 0) + (box?.width ?? 0));
+  };
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  for (let i = 0; i < 4; i++) await page.keyboard.press("+");
+  await page.mouse.move(400, 400);
+  await page.mouse.wheel(3000, 0);
+  await page.keyboard.press("-");
+  await page.keyboard.press("-");
+  const space = 36 * 2.3; // The space around the picture is large too.
+  await expect.poll(() => right(picture)).toBeGreaterThan((await right(stage)) - space);
+  await viewer.getByRole("button", { name: "Ask about this file" }).click();
+
   await page.keyboard.press("ArrowRight");
   const film2 = page.getByRole("dialog", { name: "clip.webm" });
   const video = film2.locator("video[aria-label]");
@@ -479,6 +496,59 @@ test("a file leads to its message from the page about the chat, and from the sea
   await page.getByLabel("Search everything").fill("one.png");
   await page.getByRole("button", { name: /^one\.png, / }).click();
   await showInChat();
+});
+
+/** Pastes a picture in the field of the composer. */
+const paste = (page: Page, name: string, data: string) =>
+  page.getByLabel("Message", { exact: true }).evaluate(
+    (field, [name = "", data = ""]) => {
+      const list = new DataTransfer();
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      list.items.add(new File([bytes], name, { type: "image/png" }));
+      field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: list, bubbles: true, cancelable: true }),
+      );
+    },
+    [name, data],
+  );
+
+test("the composer tells when the network fills the clear background", async ({ page, hub }, info) => {
+  const from = { fromAddress: "+33600000009", fromName: "Ines Carrel", body: "Hello" };
+  await hub.call("Receive", { ...from, network: "whatsapp" });
+  await hub.call("Receive", { ...from, network: "telegram", body: "And here" });
+  await openMerged(page, "Ines Carrel");
+  const line = page.getByText("Telegram fills the clear background.");
+  const files = page.getByRole("list", { name: "Files" });
+  await paste(page, "photo.png", await disc(page, "red", "white"));
+  await expect(files).not.toContainText("Uploading");
+  await expect(line).toHaveCount(0);
+  await paste(page, "flowers.png", await disc(page, "red"));
+  await expect(line).toBeVisible();
+  await page.screenshot({ path: info.outputPath("fills.png") });
+  await button(page, "Remove flowers.png").click();
+  await expect(line).toHaveCount(0);
+
+  // WhatsApp keeps the background.
+  await paste(page, "flowers.png", await disc(page, "red"));
+  await expect(line).toBeVisible();
+  await page.keyboard.press("Alt+n");
+  await expect(line).toHaveCount(0);
+});
+
+test("a file leads to its message that the user can still stop", async ({ page, hub }) => {
+  await change(hub, { undoSendSeconds: 60 });
+  await vic(hub, "the first");
+  await open(page, "Vic");
+  await paste(page, "mine.png", await disc(page, "red", "white"));
+  await page.getByLabel("Message", { exact: true }).fill("Not sent yet");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  const held = messages(page).locator('[id^="message-"]').filter({ hasText: "Not sent yet" });
+  await button(page, "Open mine.png").click();
+  await page.getByRole("dialog", { name: "mine.png" }).getByRole("button", { name: "All actions" }).click();
+  await dialog(page).getByRole("button", { name: "Show in the chat" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(held).toBeInViewport();
+  expect(await hub.sent()).toEqual([]);
 });
 
 test("the page Gestures lists what the viewer does", async ({ page }, info) => {

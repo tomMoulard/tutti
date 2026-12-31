@@ -114,7 +114,7 @@ func (*Connector) Network() string { return "telegram" }
 // https://telegram.org/blog/unsend-privacy-emoji.
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
-		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
+		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, FillsClear: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
 		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true,
 	}
 }
@@ -291,6 +291,7 @@ func upload(ctx context.Context, api *tg.Client, f connector.File) (tg.InputMedi
 	if err != nil {
 		return nil, err
 	}
+	// Telegram keeps a photo as a JPEG, which has no clear pixels.
 	const maxPhoto = 10 << 20
 	if (f.MediaType == "image/jpeg" || f.MediaType == "image/png") && len(f.Data) < maxPhoto {
 		return &tg.InputMediaUploadedPhoto{File: file}, nil

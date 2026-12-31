@@ -914,9 +914,9 @@ function startJob(p: Pending, full: boolean): Job {
         query.set("duration_ms", String(p.file.durationMs));
       }
       try {
-        const id = await upload(query, data, stop.signal, (part) => job.onPart?.(part));
+        const kept = await upload(query, data, stop.signal, (part) => job.onPart?.(part));
         const mediaType = data === original ? p.file.mediaType : data.type;
-        return { file: { ...p.file, id, name, mediaType, size: BigInt(data.size) } };
+        return { file: { ...p.file, ...kept, name, mediaType, size: BigInt(data.size) } };
       } catch (e) {
         return { error: errorText(e) };
       }

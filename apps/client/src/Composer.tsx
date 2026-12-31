@@ -33,7 +33,7 @@ import {
   uploadedId,
   useUploads,
 } from "./files";
-import type { Attachment, LiveWay, Message, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
+import type { Attachment, LiveWay, Message, Network, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
 import { useOffline } from "./hubState";
 import {
   Attach,
@@ -108,6 +108,8 @@ export type Target = {
   signature?: string;
   /** True when the network carries files. */
   files?: boolean;
+  /** The networks that do not keep the clear background of a PNG. */
+  fillsClear?: Network[];
   /** True when a place goes as a link to a map. */
   placeLink?: boolean;
   /** How the other person sees a live location. */
@@ -121,6 +123,15 @@ export type Target = {
   /** The members that a message can name. */
   names?: Choice[];
 };
+/** Tells before the message leaves that a picture gets a background. */
+const FillsClear = (props: { network: Network }) => (
+  <View style={{ paddingHorizontal: 14, paddingBottom: 8 }}>
+    <Row gap={8} wrap={false}>
+      <Net network={props.network.id} />
+      <T size={14}>{props.network.label} fills the clear background.</T>
+    </Row>
+  </View>
+);
 /** What a new object puts in the composer. */
 export type Put = {
   /** The message that the user answers, and its target. */
@@ -954,6 +965,8 @@ export function Composer(props: {
           onRemove={uploads.remove}
           onRetry={uploads.retry}
         />
+        {leaves.some((p) => p.file.clear && p.file.mediaType === "image/png") &&
+          target?.fillsClear?.map((n) => <FillsClear key={n.id} network={n} />)}
         {voice && !records && (
           <OwnRecording
             key={voice.key}

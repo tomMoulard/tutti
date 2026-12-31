@@ -17,11 +17,10 @@ import {
   T,
   Tap,
 } from "./kit";
-import { names } from "./names";
+import { firstName, names } from "./names";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 
-const firstName = (name: string) => (name.includes("@") ? name : (name.trim().split(/\s+/)[0] ?? name));
 const firsts = (list: { name: string }[]) => list.map((x) => firstName(x.name));
 
 /** The names at the top of an email. */

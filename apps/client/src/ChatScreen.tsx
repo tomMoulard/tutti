@@ -29,6 +29,7 @@ import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
+import { firstName } from "./names";
 import { BelowBar, OfflineBar } from "./OfflineBar";
 import { sendOrWait, useOutbox } from "./outbox";
 import { PersonPage } from "./PersonPage";
@@ -52,7 +53,7 @@ import {
   targetId,
   targetOf,
   targetsOf,
-  wayOfPlaces,
+  wayOf,
   whoThere,
 } from "./targets";
 import { sizes, useTheme } from "./theme";
@@ -358,7 +359,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const name = props.chat?.title ?? known.person?.name ?? "";
   // A short name reads better in a sentence.
   const timers = { timers: data?.timers ?? [], networks: props.networks, chat: props.chat };
-  const firstName = name.split(" ")[0] || name;
+  const shortName = firstName(name);
   const openTimers = () => {
     setSheet(undefined);
     setTiming(true);
@@ -431,7 +432,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       {timing && data && (
         <TimerSheet
           {...timers}
-          to={firstName}
+          to={shortName}
           personId={personId}
           onDone={() => void reload()}
           onClose={() => setTiming(false)}
@@ -590,7 +591,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       )}
       {data && <Elsewhere name={name} places={data.elsewhere} />}
       <Problem text={error || callError || older.error} />
-      <TimerBar {...timers} to={firstName} onOpen={openTimers} />
+      <TimerBar {...timers} to={shortName} onOpen={openTimers} />
       {data && <PinnedBar messages={data.pinned} onOpen={showMessage} />}
       <View style={{ flex: 1 }}>
         {data && (
@@ -668,7 +669,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             detail: address(n.id),
             first: data?.newNetworks.includes(n.id),
           }),
-        ).map((x) => ({ ...x, timer: timerOf(timers, x.id, firstName) }))}
+        ).map((x) => ({ ...x, timer: timerOf(timers, x.id, shortName) }))}
         onTimer={openTimers}
         defaultTarget={
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
@@ -684,7 +685,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           return sendOrWait({
             key: personId,
             chat: personId,
-            to: firstName,
+            to: shortName,
             target,
             files,
             network: to.network,
@@ -795,7 +796,7 @@ function TeamView(props: Common & { teamId: string }) {
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
-      ...wayOfPlaces(
+      ...wayOf(
         props.networks.filter((n) => x.members.some((m) => m.network === n.id)),
         relay,
       ),

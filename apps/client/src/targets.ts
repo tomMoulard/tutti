@@ -54,8 +54,14 @@ export function offered(networks: Network[], keep: string[] = []): Network[] {
   return visible.length > 0 ? visible : networks;
 }
 
-/** How a place and a live location go to a network. A relay team gets links only. */
-export function wayOfPlaces(networks: Network[], relay = false): Pick<Target, "placeLink" | "live"> {
+/** How a clear picture, a place, and a live location go to these networks. */
+export const wayOf = (networks: Network[], relay = false) => ({
+  fillsClear: networks.filter((n) => n.fillsClear),
+  ...wayOfPlaces(networks, relay),
+});
+
+/** A relay team gets links only. */
+function wayOfPlaces(networks: Network[], relay: boolean): Pick<Target, "placeLink" | "live"> {
   const [first] = networks;
   if (!relay) return { placeLink: !first?.hasPlaces, live: first?.live };
   const reaches = networks.every((n) => n.live !== LiveWay.UNSPECIFIED);
@@ -72,7 +78,7 @@ export function targetsOf(networks: Network[], more: (n: Network) => Partial<Tar
       detail: "",
       files: n.canSendFiles,
       signature: n.signature,
-      ...wayOfPlaces([n]),
+      ...wayOf([n]),
       ...more(n),
     };
     if (n.accounts.length < 2) return [one];

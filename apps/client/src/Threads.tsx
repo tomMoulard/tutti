@@ -44,7 +44,7 @@ import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { sharedFirstNames } from "./Sender";
-import { accountName, networksOf, othersFor, wayOfPlaces } from "./targets";
+import { accountName, networksOf, othersFor, wayOf } from "./targets";
 import { spaces, useTheme } from "./theme";
 import { whenShort } from "./time";
 import { Outbox, type Stopped } from "./Waiting";
@@ -157,7 +157,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
           quoted.length > 0 ? `${names(quoted)} ${quoted.length === 1 ? "gets" : "get"} it with a quote` : "",
         people: team.members.length,
         files: true,
-        ...wayOfPlaces(
+        ...wayOf(
           networks.filter((n) => team.members.some((m) => m.network === n.id)),
           true,
         ),
@@ -170,7 +170,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
         detail: fromQuotes ? "Goes with a quote of the last reply" : `To ${thread.title}`,
         from: accountName(network, root?.accountId ?? ""),
         files: network?.canSendFiles,
-        ...wayOfPlaces(network ? [network] : []),
+        ...wayOf(network ? [network] : []),
         signature: network?.signature,
         mail: team?.mail && team,
         names: choicesOf(team, networks),

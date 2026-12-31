@@ -3,7 +3,6 @@ import { type ComponentRef, type ReactNode, useContext, useLayoutEffect, useRef,
 import { useWindowDimensions, View } from "react-native";
 import { useAction } from "./api";
 import { keepTitle } from "./Deletion";
-import { firstName } from "./files";
 import {
   AssistantLevel,
   BackgroundSchema,
@@ -39,6 +38,7 @@ import { LanguageSelect } from "./LanguageSheet";
 import { languages, noTranslation, ownName } from "./languages";
 import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
 import { BackgroundRow, FontRow } from "./look";
+import { firstName } from "./names";
 import { changeChat, type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
 import { undoOptions } from "./Rules";
 import { SectionRow } from "./Sections";

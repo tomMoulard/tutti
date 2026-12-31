@@ -26,12 +26,13 @@ import {
   T,
 } from "./kit";
 import { Bubble } from "./Messages";
+import { firstName } from "./names";
 import { placeName } from "./targets";
 import { useTheme } from "./theme";
 import { offerUndo, useUndo } from "./undo";
 
-/** The first name. A number or an address has none. */
-export const firstName = (name: string) => (/^\+?\d|@/.test(name) ? "" : (name.split(" ")[0] ?? ""));
+/** A number or an address has no first name. */
+const firstNameOf = (name: string) => (/^\+?\d|@/.test(name) ? "" : firstName(name));
 
 const networksOf = (list: Identity[]) => [...new Set(list.map((i) => i.network))];
 
@@ -40,7 +41,7 @@ async function merge(keep: { id: string; name: string }, others: string[]) {
   const [mergePersonId = "", ...morePersonIds] = others;
   const { mergeIds } = await api.mergePersons({ keepPersonId: keep.id, mergePersonId, morePersonIds });
   offerUndo({
-    text: `Merged into one chat with ${firstName(keep.name) || keep.name}.`,
+    text: `Merged into one chat with ${firstNameOf(keep.name) || keep.name}.`,
     label: "Undo the merge",
     always: true,
     run: async () => {
@@ -218,7 +219,7 @@ export function MergeSheet(props: {
     // On a phone, a long list hides the result.
     return [...on, ...rest.slice(0, text ? 20 : wide ? 8 : 3)];
   };
-  const name = firstName(person.name);
+  const name = firstNameOf(person.name);
   const row = (e: Entry) => {
     const on = chosen.includes(e.id);
     return (

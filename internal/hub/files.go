@@ -37,7 +37,7 @@ var inlineTypes = []string{
 }
 
 // saveFile stores the content of a file, or its place on the network.
-func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File, roll bool) (string, error) {
+func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File, roll bool) (db.CreateAttachmentParams, error) {
 	p := db.CreateAttachmentParams{
 		ID: newID(), OwnerID: h.ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
 		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, CameraRoll: roll, //nolint:gosec // The limit fits.
@@ -48,14 +48,14 @@ func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f 
 	if f.Data != nil {
 		id := newID()
 		if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: id, Data: f.Data}); err != nil {
-			return "", err
+			return p, err
 		}
 		p.BlobID, p.Size = &id, int64(len(f.Data))
 		if photo.CanBeClear(p.MediaType) {
-			p.Clear = new(string(photo.LookClear(ctx, f.Data)))
+			p.Clear = new(string(photo.LookClear(f.Data)))
 		}
 	}
-	return p.ID, q.CreateAttachment(ctx, p)
+	return p, q.CreateAttachment(ctx, p)
 }
 
 var protoClear = map[string]tuttiv1.Clear{
@@ -65,12 +65,20 @@ var protoClear = map[string]tuttiv1.Clear{
 }
 
 // findClear looks one time at a file that was not in Tutti when its message
-// arrived, or that is older than this look.
+// arrived, or that is older than this look. A film takes long, so it always
+// waits for its first download.
 func (h *Hub) findClear(ctx context.Context, a db.GetAttachmentRow, data []byte) {
-	if a.Clear != nil || !photo.CanBeClear(a.MediaType) {
+	var clear photo.Clear
+	switch {
+	case a.Clear != nil:
+		return
+	case photo.CanBeClear(a.MediaType):
+		clear = photo.LookClear(data)
+	case a.MediaType == "video/webm":
+		clear = photo.LookFilm(ctx, data)
+	default:
 		return
 	}
-	clear := photo.LookClear(ctx, data)
 	if err := h.q.SetClear(ctx, db.SetClearParams{OwnerID: h.ownerID, ID: a.ID, Clear: string(clear)}); err != nil {
 		slog.Error("keep what a picture shows", "error", err)
 		return
@@ -346,9 +354,9 @@ func (h *Hub) uploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	duration, _ := strconv.Atoi(query.Get("duration_ms"))
-	var id string
+	var file db.CreateAttachmentParams
 	err = h.inTx(r.Context(), func(_ pgx.Tx, q *db.Queries) error {
-		id, err = h.saveFile(r.Context(), q, nil, connector.File{
+		file, err = h.saveFile(r.Context(), q, nil, connector.File{
 			Name: query.Get("name"), MediaType: r.Header.Get("Content-Type"), Voice: query.Get("voice") == "true",
 			Duration: time.Duration(max(0, duration)) * time.Millisecond, Data: data,
 		}, false)
@@ -359,5 +367,5 @@ func (h *Hub) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": file.ID, "clear": protoClear[value(file.Clear)]})
 }

@@ -1,7 +1,7 @@
 /** How large a file is on the complete screen, and how far its middle moved. */
 export type Zoom = { scale: number; x: number; y: number };
 export type Point = { x: number; y: number };
-type Size = { width: number; height: number };
+export type Size = { width: number; height: number };
 
 export const atRest: Zoom = { scale: 1, x: 0, y: 0 };
 const largest = 5;

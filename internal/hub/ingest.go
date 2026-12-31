@@ -240,12 +240,12 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {
 			names[i] = f.Name
-			id, err := h.saveFile(ctx, q, &msg.ID, f, rules.roll(network, personID+teamID))
+			file, err := h.saveFile(ctx, q, &msg.ID, f, rules.roll(network, personID+teamID))
 			if err != nil {
 				return err
 			}
 			if rules.get(network, personID+teamID, f) {
-				if err := h.insert(ctx, tx, fileArgs{FileID: id}, river.InsertOpts{Queue: fileQueue, MaxAttempts: fileTries}); err != nil {
+				if err := h.insert(ctx, tx, fileArgs{FileID: file.ID}, river.InsertOpts{Queue: fileQueue, MaxAttempts: fileTries}); err != nil {
 					return err
 				}
 			}

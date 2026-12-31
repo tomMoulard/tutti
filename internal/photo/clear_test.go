@@ -2,6 +2,7 @@ package photo_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"image/color"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/tomMoulard/tutti/internal/photo"
@@ -66,6 +68,33 @@ func smallFirstPicture(t *testing.T) []byte {
 	return b.Bytes()
 }
 
+// largeFirstPicture is an animated WebP of 32 by 32 pixels, but its first
+// picture tells that it has 16384 by 16384 pixels of one color.
+func largeFirstPicture(t *testing.T) []byte {
+	t.Helper()
+	const large = 1<<14 - 1
+	data := decoded(t, losslessAnimation)
+	frame := bytes.Index(data, []byte("ANMF")) + 8
+	copy(data[frame+6:], []byte{large & 0xff, large >> 8, 0, large & 0xff, large >> 8, 0})
+	picture := bytes.Index(data, []byte("VP8L")) + 8
+	copy(data[picture:], []byte{0x2f, 0xff, 0xff, 0xff, 0x1f, 0x88, 0x88, 0x08})
+	return data
+}
+
+// It is not parallel, because it measures the memory.
+func TestLargeFirstPictureTakesNoMemory(t *testing.T) { //nolint:paralleltest // The memory is the one of all the tests.
+	data := largeFirstPicture(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if got := photo.LookClear(data); got != photo.NotClear {
+		t.Errorf("a small WebP with a large first picture = %q", got)
+	}
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+		t.Errorf("the look took %d MB", used>>20)
+	}
+}
+
 func TestLookClear(t *testing.T) {
 	t.Parallel()
 	red, black, white := color.NRGBA{200, 20, 20, 255}, color.NRGBA{10, 10, 10, 255}, color.NRGBA{250, 250, 250, 255}
@@ -93,7 +122,7 @@ func TestLookClear(t *testing.T) {
 		"a text":                       {[]byte("png"), photo.NotClear},
 		"a very large picture":         {encodeHead(t, 5000, 5000), photo.NotClear},
 	} {
-		if got := photo.LookClear(t.Context(), x.data); got != x.want {
+		if got := photo.LookClear(x.data); got != x.want {
 			t.Errorf("%s: %q, not %q", name, got, x.want)
 		}
 	}
@@ -111,7 +140,7 @@ func TestLookClearInAFilm(t *testing.T) {
 		t.Skip("this computer has no ffmpeg")
 	}
 	for name, film := range map[string]string{"VP8": vp8Film, "VP9": vp9Film} {
-		if got := photo.LookClear(t.Context(), decoded(t, film)); got != photo.Colored {
+		if got := photo.LookFilm(t.Context(), decoded(t, film)); got != photo.Colored {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
@@ -131,18 +160,30 @@ func TestFilmGoesThroughFFmpeg(t *testing.T) {
 		t.Fatal(err)
 	}
 	program("cat > /dev/null; cat '" + dir + "/frame.png'")
-	if got := photo.LookClear(t.Context(), film); got != photo.Light {
+	if got := photo.LookFilm(t.Context(), film); got != photo.Light {
 		t.Errorf("a film = %q", got)
 	}
 	program("exit 1")
-	if got := photo.LookClear(t.Context(), film); got != photo.NotClear {
+	if got := photo.LookFilm(t.Context(), film); got != photo.NotClear {
 		t.Errorf("a film that ffmpeg refuses = %q", got)
+	}
+}
+
+func TestFilmDoesNotStartWithoutItsReader(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if got := photo.LookFilm(stopped, decoded(t, vp9Film)); got != photo.NotClear {
+		t.Errorf("a film without a reader = %q", got)
+	}
+	if got := photo.LookFilm(t.Context(), []byte("film")); got != photo.NotClear {
+		t.Errorf("a film without clear pixels = %q", got)
 	}
 }
 
 func TestCanBeClear(t *testing.T) {
 	t.Parallel()
-	for mediaType, want := range map[string]bool{"image/png": true, "video/webm": true, "image/jpeg": false, "text/plain": false} {
+	for mediaType, want := range map[string]bool{"image/png": true, "video/webm": false, "image/jpeg": false, "text/plain": false} {
 		if photo.CanBeClear(mediaType) != want {
 			t.Errorf("%s: %t", mediaType, !want)
 		}
