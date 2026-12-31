@@ -41,6 +41,14 @@ type link struct {
 	history sync.Mutex
 }
 
+// shownAddress is what the user sees as the address of the account.
+func (x *link) shownAddress() string {
+	if n, ok := x.connector.(connector.Named); ok {
+		return cmp.Or(n.AccountName(), x.address)
+	}
+	return x.address
+}
+
 // status is what the user sees of an account.
 type status struct {
 	state tuttiv1.AccountState
@@ -391,7 +399,7 @@ func (h *Hub) ListAccounts(ctx context.Context, _ *tuttiv1.ListAccountsRequest) 
 			now := h.links.status(x)
 			res.Accounts = append(res.Accounts, &tuttiv1.Account{
 				Id: x.accountID, Network: n.ID, Label: n.Label, LoginForm: none.LoginForm, Single: none.Single,
-				State: now.state, Address: x.address, Error: now.err, Simulated: h.simulated, Name: now.name, NewChats: i == 0,
+				State: now.state, Address: x.shownAddress(), Error: now.err, Simulated: h.simulated, Name: now.name, NewChats: i == 0,
 				LastSync: timestamp(now.lastSync), SignedOut: now.refused != nil, CanImport: x.connector.Capabilities().History,
 			})
 		}

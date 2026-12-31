@@ -390,6 +390,12 @@ WHERE m.owner_id = @owner_id AND m.unread AND (m.id = @thread_id::text OR m.thre
   AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id)
 RETURNING m.id;
 
+-- name: FindLastMessageAt :one
+-- The last message of a conversation at a time.
+SELECT id, team_id, thread_id, sender_identity_id, body, sent_at FROM message
+WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND sent_at <= @at
+ORDER BY sent_at DESC, id DESC LIMIT 1;
+
 -- name: MarkConversationRead :many
 -- The owner answered with the native app, so the owner read the conversation.
 UPDATE message SET unread = false

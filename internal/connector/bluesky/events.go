@@ -57,6 +57,10 @@ type message struct {
 	SentAt    time.Time  `json:"sentAt"`
 }
 
+// hasText is false for a message that the owner deleted, and for one that tells
+// about a change of the group.
+func (m message) hasText() bool { return m.Kind.is("messageView") }
+
 type reaction struct {
 	Value  string    `json:"value"`
 	Sender sender    `json:"sender"`
@@ -143,7 +147,7 @@ func (c *Connector) receive(ctx context.Context, sink connector.Sink, e change) 
 		}
 		return connector.Deliver(ctx, sink, r)
 	case e.Kind.is("logReadConvo"):
-		return connector.Deliver(ctx, sink, connector.MessagesRead{ConversationID: e.ConvoID, ExternalID: e.Message.ID, ByOwner: true, At: time.Now()})
+		return connector.Deliver(ctx, sink, connector.MessagesRead{ConversationID: e.ConvoID, ExternalID: e.Message.ID, SentAt: e.Message.SentAt, ByOwner: true, At: time.Now()})
 	case e.Kind.is("logAddMember"), e.Kind.is("logRemoveMember"), e.Kind.is("logMemberJoin"), e.Kind.is("logMemberLeave"), e.Kind.is("logEditGroup"):
 		c.forget(e.ConvoID)
 	}
@@ -218,7 +222,7 @@ func (c *Connector) members(ctx context.Context, id string) ([]connector.Contact
 			Cursor  string
 			Members []profile
 		}
-		if err := c.read(ctx, "chat.bsky.convo.getConvoMembers", pageOf(cursor, "convoId", id), &page); err != nil {
+		if err := c.read(ctx, "chat.bsky.convo.getConvoMembers", pageOf(cursor, id), &page); err != nil {
 			return nil, err
 		}
 		c.meet(page.Members)
@@ -233,14 +237,14 @@ func (c *Connector) members(ctx context.Context, id string) ([]connector.Contact
 	}
 }
 
-// pageOf asks for one page. more holds a key and its value.
-func pageOf(cursor string, more ...string) url.Values {
+// pageOf asks for one page, of a conversation when conversation is not empty.
+func pageOf(cursor, conversation string) url.Values {
 	query := url.Values{"limit": {pageSize}}
 	if cursor != "" {
 		query.Set("cursor", cursor)
 	}
-	if len(more) == 2 {
-		query.Set(more[0], more[1])
+	if conversation != "" {
+		query.Set("convoId", conversation)
 	}
 	return query
 }
@@ -262,10 +266,9 @@ func (c *Connector) reactionEvent(ctx context.Context, conversation, id string, 
 	return connector.ReactionChanged{ConversationID: conversation, ExternalID: id, From: c.contact(ctx, r.Sender.DID), Emoji: r.Value, At: r.At}
 }
 
-// deliver gives one message with its reactions. A message that the owner
-// deleted, or that tells about a change of the group, has no text.
+// deliver gives one message with its reactions.
 func (c *Connector) deliver(ctx context.Context, sink connector.Sink, conversation string, m message, seen bool) error {
-	if !m.Kind.is("messageView") {
+	if !m.hasText() {
 		return nil
 	}
 	place, err := c.conversation(ctx, conversation)
@@ -331,7 +334,7 @@ func (c *Connector) lastConvos(ctx context.Context) ([]convo, error) {
 			Cursor string
 			Convos []convo
 		}
-		if err := c.read(ctx, "chat.bsky.convo.listConvos", pageOf(cursor), &page); err != nil {
+		if err := c.read(ctx, "chat.bsky.convo.listConvos", pageOf(cursor, ""), &page); err != nil {
 			return nil, err
 		}
 		for _, v := range page.Convos {
@@ -353,7 +356,7 @@ type history struct {
 
 func (c *Connector) page(ctx context.Context, conversation, cursor string) (history, error) {
 	var out history
-	err := c.read(ctx, "chat.bsky.convo.getMessages", pageOf(cursor, "convoId", conversation), &out)
+	err := c.read(ctx, "chat.bsky.convo.getMessages", pageOf(cursor, conversation), &out)
 	c.meet(out.People)
 	if len(out.Messages) == 0 {
 		out.Cursor = ""
@@ -387,7 +390,7 @@ func (c *Connector) lastMessages(ctx context.Context, conversation string) ([]me
 func (c *Connector) deliverPage(ctx context.Context, sink connector.Sink, conversation string, messages []message, unread int) error {
 	self := c.session().DID
 	firstRead := slices.IndexFunc(messages, func(m message) bool {
-		if m.Sender.DID != self {
+		if m.hasText() && m.Sender.DID != self {
 			unread--
 		}
 		return unread < 0

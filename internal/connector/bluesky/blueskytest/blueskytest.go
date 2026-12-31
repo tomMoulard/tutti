@@ -57,6 +57,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	n        int
+	handle   string
 	people   map[string]Object
 	convos   []*convo
 	log      []Object
@@ -92,7 +93,7 @@ func Start() (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		URL: "http://" + l.Addr().String(), failures: map[string]refusal{},
+		URL: "http://" + l.Addr().String(), handle: Handle, failures: map[string]refusal{},
 		people: map[string]Object{
 			Me:    {"did": Me, "handle": Handle, "displayName": "Sam Rivera"},
 			Alice: {"did": Alice, "handle": "alice.example.com", "displayName": "Alice Martin"},
@@ -134,6 +135,13 @@ func (s *Server) End() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.session, s.access = s.session+1, false
+}
+
+// ChangeHandle gives the account a different handle.
+func (s *Server) ChangeHandle(handle string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handle = handle
 }
 
 // Direct returns the conversation with a person.
@@ -184,8 +192,21 @@ func (s *Server) Messages(id string) []Object {
 func (s *Server) Rename(id, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.find(id).name = name
-	s.emit("logEditGroup", id, nil)
+	c := s.find(id)
+	c.name = name
+	m := s.newMessage("systemMessageView", Object{"data": Object{"$type": defs + "systemMessageDataEditGroup", "newName": name}})
+	c.messages = append(c.messages, m)
+	s.emit("logEditGroup", id, Object{"message": m})
+}
+
+// ReadAll reads a conversation until its last message, as the user does in the
+// app.
+func (s *Server) ReadAll(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.find(id)
+	c.unread = 0
+	s.emit("logReadConvo", id, Object{"message": c.messages[len(c.messages)-1]})
 }
 
 // next returns a number that sorts as a text.
@@ -224,11 +245,14 @@ func (s *Server) emit(kind, id string, fields Object) {
 	s.log = append(s.log, e)
 }
 
+func (s *Server) newMessage(kind string, fields Object) Object {
+	m := Object{"$type": defs + kind, "id": s.next(), "rev": s.next(), "sentAt": time.Now().UTC().Format(time.RFC3339Nano)}
+	maps.Copy(m, fields)
+	return m
+}
+
 func (s *Server) add(c *convo, from, text string, more Object) Object {
-	m := Object{
-		"$type": defs + "messageView", "id": s.next(), "rev": s.next(), "text": text, "sender": Object{"did": from},
-		"sentAt": time.Now().UTC().Format(time.RFC3339Nano),
-	}
+	m := s.newMessage("messageView", Object{"text": text, "sender": Object{"did": from}})
 	maps.Copy(m, more)
 	c.messages = append(c.messages, m)
 	if from != Me {
@@ -307,14 +331,14 @@ func (s *Server) tokens() Object {
 	s.session++
 	s.access = true
 	return Object{
-		"did": Me, "handle": Handle, "accessJwt": fmt.Sprint("access-", s.session), "refreshJwt": fmt.Sprint("refresh-", s.session), "active": true,
+		"did": Me, "handle": s.handle, "accessJwt": fmt.Sprint("access-", s.session), "refreshJwt": fmt.Sprint("refresh-", s.session), "active": true,
 		"didDoc": Object{"id": Me, "service": []Object{{"id": "#atproto_pds", "type": "AtprotoPersonalDataServer", "serviceEndpoint": s.URL}}},
 	}
 }
 
 func (s *Server) logIn(in Object) (Object, error) {
 	password := in["password"]
-	if in["identifier"] != Handle || (password != Password && password != NoMessages) {
+	if in["identifier"] != s.handle || (password != Password && password != NoMessages) {
 		return nil, refusal{status: http.StatusUnauthorized, code: "AuthenticationRequired", text: "Invalid identifier or password"}
 	}
 	s.permitted = password == Password
@@ -478,8 +502,8 @@ func (s *Server) change(method string, in Object) (Object, error) {
 // receive adds a message of the account.
 func (s *Server) receive(c *convo, in Object) (Object, error) {
 	text, _ := in["text"].(string)
-	if uniseg.GraphemeClusterCount(text) > 1000 {
-		return nil, bad("InvalidRequest", "Input/message/text must not be longer than 1000 graphemes")
+	if uniseg.GraphemeClusterCount(text) > 1000 || len(text) > 10000 {
+		return nil, bad("InvalidRequest", "Input/message/text is too long")
 	}
 	more := Object{}
 	if facets := in["facets"]; facets != nil {

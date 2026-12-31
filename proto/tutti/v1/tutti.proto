@@ -278,6 +278,8 @@ message Network {
   bool has_threads = 8;
   // True when persons see that you read their messages, and you see it too.
   bool has_receipts = 9;
+  // True when only your own apps see it, and has_receipts is true.
+  bool own_receipts = 1700;
   bool has_typing = 10;
   // Your own accounts on the network. The one for new chats is first, then the
   // oldest.

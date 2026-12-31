@@ -137,7 +137,7 @@ func TestLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	step, err := p.Next(t.Context(), connector.Step{})
-	if err != nil || step.Kind != connector.StepDone || step.Address != blueskytest.Handle || strings.Contains(string(step.Login), blueskytest.Password) {
+	if err != nil || step.Kind != connector.StepDone || step.Address != me || strings.Contains(string(step.Login), blueskytest.Password) {
 		t.Errorf("step = %+v, %v", step, err)
 	}
 	for want, change := range map[string][2]string{
@@ -206,6 +206,13 @@ func TestTheSessionRenewsItself(t *testing.T) {
 	if token, err := c.renew(t.Context(), "access-1"); err != nil || token != "access-2" {
 		t.Errorf("renew = %q, %v", token, err)
 	}
+	for handle, want := range map[string]string{"sam.example.com": "sam.example.com", "handle.invalid": ""} {
+		s.ChangeHandle(handle)
+		s.Expire()
+		if _, err := c.log(t.Context(), ""); err != nil || c.AccountName() != want {
+			t.Errorf("the name of %s = %q, %v", handle, c.AccountName(), err)
+		}
+	}
 	s.Expire()
 	s.Fail("com.atproto.server.refreshSession", http.StatusBadGateway, "", "", 0)
 	if err := c.MarkRead(t.Context(), id, ""); err == nil || errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), "Bad Gateway") {
@@ -263,6 +270,24 @@ func TestHistory(t *testing.T) {
 	}
 	if _, err := c.Older(t.Context(), "none", connector.Place{}); err == nil {
 		t.Error("a chat that does not exist has messages")
+	}
+}
+
+func TestANewGroupNameIsNotAnUnreadMessage(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	id := s.Group("Climbing", bob)
+	s.Say(id, bob, "Hello", nil)
+	s.ReadAll(id)
+	s.Say(id, bob, "Who has a rope?", nil)
+	s.Rename(id, "Bouldering")
+	c, _ := connect(t, s)
+	next, _ := listen(t, c)
+	if m := received(t, next()); m.Body != "Hello" || !m.Seen {
+		t.Errorf("read message = %+v", m)
+	}
+	if m := received(t, next()); m.Body != "Who has a rope?" || m.Seen {
+		t.Errorf("unread message = %+v", m)
 	}
 }
 
@@ -374,13 +399,15 @@ func TestSend(t *testing.T) {
 		_, err := c.Send(t.Context(), m)
 		return err
 	}
-	// A family is one character for a person.
-	if err := send(connector.Outgoing{Body: strings.Repeat("👨‍👩‍👧", maxText)}); err != nil {
+	// A flag is one character for a person, and 8 bytes. A family has 18.
+	if err := send(connector.Outgoing{Body: strings.Repeat("🇫🇷", 1000)}); err != nil {
 		t.Errorf("a text with the longest length = %v", err)
 	}
 	calls := len(s.Calls())
-	if err := send(connector.Outgoing{Body: strings.Repeat("a", maxText+1)}); err == nil || !strings.Contains(err.Error(), "1000 characters") {
-		t.Errorf("a long text = %v", err)
+	for _, text := range []string{strings.Repeat("a", 1001), strings.Repeat("👨‍👩‍👧", 1000)} {
+		if err := send(connector.Outgoing{Body: text}); err == nil || !strings.Contains(err.Error(), "1000 characters") {
+			t.Errorf("a long text = %v", err)
+		}
 	}
 	if len(s.Calls()) != calls {
 		t.Error("a long text left")
@@ -469,6 +496,16 @@ func TestPhoto(t *testing.T) {
 	for _, r := range []connector.PhotoRequest{{ConversationID: "a group"}, {Address: bob}, {Address: "did:plc:closed"}} {
 		if p, err := c.Photo(t.Context(), r); err != nil || p.Version != "" {
 			t.Errorf("photo of %+v = %+v, %v", r, p, err)
+		}
+	}
+	for _, code := range []string{"AccountDeactivated", "AccountTakedown"} {
+		s.Fail("app.bsky.actor.getProfile", http.StatusBadRequest, code, "", 0)
+		if p, err := c.Photo(t.Context(), connector.PhotoRequest{Address: "did:plc:closed"}); err != nil || p.Version != "" {
+			t.Errorf("photo after %s = %+v, %v", code, p, err)
+		}
+		s.Fail("app.bsky.actor.getProfile", http.StatusUnauthorized, code, "", 0)
+		if _, err := c.Photo(t.Context(), connector.PhotoRequest{Address: "did:plc:closed"}); !errors.Is(err, connector.ErrLogin) {
+			t.Errorf("%s of the owner = %v", code, err)
 		}
 	}
 	s.Fail("app.bsky.actor.getProfile", http.StatusBadGateway, "UpstreamFailure", "", 0)

@@ -403,7 +403,12 @@ function OnePage(
             )}
             {known?.hasReceipts && (
               <SwitchRow
-                title="Tell people you read their message"
+                title={
+                  known.ownReceipts
+                    ? `Mark messages as read in ${n.label} too`
+                    : "Tell people you read their message"
+                }
+                subtitle={known.ownReceipts ? "Other people do not see it." : undefined}
                 on={rule?.readReceipts ?? s.readReceipts}
                 onChange={(readReceipts) => change({ readReceipts })}
               />

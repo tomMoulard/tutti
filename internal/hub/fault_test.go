@@ -548,6 +548,10 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 			m, _ := receive(t, w.Env, alice("unread"))
 			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: external(m), ByOwner: true}
 		}},
+		"read a new group name on my phone": {network: "whatsapp", event: func() connector.Event {
+			receive(t, w.Env, alice("unread"))
+			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: "not in Tutti", SentAt: time.Now(), ByOwner: true}
+		}},
 		"typing": {network: "whatsapp", event: func() connector.Event {
 			return connector.Typing{ConversationID: w.aliceConv, From: *peer}
 		}, hidden: []string{"FindConversation", "FindIdentity", "ListChatFlags"}}, // Not important enough for a second try.

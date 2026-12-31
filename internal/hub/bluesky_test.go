@@ -62,3 +62,52 @@ func TestBluesky(t *testing.T) {
 	s.Say(alice, blueskytest.Alice, "Are you there?", nil)
 	e.Eventually("the chat continues", func() bool { return slices.Equal(bodies(), append(want, "Are you there?")) })
 }
+
+func TestANewHandleIsTheSameBlueskyAccount(t *testing.T) {
+	t.Parallel()
+	s, login := startBluesky(t)
+	group := s.Group("Climbing", blueskytest.Alice)
+	s.Say(group, blueskytest.Alice, "Hello", nil)
+	e, ctx := StartReal(t, bluesky.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+	messagesIn(t, e, "Climbing", 1)
+	addresses := func() (out []string) {
+		for _, n := range Must(e.ListNetworks(ctx, &v1.ListNetworksRequest{}))(t).Networks {
+			for _, a := range n.Accounts {
+				out = append(out, a.Address)
+			}
+		}
+		return out
+	}
+	if got := addresses(); !slices.Equal(got, []string{blueskytest.Handle}) {
+		t.Errorf("accounts = %q", got)
+	}
+
+	for handle, shown := range map[string]string{"sam.example.com": "sam.example.com", "handle.invalid": blueskytest.Me} {
+		s.ChangeHandle(handle)
+		login.GetForm().Values["handle"] = handle
+		Must(e.ConnectAccount(ctx, login))(t)
+		if got := addresses(); !slices.Equal(got, []string{shown}) {
+			t.Errorf("accounts with the handle %s = %q", handle, got)
+		}
+	}
+	s.Say(group, blueskytest.Alice, "Are you there?", nil)
+	messagesIn(t, e, "Climbing", 2)
+}
+
+func TestAGroupThatIsReadInBlueskyUntilItsNewName(t *testing.T) {
+	t.Parallel()
+	s, login := startBluesky(t)
+	group := s.Group("Climbing", blueskytest.Bob)
+	s.Say(group, blueskytest.Bob, "Who has a rope?", nil)
+	e, ctx := StartReal(t, bluesky.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+	messagesIn(t, e, "Climbing", 1)
+	unread := func() int32 { return Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats[0].Unread }
+	if n := unread(); n != 1 {
+		t.Fatalf("%d unread messages, want 1", n)
+	}
+	s.Rename(group, "Bouldering")
+	s.ReadAll(group)
+	e.Eventually("the message is read", func() bool { return unread() == 0 })
+}

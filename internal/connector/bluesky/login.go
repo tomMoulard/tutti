@@ -80,11 +80,11 @@ func (d Driver) Start(ctx context.Context, values map[string]string) (*connector
 	if s.DID == "" || s.Access == "" || s.Refresh == "" {
 		return nil, errors.New("this server does not answer as Bluesky does")
 	}
-	c.login = Login{Server: server, Home: cmp.Or(s.home(), server), DID: s.DID, Access: s.Access, Refresh: s.Refresh}
+	c.login = Login{Server: server, Home: cmp.Or(s.home(), server), DID: s.DID, Handle: s.Handle, Access: s.Access, Refresh: s.Refresh}
 	if _, err := c.log(ctx, ""); err != nil {
 		return nil, err
 	}
-	return connector.Done(c.session(), s.Handle)
+	return connector.Done(c.session(), s.DID)
 }
 
 // Open implements connector.Driver.

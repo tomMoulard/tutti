@@ -39,7 +39,9 @@ type Login struct {
 	// Bluesky itself, and the same on most of the other servers.
 	Server string `json:"server"`
 	Home   string `json:"home"`
+	// DID is the account for all time. The person can change the handle.
 	DID    string `json:"did"`
+	Handle string `json:"handle"`
 	// Access works for some hours. Refresh gives a new session one time.
 	Access  string `json:"access"`
 	Refresh string `json:"refresh"`
@@ -78,6 +80,9 @@ type client struct {
 	http *http.Client
 	save func(json.RawMessage) error
 
+	// renewal permits one new session at a time.
+	renewal sync.Mutex
+
 	mu    sync.Mutex
 	login Login
 }
@@ -86,6 +91,18 @@ func (c *client) session() Login {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.login
+}
+
+// badHandle is in the place of a handle that the server cannot verify.
+const badHandle = "handle.invalid"
+
+// AccountName implements connector.Named.
+func (c *client) AccountName() string {
+	handle := c.session().Handle
+	if handle == badHandle {
+		return ""
+	}
+	return handle
 }
 
 // refused is an answer that is not a success.
@@ -223,18 +240,22 @@ func (c *client) call(ctx context.Context, r request, out any) error {
 // renew gets a new session, and returns its access token. Two requests can need
 // it at the same time, and old is the token that does not work.
 func (c *client) renew(ctx context.Context, old string) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.login.Access != old {
-		return c.login.Access, nil
+	c.renewal.Lock()
+	defer c.renewal.Unlock()
+	l := c.session()
+	if l.Access != old {
+		return l.Access, nil
 	}
 	var s session
-	r := request{method: http.MethodPost, server: c.login.Server, name: "com.atproto.server.refreshSession"}
-	if err := c.send(ctx, r, c.login.Refresh, &s); err != nil {
+	r := request{method: http.MethodPost, server: l.Server, name: "com.atproto.server.refreshSession"}
+	if err := c.send(ctx, r, l.Refresh, &s); err != nil {
 		return "", fmt.Errorf("renew the session: %w", err)
 	}
-	c.login.Access, c.login.Refresh, c.login.Home = s.Access, s.Refresh, cmp.Or(s.home(), c.login.Home)
-	text, err := json.Marshal(c.login)
+	l.Access, l.Refresh, l.Home, l.Handle = s.Access, s.Refresh, cmp.Or(s.home(), l.Home), cmp.Or(s.Handle, l.Handle)
+	c.mu.Lock()
+	c.login = l
+	c.mu.Unlock()
+	text, err := json.Marshal(l)
 	if err != nil {
 		return "", err
 	}

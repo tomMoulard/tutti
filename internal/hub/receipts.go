@@ -68,17 +68,7 @@ func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead)
 		if err != nil {
 			return err
 		}
-		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			// A fast receipt can arrive before the end of the send.
-			busy, busyErr := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: h.ownerID, ConversationID: conv.ID})
-			if busyErr != nil {
-				return busyErr
-			}
-			if busy {
-				return errors.New("a send is in progress in this conversation")
-			}
-		}
+		m, err := h.lastRead(ctx, q, conv.ID, e)
 		if err != nil {
 			return err
 		}
@@ -115,6 +105,25 @@ func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead)
 		h.lines.read(read)
 	}
 	return nil
+}
+
+// lastRead returns the message of a receipt, or the last one before it when
+// Tutti does not have this message.
+func (h *Hub) lastRead(ctx context.Context, q *db.Queries, conversationID string, e connector.MessagesRead) (db.FindMessageByExternalIDRow, error) {
+	m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conversationID, ExternalID: e.ExternalID})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return m, err
+	}
+	// A fast receipt can arrive before the end of the send.
+	busy, err := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: h.ownerID, ConversationID: conversationID})
+	if err != nil {
+		return m, err
+	}
+	if busy {
+		return m, errors.New("a send is in progress in this conversation")
+	}
+	last, err := q.FindLastMessageAt(ctx, db.FindLastMessageAtParams{OwnerID: h.ownerID, ConversationID: &conversationID, At: e.SentAt})
+	return db.FindMessageByExternalIDRow(last), err
 }
 
 // ingestTyping shows a person who writes. A signal is not important, so an

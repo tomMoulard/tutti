@@ -39,6 +39,8 @@ The rules of the networks are different:
 - Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
 - Bluesky: Tutti uses the official API (`chat.bsky`) with an app password, for the direct messages and the group chats only.
   - Tutti accepts only the form of an app password, so the password of the account never leaves by mistake. It does not store the app password. It stores the session, which renews itself, and asks for a new login when Bluesky ends it.
+  - A person can change the handle, so the address of the account is the DID, which stays. Tutti shows the present handle.
+  - Bluesky tells nobody who read a message. The option for the read messages only marks them as read in the other apps of the user, and its text tells this.
   - Bluesky gives no events for these messages, so Tutti asks each five seconds.
   - A text has 1000 characters at most. Tutti refuses a longer one before it leaves, because two parts can leave with a problem between them.
   - A deletion in Bluesky is for the owner only. The other person keeps the message, and Tutti too.

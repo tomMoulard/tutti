@@ -455,6 +455,42 @@ func (q *Queries) FindDeliveredText(ctx context.Context, arg FindDeliveredTextPa
 	return i, err
 }
 
+const findLastMessageAt = `-- name: FindLastMessageAt :one
+SELECT id, team_id, thread_id, sender_identity_id, body, sent_at FROM message
+WHERE owner_id = $1 AND conversation_id = $2 AND sent_at <= $3
+ORDER BY sent_at DESC, id DESC LIMIT 1
+`
+
+type FindLastMessageAtParams struct {
+	OwnerID        string
+	ConversationID *string
+	At             time.Time
+}
+
+type FindLastMessageAtRow struct {
+	ID               string
+	TeamID           *string
+	ThreadID         *string
+	SenderIdentityID *string
+	Body             string
+	SentAt           time.Time
+}
+
+// The last message of a conversation at a time.
+func (q *Queries) FindLastMessageAt(ctx context.Context, arg FindLastMessageAtParams) (FindLastMessageAtRow, error) {
+	row := q.db.QueryRow(ctx, findLastMessageAt, arg.OwnerID, arg.ConversationID, arg.At)
+	var i FindLastMessageAtRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ThreadID,
+		&i.SenderIdentityID,
+		&i.Body,
+		&i.SentAt,
+	)
+	return i, err
+}
+
 const findMessageByClientID = `-- name: FindMessageByClientID :one
 SELECT id FROM message WHERE owner_id = $1 AND client_id = $2
 `

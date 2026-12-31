@@ -51,6 +51,9 @@ type Capabilities struct {
 	// Receipts tells that MarkRead works, and that the network tells when a
 	// person read a message.
 	Receipts bool
+	// OwnReceipts tells that only the other apps of the owner see MarkRead, and
+	// that the network never tells when a person read a message.
+	OwnReceipts bool
 	// Typing tells that Typing works.
 	Typing bool
 	// Numbers tells that the connector is a Finder.
@@ -165,6 +168,13 @@ type Editor interface {
 	// Delete removes a message for everyone. It is not an error if the message
 	// is not there now.
 	Delete(ctx context.Context, conversationID, externalID string) error
+}
+
+// Named is a connector of a network where the person can change the name of the
+// account. The address of the account is then an ID that stays.
+type Named interface {
+	// AccountName returns the present name, or nothing when it is not known.
+	AccountName() string
 }
 
 // Edit is a new text for a message of the owner.
@@ -408,6 +418,9 @@ type MessageDeleted struct {
 // MessagesRead tells that a person read a conversation, up to a message.
 type MessagesRead struct {
 	ConversationID, ExternalID string
+	// SentAt is the time of the message, when the network tells it. The hub
+	// needs it for a message that it does not have, such as a new group name.
+	SentAt time.Time
 	// ByOwner is true when the owner read it in the native app.
 	ByOwner bool
 	At      time.Time

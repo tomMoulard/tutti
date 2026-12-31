@@ -1905,6 +1905,8 @@ type Network struct {
 	HasThreads bool `protobuf:"varint,8,opt,name=has_threads,json=hasThreads,proto3" json:"has_threads,omitempty"`
 	// True when persons see that you read their messages, and you see it too.
 	HasReceipts bool `protobuf:"varint,9,opt,name=has_receipts,json=hasReceipts,proto3" json:"has_receipts,omitempty"`
+	// True when only your own apps see it, and has_receipts is true.
+	OwnReceipts bool `protobuf:"varint,1700,opt,name=own_receipts,json=ownReceipts,proto3" json:"own_receipts,omitempty"`
 	HasTyping   bool `protobuf:"varint,10,opt,name=has_typing,json=hasTyping,proto3" json:"has_typing,omitempty"`
 	// Your own accounts on the network. The one for new chats is first, then the
 	// oldest.
@@ -2010,6 +2012,13 @@ func (x *Network) GetHasThreads() bool {
 func (x *Network) GetHasReceipts() bool {
 	if x != nil {
 		return x.HasReceipts
+	}
+	return false
+}
+
+func (x *Network) GetOwnReceipts() bool {
+	if x != nil {
+		return x.OwnReceipts
 	}
 	return false
 }
@@ -22557,7 +22566,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"OwnAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x13\n" +
-	"\x04name\x18\xd2\x01 \x01(\tR\x04name\"\x86\x04\n" +
+	"\x04name\x18\xd2\x01 \x01(\tR\x04name\"\xaa\x04\n" +
 	"\aNetwork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12(\n" +
@@ -22568,7 +22577,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\tcan_react\x18\a \x01(\bR\bcanReact\x12\x1f\n" +
 	"\vhas_threads\x18\b \x01(\bR\n" +
 	"hasThreads\x12!\n" +
-	"\fhas_receipts\x18\t \x01(\bR\vhasReceipts\x12\x1d\n" +
+	"\fhas_receipts\x18\t \x01(\bR\vhasReceipts\x12\"\n" +
+	"\fown_receipts\x18\xa4\r \x01(\bR\vownReceipts\x12\x1d\n" +
 	"\n" +
 	"has_typing\x18\n" +
 	" \x01(\bR\thasTyping\x120\n" +

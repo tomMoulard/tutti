@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -17,12 +18,29 @@ import (
 	"github.com/tomMoulard/tutti/internal/webpage"
 )
 
-const (
-	// Bluesky counts what a person sees as one character.
-	maxText  = 1000
-	maxTitle = 50
-	maxPhoto = 2 << 20
+const maxPhoto = 2 << 20
+
+// limit is the longest length of a text. Bluesky counts what a person sees as
+// one character, and also the bytes.
+type limit struct {
+	what              string
+	characters, bytes int
+}
+
+var (
+	textLimit  = limit{"a Bluesky message", 1000, 10000}
+	titleLimit = limit{"the name of a Bluesky group", 50, 500}
 )
+
+func (l limit) check(text string) error {
+	if uniseg.GraphemeClusterCount(text) > l.characters || len(text) > l.bytes {
+		return fmt.Errorf("%s has %d characters at most, and less with many emojis: make the text shorter", l.what, l.characters)
+	}
+	return nil
+}
+
+// errGone tells that a person closed the account, or that Bluesky did.
+var errGone = errors.New("this person has no active Bluesky account")
 
 type object = map[string]any
 
@@ -58,6 +76,7 @@ var (
 	_ connector.Historian    = (*Connector)(nil)
 	_ connector.Photographer = (*Connector)(nil)
 	_ connector.GroupEditor  = (*Connector)(nil)
+	_ connector.Named        = (*Connector)(nil)
 )
 
 func (d Driver) open(l Login, save func(json.RawMessage) error) *Connector {
@@ -72,10 +91,10 @@ func (*Connector) Network() string { return "bluesky" }
 
 // Capabilities implements connector.Connector. Bluesky has no edit, no typing
 // signal, and no file in a message, and it deletes a message for the owner
-// only. It does not tell who read a message, but MarkRead works.
+// only.
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
-		Photos: true, History: true, Groups: true, Reactions: true, Replies: true, Receipts: true, Mentions: true,
+		Photos: true, History: true, Groups: true, Reactions: true, Replies: true, Receipts: true, OwnReceipts: true, Mentions: true,
 		RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true,
 	}
 }
@@ -115,10 +134,24 @@ func (c *Connector) person(ctx context.Context, did string) (profile, error) {
 		return p, nil
 	}
 	err := c.read(ctx, "app.bsky.actor.getProfile", url.Values{"actor": {did}}, &p)
-	if err == nil {
-		c.meet([]profile{p})
+	if err != nil {
+		if isGone(err) {
+			err = errGone
+		}
+		return profile{}, err
 	}
-	return p, err
+	c.meet([]profile{p})
+	return p, nil
+}
+
+// goneCodes are the reasons for a profile that is not there.
+var goneCodes = []string{"InvalidRequest", "AccountTakedown", "AccountDeactivated"}
+
+// isGone tells if the profile of a person is not there. The same codes with a
+// different status are about the account of the owner.
+func isGone(err error) bool {
+	var r *refused
+	return errors.As(err, &r) && r.status == http.StatusBadRequest && slices.Contains(goneCodes, r.code)
 }
 
 // OpenDirect implements connector.Connector. The other person does not see it.
@@ -137,16 +170,9 @@ func (c *Connector) OpenDirect(ctx context.Context, address string) (string, err
 	return out.Convo.ID, nil
 }
 
-func checkTitle(title string) error {
-	if uniseg.GraphemeClusterCount(title) > maxTitle {
-		return fmt.Errorf("the name of a Bluesky group has %d characters at most", maxTitle)
-	}
-	return nil
-}
-
 // CreateGroup implements connector.Connector.
 func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
-	if err := checkTitle(title); err != nil {
+	if err := titleLimit.check(title); err != nil {
 		return "", err
 	}
 	var out struct{ Convo convo }
@@ -160,7 +186,7 @@ func (c *Connector) ChangeGroup(ctx context.Context, g connector.GroupChange) er
 	in := object{"convoId": g.ConversationID}
 	switch {
 	case g.Rename != "":
-		if err := checkTitle(g.Rename); err != nil {
+		if err := titleLimit.check(g.Rename); err != nil {
 			return err
 		}
 		in["name"] = g.Rename
@@ -189,8 +215,8 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		handles[x.Address] = p.Handle
 	}
 	text, facets := writeText(m.Body, m.Mentions, handles)
-	if uniseg.GraphemeClusterCount(text) > maxText {
-		return "", fmt.Errorf("a Bluesky message has %d characters at most: divide the text", maxText)
+	if err := textLimit.check(text); err != nil {
+		return "", err
 	}
 	message := object{"text": text}
 	if len(facets) > 0 {
@@ -229,9 +255,8 @@ func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connec
 		return connector.Photo{}, nil
 	}
 	p, err := c.person(ctx, r.Address)
-	var gone *refused
-	if errors.As(err, &gone) && gone.status == http.StatusBadRequest && gone.code == "InvalidRequest" {
-		return connector.Photo{}, nil // The account is closed.
+	if errors.Is(err, errGone) {
+		return connector.Photo{}, nil
 	}
 	if err != nil || p.Avatar == "" {
 		return connector.Photo{}, err
