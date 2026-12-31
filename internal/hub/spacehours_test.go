@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -62,6 +63,14 @@ func TestHoursOpenAndCloseASpace(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if s := spaces(ctx, t, e); s.OpenSpaceId != work.Id || s.Switched != nil {
 		t.Errorf("after Stay: %v", s)
+	}
+
+	// New hours of a different space do not end it.
+	saveSpace(ctx, t, e, &v1.Space{Name: "Club", Hours: everyDay(now.Add(2*time.Hour), now.Add(3*time.Hour))})
+	openEarlier(t, e)
+	time.Sleep(200 * time.Millisecond)
+	if s := spaces(ctx, t, e); s.OpenSpaceId != work.Id {
+		t.Errorf("the hours of Club closed Work: %v", s)
 	}
 
 	// The start of the hours opens the space.
@@ -184,6 +193,48 @@ func TestForwardToAnotherSpace(t *testing.T) {
 	saveSpace(ctx, t, e, &v1.Space{Name: "Club", AccountIds: accountsOn(t, e, "slack", "whatsapp")})
 	if asks := r(func(*v1.ForwardMessageRequest) {}).OtherSpace; asks != nil {
 		t.Errorf("a forward in one space asks: %v", asks)
+	}
+}
+
+// A message that the user wrote in a team has no account of its own.
+func TestForwardOfAnOwnTeamMessageToAnotherSpace(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	mixed, alice, _ := relayTeam(t, e)
+	members := []*v1.TeamMemberInput{{PersonId: personOf(t, e, "Carol")}, {PersonId: e.Receive("slack", "U0ERIN", "Erin", "hello")}}
+	office := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Office", Members: members}))(t).Team
+	work, private := newSpaces(t, e)
+	asks := func(team *v1.Team) *v1.OtherSpace {
+		t.Helper()
+		own := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "the budget"}))(t).MessageId
+		return Must(e.ForwardMessage(ctx, &v1.ForwardMessageRequest{
+			MessageId: own, Targets: []*v1.ForwardTarget{{PersonId: alice, Network: "whatsapp"}},
+		}))(t).OtherSpace
+	}
+	if other := asks(office); other.GetFromSpaceId() != work.Id || other.GetToSpaceId() != private.Id {
+		t.Errorf("the question = %v", other)
+	}
+	// A team in the two spaces already shows its messages in Private.
+	if other := asks(mixed); other != nil {
+		t.Errorf("a forward in one space asks: %v", other)
+	}
+}
+
+// Who can still reach the user is the same list in each space.
+func TestTeamOfAClosedSpaceAlwaysReachesTheUser(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	team, _, _ := relayTeam(t, e)
+	_, private := newSpaces(t, e)
+	openSpace(ctx, t, e, private.Id)
+	r := &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: team.Id}, Options: &v1.ChatOptions{AlwaysNotify: true}}
+	_, err := e.SetChatOptions(ctx, r)
+	wantCode(t, err, connect.CodeNotFound)
+	r.AllSpaces = true
+	Must(e.SetChatOptions(ctx, r))(t)
+	isOn := func(c *v1.Chat) bool { return c.GetTeamId() == team.Id && c.Options.GetAlwaysNotify() }
+	if chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{AllSpaces: true}))(t).Chats; !slices.ContainsFunc(chats, isOn) {
+		t.Errorf("the team does not reach the user: %v", chats)
 	}
 }
 

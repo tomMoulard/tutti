@@ -135,6 +135,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if err := checkKeepDays(o.KeepDays); err != nil {
 		return nil, err
 	}
+	if r.AllSpaces {
+		ctx = everywhere(ctx)
+	}
 	before, err := h.chatOptions(ctx, r.GetPersonId()+r.GetTeamId())
 	if err != nil {
 		return nil, err

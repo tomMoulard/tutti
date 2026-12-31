@@ -29,10 +29,19 @@ WHERE owner_id = @owner_id AND open_space_id = @from_id::text AND space_since = 
 
 -- name: RestartSpaceHours :exec
 -- New hours count from now, and not for the times that are over.
-UPDATE settings SET space_stays = false, space_since = now(), space_left_id = NULL WHERE owner_id = $1;
+UPDATE settings SET space_since = now(), space_left_id = NULL WHERE owner_id = $1;
 
 -- name: ListConversationAccounts :many
 SELECT DISTINCT account_id FROM conversation WHERE owner_id = $1 AND id = ANY (@ids::text[]) ORDER BY account_id;
+
+-- name: ListMessageAccounts :many
+-- The accounts that have a message. A message that the owner wrote in a team
+-- has them only in its deliveries.
+SELECT DISTINCT c.account_id FROM conversation c
+WHERE c.owner_id = @owner_id AND (
+    EXISTS (SELECT 1 FROM message m WHERE m.id = @message_id AND m.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = @message_id AND d.conversation_id = c.id))
+ORDER BY c.account_id;
 
 -- name: ListOwnAccounts :many
 -- The accounts of these IDs that belong to the owner.

@@ -404,6 +404,13 @@ test("the user gives a space its hours", async ({ page, hub }, info) => {
   await button(page, "Save").click();
   await expect(button(page, "Private").first()).toContainText("3 accounts, Sat 10:00 to 18:00");
   await expect(page.getByText("Hours of Private", { exact: true })).toBeVisible();
+
+  // The times stay when the last day goes, until the user selects a different one.
+  const privateDays = page.getByRole("group", { name: "Days of Private" });
+  await privateDays.getByRole("button", { name: "Saturday" }).click();
+  await expect(button(page, "Private").first()).toContainText("3 accounts, the rest of the time");
+  await privateDays.getByRole("button", { name: "Sunday" }).click();
+  await expect(button(page, "Private").first()).toContainText("3 accounts, Sun 10:00 to 18:00");
   await button(page, "Add a space").click();
   await dialog(page).getByLabel("Name").fill("Club");
   await dialog(page).getByLabel("Name").press("Enter");
@@ -419,7 +426,7 @@ test("the user gives a space its hours", async ({ page, hub }, info) => {
   expect(work.hours?.weekdays ?? []).toEqual([]);
 });
 
-/** Work ended some minutes ago, and it opens again tomorrow. Private is open now. */
+/** Work ended some minutes ago. Private is open now. */
 async function workEnded(hub: Hub) {
   const { work, home } = await twoSpaces(hub);
   const [start, end] = [inMinutes(-120), inMinutes(-5)];
@@ -438,10 +445,12 @@ async function workEnded(hub: Hub) {
 
 test("at the end of its hours a space closes, and the user can stay", async ({ page, hub }, info) => {
   const { start, end } = await workEnded(hub);
+  // Some minutes after midnight, the last start was yesterday.
+  const nextStart = minuteOf(start) > minuteOf(new Date()) ? "today" : "tomorrow";
   const bar = page.getByRole("status").filter({ hasText: "You are in" });
   await expect(title(page, "Private")).toBeVisible();
   await expect(bar).toContainText(`${text(end)}. You are in Private now.`);
-  await expect(bar).toContainText(`Work is quiet until tomorrow, ${text(start)}.`);
+  await expect(bar).toContainText(`Work is quiet until ${nextStart}, ${text(start)}.`);
   await page.screenshot({ path: info.outputPath("bar.png"), animations: "disabled" });
   await page.setViewportSize(small);
   await page.screenshot({ path: info.outputPath("bar-phone.png"), animations: "disabled" });
@@ -496,9 +505,33 @@ test("a forward to the other space asks each time", async ({ page, hub }, info) 
   const before = (await hub.call("ListSent")).messages?.length ?? 0;
   await question.getByRole("button", { name: "Cancel" }).click();
   await send.click();
+  // Different receivers need a new question.
+  await sheet.getByRole("checkbox", { name: /^Alice/ }).click();
+  await expect(question).toHaveCount(0);
+  await sheet.getByRole("checkbox", { name: /^Alice/ }).click();
+  await send.click();
   await question.getByRole("button", { name: "Send" }).click();
   await expect(sheet).toHaveCount(0);
   await expect.poll(async () => (await hub.call("ListSent")).messages?.length ?? 0).toBe(before + 1);
+});
+
+test("the user selects a team of a closed space that can always reach the user", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const member = (title: string) => ({ personId: chats.find((c: Json) => c.title === title).personId });
+  await hub.call("CreateTeam", {
+    name: "Climbers",
+    acceptRelay: true,
+    members: [member("Bob Chen"), member("Carol Diaz")],
+  });
+  await twoSpaces(hub);
+  await openSettings(page, "Spaces");
+  const row = button(page, /^Who can still reach you/);
+  await row.click();
+  const team = dialog(page).getByRole("button", { name: "Climbers", exact: true });
+  await team.click();
+  await expect(row).toContainText("Climbers");
+  await team.click();
+  await expect(row).toContainText("Nobody");
 });
 
 test("a person who can always reach the user tells in each space", async ({ page, hub }) => {

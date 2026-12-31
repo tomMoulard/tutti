@@ -6492,8 +6492,10 @@ type SetChatOptionsRequest struct {
 	//
 	//	*SetChatOptionsRequest_PersonId
 	//	*SetChatOptionsRequest_TeamId
-	Target        isSetChatOptionsRequest_Target `protobuf_oneof:"target"`
-	Options       *ChatOptions                   `protobuf:"bytes,3,opt,name=options,proto3" json:"options,omitempty"`
+	Target  isSetChatOptionsRequest_Target `protobuf_oneof:"target"`
+	Options *ChatOptions                   `protobuf:"bytes,3,opt,name=options,proto3" json:"options,omitempty"`
+	// Also changes a chat that the open space does not show.
+	AllSpaces     bool `protobuf:"varint,2168,opt,name=all_spaces,json=allSpaces,proto3" json:"all_spaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6558,6 +6560,13 @@ func (x *SetChatOptionsRequest) GetOptions() *ChatOptions {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *SetChatOptionsRequest) GetAllSpaces() bool {
+	if x != nil {
+		return x.AllSpaces
+	}
+	return false
 }
 
 type isSetChatOptionsRequest_Target interface {
@@ -28908,11 +28917,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"picture_id\x18\x01 \x01(\tR\tpictureId\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"\x15\n" +
-	"\x13GivePictureResponse\"\x8c\x01\n" +
+	"\x13GivePictureResponse\"\xac\x01\n" +
 	"\x15SetChatOptionsRequest\x12\x1d\n" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12/\n" +
-	"\aoptions\x18\x03 \x01(\v2\x15.tutti.v1.ChatOptionsR\aoptionsB\b\n" +
+	"\aoptions\x18\x03 \x01(\v2\x15.tutti.v1.ChatOptionsR\aoptions\x12\x1e\n" +
+	"\n" +
+	"all_spaces\x18\xf8\x10 \x01(\bR\tallSpacesB\b\n" +
 	"\x06target\"\x18\n" +
 	"\x16SetChatOptionsResponse\"\xb2\x01\n" +
 	"\x05Space\x12\x0e\n" +

@@ -379,6 +379,41 @@ func (q *Queries) ListElsewhere(ctx context.Context, arg ListElsewhereParams) ([
 	return items, nil
 }
 
+const listMessageAccounts = `-- name: ListMessageAccounts :many
+SELECT DISTINCT c.account_id FROM conversation c
+WHERE c.owner_id = $1 AND (
+    EXISTS (SELECT 1 FROM message m WHERE m.id = $2 AND m.conversation_id = c.id)
+    OR EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = $2 AND d.conversation_id = c.id))
+ORDER BY c.account_id
+`
+
+type ListMessageAccountsParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+// The accounts that have a message. A message that the owner wrote in a team
+// has them only in its deliveries.
+func (q *Queries) ListMessageAccounts(ctx context.Context, arg ListMessageAccountsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listMessageAccounts, arg.OwnerID, arg.MessageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var account_id string
+		if err := rows.Scan(&account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, account_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenAccounts = `-- name: ListOpenAccounts :many
 SELECT id FROM account WHERE owner_id = $1 AND NOT id = ANY ($2::text[]) ORDER BY id
 `
@@ -547,7 +582,7 @@ func (q *Queries) PinSpaceChat(ctx context.Context, arg PinSpaceChatParams) erro
 }
 
 const restartSpaceHours = `-- name: RestartSpaceHours :exec
-UPDATE settings SET space_stays = false, space_since = now(), space_left_id = NULL WHERE owner_id = $1
+UPDATE settings SET space_since = now(), space_left_id = NULL WHERE owner_id = $1
 `
 
 // New hours count from now, and not for the times that are over.

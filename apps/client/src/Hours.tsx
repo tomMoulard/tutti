@@ -34,9 +34,15 @@ export function DayChips(props: { days: number[]; block?: boolean; onFlip: (day:
 
 export const hasHours = (s: Space) => (s.hours?.weekdays.length ?? 0) > 0;
 
-/** The spaces with hours, or the first space when none has hours yet. */
-export const spacesWithHours = (spaces: Space[]) =>
-  spaces.some(hasHours) ? spaces.filter(hasHours) : spaces.slice(0, 1);
+/** Tells if the user selected hours before. They stay when the user turns off the last day. */
+const wasSet = (h?: SpaceHours): h is SpaceHours =>
+  h !== undefined && (h.weekdays.length > 0 || h.startMinute !== h.endMinute);
+
+/** The spaces that the user gave hours, or the first space when there is none yet. */
+export function spacesWithHours(spaces: Space[]): Space[] {
+  const found = spaces.filter((s) => wasSet(s.hours));
+  return found.length > 0 ? found : spaces.slice(0, 1);
+}
 
 /** For example ["weekdays", "09:00 to 18:00"], or ["the rest of the time"]. Empty when no space has hours. */
 function hoursWords(space: Space, spaces: Space[]): string[] {
@@ -101,7 +107,7 @@ export function HoursCard(props: {
   const hours = props.hours?.weekdays.length ? props.hours : undefined;
   const edit = (change: (now: SpaceHours) => Partial<SpaceHours>) =>
     props.onChange((last) => {
-      const now = last?.weekdays.length ? last : usualHours;
+      const now = wasSet(last) ? last : usualHours;
       return { ...now, ...change(now) };
     });
   return (

@@ -64,7 +64,7 @@ export function useReach(): { names: string; change: () => void; sheet: ReactNod
         text="These chats tell you in every space, and also in the quiet hours."
         chats={data.chats}
         isOn={alwaysTells}
-        onChange={(c, alwaysNotify) => changeChat(c, { alwaysNotify })}
+        onChange={(c, alwaysNotify) => changeChat(c, { alwaysNotify }, true)}
         onClose={() => setOpen(false)}
       />
     ),

@@ -990,6 +990,8 @@ message SetChatOptionsRequest {
     string team_id = 2;
   }
   ChatOptions options = 3;
+  // Also changes a chat that the open space does not show.
+  bool all_spaces = 2168;
 }
 message SetChatOptionsResponse {}
 

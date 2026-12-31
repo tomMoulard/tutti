@@ -79,7 +79,6 @@ function OtherSpaceQuestion(props: {
   asks: OtherSpace;
   messages: Message[];
   text: string;
-  busy: boolean;
   onSend: () => void;
   onCancel: () => void;
 }) {
@@ -93,9 +92,59 @@ function OtherSpaceQuestion(props: {
         {whatIs(props.messages)} from {nameOf(props.asks.fromSpaceId)}. {props.text}
       </T>
       <Row>
-        <Button kind="solid" label="Send" disabled={props.busy} onPress={props.onSend} />
+        <Button kind="solid" label="Send" onPress={props.onSend} />
         <Button label="Cancel" onPress={props.onCancel} />
       </Row>
+    </View>
+  );
+}
+
+/** Tells who gets the copy, and sends it. */
+function ForwardFooter(props: {
+  receivers: string[];
+  many: boolean;
+  needsAuthor: boolean;
+  busy: boolean;
+  error: string;
+  onSend: (fromHidden?: boolean) => void;
+}) {
+  const { receivers, busy, error, onSend } = props;
+  const isSecret = /hidden chat: confirm/.test(error);
+  const count = receivers.length === 1 ? "1 chat" : `${receivers.length} chats`;
+  return (
+    <View style={{ gap: 8 }}>
+      {isSecret ? (
+        <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <T size={14} style={{ flex: 1 }}>
+            This comes from a hidden chat. The copy is not hidden.
+          </T>
+          <Button label="Forward anyway" disabled={busy} onPress={() => onSend(true)} />
+        </View>
+      ) : (
+        <ErrorText text={error} />
+      )}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={14} weight="medium">
+            {receivers.length === 0
+              ? "Select one chat or more"
+              : props.needsAuthor
+                ? "Answer the question about the author"
+                : `Forward to ${count}`}
+          </T>
+          <T size={13} muted lines={2}>
+            {receivers.join(", ")}
+          </T>
+        </View>
+        <IconButton
+          solid
+          round
+          label={props.many ? "Forward the messages" : "Forward the message"}
+          icon={Send}
+          disabled={busy || receivers.length === 0 || props.needsAuthor}
+          onPress={() => onSend()}
+        />
+      </View>
     </View>
   );
 }
@@ -147,12 +196,13 @@ export function ForwardSheet(props: {
     }
     setTo(next);
   };
-  const secret = /hidden chat: confirm/.test(error);
-  const [asks, setAsks] = useState<{ other: OtherSpace; fromHidden: boolean }>();
-  const send = (fromHidden = false, toOtherSpace = false) => {
-    let other: OtherSpace | undefined;
+  const [question, setQuestion] = useState<{ other: OtherSpace; fromHidden: boolean; to: typeof to }>();
+  // An answer is only for the receivers of its question.
+  const asks = question?.to === to ? question : undefined;
+  const send = (fromHidden = false, toOtherSpace = false) =>
     void run(async () => {
-      const answer = await api.forwardMessage({
+      setQuestion(undefined);
+      const { otherSpace } = await api.forwardMessage({
         fromHidden,
         toOtherSpace,
         spaceId,
@@ -167,21 +217,16 @@ export function ForwardSheet(props: {
             : { personId: c.target.value, network: to[chatKey(c)] },
         ),
       });
-      other = answer.otherSpace;
-    }).then((ok) => {
-      setAsks(other && { other, fromHidden });
-      if (!ok || other) return;
+      if (otherSpace) return setQuestion({ other: otherSpace, fromHidden, to });
       props.onSent?.();
       props.onClose();
     });
-  };
   const [first] = chosen;
   const network = first && to[chatKey(first)];
   const whoGets =
     first && chosen.length === 1
       ? `${first.title} gets it${network ? ` by ${label(network)}` : ""}.`
       : `${chosen.map(place).join(", ")} get it.`;
-  const count = chosen.length === 1 ? "1 chat" : `${chosen.length} chats`;
   return (
     <Sheet
       title="Forward"
@@ -193,45 +238,18 @@ export function ForwardSheet(props: {
             asks={asks.other}
             messages={all}
             text={whoGets}
-            busy={busy}
             onSend={() => send(asks.fromHidden, true)}
-            onCancel={() => setAsks(undefined)}
+            onCancel={() => setQuestion(undefined)}
           />
         ) : (
-          <View style={{ gap: 8 }}>
-            {secret ? (
-              <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <T size={14} style={{ flex: 1 }}>
-                  This comes from a hidden chat. The copy is not hidden.
-                </T>
-                <Button label="Forward anyway" disabled={busy} onPress={() => send(true)} />
-              </View>
-            ) : (
-              <ErrorText text={error} />
-            )}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T size={14} weight="medium">
-                  {chosen.length === 0
-                    ? "Select one chat or more"
-                    : sayAuthor === undefined
-                      ? "Answer the question about the author"
-                      : `Forward to ${count}`}
-                </T>
-                <T size={13} muted lines={2}>
-                  {chosen.map(place).join(", ")}
-                </T>
-              </View>
-              <IconButton
-                solid
-                round
-                label={all.length > 1 ? "Forward the messages" : "Forward the message"}
-                icon={Send}
-                disabled={busy || chosen.length === 0 || sayAuthor === undefined}
-                onPress={() => send()}
-              />
-            </View>
-          </View>
+          <ForwardFooter
+            receivers={chosen.map(place)}
+            many={all.length > 1}
+            needsAuthor={sayAuthor === undefined}
+            busy={busy}
+            error={error}
+            onSend={send}
+          />
         )
       }
     >
@@ -271,7 +289,6 @@ export function ForwardSheet(props: {
             unlock(id, () => {
               setSpaceId(id === open.id ? "" : id);
               setTo({});
-              setAsks(undefined);
             })
           }
         />

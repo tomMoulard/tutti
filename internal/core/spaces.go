@@ -106,7 +106,7 @@ func restOfTheTime(spaces []Space, open string) string {
 
 // OutOfHours tells if an account is only in spaces that are outside their hours.
 func OutOfHours(spaces []Space, account string, now time.Time) bool {
-	isIn := false
+	hasSpace := false
 	for _, s := range spaces {
 		if !slices.Contains(s.Accounts, account) {
 			continue
@@ -114,7 +114,7 @@ func OutOfHours(spaces []Space, account string, now time.Time) bool {
 		if len(s.Hours.Weekdays) == 0 || s.Hours.Contains(now) {
 			return false
 		}
-		isIn = true
+		hasSpace = true
 	}
-	return isIn
+	return hasSpace
 }

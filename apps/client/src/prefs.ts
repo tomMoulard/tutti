@@ -163,12 +163,13 @@ export const changeSettings = (change: (now: Settings) => Change<Settings>) =>
     await api.updateSettings({ settings: { ...now, ...change(now) } });
   });
 
-/** Changes some options of one chat. */
-export const changeChat = (chat: Chat, change: Change<ChatOptions>) =>
+/** Changes some options of one chat, which the open space shows unless `allSpaces` is on. */
+export const changeChat = (chat: Chat, change: Change<ChatOptions>, allSpaces = false) =>
   inOrder(() =>
     api.setChatOptions({
       target: chat.target as { case: "personId"; value: string },
       options: { ...(chat.options ?? create(ChatOptionsSchema)), ...change },
+      allSpaces,
     }),
   );
 

@@ -353,31 +353,52 @@ func firstSpace(spaces []db.Space, accounts ...string) string {
 	return everything
 }
 
-// leavesSpace tells the two spaces of a forward, when no space has both the
-// account of a message and the accounts of a copy. An account without a space
-// has nothing that can leave a space.
+// leavesSpace tells the two spaces of the first copy that leaves the space of
+// its message.
 func (h *Hub) leavesSpace(ctx context.Context, sources []located, copies []draft) (*tuttiv1.OtherSpace, error) {
 	spaces, err := h.q.ListSpaces(ctx, h.ownerID)
 	if err != nil || len(spaces) == 0 {
 		return nil, err
 	}
-	for _, c := range copies {
-		var chats []string
-		for _, d := range c.deliveries {
-			chats = append(chats, d.conversationID)
-		}
-		to, err := h.q.ListConversationAccounts(ctx, db.ListConversationAccountsParams{OwnerID: h.ownerID, Ids: chats})
+	for _, m := range sources {
+		from, err := h.q.ListMessageAccounts(ctx, db.ListMessageAccountsParams{OwnerID: h.ownerID, MessageID: m.Id})
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range sources {
-			from := firstSpace(spaces, m.AccountId)
-			if from != everything && firstSpace(spaces, append(to, m.AccountId)...) == everything {
-				return &tuttiv1.OtherSpace{FromSpaceId: from, ToSpaceId: firstSpace(spaces, to...)}, nil
+		for _, c := range copies {
+			var chats []string
+			for _, d := range c.deliveries {
+				chats = append(chats, d.conversationID)
+			}
+			to, err := h.q.ListConversationAccounts(ctx, db.ListConversationAccountsParams{OwnerID: h.ownerID, Ids: chats})
+			if err != nil {
+				return nil, err
+			}
+			if other := otherSpace(spaces, from, to); other != nil {
+				return other, nil
 			}
 		}
 	}
 	return nil, nil
+}
+
+// otherSpace returns the two spaces of a copy, or nil when one space has an
+// account of the message and all the accounts of the copy. An account without a
+// space has nothing that can leave a space.
+func otherSpace(spaces []db.Space, from, to []string) *tuttiv1.OtherSpace {
+	left := everything
+	for _, id := range from {
+		if firstSpace(spaces, append(to, id)...) != everything {
+			return nil
+		}
+		if left == everything {
+			left = firstSpace(spaces, id)
+		}
+	}
+	if left == everything {
+		return nil
+	}
+	return &tuttiv1.OtherSpace{FromSpaceId: left, ToSpaceId: firstSpace(spaces, to...)}
 }
 
 // showsWork tells which workflows this request can see. Each one belongs to a
