@@ -172,7 +172,7 @@ function sumOf(data: Uint8Array): string {
 /** The position of a live location is gone after its end, so this device keeps none. */
 function withoutLive(answer: Proto): Proto {
   const { messages, pinned } = answer as Partial<GetPersonChatResponse>;
-  if (!messages?.some((m) => m.live)) return answer;
+  if (!messages) return answer;
   const still = (all: Message[]) => all.map((m) => (m.live ? { ...m, place: undefined } : m));
   return { ...answer, messages: still(messages), ...(pinned && { pinned: still(pinned) }) } as Proto;
 }

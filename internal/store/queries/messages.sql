@@ -413,13 +413,13 @@ ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
 SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
        coalesce(c.network, '')::text AS network
 FROM (
-    SELECT x.*, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
+    SELECT x.*, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS nth
     FROM message x
     WHERE x.owner_id = @owner_id AND x.sent_at >= @since AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
 ) m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
-WHERE m.place <= @of_one::bigint AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+WHERE m.nth <= @of_one::bigint AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.sent_at DESC, m.id DESC;
 
 -- name: FindMessageByExternalID :one
