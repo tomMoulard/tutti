@@ -233,3 +233,22 @@ func TestLongestKeep(t *testing.T) {
 		}
 	}
 }
+
+func TestReadQuote(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string][3]string{
+		QuoteBody("Are you free?", "Yes"):          {"Are you free?", "Yes", ""},
+		QuoteBody("Are you free?\nOr not?", "Yes"): {"Are you free?...", "Yes", "Are you free?"},
+		"> one\n> two\n>\n> three\n\nAll of them":  {"one\ntwo\n\nthree", "All of them", ""},
+		"> only a quote":                           {"", "> only a quote", ""},
+		">:( no":                                   {"", ">:( no", ""},
+		"3 > 2\nyes":                               {"", "3 > 2\nyes", ""},
+		"> ...\nyes":                               {"...", "yes", ""},
+		"":                                         {"", "", ""},
+	} {
+		question, answer := ReadQuote(body)
+		if got := [3]string{question, answer, QuoteStart(question)}; got != want {
+			t.Errorf("ReadQuote(%q) = %q, want %q", body, got, want)
+		}
+	}
+}

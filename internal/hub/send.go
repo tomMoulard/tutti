@@ -187,14 +187,14 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 	if err := inChat(question.Message, question.personID); err != nil {
 		return e, err
 	}
-	d.msg.ReplyToID, d.msg.AlsoInChat = &o.replyTo, o.inChat || !threads
+	d.msg.ReplyToID = &o.replyTo
 	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId))
+	d.msg.AlsoInChat, d.msg.FromQuote = o.inChat || !threads, !threads
 	e.question = question.Body
 	return e, nil
 }
 
-// threadOf returns the thread of an answer. On a network without threads, the
-// answer is also in the chat.
+// threadOf returns the thread of an answer: an answer to an answer joins its thread.
 func threadOf(questionID string, questionThread *string) *string {
 	if questionThread != nil {
 		return questionThread

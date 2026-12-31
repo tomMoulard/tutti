@@ -137,8 +137,11 @@ type ReceiveRequest struct {
 	// conversation.
 	TimerSeconds int32 `protobuf:"varint,420,opt,name=timer_seconds,json=timerSeconds,proto3" json:"timer_seconds,omitempty"`
 	// A place in place of a text. With live_minutes, it is a live location.
-	Place         *Place `protobuf:"bytes,520,opt,name=place,proto3" json:"place,omitempty"`
-	LiveMinutes   int32  `protobuf:"varint,521,opt,name=live_minutes,json=liveMinutes,proto3" json:"live_minutes,omitempty"`
+	Place       *Place `protobuf:"bytes,520,opt,name=place,proto3" json:"place,omitempty"`
+	LiveMinutes int32  `protobuf:"varint,521,opt,name=live_minutes,json=liveMinutes,proto3" json:"live_minutes,omitempty"`
+	// The question as the network shows it above the answer.
+	QuoteBody     string `protobuf:"bytes,2170,opt,name=quote_body,json=quoteBody,proto3" json:"quote_body,omitempty"`
+	QuoteAuthor   string `protobuf:"bytes,2171,opt,name=quote_author,json=quoteAuthor,proto3" json:"quote_author,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -297,6 +300,20 @@ func (x *ReceiveRequest) GetLiveMinutes() int32 {
 		return x.LiveMinutes
 	}
 	return 0
+}
+
+func (x *ReceiveRequest) GetQuoteBody() string {
+	if x != nil {
+		return x.QuoteBody
+	}
+	return ""
+}
+
+func (x *ReceiveRequest) GetQuoteAuthor() string {
+	if x != nil {
+		return x.QuoteAuthor
+	}
+	return ""
 }
 
 // FakeMention is a person that a text names. The text can have a number there.
@@ -2366,7 +2383,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x11AddAccountRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"\x14\n" +
-	"\x12AddAccountResponse\"\xe7\x04\n" +
+	"\x12AddAccountResponse\"\xab\x05\n" +
 	"\x0eReceiveRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12!\n" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1b\n" +
@@ -2388,7 +2405,10 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\bdays_ago\x18\xd2\x01 \x01(\x05R\adaysAgo\x12$\n" +
 	"\rtimer_seconds\x18\xa4\x03 \x01(\x05R\ftimerSeconds\x12&\n" +
 	"\x05place\x18\x88\x04 \x01(\v2\x0f.tutti.v1.PlaceR\x05place\x12\"\n" +
-	"\flive_minutes\x18\x89\x04 \x01(\x05R\vliveMinutes\"\x87\x01\n" +
+	"\flive_minutes\x18\x89\x04 \x01(\x05R\vliveMinutes\x12\x1e\n" +
+	"\n" +
+	"quote_body\x18\xfa\x10 \x01(\tR\tquoteBody\x12\"\n" +
+	"\fquote_author\x18\xfb\x10 \x01(\tR\vquoteAuthor\"\x87\x01\n" +
 	"\vFakeMention\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\bR\x05owner\x12\x1a\n" +

@@ -40,6 +40,33 @@ func QuoteBody(question, body string) string {
 	return "> " + line + "\n" + body
 }
 
+// ReadQuote splits an answer that starts with its question as text, as QuoteBody
+// writes it. Without a question, or without an answer, it returns the body.
+func ReadQuote(body string) (question, answer string) {
+	answer = body
+	for {
+		line, below, _ := strings.Cut(answer, "\n")
+		quoted, isQuote := strings.CutPrefix(line+" ", "> ")
+		if !isQuote {
+			break
+		}
+		question, answer = question+"\n"+strings.TrimSpace(quoted), below
+	}
+	question, answer = strings.TrimSpace(question), strings.TrimSpace(answer)
+	if question == "" || answer == "" {
+		return "", body
+	}
+	return question, answer
+}
+
+// QuoteStart returns the start of a question that a quote cuts, or an empty text.
+func QuoteStart(question string) string {
+	if start, isCut := strings.CutSuffix(question, "..."); isCut {
+		return strings.TrimSpace(start)
+	}
+	return ""
+}
+
 // FilesNote replaces the files on a network that cannot carry them.
 func FilesNote(body string, names []string) string {
 	for _, n := range names {

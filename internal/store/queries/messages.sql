@@ -11,8 +11,9 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place,
+                     from_quote, quoted_text, quoted_name, quoted_mine)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -60,7 +61,7 @@ WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.exte
 -- name: DeleteMessage :one
 -- A message that Tutti sent in one conversation is deleted with its delivery.
 -- A message of a relay stays, because the other conversations still have it.
-UPDATE message SET body = '', mentions = NULL, place = NULL, deleted_at = @at
+UPDATE message SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = @at
 WHERE message.owner_id = @owner_id AND message.id = (
     SELECT m.id FROM message m
     WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
@@ -82,7 +83,8 @@ RETURNING conversation_id;
 -- The direct messages of all identities of one person. A manual topic wins over
 -- the rule for the network, and the rule wins over the choice of the assistant.
 -- no_topic selects the messages without a topic. The replies of a thread are in the thread only,
--- unless the user wants them in the chat. private adds the answers to only this
+-- unless the user wants them in the chat, and quotes tells it for the threads
+-- that Tutti builds from quotes. private adds the answers to only this
 -- person of an email with many people, but not from the hidden teams. A removed
 -- message takes no place of the page, see GetMessages.
 -- Each conversation gives its newest rows with the index, and the newest of
@@ -96,7 +98,7 @@ SELECT x.id FROM (
         SELECT n.id, n.sent_at FROM message n
         WHERE n.conversation_id = c.id AND n.owner_id = @owner_id AND n.team_id IS NULL
           AND n.scheduled_at IS NULL
-          AND (@replies::boolean OR n.thread_id IS NULL OR n.also_in_chat)
+          AND (@replies::boolean OR n.thread_id IS NULL OR (n.also_in_chat AND (@quotes::boolean OR NOT n.from_quote)))
           AND ((@topic_id::text = '' AND NOT @no_topic::boolean)
                OR coalesce(CASE WHEN n.topic_is_manual THEN n.topic_id ELSE coalesce(r.topic_id, n.topic_id) END, '') = @topic_id::text)
           AND (NOT n.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = n.id AND NOT a.removed))
@@ -201,7 +203,7 @@ LEFT JOIN (SELECT a.message_id, count(*) AS files FROM attachment a WHERE a.owne
 WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND m.owner_id = @owner_id AND m.team_id IS NULL
   AND NOT c.account_id = ANY (@closed::text[])
   AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice
-  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND (@replies::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND (@quotes::boolean OR NOT m.from_quote)))
 GROUP BY 1;
 
 -- name: ListChatFiles :many
@@ -232,14 +234,16 @@ LIMIT @max_rows;
 -- What Tutti has of a chat, see ListChatFiles. A reply counts only where the chat
 -- shows it, and each thread one time.
 WITH said AS (
-    SELECT d.id, d.sent_at, d.thread_id, (@replies::boolean OR d.thread_id IS NULL OR d.also_in_chat) AS shown
+    SELECT d.id, d.sent_at, CASE WHEN NOT (@quotes::boolean AND d.from_quote) THEN d.thread_id END AS thread_id,
+           (@replies::boolean OR d.thread_id IS NULL OR (d.also_in_chat AND (@quotes::boolean OR NOT d.from_quote))) AS shown
     FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
     WHERE peer.owner_id = @owner_id AND peer.person_id = ANY (@chats::text[]) AND NOT c.account_id = ANY (@closed::text[])
       AND d.scheduled_at IS NULL AND d.deleted_at IS NULL AND NOT d.removed AND NOT d.notice
     UNION ALL
-    SELECT g.id, g.sent_at, g.thread_id, (@replies::boolean OR g.thread_id IS NULL OR g.also_in_chat)
+    SELECT g.id, g.sent_at, CASE WHEN NOT (@quotes::boolean AND g.from_quote) THEN g.thread_id END,
+           (@replies::boolean OR g.thread_id IS NULL OR (g.also_in_chat AND (@quotes::boolean OR NOT g.from_quote)))
     FROM message g
     WHERE g.owner_id = @owner_id
       AND (g.team_id = ANY (@chats::text[])
@@ -260,7 +264,7 @@ FROM message m
 WHERE m.owner_id = @owner_id AND m.team_id = ANY (@team_ids::text[])
   AND (@private::boolean OR m.only_identity_id IS NULL)
   AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
-  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND (@replies::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND (@quotes::boolean OR NOT m.from_quote)))
   AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed))
 ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
@@ -299,54 +303,49 @@ SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unre
              WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS names,
        ARRAY(SELECT min(i.person_id) FROM message r JOIN identity i ON i.id = r.sender_identity_id
              WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids,
+       bool_and(m.from_quote)::boolean AS from_quotes, bool_or(m.sender_identity_id IS NULL)::boolean AS mine,
        bool_or(m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status = 'failed'))::boolean AS failed
 FROM message m
 WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL AND NOT m.removed
 GROUP BY m.thread_id;
 
 -- name: ListThreads :many
--- The owner takes part in the threads of a direct conversation, and in the
--- threads of a team where the owner wrote. The query starts from the replies,
--- which are few, and not from all the messages. A thread of a hidden chat is
--- not in the rows, so the limit counts only the threads that the user sees.
-SELECT t.id FROM (
-    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
-    FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
+-- All the threads that the user can see, the newest first, with their chat. mine
+-- tells that the owner takes part: in each thread of a direct conversation, and
+-- in the threads of a team where the owner wrote. The network of a thread of a
+-- team is empty when the owner started it on many networks. The query starts
+-- from the replies, which are few, and not from all the messages.
+SELECT t.id, t.team_id, coalesce(peer.person_id, '')::text AS person_id, coalesce(team.name, p.name, '')::text AS title,
+       coalesce(c.network, leg.network, '')::text AS network, x.from_quotes, x.unread,
+       (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)::boolean AS mine
+FROM (
+    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine,
+           bool_or(m.unread)::boolean AS unread, bool_and(m.from_quote)::boolean AS from_quotes
+    FROM message m WHERE m.owner_id = @owner_id AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
     GROUP BY m.thread_id
 ) x JOIN message t ON t.id = x.thread_id
 LEFT JOIN conversation c ON c.id = t.conversation_id
 LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
-WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+LEFT JOIN person p ON p.id = peer.person_id
+LEFT JOIN team ON team.id = t.team_id
+LEFT JOIN LATERAL (
+    SELECT min(lc.network) AS network FROM team_leg l JOIN conversation lc ON lc.id = l.conversation_id
+    WHERE l.team_id = t.team_id HAVING count(DISTINCT lc.network) = 1
+) leg ON true
+WHERE t.owner_id = @owner_id AND NOT (@quotes::boolean AND x.from_quotes)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
   AND (cardinality(@only_chats::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
-ORDER BY x.last_at DESC LIMIT 50;
-
--- name: ListUnreadThreads :many
--- The threads of ListThreads, for the owner only, that have an unread answer.
--- The query starts from the unread messages, which are few.
-SELECT t.id FROM (
-    SELECT DISTINCT u.thread_id FROM message u
-    WHERE u.owner_id = $1 AND u.unread AND u.thread_id IS NOT NULL AND u.scheduled_at IS NULL AND NOT u.removed
-) fresh JOIN message t ON t.id = fresh.thread_id
-JOIN LATERAL (
-    SELECT max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
-    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
-) x ON true
-LEFT JOIN conversation c ON c.id = t.conversation_id
-LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
-WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
-  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
-  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
-  AND (cardinality(@only_chats::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
-ORDER BY x.last_at DESC LIMIT 50;
+ORDER BY x.last_at DESC, t.id DESC;
 
 -- name: CountUnreadThreads :one
--- The number of the threads of ListUnreadThreads, without a limit. The
--- activity counts these threads after each new message.
+-- The threads of ListThreads with an unread answer, where the owner takes part.
+-- The activity counts them after each new message, so the query starts from the
+-- unread messages, which are few.
 SELECT count(*)::integer FROM (
     SELECT DISTINCT m.thread_id FROM message m
     WHERE m.owner_id = @owner_id AND m.unread AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
+      AND NOT (@quotes::boolean AND m.from_quote)
 ) x
 JOIN message t ON t.id = x.thread_id
 LEFT JOIN conversation c ON c.id = t.conversation_id
@@ -474,6 +473,20 @@ SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FRO
 WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
 LIMIT 1;
 
+-- name: FindQuotedMessage :one
+-- The newest message of a conversation before an answer that quotes it as text.
+-- start is the first part of a text that the quote cuts.
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
+ WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.sent_at <= @at AND NOT m.notice
+   AND (trim(m.body) = @quote::text OR (@start::text <> '' AND starts_with(trim(m.body), @start::text)))
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+UNION ALL
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
+ WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.status = 'sent' AND m.sent_at <= @at
+   AND (trim(m.body) = @quote::text OR (@start::text <> '' AND starts_with(trim(m.body), @start::text)))
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+ORDER BY sent_at DESC, id DESC LIMIT 1;
+
 -- name: ListExternalIDs :many
 -- The places where a message is on the networks.
 SELECT c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id, x.external_id
@@ -513,7 +526,7 @@ WHERE m.owner_id = @owner_id AND m.unread
        OR (m.team_id IS NULL AND m.conversation_id IN (
            SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id
            WHERE i.person_id = ANY (@person_ids::text[]) AND NOT c.account_id = ANY (@closed::text[]))))
-  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND (@replies::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND (@quotes::boolean OR NOT m.from_quote)))
   AND m.sent_at <= @until
 RETURNING m.id;
 
@@ -859,9 +872,9 @@ SELECT * FROM message WHERE owner_id = $1 AND id = $2;
 -- name: CopyText :exec
 -- A second message with the text of the first one, right after it.
 INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, subject, mentions, workflow_name, copied)
+                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied)
 SELECT @copy_id, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
-       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
 FROM message m WHERE m.owner_id = @owner_id AND m.id = @id;
 
 -- name: ClearText :exec
@@ -936,7 +949,7 @@ WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = @id::te
      quiet AS (DELETE FROM silent_message s WHERE s.message_id = @id::text),
      live AS (DELETE FROM live_location l WHERE l.message_id = @id::text),
      translations AS (DELETE FROM message_translation t WHERE t.message_id = @id::text)
-UPDATE message m SET body = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
+UPDATE message m SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
        unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
 WHERE m.owner_id = @owner_id AND m.id = @id::text;
 
@@ -946,9 +959,9 @@ WHERE m.owner_id = @owner_id AND m.id = @id::text;
 UPDATE message m SET unread = true FROM message l
 WHERE l.owner_id = @owner_id AND l.id = @id AND m.owner_id = @owner_id AND m.sent_at >= l.sent_at
   AND m.sender_identity_id IS NOT NULL AND m.deleted_at IS NULL AND NOT m.notice AND NOT m.unread
-  AND CASE WHEN l.thread_id IS NOT NULL AND NOT l.also_in_chat AND NOT @replies::boolean
+  AND CASE WHEN l.thread_id IS NOT NULL AND NOT (l.also_in_chat AND (@quotes::boolean OR NOT l.from_quote)) AND NOT @replies::boolean
       THEN m.thread_id = l.thread_id
-      ELSE (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+      ELSE (@replies::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND (@quotes::boolean OR NOT m.from_quote)))
        AND (m.team_id = ANY (@team_ids::text[])
             OR (m.team_id IS NULL AND m.conversation_id IN (
                 SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id

@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -79,16 +78,20 @@ func (h *Hub) getThread(ctx context.Context, messageID string) (*tuttiv1.GetThre
 	if err != nil {
 		return nil, err
 	}
-	res := &tuttiv1.GetThreadResponse{Chat: &tuttiv1.GetThreadResponse_PersonId{PersonId: m.personID}}
-	if m.TeamId != "" {
-		res.Chat = &tuttiv1.GetThreadResponse_TeamId{TeamId: m.TeamId}
+	title, err := h.chatTitle(ctx, m)
+	if err != nil {
+		return nil, err
 	}
-	if res.Title, err = h.chatTitle(ctx, m); err != nil {
+	res, err := h.threadOfChat(ctx, m.personID, m.TeamId, title)
+	if err != nil {
 		return nil, err
 	}
 	res.Messages, err = h.loadMessages(ctx, ids)
 	return res, err
 }
+
+// maxThreads is the number of the threads that one answer has at most.
+const maxThreads = 50
 
 // ListThreads implements the API. Each thread shows its first message and its
 // last two answers. The work does not grow with the number of the threads.
@@ -98,47 +101,106 @@ func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		ids, targets, err := h.listThreads(ctx, r.OnlyUnread, r.OnlyMine || r.OnlyUnread, chats)
+		all, err := h.threads(ctx, chats)
 		if err != nil {
 			return nil, err
 		}
-		threads := make([]string, len(ids))
-		for i, id := range ids {
-			threads[i] = cmp.Or(value(targets[id].ThreadID), id)
-		}
-		ends, err := h.q.ListThreadEnds(ctx, db.ListThreadEndsParams{OwnerID: h.ownerID, Ids: list(threads)})
-		if err != nil {
-			return nil, err
-		}
-		shown, all := map[string][]string{}, slices.Clone(threads)
-		for _, e := range ends { // The newest first.
-			shown[e.ThreadID] = append([]string{e.ID}, shown[e.ThreadID]...)
-			all = append(all, e.ID)
-		}
-		messages, err := h.loadMessages(ctx, all)
-		if err != nil {
-			return nil, err
-		}
-		byID := make(map[string]*tuttiv1.Message, len(messages))
-		for _, m := range messages {
-			byID[m.Id] = m
-		}
-		res := &tuttiv1.ListThreadsResponse{}
-		for i, id := range ids {
-			target := targets[id]
-			t := &tuttiv1.GetThreadResponse{Chat: &tuttiv1.GetThreadResponse_PersonId{PersonId: target.PersonID}, Title: target.Title}
-			if target.TeamID != nil {
-				t.Chat = &tuttiv1.GetThreadResponse_TeamId{TeamId: *target.TeamID}
-			}
-			for _, id := range append([]string{threads[i]}, shown[threads[i]]...) {
-				if m := byID[id]; m != nil {
-					t.Messages = append(t.Messages, m)
-				}
-			}
-			res.Threads = append(res.Threads, t)
-		}
-		return res, nil
+		res := countThreads(all)
+		asked := slices.DeleteFunc(all, func(t db.ListThreadsRow) bool { return !asksFor(r, t) })
+		res.Threads, err = h.showThreads(ctx, asked[:min(len(asked), maxThreads)])
+		return res, err
 	})
+}
+
+// threads returns all the threads that this request can see, the newest first.
+// Without a chat, they are of all the chats.
+func (h *Hub) threads(ctx context.Context, onlyChats []string) ([]db.ListThreadsRow, error) {
+	unseen, err := h.unseen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, Quotes: s.QuotesInChat, OnlyChats: onlyChats, Hidden: unseen.list(), Closed: unseen.closed})
+}
+
+func countThreads(all []db.ListThreadsRow) *tuttiv1.ListThreadsResponse {
+	res := &tuttiv1.ListThreadsResponse{Networks: map[string]int32{}}
+	for _, t := range all {
+		res.Total++
+		if t.Unread && t.Mine {
+			res.Unread++
+		}
+		switch {
+		case t.FromQuotes:
+			res.FromQuotes++
+		case t.Network != "":
+			res.Networks[t.Network]++
+		}
+	}
+	return res
+}
+
+func asksFor(r *tuttiv1.ListThreadsRequest, t db.ListThreadsRow) bool {
+	return (!r.OnlyUnread || (t.Unread && t.Mine)) &&
+		(!r.OnlyMine || t.Mine) &&
+		(!r.OnlyFromQuotes || t.FromQuotes) &&
+		(r.Network == "" || (t.Network == r.Network && !t.FromQuotes))
+}
+
+func (h *Hub) showThreads(ctx context.Context, threads []db.ListThreadsRow) ([]*tuttiv1.GetThreadResponse, error) {
+	ids := make([]string, len(threads))
+	for i, t := range threads {
+		ids[i] = t.ID
+	}
+	ends, err := h.q.ListThreadEnds(ctx, db.ListThreadEndsParams{OwnerID: h.ownerID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	shown := map[string][]string{}
+	for _, e := range ends { // The newest first.
+		shown[e.ThreadID] = append([]string{e.ID}, shown[e.ThreadID]...)
+		ids = append(ids, e.ID)
+	}
+	messages, err := h.loadMessages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*tuttiv1.Message, len(messages))
+	for _, m := range messages {
+		byID[m.Id] = m
+	}
+	out := make([]*tuttiv1.GetThreadResponse, len(threads))
+	for i, t := range threads {
+		if out[i], err = h.threadOfChat(ctx, t.PersonID, value(t.TeamID), t.Title); err != nil {
+			return nil, err
+		}
+		for _, id := range append([]string{t.ID}, shown[t.ID]...) {
+			if m := byID[id]; m != nil {
+				out[i].Messages = append(out[i].Messages, m)
+			}
+		}
+	}
+	return out, nil
+}
+
+// threadOfChat returns a thread without its messages. An email with many people
+// has their names.
+func (h *Hub) threadOfChat(ctx context.Context, personID, teamID, title string) (*tuttiv1.GetThreadResponse, error) {
+	if teamID == "" {
+		return &tuttiv1.GetThreadResponse{Chat: &tuttiv1.GetThreadResponse_PersonId{PersonId: personID}, Title: title}, nil
+	}
+	t := &tuttiv1.GetThreadResponse{Chat: &tuttiv1.GetThreadResponse_TeamId{TeamId: teamID}, Title: title}
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if t.People, t.PeopleIds = dir.mailPeople([]string{teamID}); t.People != nil {
+		t.Subject, t.Title = title, core.PeopleTitle(t.People)
+	}
+	return t, nil
 }
 
 // targets returns the chat of each message, with one query for all of them.
@@ -156,38 +218,6 @@ func (h *Hub) targets(ctx context.Context, ids []string) (map[string]db.ListMess
 		out[r.ID] = r
 	}
 	return out, err
-}
-
-// listThreads returns the threads that this request can see, the newest
-// first, and their chats. Without a chat, the threads are of all of them.
-func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool, onlyChats []string) ([]string, map[string]db.ListMessageTargetsRow, error) {
-	unseen, err := h.unseen(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	// The queries remove the hidden chats, so their limit counts only the
-	// threads that the user sees.
-	hidden := unseen.list()
-	var ids []string
-	if onlyUnread {
-		ids, err = h.q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: h.ownerID, OnlyChats: onlyChats, Hidden: hidden, Closed: unseen.closed})
-	} else {
-		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine, OnlyChats: onlyChats, Hidden: hidden, Closed: unseen.closed})
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	targets, err := h.targets(ctx, ids)
-	if err != nil {
-		return nil, nil, err
-	}
-	out := ids[:0]
-	for _, id := range ids {
-		if t, ok := targets[id]; ok && !unseen.chats[t.PersonID] && !unseen.chats[value(t.TeamID)] {
-			out = append(out, id)
-		}
-	}
-	return out, targets, nil
 }
 
 // SearchMessages implements the API.

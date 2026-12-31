@@ -254,6 +254,10 @@ type Message struct {
 	Kept             bool
 	Place            []byte
 	ReceivedAt       *time.Time
+	FromQuote        bool
+	QuotedText       string
+	QuotedName       string
+	QuotedMine       bool
 }
 
 type MessageReceipt struct {

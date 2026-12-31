@@ -418,6 +418,8 @@ type MessageReceived struct {
 	At         time.Time
 	// ReplyTo is the external ID of the question, or empty.
 	ReplyTo string
+	// Quote is the question, when the network gives it together with the answer.
+	Quote *Quote
 	// InChat is true when the network shows a reply also outside of its thread.
 	InChat bool
 	// Mentioned is true when the network tells that the message is for the
@@ -445,6 +447,14 @@ type MessageReceived struct {
 	Place *core.Place
 	// LiveUntil is the end of a live location. It is zero for a place that stays.
 	LiveUntil time.Time
+}
+
+// Quote is a question as an answer shows it. The hub uses it only when it does
+// not have the message.
+type Quote struct {
+	Body   string
+	Author string // Empty when nobody knows it.
+	Mine   bool   // The owner wrote it.
 }
 
 // PositionChanged is a new position of a live location, or its end.

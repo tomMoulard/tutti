@@ -124,10 +124,10 @@ func TestFileWithoutACaption(t *testing.T) {
 	file, _ := upload(t, e, "voice.m4a&voice=true", "sound")
 	r := &v1.SendMessageRequest{PersonId: person, Network: "imessage", AttachmentIds: []string{file}, ReplyTo: last(t, e, person).Id}
 	// The network cannot link the question, and has no place for its text.
-	Must(e.SendMessage(ctx, r))(t)
+	answer := Must(e.SendMessage(ctx, r))(t).MessageId
 	e.Eventually("the answer", func() bool { return slices.Equal(sentFiles(t, e), []string{"imessage:voice.m4a"}) })
 
-	forward := &v1.ForwardMessageRequest{MessageId: last(t, e, person).Id, SayAuthor: true, Targets: []*v1.ForwardTarget{{PersonId: person, Network: "imessage"}}}
+	forward := &v1.ForwardMessageRequest{MessageId: answer, SayAuthor: true, Targets: []*v1.ForwardTarget{{PersonId: person, Network: "imessage"}}}
 	_, err := e.ForwardMessage(ctx, forward)
 	wantCode(t, err, connect.CodeFailedPrecondition)
 

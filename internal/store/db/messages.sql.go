@@ -62,9 +62,9 @@ func (q *Queries) ClearText(ctx context.Context, arg ClearTextParams) error {
 
 const copyText = `-- name: CopyText :exec
 INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, subject, mentions, workflow_name, copied)
+                     unread, reply_to_id, thread_id, also_in_chat, from_quote, forwarded_from, subject, mentions, workflow_name, copied)
 SELECT $1, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
-       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.from_quote, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
 FROM message m WHERE m.owner_id = $2 AND m.id = $3
 `
 
@@ -82,19 +82,21 @@ func (q *Queries) CopyText(ctx context.Context, arg CopyTextParams) error {
 
 const countChat = `-- name: CountChat :one
 WITH said AS (
-    SELECT d.id, d.sent_at, d.thread_id, ($1::boolean OR d.thread_id IS NULL OR d.also_in_chat) AS shown
+    SELECT d.id, d.sent_at, CASE WHEN NOT ($1::boolean AND d.from_quote) THEN d.thread_id END AS thread_id,
+           ($2::boolean OR d.thread_id IS NULL OR (d.also_in_chat AND ($1::boolean OR NOT d.from_quote))) AS shown
     FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
-    WHERE peer.owner_id = $2 AND peer.person_id = ANY ($3::text[]) AND NOT c.account_id = ANY ($4::text[])
+    WHERE peer.owner_id = $3 AND peer.person_id = ANY ($4::text[]) AND NOT c.account_id = ANY ($5::text[])
       AND d.scheduled_at IS NULL AND d.deleted_at IS NULL AND NOT d.removed AND NOT d.notice
     UNION ALL
-    SELECT g.id, g.sent_at, g.thread_id, ($1::boolean OR g.thread_id IS NULL OR g.also_in_chat)
+    SELECT g.id, g.sent_at, CASE WHEN NOT ($1::boolean AND g.from_quote) THEN g.thread_id END,
+           ($2::boolean OR g.thread_id IS NULL OR (g.also_in_chat AND ($1::boolean OR NOT g.from_quote)))
     FROM message g
-    WHERE g.owner_id = $2
-      AND (g.team_id = ANY ($3::text[])
-           OR g.only_identity_id = ANY (ARRAY(SELECT id FROM identity WHERE person_id = ANY ($3::text[]))))
-      AND NOT g.team_id = ANY ($5::text[])
+    WHERE g.owner_id = $3
+      AND (g.team_id = ANY ($4::text[])
+           OR g.only_identity_id = ANY (ARRAY(SELECT id FROM identity WHERE person_id = ANY ($4::text[]))))
+      AND NOT g.team_id = ANY ($6::text[])
       AND g.scheduled_at IS NULL AND g.deleted_at IS NULL AND NOT g.removed AND NOT g.notice
 )
 SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thread_id)::integer AS threads,
@@ -104,6 +106,7 @@ FROM said
 `
 
 type CountChatParams struct {
+	Quotes      bool
 	Replies     bool
 	OwnerID     string
 	Chats       []string
@@ -122,6 +125,7 @@ type CountChatRow struct {
 // shows it, and each thread one time.
 func (q *Queries) CountChat(ctx context.Context, arg CountChatParams) (CountChatRow, error) {
 	row := q.db.QueryRow(ctx, countChat,
+		arg.Quotes,
 		arg.Replies,
 		arg.OwnerID,
 		arg.Chats,
@@ -150,7 +154,7 @@ LEFT JOIN (SELECT a.message_id, count(*) AS files FROM attachment a WHERE a.owne
 WHERE peer.owner_id = $1 AND peer.person_id = $2 AND m.owner_id = $1 AND m.team_id IS NULL
   AND NOT c.account_id = ANY ($3::text[])
   AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice
-  AND ($4::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND ($4::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND ($5::boolean OR NOT m.from_quote)))
 GROUP BY 1
 `
 
@@ -159,6 +163,7 @@ type CountPersonTopicsParams struct {
 	PersonID string
 	Closed   []string
 	Replies  bool
+	Quotes   bool
 }
 
 type CountPersonTopicsRow struct {
@@ -176,6 +181,7 @@ func (q *Queries) CountPersonTopics(ctx context.Context, arg CountPersonTopicsPa
 		arg.PersonID,
 		arg.Closed,
 		arg.Replies,
+		arg.Quotes,
 	)
 	if err != nil {
 		return nil, err
@@ -199,6 +205,7 @@ const countUnreadThreads = `-- name: CountUnreadThreads :one
 SELECT count(*)::integer FROM (
     SELECT DISTINCT m.thread_id FROM message m
     WHERE m.owner_id = $1 AND m.unread AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
+      AND NOT ($2::boolean AND m.from_quote)
 ) x
 JOIN message t ON t.id = x.thread_id
 LEFT JOIN conversation c ON c.id = t.conversation_id
@@ -206,20 +213,27 @@ LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1
   AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR EXISTS (
       SELECT 1 FROM message r WHERE r.thread_id = t.id AND r.scheduled_at IS NULL AND NOT r.removed AND r.sender_identity_id IS NULL))
-  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($2::text[])
-  AND NOT coalesce(c.account_id, '') = ANY ($3::text[])
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($3::text[])
+  AND NOT coalesce(c.account_id, '') = ANY ($4::text[])
 `
 
 type CountUnreadThreadsParams struct {
 	OwnerID string
+	Quotes  bool
 	Hidden  []string
 	Closed  []string
 }
 
-// The number of the threads of ListUnreadThreads, without a limit. The
-// activity counts these threads after each new message.
+// The threads of ListThreads with an unread answer, where the owner takes part.
+// The activity counts them after each new message, so the query starts from the
+// unread messages, which are few.
 func (q *Queries) CountUnreadThreads(ctx context.Context, arg CountUnreadThreadsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countUnreadThreads, arg.OwnerID, arg.Hidden, arg.Closed)
+	row := q.db.QueryRow(ctx, countUnreadThreads,
+		arg.OwnerID,
+		arg.Quotes,
+		arg.Hidden,
+		arg.Closed,
+	)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -252,8 +266,9 @@ func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place,
+                     from_quote, quoted_text, quoted_name, quoted_mine)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -287,6 +302,10 @@ type CreateMessageParams struct {
 	TimerSeconds     int32
 	ExpiresAt        *time.Time
 	Place            []byte
+	FromQuote        bool
+	QuotedText       string
+	QuotedName       string
+	QuotedMine       bool
 }
 
 // Returns no row when the message exists already.
@@ -320,6 +339,10 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 		arg.TimerSeconds,
 		arg.ExpiresAt,
 		arg.Place,
+		arg.FromQuote,
+		arg.QuotedText,
+		arg.QuotedName,
+		arg.QuotedMine,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -327,7 +350,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 }
 
 const deleteMessage = `-- name: DeleteMessage :one
-UPDATE message SET body = '', mentions = NULL, place = NULL, deleted_at = $1
+UPDATE message SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = $1
 WHERE message.owner_id = $2 AND message.id = (
     SELECT m.id FROM message m
     WHERE m.owner_id = $2 AND m.conversation_id = $3 AND m.external_id = $4::text
@@ -442,7 +465,7 @@ WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = $1::tex
      quiet AS (DELETE FROM silent_message s WHERE s.message_id = $1::text),
      live AS (DELETE FROM live_location l WHERE l.message_id = $1::text),
      translations AS (DELETE FROM message_translation t WHERE t.message_id = $1::text)
-UPDATE message m SET body = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, $2::timestamptz), removed = m.removed OR $3::boolean,
+UPDATE message m SET body = '', quoted_text = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, $2::timestamptz), removed = m.removed OR $3::boolean,
        unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
 WHERE m.owner_id = $4 AND m.id = $1::text
 `
@@ -678,6 +701,58 @@ func (q *Queries) FindMessageByExternalID(ctx context.Context, arg FindMessageBy
 	return i, err
 }
 
+const findQuotedMessage = `-- name: FindQuotedMessage :one
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
+ WHERE m.owner_id = $1 AND m.conversation_id = $2 AND m.sent_at <= $3 AND NOT m.notice
+   AND (trim(m.body) = $4::text OR ($5::text <> '' AND starts_with(trim(m.body), $5::text)))
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+UNION ALL
+(SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
+ WHERE d.owner_id = $1 AND d.conversation_id = $2 AND d.status = 'sent' AND m.sent_at <= $3
+   AND (trim(m.body) = $4::text OR ($5::text <> '' AND starts_with(trim(m.body), $5::text)))
+ ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+ORDER BY sent_at DESC, id DESC LIMIT 1
+`
+
+type FindQuotedMessageParams struct {
+	OwnerID        string
+	ConversationID *string
+	At             time.Time
+	Quote          string
+	Start          string
+}
+
+type FindQuotedMessageRow struct {
+	ID               string
+	TeamID           *string
+	ThreadID         *string
+	SenderIdentityID *string
+	Body             string
+	SentAt           time.Time
+}
+
+// The newest message of a conversation before an answer that quotes it as text.
+// start is the first part of a text that the quote cuts.
+func (q *Queries) FindQuotedMessage(ctx context.Context, arg FindQuotedMessageParams) (FindQuotedMessageRow, error) {
+	row := q.db.QueryRow(ctx, findQuotedMessage,
+		arg.OwnerID,
+		arg.ConversationID,
+		arg.At,
+		arg.Quote,
+		arg.Start,
+	)
+	var i FindQuotedMessageRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ThreadID,
+		&i.SenderIdentityID,
+		&i.Body,
+		&i.SentAt,
+	)
+	return i, err
+}
+
 const finishDelivery = `-- name: FinishDelivery :exec
 UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5,
     sent_at = CASE WHEN $2 = 'sent' THEN now() END WHERE id = $1
@@ -850,7 +925,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, m.timer_seconds, m.expires_at, m.kept, m.place, m.received_at, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, m.timer_seconds, m.expires_at, m.kept, m.place, m.received_at, m.from_quote, m.quoted_text, m.quoted_name, m.quoted_mine, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
@@ -913,6 +988,10 @@ type GetMessagesRow struct {
 	Kept             bool
 	Place            []byte
 	ReceivedAt       *time.Time
+	FromQuote        bool
+	QuotedText       string
+	QuotedName       string
+	QuotedMine       bool
 	Network          string
 	AccountID        string
 	SenderName       string
@@ -977,6 +1056,10 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.Kept,
 			&i.Place,
 			&i.ReceivedAt,
+			&i.FromQuote,
+			&i.QuotedText,
+			&i.QuotedName,
+			&i.QuotedMine,
 			&i.Network,
 			&i.AccountID,
 			&i.SenderName,
@@ -1031,7 +1114,7 @@ func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdenti
 }
 
 const getText = `-- name: GetText :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at FROM message WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at, from_quote, quoted_text, quoted_name, quoted_mine FROM message WHERE owner_id = $1 AND id = $2
 `
 
 type GetTextParams struct {
@@ -1081,6 +1164,10 @@ func (q *Queries) GetText(ctx context.Context, arg GetTextParams) (Message, erro
 		&i.Kept,
 		&i.Place,
 		&i.ReceivedAt,
+		&i.FromQuote,
+		&i.QuotedText,
+		&i.QuotedName,
+		&i.QuotedMine,
 	)
 	return i, err
 }
@@ -1286,12 +1373,12 @@ func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkPa
 const listChatFiles = `-- name: ListChatFiles :many
 SELECT m.id
 FROM (
-    SELECT d.id, d.owner_id, d.conversation_id, d.team_id, d.sender_identity_id, d.external_id, d.client_id, d.body, d.notice, d.topic_is_manual, d.topic_id, d.sent_at, d.edited_at, d.deleted_at, d.automated, d.scheduled_at, d.unread, d.reply_to_id, d.thread_id, d.also_in_chat, d.forwarded_from, d.held, d.read_at, d.remind_at, d.pinned_at, d.subject, d.only_identity_id, d.mentions, d.starred_at, d.removed, d.workflow_name, d.copied, d.topic_sorted, d.timer_seconds, d.expires_at, d.kept, d.place, d.received_at, c.network FROM identity peer
+    SELECT d.id, d.owner_id, d.conversation_id, d.team_id, d.sender_identity_id, d.external_id, d.client_id, d.body, d.notice, d.topic_is_manual, d.topic_id, d.sent_at, d.edited_at, d.deleted_at, d.automated, d.scheduled_at, d.unread, d.reply_to_id, d.thread_id, d.also_in_chat, d.forwarded_from, d.held, d.read_at, d.remind_at, d.pinned_at, d.subject, d.only_identity_id, d.mentions, d.starred_at, d.removed, d.workflow_name, d.copied, d.topic_sorted, d.timer_seconds, d.expires_at, d.kept, d.place, d.received_at, d.from_quote, d.quoted_text, d.quoted_name, d.quoted_mine, c.network FROM identity peer
     JOIN conversation c ON c.identity_id = peer.id
     JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
     WHERE peer.owner_id = $1 AND peer.person_id = ANY ($2::text[]) AND NOT c.account_id = ANY ($3::text[])
     UNION ALL
-    SELECT g.id, g.owner_id, g.conversation_id, g.team_id, g.sender_identity_id, g.external_id, g.client_id, g.body, g.notice, g.topic_is_manual, g.topic_id, g.sent_at, g.edited_at, g.deleted_at, g.automated, g.scheduled_at, g.unread, g.reply_to_id, g.thread_id, g.also_in_chat, g.forwarded_from, g.held, g.read_at, g.remind_at, g.pinned_at, g.subject, g.only_identity_id, g.mentions, g.starred_at, g.removed, g.workflow_name, g.copied, g.topic_sorted, g.timer_seconds, g.expires_at, g.kept, g.place, g.received_at, coalesce(c.network, '') FROM message g
+    SELECT g.id, g.owner_id, g.conversation_id, g.team_id, g.sender_identity_id, g.external_id, g.client_id, g.body, g.notice, g.topic_is_manual, g.topic_id, g.sent_at, g.edited_at, g.deleted_at, g.automated, g.scheduled_at, g.unread, g.reply_to_id, g.thread_id, g.also_in_chat, g.forwarded_from, g.held, g.read_at, g.remind_at, g.pinned_at, g.subject, g.only_identity_id, g.mentions, g.starred_at, g.removed, g.workflow_name, g.copied, g.topic_sorted, g.timer_seconds, g.expires_at, g.kept, g.place, g.received_at, g.from_quote, g.quoted_text, g.quoted_name, g.quoted_mine, coalesce(c.network, '') FROM message g
     LEFT JOIN conversation c ON c.id = g.conversation_id
     WHERE (g.team_id = ANY ($2::text[])
            OR g.only_identity_id = ANY (ARRAY(SELECT id FROM identity WHERE person_id = ANY ($2::text[]))))
@@ -1593,7 +1680,7 @@ const listMessagesSince = `-- name: ListMessagesSince :many
 SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
        coalesce(c.network, '')::text AS network
 FROM (
-    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, x.timer_seconds, x.expires_at, x.kept, x.place, x.received_at, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS nth
+    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, x.timer_seconds, x.expires_at, x.kept, x.place, x.received_at, x.from_quote, x.quoted_text, x.quoted_name, x.quoted_mine, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS nth
     FROM message x
     WHERE x.owner_id = $1 AND x.sent_at >= $2 AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
 ) m
@@ -1794,32 +1881,33 @@ SELECT x.id FROM (
         SELECT n.id, n.sent_at FROM message n
         WHERE n.conversation_id = c.id AND n.owner_id = $1 AND n.team_id IS NULL
           AND n.scheduled_at IS NULL
-          AND ($2::boolean OR n.thread_id IS NULL OR n.also_in_chat)
-          AND (($3::text = '' AND NOT $4::boolean)
-               OR coalesce(CASE WHEN n.topic_is_manual THEN n.topic_id ELSE coalesce(r.topic_id, n.topic_id) END, '') = $3::text)
+          AND ($2::boolean OR n.thread_id IS NULL OR (n.also_in_chat AND ($3::boolean OR NOT n.from_quote)))
+          AND (($4::text = '' AND NOT $5::boolean)
+               OR coalesce(CASE WHEN n.topic_is_manual THEN n.topic_id ELSE coalesce(r.topic_id, n.topic_id) END, '') = $4::text)
           AND (NOT n.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = n.id AND NOT a.removed))
         ORDER BY n.sent_at DESC, n.id DESC
-        LIMIT $5
+        LIMIT $6
     ) m ON true
-    WHERE peer.owner_id = $1 AND peer.person_id = $6 AND NOT c.account_id = ANY ($7::text[])
-      AND (cardinality($8::text[]) = 0 OR c.network = ANY ($8::text[]))
+    WHERE peer.owner_id = $1 AND peer.person_id = $7 AND NOT c.account_id = ANY ($8::text[])
+      AND (cardinality($9::text[]) = 0 OR c.network = ANY ($9::text[]))
     UNION ALL
     SELECT m.id, m.sent_at
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
-    WHERE $9::boolean AND m.owner_id = $1 AND one.person_id = $6
-      AND m.scheduled_at IS NULL AND $3::text = '' AND NOT $4::boolean
-      AND (cardinality($8::text[]) = 0 OR one.network = ANY ($8::text[]))
-      AND NOT m.team_id = ANY ($10::text[])
+    WHERE $10::boolean AND m.owner_id = $1 AND one.person_id = $7
+      AND m.scheduled_at IS NULL AND $4::text = '' AND NOT $5::boolean
+      AND (cardinality($9::text[]) = 0 OR one.network = ANY ($9::text[]))
+      AND NOT m.team_id = ANY ($11::text[])
       AND (NOT m.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = m.id AND NOT a.removed))
 ) x
 ORDER BY x.sent_at DESC, x.id DESC
-LIMIT $5
+LIMIT $6
 `
 
 type ListPersonMessagesParams struct {
 	OwnerID     string
 	Replies     bool
+	Quotes      bool
 	TopicID     string
 	NoTopic     bool
 	MaxRows     int32
@@ -1833,7 +1921,8 @@ type ListPersonMessagesParams struct {
 // The direct messages of all identities of one person. A manual topic wins over
 // the rule for the network, and the rule wins over the choice of the assistant.
 // no_topic selects the messages without a topic. The replies of a thread are in the thread only,
-// unless the user wants them in the chat. private adds the answers to only this
+// unless the user wants them in the chat, and quotes tells it for the threads
+// that Tutti builds from quotes. private adds the answers to only this
 // person of an email with many people, but not from the hidden teams. A removed
 // message takes no place of the page, see GetMessages.
 // Each conversation gives its newest rows with the index, and the newest of
@@ -1842,6 +1931,7 @@ func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessages
 	rows, err := q.db.Query(ctx, listPersonMessages,
 		arg.OwnerID,
 		arg.Replies,
+		arg.Quotes,
 		arg.TopicID,
 		arg.NoTopic,
 		arg.MaxRows,
@@ -2387,10 +2477,10 @@ FROM message m
 WHERE m.owner_id = $1 AND m.team_id = ANY ($2::text[])
   AND ($3::boolean OR m.only_identity_id IS NULL)
   AND (m.scheduled_at IS NOT NULL) = $4::boolean
-  AND ($5::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND ($5::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND ($6::boolean OR NOT m.from_quote)))
   AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed))
 ORDER BY m.sent_at DESC, m.id DESC
-LIMIT $6
+LIMIT $7
 `
 
 type ListTeamMessagesParams struct {
@@ -2399,6 +2489,7 @@ type ListTeamMessagesParams struct {
 	Private   bool
 	Scheduled bool
 	Replies   bool
+	Quotes    bool
 	MaxRows   int32
 }
 
@@ -2411,6 +2502,7 @@ func (q *Queries) ListTeamMessages(ctx context.Context, arg ListTeamMessagesPara
 		arg.Private,
 		arg.Scheduled,
 		arg.Replies,
+		arg.Quotes,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -2510,6 +2602,7 @@ SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unre
              WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS names,
        ARRAY(SELECT min(i.person_id) FROM message r JOIN identity i ON i.id = r.sender_identity_id
              WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids,
+       bool_and(m.from_quote)::boolean AS from_quotes, bool_or(m.sender_identity_id IS NULL)::boolean AS mine,
        bool_or(m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status = 'failed'))::boolean AS failed
 FROM message m
 WHERE m.owner_id = $1 AND m.thread_id = ANY ($2::text[]) AND m.scheduled_at IS NULL AND NOT m.removed
@@ -2522,13 +2615,15 @@ type ListThreadSummariesParams struct {
 }
 
 type ListThreadSummariesRow struct {
-	ThreadID  *string
-	Replies   int32
-	Unread    int32
-	LastAt    time.Time
-	Names     []string
-	PersonIds []string
-	Failed    bool
+	ThreadID   *string
+	Replies    int32
+	Unread     int32
+	LastAt     time.Time
+	Names      []string
+	PersonIds  []string
+	FromQuotes bool
+	Mine       bool
+	Failed     bool
 }
 
 func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummariesParams) ([]ListThreadSummariesRow, error) {
@@ -2547,6 +2642,8 @@ func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummari
 			&i.LastAt,
 			&i.Names,
 			&i.PersonIds,
+			&i.FromQuotes,
+			&i.Mine,
 			&i.Failed,
 		); err != nil {
 			return nil, err
@@ -2560,36 +2657,58 @@ func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummari
 }
 
 const listThreads = `-- name: ListThreads :many
-SELECT t.id FROM (
-    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
+SELECT t.id, t.team_id, coalesce(peer.person_id, '')::text AS person_id, coalesce(team.name, p.name, '')::text AS title,
+       coalesce(c.network, leg.network, '')::text AS network, x.from_quotes, x.unread,
+       (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)::boolean AS mine
+FROM (
+    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine,
+           bool_or(m.unread)::boolean AS unread, bool_and(m.from_quote)::boolean AS from_quotes
     FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
     GROUP BY m.thread_id
 ) x JOIN message t ON t.id = x.thread_id
 LEFT JOIN conversation c ON c.id = t.conversation_id
 LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
-WHERE t.owner_id = $1 AND (NOT $2::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+LEFT JOIN person p ON p.id = peer.person_id
+LEFT JOIN team ON team.id = t.team_id
+LEFT JOIN LATERAL (
+    SELECT min(lc.network) AS network FROM team_leg l JOIN conversation lc ON lc.id = l.conversation_id
+    WHERE l.team_id = t.team_id HAVING count(DISTINCT lc.network) = 1
+) leg ON true
+WHERE t.owner_id = $1 AND NOT ($2::boolean AND x.from_quotes)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($3::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($4::text[])
   AND (cardinality($5::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY ($5::text[]))
-ORDER BY x.last_at DESC LIMIT 50
+ORDER BY x.last_at DESC, t.id DESC
 `
 
 type ListThreadsParams struct {
 	OwnerID   string
-	OnlyMine  bool
+	Quotes    bool
 	Hidden    []string
 	Closed    []string
 	OnlyChats []string
 }
 
-// The owner takes part in the threads of a direct conversation, and in the
-// threads of a team where the owner wrote. The query starts from the replies,
-// which are few, and not from all the messages. A thread of a hidden chat is
-// not in the rows, so the limit counts only the threads that the user sees.
-func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]string, error) {
+type ListThreadsRow struct {
+	ID         string
+	TeamID     *string
+	PersonID   string
+	Title      string
+	Network    string
+	FromQuotes bool
+	Unread     bool
+	Mine       bool
+}
+
+// All the threads that the user can see, the newest first, with their chat. mine
+// tells that the owner takes part: in each thread of a direct conversation, and
+// in the threads of a team where the owner wrote. The network of a thread of a
+// team is empty when the owner started it on many networks. The query starts
+// from the replies, which are few, and not from all the messages.
+func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]ListThreadsRow, error) {
 	rows, err := q.db.Query(ctx, listThreads,
 		arg.OwnerID,
-		arg.OnlyMine,
+		arg.Quotes,
 		arg.Hidden,
 		arg.Closed,
 		arg.OnlyChats,
@@ -2598,13 +2717,22 @@ func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]str
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListThreadsRow{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var i ListThreadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.PersonID,
+			&i.Title,
+			&i.Network,
+			&i.FromQuotes,
+			&i.Unread,
+			&i.Mine,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2656,58 +2784,6 @@ func (q *Queries) ListUnreadCounts(ctx context.Context, arg ListUnreadCountsPara
 	return items, nil
 }
 
-const listUnreadThreads = `-- name: ListUnreadThreads :many
-SELECT t.id FROM (
-    SELECT DISTINCT u.thread_id FROM message u
-    WHERE u.owner_id = $1 AND u.unread AND u.thread_id IS NOT NULL AND u.scheduled_at IS NULL AND NOT u.removed
-) fresh JOIN message t ON t.id = fresh.thread_id
-JOIN LATERAL (
-    SELECT max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
-    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
-) x ON true
-LEFT JOIN conversation c ON c.id = t.conversation_id
-LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
-WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
-  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($2::text[])
-  AND NOT coalesce(c.account_id, '') = ANY ($3::text[])
-  AND (cardinality($4::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY ($4::text[]))
-ORDER BY x.last_at DESC LIMIT 50
-`
-
-type ListUnreadThreadsParams struct {
-	OwnerID   string
-	Hidden    []string
-	Closed    []string
-	OnlyChats []string
-}
-
-// The threads of ListThreads, for the owner only, that have an unread answer.
-// The query starts from the unread messages, which are few.
-func (q *Queries) ListUnreadThreads(ctx context.Context, arg ListUnreadThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUnreadThreads,
-		arg.OwnerID,
-		arg.Hidden,
-		arg.Closed,
-		arg.OnlyChats,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listUsedNetworks = `-- name: ListUsedNetworks :many
 SELECT DISTINCT c.network
 FROM identity peer
@@ -2746,7 +2822,7 @@ func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksPara
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept, place, received_at, from_quote, quoted_text, quoted_name, quoted_mine FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -2791,6 +2867,10 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.Kept,
 		&i.Place,
 		&i.ReceivedAt,
+		&i.FromQuote,
+		&i.QuotedText,
+		&i.QuotedName,
+		&i.QuotedMine,
 	)
 	return i, err
 }
@@ -2802,8 +2882,8 @@ WHERE m.owner_id = $1 AND m.unread
        OR (m.team_id IS NULL AND m.conversation_id IN (
            SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id
            WHERE i.person_id = ANY ($3::text[]) AND NOT c.account_id = ANY ($4::text[]))))
-  AND ($5::boolean OR m.thread_id IS NULL OR m.also_in_chat)
-  AND m.sent_at <= $6
+  AND ($5::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND ($6::boolean OR NOT m.from_quote)))
+  AND m.sent_at <= $7
 RETURNING m.id
 `
 
@@ -2813,6 +2893,7 @@ type MarkChatReadParams struct {
 	PersonIds []string
 	Closed    []string
 	Replies   bool
+	Quotes    bool
 	Until     time.Time
 }
 
@@ -2824,6 +2905,7 @@ func (q *Queries) MarkChatRead(ctx context.Context, arg MarkChatReadParams) ([]s
 		arg.PersonIds,
 		arg.Closed,
 		arg.Replies,
+		arg.Quotes,
 		arg.Until,
 	)
 	if err != nil {
@@ -2961,19 +3043,20 @@ const markUnread = `-- name: MarkUnread :execrows
 UPDATE message m SET unread = true FROM message l
 WHERE l.owner_id = $1 AND l.id = $2 AND m.owner_id = $1 AND m.sent_at >= l.sent_at
   AND m.sender_identity_id IS NOT NULL AND m.deleted_at IS NULL AND NOT m.notice AND NOT m.unread
-  AND CASE WHEN l.thread_id IS NOT NULL AND NOT l.also_in_chat AND NOT $3::boolean
+  AND CASE WHEN l.thread_id IS NOT NULL AND NOT (l.also_in_chat AND ($3::boolean OR NOT l.from_quote)) AND NOT $4::boolean
       THEN m.thread_id = l.thread_id
-      ELSE ($3::boolean OR m.thread_id IS NULL OR m.also_in_chat)
-       AND (m.team_id = ANY ($4::text[])
+      ELSE ($4::boolean OR m.thread_id IS NULL OR (m.also_in_chat AND ($3::boolean OR NOT m.from_quote)))
+       AND (m.team_id = ANY ($5::text[])
             OR (m.team_id IS NULL AND m.conversation_id IN (
                 SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id
-                WHERE i.person_id = $5 AND NOT c.account_id = ANY ($6::text[]))))
+                WHERE i.person_id = $6 AND NOT c.account_id = ANY ($7::text[]))))
       END
 `
 
 type MarkUnreadParams struct {
 	OwnerID  string
 	ID       string
+	Quotes   bool
 	Replies  bool
 	TeamIds  []string
 	PersonID string
@@ -2986,6 +3069,7 @@ func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, 
 	result, err := q.db.Exec(ctx, markUnread,
 		arg.OwnerID,
 		arg.ID,
+		arg.Quotes,
 		arg.Replies,
 		arg.TeamIds,
 		arg.PersonID,

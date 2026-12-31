@@ -330,10 +330,13 @@ func TestMessages(t *testing.T) {
 	// Signal counts the smiley as two units.
 	in := one[connector.MessageReceived](t, s.line(t, from(carol, `{"timestamp":1003,"message":"😀 \ufffc and \ufffc",
 		"mentions":[{"uuid":"`+alice+`","start":3,"length":1},{"uuid":"`+me+`","start":9,"length":1},{"uuid":"x","start":90,"length":1}],
-		"quote":{"id":1000,"authorUuid":"`+alice+`"},`+inGroup+`}`)))
+		"quote":{"id":1000,"authorUuid":"`+alice+`","text":"hi"},`+inGroup+`}`)))
 	if in.Conversation.Title != "Climbing" || len(in.Conversation.Members) != 2 || in.Body != "😀 @Alice and @Signal user" || !in.Mentioned || in.ReplyTo != first.ExternalID ||
 		len(in.Mentions) != 2 || in.Mentions[0].Address != "+33600000001" || !in.Mentions[1].Owner || in.Mentions[1].Start != 14 {
 		t.Errorf("group = %+v", in)
+	}
+	if *in.Quote != (connector.Quote{Body: "hi", Author: "Alice"}) {
+		t.Errorf("quote = %+v", in.Quote)
 	}
 	in = one[connector.MessageReceived](t, s.line(t, from(alice, `{"timestamp":1004,"message":"yes","quote":{"id":9,"authorUuid":"`+me+`"},"groupInfo":{"groupId":"other"}}`)))
 	// A group that Signal cannot describe has no member list. A list with only

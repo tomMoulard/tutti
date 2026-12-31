@@ -116,13 +116,14 @@ func TestChangeOfASentMessage(t *testing.T) {
 	bob := e.Receive("sms", "+33600000003", "Bob", "when?")
 	question := last(t, e, bob).Id
 	quoted := sendTo(t, e, &v1.SendMessageRequest{PersonId: bob, Network: "sms", Body: "at 5", ReplyTo: question})
+	answer := Must(e.GetThread(ctx, &v1.GetThreadRequest{MessageId: question}))(t).Messages[1].Id
 	if quoted.Body == "at 5" {
 		t.Fatalf("the SMS has no quote: %q", quoted.Body)
 	}
 	if err := e.Hub.Ingest(ctx, "sms", connector.MessageEdited{ConversationID: quoted.ConversationId, ExternalID: quoted.ExternalId, Body: quoted.Body + "!", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if m := last(t, e, bob); m.Body != "at 5" || m.Edited {
+	if m := byID(t, e, answer); m.Body != "at 5" || m.Edited {
 		t.Errorf("a quote as text changed the message: %v", m)
 	}
 }

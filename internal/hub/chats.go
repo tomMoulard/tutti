@@ -321,7 +321,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	params := db.ListPersonMessagesParams{
 		Private: true, HiddenTeams: unseen.list(),
-		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, NoTopic: r.WithoutTopic, MaxRows: page(r.Limit), Replies: settings.RepliesInChat,
+		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, NoTopic: r.WithoutTopic, MaxRows: page(r.Limit), Replies: settings.RepliesInChat, Quotes: settings.QuotesInChat,
 	}
 	messages, err := h.personMessages(ctx, params)
 	if err != nil {
@@ -448,7 +448,7 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if res.Timers, err = h.teamTimers(ctx, settings, chat); err != nil {
 		return nil, err
 	}
-	messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Private: true, MaxRows: maxRows, Replies: settings.RepliesInChat})
+	messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Private: true, MaxRows: maxRows, Replies: settings.RepliesInChat, Quotes: settings.QuotesInChat})
 	if err != nil {
 		return nil, err
 	}

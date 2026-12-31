@@ -126,9 +126,11 @@ func TestFasterQueriesGiveTheSameRows(t *testing.T) {
 				continue // The unread threads are always the ones of the owner.
 			}
 			want := rowsOf[struct{ ID string }](t, e, oldListThreads, hub.FirstUser, mine, unread)
-			got := Must(q.ListThreads(ctx, db.ListThreadsParams{OwnerID: hub.FirstUser, OnlyMine: mine, Hidden: []string{}, Closed: []string{}}))(t)
-			if unread {
-				got = Must(q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: hub.FirstUser, Hidden: []string{}, Closed: []string{}}))(t)
+			var got []string
+			for _, x := range Must(q.ListThreads(ctx, db.ListThreadsParams{OwnerID: hub.FirstUser, Hidden: []string{}, Closed: []string{}}))(t) {
+				if (!mine || x.Mine) && (!unread || x.Unread) {
+					got = append(got, x.ID)
+				}
 			}
 			ids := make([]string, len(want))
 			for i, w := range want {

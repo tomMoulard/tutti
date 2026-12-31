@@ -170,8 +170,8 @@ func TestQuoteOnWhatsApp(t *testing.T) {
 	ctx := t.Context()
 	root, _ := receive(t, e, alice("Dinner?"))
 	person := personOf(t, e, "Alice")
-	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "Yes", ReplyTo: root}))(t)
-	if m := last(t, e, person); m.ReplyTo.GetBody() != "Dinner?" || m.ReplyTo.SenderName != "Alice" || m.ThreadId != root {
+	yes := Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "Yes", ReplyTo: root}))(t).MessageId
+	if m := byID(t, e, yes); m.ReplyTo.GetBody() != "Dinner?" || m.ReplyTo.SenderName != "Alice" || m.ThreadId != root {
 		t.Errorf("message = %v", m)
 	}
 	other, _ := receive(t, e, carol("x"))

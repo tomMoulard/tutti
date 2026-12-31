@@ -36,6 +36,7 @@ type dataMessage struct {
 	Quote              *struct {
 		ID                       int64
 		AuthorUUID, AuthorNumber string
+		Text                     string
 	}
 	Payment     *struct{}
 	Mentions    []mention
@@ -273,6 +274,7 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 	if q := m.Quote; q != nil {
 		asker := cmp.Or(q.AuthorUUID, q.AuthorNumber)
 		out.ReplyTo = s.store.original(ctx, idOf(asker, q.ID))
+		out.Quote = &connector.Quote{Body: q.Text, Author: s.contact(ctx, asker).Name, Mine: asker == s.own}
 		out.Mentioned = inGroup && asker == s.own
 	}
 	out.Mentioned = out.Mentioned || inGroup && connector.ForOwner(mentions)

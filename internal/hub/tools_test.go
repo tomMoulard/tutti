@@ -632,8 +632,8 @@ func TestRepliesOfOthersAreAThread(t *testing.T) {
 		t.Errorf("all %v, mine %v", all, list(true))
 	}
 	team := chatOf(t, e, "Climbing").GetTeamId()
-	// Telegram has no threads, so the chat shows the reply too.
-	if m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages; bodies(m) != "Who comes?|I do" || m[0].Thread.GetReplies() != 1 {
+	// Telegram has no threads, so this one comes from the quote.
+	if m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages; bodies(m) != "Who comes?" || m[0].Thread.GetReplies() != 1 || !m[0].Thread.FromQuotes || m[0].Thread.Mine {
 		t.Errorf("chat = %v", m)
 	}
 	if a := activity(t, e); len(a.Items) != 0 || a.UnreadThreads != 0 {

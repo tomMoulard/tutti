@@ -220,7 +220,22 @@ func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, chos
 		d.receivers = append(d.receivers, connector.Receiver{Contact: &connector.Contact{Address: address}, Copy: r.Copy})
 	}
 	d.private = len(d.receivers) == 1 && len(of.Everyone) > 1
-	return nil
+	return h.continueMail(ctx, d)
+}
+
+// continueMail puts an email that the user writes in the chat in the discussion
+// that it continues.
+func (h *Hub) continueMail(ctx context.Context, d *draft) error {
+	s, err := h.options(ctx)
+	if err != nil || s.NewEmail || d.private || d.msg.ThreadID != nil {
+		return err
+	}
+	thread, err := h.q.LastMailThread(ctx, db.LastMailThreadParams{OwnerID: h.ownerID, TeamID: *d.msg.TeamID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	d.msg.ThreadID, d.msg.AlsoInChat = &thread, true
+	return err
 }
 
 // receiverIdentities finds the people of an email, and adds the new ones.

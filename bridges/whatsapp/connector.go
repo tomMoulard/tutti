@@ -1038,7 +1038,7 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 	// Without this entry, an answer to the message fails. The message itself is more important.
 	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: body, at: i.Timestamp}, seen)
 	out := connector.MessageReceived{
-		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen, Timer: timerOf(info.GetExpiration()), Place: place,
+		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Quote: w.quoteOf(ctx, info), Seen: seen, Timer: timerOf(info.GetExpiration()), Place: place,
 		Mentioned: i.IsGroup && from != nil && info.GetNonJIDMentions() > 0,
 	}
 	if file != nil {
@@ -1051,6 +1051,21 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 		}
 	}
 	return []connector.Event{out}
+}
+
+// quoteOf returns the question that WhatsApp sends together with an answer.
+func (w *whatsApp) quoteOf(ctx context.Context, info *waE2E.ContextInfo) *connector.Quote {
+	if info.GetQuotedMessage() == nil {
+		return nil
+	}
+	body, _, file := content(info.GetQuotedMessage())
+	if body == "" && file != nil {
+		body = file.Name
+	}
+	author, _ := types.ParseJID(info.GetParticipant()) // Without an author, the quote has no name.
+	author = author.ToNonAD()
+	me, hidden := w.phone.own()
+	return &connector.Quote{Body: body, Author: w.phone.nameOf(ctx, author), Mine: author == me || author == hidden}
 }
 
 func (w *whatsApp) reaction(chat types.JID, from *connector.Contact, r *waE2E.ReactionMessage, at time.Time) []connector.Event {

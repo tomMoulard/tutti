@@ -10,7 +10,7 @@ The client shows no control for a function that the server does not have. For ex
 
 Each action has one entry in `actions.ts`. The keyboard, quick access, and the Shortcuts page read the same list, so a new action appears in all three.
 
-A thread opens beside the chat on a wide screen, and in the place of the chat on a small one. A reply on a network with threads goes to the thread. On other networks, the reply shows its question.
+A thread opens beside the chat on a wide screen, and in the place of the chat on a small one. A reply on a network with threads goes to the thread. On other networks, the reply shows its question. `0024-threads-from-quotes.md` changes this for the other networks.
 
 A gesture never sends a message. The swipe that changes the network is off by default, because a wrong network is the worst mistake in this product.
 

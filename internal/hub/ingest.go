@@ -204,15 +204,15 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		} else {
 			personID = peer.PersonID
 		}
+		question, err := h.linkAnswer(ctx, q, &msg, team, x, e)
+		if err != nil {
+			return err
+		}
 		if err := h.nameMentions(ctx, q, network, e, &msg); err != nil {
 			return err
 		}
 		body = msg.Body
 		msg.ForwardedFrom = e.ForwardedFrom
-		question, err := h.linkAnswer(ctx, q, &msg, x, e)
-		if err != nil {
-			return err
-		}
 		if e.Timer > 0 {
 			if stays, err := h.setTimer(onTx(ctx, tx), x, &msg, e, personID+teamID); err != nil || !stays {
 				return err
@@ -321,23 +321,24 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 
 // linkAnswer finds the question that a message answers, and returns its text.
 // An answer never links to a message of a different chat, because its text can
-// be private.
-func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, x *link, e connector.MessageReceived) (string, error) {
-	if e.ReplyTo == "" {
+// be private. Without its question, the answer keeps the quote of the network.
+func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, team *db.Team, x *link, e connector.MessageReceived) (string, error) {
+	quote, answer := connector.Quote{}, msg.Body
+	if e.Quote != nil {
+		quote = *e.Quote
+	}
+	if e.ReplyTo == "" && !h.capabilities(x.network).Replies {
+		quote.Body, answer = core.ReadQuote(msg.Body)
+	}
+	question, err := h.findQuestion(ctx, q, msg, x, e, quote.Body)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && value(question.TeamID) != value(msg.TeamID)) {
+		// The text can be private, so it does not go to the other people of a relay.
+		if team == nil || core.Mode(team.Mode) != core.Relay {
+			msg.Body, msg.QuotedText, msg.QuotedName, msg.QuotedMine = answer, quote.Body, quote.Author, quote.Mine
+		}
 		return "", nil
 	}
-	question, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{
-		OwnerID: h.ownerID, ConversationID: msg.ConversationID, ExternalID: e.ReplyTo,
-	})
-	if errors.Is(err, pgx.ErrNoRows) && msg.TeamID != nil && core.IsMail(x.network) {
-		var mail db.FindMailRow
-		mail, err = q.FindMail(ctx, db.FindMailParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ReplyTo})
-		question = db.FindMessageByExternalIDRow(mail)
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil || value(question.TeamID) != value(msg.TeamID) {
+	if err != nil {
 		return "", err
 	}
 	threads := h.capabilities(x.network).Threads
@@ -348,9 +349,32 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 		}
 		threads = h.anyThreads(legs)
 	}
-	msg.ReplyToID, msg.AlsoInChat = &question.ID, e.InChat || !threads
+	msg.Body, msg.ReplyToID = answer, &question.ID
 	msg.ThreadID = threadOf(question.ID, question.ThreadID)
+	msg.AlsoInChat, msg.FromQuote = e.InChat || !threads, !threads
 	return question.Body, nil
+}
+
+// findQuestion finds a question by its ID on the network, or else by its text.
+func (h *Hub) findQuestion(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, x *link, e connector.MessageReceived, text string) (db.FindMessageByExternalIDRow, error) {
+	if e.ReplyTo == "" {
+		if text == "" {
+			return db.FindMessageByExternalIDRow{}, pgx.ErrNoRows
+		}
+		quoted, err := q.FindQuotedMessage(ctx, db.FindQuotedMessageParams{
+			OwnerID: h.ownerID, ConversationID: msg.ConversationID, At: e.At, Quote: text, Start: core.QuoteStart(text),
+		})
+		return db.FindMessageByExternalIDRow(quoted), err
+	}
+	question, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{
+		OwnerID: h.ownerID, ConversationID: msg.ConversationID, ExternalID: e.ReplyTo,
+	})
+	if errors.Is(err, pgx.ErrNoRows) && msg.TeamID != nil && core.IsMail(x.network) {
+		var mail db.FindMailRow
+		mail, err = q.FindMail(ctx, db.FindMailParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ReplyTo})
+		question = db.FindMessageByExternalIDRow(mail)
+	}
+	return question, err
 }
 
 func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionChanged, history bool) error {

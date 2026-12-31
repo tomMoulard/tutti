@@ -76,6 +76,9 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 		return nil, invalid("from_address is missing")
 	}
 	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned, Timer: time.Duration(r.TimerSeconds) * time.Second, Mentions: fakeMentions(r.Mentions)}
+	if r.QuoteBody != "" {
+		m.Quote = &connector.Quote{Body: r.QuoteBody, Author: r.QuoteAuthor}
+	}
 	for _, f := range r.Files {
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data, Once: f.Once})
 	}

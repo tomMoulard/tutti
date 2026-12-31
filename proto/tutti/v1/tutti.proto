@@ -678,6 +678,7 @@ message Reactor {
   string name = 2;
 }
 message Quote {
+  // Empty when Tutti does not have the message. The rest is what the network tells.
   string message_id = 1;
   string sender_name = 2;
   bool from_me = 3;
@@ -695,6 +696,10 @@ message ThreadSummary {
   repeated string person_ids = 220;
   // True when one of your replies did not leave.
   bool failed = 230;
+  // The network has no threads: the thread is a chain of quotes.
+  bool from_quotes = 2170;
+  // You take part: it is the thread of a person, or you wrote in it.
+  bool mine = 2171;
 }
 
 message ListNetworksRequest {
@@ -1557,6 +1562,8 @@ message Settings {
   bool hidden_name_only = 2139;
   // Tutti asks the networks for no old messages. Default: it asks.
   bool pause_import = 2250;
+  // On a network without threads, a quote stays in the chat and makes no thread.
+  bool quotes_in_chat = 2170;
   ColorSet color_set = 1820;
   // The device does not give its address book again by itself.
   bool no_contact_updates = 1780;
@@ -2399,6 +2406,11 @@ message GetThreadResponse {
     string team_id = 3;
   }
   string title = 4;
+  // Set for an email with many people. The title has their names.
+  string subject = 2170;
+  repeated string people = 2171;
+  // The person of each name, in the same order.
+  repeated string people_ids = 2172;
 }
 message ListThreadsRequest {
   // Only the threads with new replies, where the owner takes part.
@@ -2408,10 +2420,20 @@ message ListThreadsRequest {
   // Only the threads of this chat. Both are empty for all the chats.
   string person_id = 2150;
   string team_id = 2151;
+  // Only the threads of this network. The threads from quotes are not in it.
+  string network = 2170;
+  bool only_from_quotes = 2171;
 }
 message ListThreadsResponse {
   // Each thread has its first message and its last two replies.
   repeated GetThreadResponse threads = 1;
+  // How many threads there are, whatever part of them the request asks for.
+  int32 total = 2170;
+  // The ones that only_unread gives.
+  int32 unread = 2171;
+  // The ones of each network that has threads.
+  map<string, int32> networks = 2172;
+  int32 from_quotes = 2173;
 }
 
 message ListFilesRequest {

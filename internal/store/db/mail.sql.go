@@ -129,6 +129,26 @@ func (q *Queries) LastMail(ctx context.Context, arg LastMailParams) (string, err
 	return external_id, err
 }
 
+const lastMailThread = `-- name: LastMailThread :one
+SELECT coalesce(m.thread_id, m.id)::text AS thread_id FROM message m
+WHERE m.owner_id = $1 AND m.team_id = $2::text AND NOT m.notice AND m.scheduled_at IS NULL
+  AND m.deleted_at IS NULL AND m.only_identity_id IS NULL
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
+`
+
+type LastMailThreadParams struct {
+	OwnerID string
+	TeamID  string
+}
+
+// The discussion that the next email of the owner continues.
+func (q *Queries) LastMailThread(ctx context.Context, arg LastMailThreadParams) (string, error) {
+	row := q.db.QueryRow(ctx, lastMailThread, arg.OwnerID, arg.TeamID)
+	var thread_id string
+	err := row.Scan(&thread_id)
+	return thread_id, err
+}
+
 const listMailTeams = `-- name: ListMailTeams :many
 SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id,
        coalesce(p.id, '')::text AS sender_person_id, coalesce(p.name, '')::text AS sender_name, coalesce(i.address, '')::text AS sender_address

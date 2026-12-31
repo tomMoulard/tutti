@@ -564,11 +564,18 @@ func TestMessages(t *testing.T) {
 		t.Errorf("message = %+v", first)
 	}
 	reply := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("yes @900"), ContextInfo: &waE2E.ContextInfo{
-		StanzaID: proto.String("M0"), Participant: proto.String(mine.String()),
+		StanzaID: proto.String("M0"), Participant: proto.String(mine.String()), QuotedMessage: text("who?"),
 	}}}
 	in := one[connector.MessageReceived](t, w.translate(ctx, message(group, carol, "B", reply)))
 	if in.Conversation.Title != "Climbing" || len(in.Conversation.Members) != 2 || !in.Mentioned || in.ReplyTo != "M0" || in.Sender.Address != carol.String() || in.Sender.Name != "push" {
 		t.Errorf("group = %+v", in)
+	}
+	if *in.Quote != (connector.Quote{Body: "who?", Mine: true}) || first.Quote != nil {
+		t.Errorf("quotes = %+v and %+v", in.Quote, first.Quote)
+	}
+	picture := w.quoteOf(ctx, &waE2E.ContextInfo{Participant: proto.String(alice.String()), QuotedMessage: &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Mimetype: proto.String("image/png")}}})
+	if *picture != (connector.Quote{Body: "picture.png", Author: "Alice"}) {
+		t.Errorf("the quote of a picture = %+v", picture)
 	}
 	w.translate(ctx, &events.GroupInfo{JID: group})
 	if len(w.groups) != 0 {

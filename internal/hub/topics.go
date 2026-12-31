@@ -66,7 +66,7 @@ func (h *Hub) listPersonTopics(ctx context.Context, personID string) (*tuttiv1.L
 	if err != nil {
 		return nil, err
 	}
-	counts, err := h.q.CountPersonTopics(ctx, db.CountPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Replies: s.RepliesInChat, Closed: closed.accounts})
+	counts, err := h.q.CountPersonTopics(ctx, db.CountPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Replies: s.RepliesInChat, Quotes: s.QuotesInChat, Closed: closed.accounts})
 	if err != nil {
 		return nil, err
 	}

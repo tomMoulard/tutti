@@ -37,7 +37,7 @@ func (h *Hub) chatFacts(ctx context.Context, chats []string) (*tuttiv1.GetChatFa
 		return nil, err
 	}
 	n, err := h.q.CountChat(ctx, db.CountChatParams{
-		OwnerID: h.ownerID, Chats: chats, Replies: settings.RepliesInChat, HiddenTeams: unseen.list(), Closed: unseen.closed,
+		OwnerID: h.ownerID, Chats: chats, Replies: settings.RepliesInChat, Quotes: settings.QuotesInChat, HiddenTeams: unseen.list(), Closed: unseen.closed,
 	})
 	if err != nil {
 		return nil, err

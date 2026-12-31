@@ -38,6 +38,13 @@ SELECT x.external_id::text AS external_id FROM (
       AND m.only_identity_id IS NULL AND c.account_id = @account_id
 ) x ORDER BY x.sent_at DESC, x.id DESC LIMIT 1;
 
+-- name: LastMailThread :one
+-- The discussion that the next email of the owner continues.
+SELECT coalesce(m.thread_id, m.id)::text AS thread_id FROM message m
+WHERE m.owner_id = @owner_id AND m.team_id = @team_id::text AND NOT m.notice AND m.scheduled_at IS NULL
+  AND m.deleted_at IS NULL AND m.only_identity_id IS NULL
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 1;
+
 -- name: ListMailTeams :many
 -- The teams that are emails, with the last email that arrived from the network.
 SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id,

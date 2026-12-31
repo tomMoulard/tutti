@@ -81,6 +81,9 @@ message ReceiveRequest {
   // A place in place of a text. With live_minutes, it is a live location.
   Place place = 520;
   int32 live_minutes = 521;
+  // The question as the network shows it above the answer.
+  string quote_body = 2170;
+  string quote_author = 2171;
 }
 // FakeMention is a person that a text names. The text can have a number there.
 message FakeMention {

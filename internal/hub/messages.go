@@ -54,10 +54,13 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		if r.ExternalID != nil {
 			native[r.ID] = r.Network
 		}
-		if r.ReplyToID != nil {
+		switch {
+		case r.ReplyToID != nil:
 			m.ReplyTo = &tuttiv1.Quote{
 				MessageId: *r.ReplyToID, SenderName: r.QuoteName, FromMe: r.QuoteFromMe, Body: r.QuoteBody, Deleted: r.QuoteDeleted, Place: r.QuotePlace,
 			}
+		case r.QuotedText != "":
+			m.ReplyTo = &tuttiv1.Quote{SenderName: r.QuotedName, FromMe: r.QuotedMine, Body: r.QuotedText}
 		}
 		byID[r.ID] = m
 	}
@@ -192,8 +195,10 @@ func reactionWith(m *tuttiv1.Message, emoji string) *tuttiv1.Reaction {
 func (h *Hub) addThreads(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
 	rows, err := h.q.ListThreadSummaries(ctx, db.ListThreadSummariesParams{OwnerID: h.ownerID, Ids: ids})
 	for _, r := range rows {
-		byID[value(r.ThreadID)].Thread = &tuttiv1.ThreadSummary{
+		m := byID[value(r.ThreadID)]
+		m.Thread = &tuttiv1.ThreadSummary{
 			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names, PersonIds: r.PersonIds, Failed: r.Failed,
+			FromQuotes: r.FromQuotes, Mine: r.Mine || m.FromMe || m.TeamId == "",
 		}
 	}
 	return err

@@ -288,7 +288,7 @@ func TestDeleteForEveryone(t *testing.T) {
 	if err := remove(m.Id, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := bodies(chat(t, e, person).Messages); got != "when?|or ten" {
+	if got := bodies(Must(e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}))(t).Messages); got != "when?|or ten" {
 		t.Errorf("messages = %s", got)
 	}
 

@@ -192,7 +192,7 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 			return nil, false, err
 		}
 		follow := s.FollowThreads
-		followed := follow != tuttiv1.FollowThreads_FOLLOW_THREADS_NONE && h.capabilities(network).Threads
+		followed := follow != tuttiv1.FollowThreads_FOLLOW_THREADS_NONE && (h.capabilities(network).Threads || !s.QuotesInChat)
 		if team != nil && follow == tuttiv1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED {
 			if followed, err = q.IsFollowedThread(ctx, *msg.ThreadID); err != nil {
 				return nil, false, err
@@ -349,7 +349,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	if res.UnreadCalls, err = h.q.CountMissedCalls(ctx, db.CountMissedCallsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed}); err != nil {
 		return nil, err
 	}
-	res.UnreadThreads, err = h.q.CountUnreadThreads(ctx, db.CountUnreadThreadsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed})
+	res.UnreadThreads, err = h.q.CountUnreadThreads(ctx, db.CountUnreadThreadsParams{OwnerID: h.ownerID, Quotes: s.QuotesInChat, Hidden: hidden, Closed: unseen.closed})
 	return res, err
 }
 
@@ -409,7 +409,7 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 				return err
 			}
 			ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
-				OwnerID: h.ownerID, TeamIds: teams, PersonIds: []string{personID}, Replies: s.RepliesInChat, Until: last.SentAt.AsTime(), Closed: closed.accounts,
+				OwnerID: h.ownerID, TeamIds: teams, PersonIds: []string{personID}, Replies: s.RepliesInChat, Quotes: s.QuotesInChat, Until: last.SentAt.AsTime(), Closed: closed.accounts,
 			})
 			if err != nil {
 				return err
@@ -517,7 +517,7 @@ func (h *Hub) MarkUnread(ctx context.Context, r *tuttiv1.MarkUnreadRequest) (*tu
 		return nil, err
 	}
 	n, err := h.q.MarkUnread(ctx, db.MarkUnreadParams{
-		OwnerID: h.ownerID, ID: r.MessageId, Replies: s.RepliesInChat, TeamIds: teams, PersonID: m.personID, Closed: closed.accounts,
+		OwnerID: h.ownerID, ID: r.MessageId, Replies: s.RepliesInChat, Quotes: s.QuotesInChat, TeamIds: teams, PersonID: m.personID, Closed: closed.accounts,
 	})
 	if n > 0 {
 		h.bus.chat(m.personID, m.TeamId)
