@@ -1,4 +1,4 @@
-# 0019: Places and live locations
+# 0021: Places and live locations
 
 ## Decision
 
@@ -18,5 +18,5 @@ A model never gets a position: `core.HidePlaces` removes it from each text. The 
 
 - A browser stops the positions when the page is closed or the phone is locked. The other person then sees the age of the last position.
 - When a network does not tell if it has the message, the bar stays. The link then still works, and a live location of the network can only end there.
-- The bar stays for a hidden chat, without its name.
+- The bar stays for a hidden chat and for a chat of a closed space, without its name.
 - Tutti shows a live location of WhatsApp only with its first position.

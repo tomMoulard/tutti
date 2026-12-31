@@ -142,7 +142,7 @@ func (q *Queries) ListLives(ctx context.Context, arg ListLivesParams) ([]ListLiv
 }
 
 const listOwnLives = `-- name: ListOwnLives :many
-SELECT l.message_id, l.ends_at, coalesce(m.team_id, '')::text AS team_id,
+SELECT l.message_id, l.ends_at, coalesce(m.team_id, '')::text AS team_id, coalesce(c.account_id, '')::text AS account_id,
        (CASE WHEN m.team_id IS NULL THEN coalesce(i.person_id, '') ELSE '' END)::text AS person_id,
        coalesce(t.name, p.name, '')::text AS title
 FROM live_location l
@@ -160,6 +160,7 @@ type ListOwnLivesRow struct {
 	MessageID string
 	EndsAt    time.Time
 	TeamID    string
+	AccountID string
 	PersonID  string
 	Title     string
 }
@@ -179,6 +180,7 @@ func (q *Queries) ListOwnLives(ctx context.Context, ownerID string) ([]ListOwnLi
 			&i.MessageID,
 			&i.EndsAt,
 			&i.TeamID,
+			&i.AccountID,
 			&i.PersonID,
 			&i.Title,
 		); err != nil {

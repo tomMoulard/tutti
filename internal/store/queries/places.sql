@@ -12,7 +12,7 @@ FROM live_location WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[
 -- name: ListOwnLives :many
 -- The live locations of the owner that run now. A share that no network
 -- accepted is not one of them, but one that possibly left is.
-SELECT l.message_id, l.ends_at, coalesce(m.team_id, '')::text AS team_id,
+SELECT l.message_id, l.ends_at, coalesce(m.team_id, '')::text AS team_id, coalesce(c.account_id, '')::text AS account_id,
        (CASE WHEN m.team_id IS NULL THEN coalesce(i.person_id, '') ELSE '' END)::text AS person_id,
        coalesce(t.name, p.name, '')::text AS title
 FROM live_location l

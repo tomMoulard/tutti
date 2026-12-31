@@ -26320,7 +26320,8 @@ func (x *ListLiveResponse) GetShares() []*LiveShare {
 type LiveShare struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	MessageId string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
-	// The chat and its name. All are empty for a locked chat.
+	// The chat and its name. All are empty for a locked chat, and for one that
+	// the open space does not show.
 	PersonId      string                 `protobuf:"bytes,2,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
 	TeamId        string                 `protobuf:"bytes,3,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
 	Title         string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`

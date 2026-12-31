@@ -526,6 +526,38 @@ func TestLiveLocationInAHiddenChat(t *testing.T) {
 }
 
 // A model never gets a position: not from a place, and not from a text.
+func TestLiveLocationInAClosedSpace(t *testing.T) {
+	t.Parallel()
+	e := withPublicAddress(t)
+	ctx := t.Context()
+	work, private := newSpaces(t, e)
+	openSpace(ctx, t, e, private.Id)
+	direct := sendPlace(t, e, e.Receive("sms", "+33600000001", "Sam", "where?"), "sms", 60)
+	group := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: "Trip", Members: []*v1.FakeContact{{Address: "+33600000002", Name: "Alice"}}}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", GroupId: group, Body: "where?"})
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: chatOf(t, e, "Trip").GetTeamId(), Place: office, LiveMinutes: 60}))(t)
+	for _, s := range shares(t, e) {
+		if s.Title == "" {
+			t.Errorf("a share in its own space has no name: %v", s)
+		}
+	}
+	openSpace(ctx, t, e, work.Id)
+	all := shares(t, e)
+	if len(all) != 2 {
+		t.Errorf("shares = %v", all)
+	}
+	for _, s := range all {
+		if s.Title != "" || s.PersonId != "" || s.TeamId != "" {
+			t.Errorf("a share of a closed space = %v", s)
+		}
+		Must(e.StopLive(ctx, &v1.StopLiveRequest{MessageId: s.MessageId}))(t)
+	}
+	openSpace(ctx, t, e, private.Id)
+	if all := shares(t, e); len(all) != 0 || byID(t, e, direct.Id).Live.EndedAt == nil {
+		t.Errorf("shares after the stop = %v", all)
+	}
+}
+
 func TestModelGetsNoPosition(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

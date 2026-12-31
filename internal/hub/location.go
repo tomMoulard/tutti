@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -391,10 +392,10 @@ func (h *Hub) stopOnNetworks(ctx context.Context, messageID string) error {
 }
 
 // ListLive implements the API. The user must see each share, so a hidden chat
-// is in the list without its name.
+// and one of a closed space are in the list without their names.
 func (h *Hub) ListLive(ctx context.Context, _ *tuttiv1.ListLiveRequest) (*tuttiv1.ListLiveResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListLiveResponse, error) {
-		hidden, err := h.hiddenNow(ctx)
+		unseen, err := h.unseen(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -405,7 +406,7 @@ func (h *Hub) ListLive(ctx context.Context, _ *tuttiv1.ListLiveRequest) (*tuttiv
 		res := &tuttiv1.ListLiveResponse{}
 		for _, r := range rows {
 			share := &tuttiv1.LiveShare{MessageId: r.MessageID, EndsAt: timestamppb.New(r.EndsAt)}
-			if !hidden[r.PersonID] && !hidden[r.TeamID] {
+			if !unseen.chats[r.PersonID] && !unseen.chats[r.TeamID] && !slices.Contains(unseen.closed, r.AccountID) {
 				share.PersonId, share.TeamId, share.Title = r.PersonID, r.TeamID, r.Title
 			}
 			res.Shares = append(res.Shares, share)

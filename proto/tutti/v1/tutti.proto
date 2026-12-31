@@ -3318,7 +3318,8 @@ message ListLiveResponse {
 // LiveShare is one chat that sees where you are.
 message LiveShare {
   string message_id = 1;
-  // The chat and its name. All are empty for a locked chat.
+  // The chat and its name. All are empty for a locked chat, and for one that
+  // the open space does not show.
   string person_id = 2;
   string team_id = 3;
   string title = 4;

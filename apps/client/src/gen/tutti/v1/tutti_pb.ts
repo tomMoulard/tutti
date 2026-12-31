@@ -11951,7 +11951,8 @@ export type LiveShare = Message$1<"tutti.v1.LiveShare"> & {
   messageId: string;
 
   /**
-   * The chat and its name. All are empty for a locked chat.
+   * The chat and its name. All are empty for a locked chat, and for one that
+   * the open space does not show.
    *
    * @generated from field: string person_id = 2;
    */
