@@ -26,6 +26,8 @@ service TuttiService {
   // email address. It sends nothing. A person with this number on a different network stays one chat.
   rpc StartChat(StartChatRequest) returns (StartChatResponse);
   rpc GetPersonChat(GetPersonChatRequest) returns (GetPersonChatResponse);
+  // GetChatFacts tells what Tutti has of one chat, for the page about it.
+  rpc GetChatFacts(GetChatFactsRequest) returns (GetChatFactsResponse);
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   // RetryDelivery sends a failed delivery again, on the same network only.
   rpc RetryDelivery(RetryDeliveryRequest) returns (RetryDeliveryResponse);
@@ -2029,6 +2031,30 @@ message GetPersonChatResponse {
   // asks for the passkey is not here.
   repeated ChatElsewhere elsewhere = 2020;
 }
+message GetChatFactsRequest {
+  // One of the two.
+  string person_id = 1;
+  string team_id = 2;
+}
+message GetChatFactsResponse {
+  // The first message that Tutti has. Empty for a chat without a message.
+  google.protobuf.Timestamp first_at = 1;
+  // Empty for a message of yours in a relay team.
+  string first_network = 2;
+  // Empty when you wrote it.
+  string first_sender = 3;
+  // A reply counts only where the chat shows it, as in ListPersonTopics.
+  int32 messages = 4;
+  int32 files = 5;
+  int32 threads = 6;
+  // The spaces of the accounts that the chat uses.
+  repeated ChatSpace spaces = 7;
+}
+message ChatSpace {
+  string network = 1;
+  string space_name = 2;
+}
+
 message ChatElsewhere {
   string network = 1;
   string space_id = 2;
@@ -2378,6 +2404,9 @@ message ListThreadsRequest {
   bool only_unread = 1;
   // Only the threads where the owner takes part.
   bool only_mine = 2;
+  // Only the threads of this chat. Both are empty for all the chats.
+  string person_id = 2150;
+  string team_id = 2151;
 }
 message ListThreadsResponse {
   // Each thread has its first message and its last two replies.
@@ -2385,7 +2414,9 @@ message ListThreadsResponse {
 }
 
 message ListFilesRequest {
+  // One of the two.
   string person_id = 1;
+  string team_id = 2150;
   // 0 means 200 messages.
   int32 limit = 2;
 }
@@ -2436,6 +2467,9 @@ message SearchMessagesRequest {
   bool all_spaces = 2020;
   // Searches this space in place of the open one.
   string space_id = 2250;
+  // Searches only this chat. Both are empty for all the chats.
+  string person_id = 2150;
+  string team_id = 2151;
 }
 message FoundMessage {
   Message message = 1;
@@ -2905,6 +2939,8 @@ message Team {
   // True when you left the group, or when you stopped the relay. No message
   // can go there.
   bool left = 274;
+  // When Tutti got the group, or when you made the relay.
+  google.protobuf.Timestamp created_at = 2150;
 }
 message ChangeTeamRequest {
   string team_id = 1;

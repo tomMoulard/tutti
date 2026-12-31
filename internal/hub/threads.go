@@ -94,7 +94,11 @@ func (h *Hub) getThread(ctx context.Context, messageID string) (*tuttiv1.GetThre
 // last two answers. The work does not grow with the number of the threads.
 func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*tuttiv1.ListThreadsResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListThreadsResponse, error) {
-		ids, targets, err := h.listThreads(ctx, r.OnlyUnread, r.OnlyMine || r.OnlyUnread)
+		chats, err := h.onlyChats(ctx, r.PersonId, r.TeamId)
+		if err != nil {
+			return nil, err
+		}
+		ids, targets, err := h.listThreads(ctx, r.OnlyUnread, r.OnlyMine || r.OnlyUnread, chats)
 		if err != nil {
 			return nil, err
 		}
@@ -155,8 +159,8 @@ func (h *Hub) targets(ctx context.Context, ids []string) (map[string]db.ListMess
 }
 
 // listThreads returns the threads that this request can see, the newest
-// first, and their chats.
-func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]string, map[string]db.ListMessageTargetsRow, error) {
+// first, and their chats. Without a chat, the threads are of all of them.
+func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool, onlyChats []string) ([]string, map[string]db.ListMessageTargetsRow, error) {
 	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -166,9 +170,9 @@ func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]str
 	hidden := unseen.list()
 	var ids []string
 	if onlyUnread {
-		ids, err = h.q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed})
+		ids, err = h.q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: h.ownerID, OnlyChats: onlyChats, Hidden: hidden, Closed: unseen.closed})
 	} else {
-		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine, Hidden: hidden, Closed: unseen.closed})
+		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine, OnlyChats: onlyChats, Hidden: hidden, Closed: unseen.closed})
 	}
 	if err != nil {
 		return nil, nil, err
@@ -217,20 +221,24 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 		}
 		maps.Copy(unseen.chats, hidden)
 	}
+	chats, err := h.onlyChats(ctx, r.PersonId, r.TeamId)
+	if err != nil {
+		return nil, err
+	}
 	limit := min(r.Limit, 1000)
 	if limit <= 0 {
 		limit = 50
 	}
 	params := db.SearchMessagesParams{
 		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe, FromName: s.FromPattern(),
-		HasFile: s.HasFile, Since: s.Since, Hidden: unseen.list(), Closed: unseen.closed, MaxRows: limit,
+		HasFile: s.HasFile, Since: s.Since, OnlyChats: chats, Hidden: unseen.list(), Closed: unseen.closed, MaxRows: limit,
 	}
 	var rows []db.SearchMessagesRow
 	if word := s.IndexPattern(); word != "" {
 		var byWord []db.SearchMessagesByWordRow
 		byWord, err = h.q.SearchMessagesByWord(ctx, db.SearchMessagesByWordParams{
 			OwnerID: h.ownerID, Word: word, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe, FromName: params.FromName,
-			HasFile: params.HasFile, Since: params.Since, Hidden: params.Hidden, Closed: params.Closed, MaxRows: limit,
+			HasFile: params.HasFile, Since: params.Since, OnlyChats: chats, Hidden: params.Hidden, Closed: params.Closed, MaxRows: limit,
 		})
 		for _, row := range byWord {
 			rows = append(rows, db.SearchMessagesRow(row))
@@ -243,7 +251,7 @@ func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesReque
 	}
 	files, err := h.q.SearchFiles(ctx, db.SearchFilesParams{
 		OwnerID: h.ownerID, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe, FromName: params.FromName,
-		Since: params.Since, Hidden: params.Hidden, Closed: params.Closed, MaxRows: limit,
+		Since: params.Since, OnlyChats: chats, Hidden: params.Hidden, Closed: params.Closed, MaxRows: limit,
 	})
 	if err != nil {
 		return nil, err

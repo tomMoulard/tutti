@@ -58,6 +58,9 @@ const (
 	// TuttiServiceGetPersonChatProcedure is the fully-qualified name of the TuttiService's
 	// GetPersonChat RPC.
 	TuttiServiceGetPersonChatProcedure = "/tutti.v1.TuttiService/GetPersonChat"
+	// TuttiServiceGetChatFactsProcedure is the fully-qualified name of the TuttiService's GetChatFacts
+	// RPC.
+	TuttiServiceGetChatFactsProcedure = "/tutti.v1.TuttiService/GetChatFacts"
 	// TuttiServiceSendMessageProcedure is the fully-qualified name of the TuttiService's SendMessage
 	// RPC.
 	TuttiServiceSendMessageProcedure = "/tutti.v1.TuttiService/SendMessage"
@@ -493,6 +496,8 @@ type TuttiServiceClient interface {
 	// email address. It sends nothing. A person with this number on a different network stays one chat.
 	StartChat(context.Context, *v1.StartChatRequest) (*v1.StartChatResponse, error)
 	GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error)
+	// GetChatFacts tells what Tutti has of one chat, for the page about it.
+	GetChatFacts(context.Context, *v1.GetChatFactsRequest) (*v1.GetChatFactsResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
 	// RetryDelivery sends a failed delivery again, on the same network only.
 	RetryDelivery(context.Context, *v1.RetryDeliveryRequest) (*v1.RetryDeliveryResponse, error)
@@ -871,6 +876,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceGetPersonChatProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("GetPersonChat")),
+			connect.WithClientOptions(opts...),
+		),
+		getChatFacts: connect.NewClient[v1.GetChatFactsRequest, v1.GetChatFactsResponse](
+			httpClient,
+			baseURL+TuttiServiceGetChatFactsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetChatFacts")),
 			connect.WithClientOptions(opts...),
 		),
 		sendMessage: connect.NewClient[v1.SendMessageRequest, v1.SendMessageResponse](
@@ -1835,6 +1846,7 @@ type tuttiServiceClient struct {
 	listChats              *connect.Client[v1.ListChatsRequest, v1.ListChatsResponse]
 	startChat              *connect.Client[v1.StartChatRequest, v1.StartChatResponse]
 	getPersonChat          *connect.Client[v1.GetPersonChatRequest, v1.GetPersonChatResponse]
+	getChatFacts           *connect.Client[v1.GetChatFactsRequest, v1.GetChatFactsResponse]
 	sendMessage            *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
 	retryDelivery          *connect.Client[v1.RetryDeliveryRequest, v1.RetryDeliveryResponse]
 	resendDelivery         *connect.Client[v1.ResendDeliveryRequest, v1.ResendDeliveryResponse]
@@ -2070,6 +2082,15 @@ func (c *tuttiServiceClient) StartChat(ctx context.Context, req *v1.StartChatReq
 // GetPersonChat calls tutti.v1.TuttiService.GetPersonChat.
 func (c *tuttiServiceClient) GetPersonChat(ctx context.Context, req *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error) {
 	response, err := c.getPersonChat.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetChatFacts calls tutti.v1.TuttiService.GetChatFacts.
+func (c *tuttiServiceClient) GetChatFacts(ctx context.Context, req *v1.GetChatFactsRequest) (*v1.GetChatFactsResponse, error) {
+	response, err := c.getChatFacts.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3512,6 +3533,8 @@ type TuttiServiceHandler interface {
 	// email address. It sends nothing. A person with this number on a different network stays one chat.
 	StartChat(context.Context, *v1.StartChatRequest) (*v1.StartChatResponse, error)
 	GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error)
+	// GetChatFacts tells what Tutti has of one chat, for the page about it.
+	GetChatFacts(context.Context, *v1.GetChatFactsRequest) (*v1.GetChatFactsResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
 	// RetryDelivery sends a failed delivery again, on the same network only.
 	RetryDelivery(context.Context, *v1.RetryDeliveryRequest) (*v1.RetryDeliveryResponse, error)
@@ -3886,6 +3909,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceGetPersonChatProcedure,
 		svc.GetPersonChat,
 		connect.WithSchema(tuttiServiceMethods.ByName("GetPersonChat")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetChatFactsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetChatFactsProcedure,
+		svc.GetChatFacts,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetChatFacts")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSendMessageHandler := connect.NewUnaryHandlerSimple(
@@ -4856,6 +4885,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceStartChatHandler.ServeHTTP(w, r)
 		case TuttiServiceGetPersonChatProcedure:
 			tuttiServiceGetPersonChatHandler.ServeHTTP(w, r)
+		case TuttiServiceGetChatFactsProcedure:
+			tuttiServiceGetChatFactsHandler.ServeHTTP(w, r)
 		case TuttiServiceSendMessageProcedure:
 			tuttiServiceSendMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceRetryDeliveryProcedure:
@@ -5215,6 +5246,10 @@ func (UnimplementedTuttiServiceHandler) StartChat(context.Context, *v1.StartChat
 
 func (UnimplementedTuttiServiceHandler) GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetPersonChat is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetChatFacts(context.Context, *v1.GetChatFactsRequest) (*v1.GetChatFactsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetChatFacts is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error) {

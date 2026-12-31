@@ -182,6 +182,54 @@ func (q *Queries) ListChatAccounts(ctx context.Context, arg ListChatAccountsPara
 	return items, nil
 }
 
+const listChatSpaces = `-- name: ListChatSpaces :many
+SELECT DISTINCT c.network, s.name FROM conversation c
+JOIN space s ON s.owner_id = c.owner_id AND c.account_id = ANY (s.accounts)
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN team_leg l ON l.conversation_id = c.id
+WHERE c.owner_id = $1 AND (peer.person_id = $2 OR l.team_id = ANY ($3::text[]))
+  AND NOT c.account_id = ANY ($4::text[])
+ORDER BY s.name, c.network
+`
+
+type ListChatSpacesParams struct {
+	OwnerID  string
+	PersonID string
+	TeamIds  []string
+	Closed   []string
+}
+
+type ListChatSpacesRow struct {
+	Network string
+	Name    string
+}
+
+// The spaces of the accounts that a person or the teams of a chat use.
+func (q *Queries) ListChatSpaces(ctx context.Context, arg ListChatSpacesParams) ([]ListChatSpacesRow, error) {
+	rows, err := q.db.Query(ctx, listChatSpaces,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.TeamIds,
+		arg.Closed,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChatSpacesRow{}
+	for rows.Next() {
+		var i ListChatSpacesRow
+		if err := rows.Scan(&i.Network, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listClosedAccounts = `-- name: ListClosedAccounts :many
 SELECT a.id FROM account a
 WHERE a.owner_id = $1 AND (

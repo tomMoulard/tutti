@@ -150,3 +150,13 @@ SET section_by_hand = excluded.section_by_hand, section_id = excluded.section_id
 
 -- name: OrderSpacePinned :exec
 UPDATE space SET pinned_position = $3 WHERE owner_id = $1 AND id = $2;
+
+-- name: ListChatSpaces :many
+-- The spaces of the accounts that a person or the teams of a chat use.
+SELECT DISTINCT c.network, s.name FROM conversation c
+JOIN space s ON s.owner_id = c.owner_id AND c.account_id = ANY (s.accounts)
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN team_leg l ON l.conversation_id = c.id
+WHERE c.owner_id = @owner_id AND (peer.person_id = @person_id OR l.team_id = ANY (@team_ids::text[]))
+  AND NOT c.account_id = ANY (@closed::text[])
+ORDER BY s.name, c.network;

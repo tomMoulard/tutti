@@ -80,6 +80,61 @@ func (q *Queries) CopyText(ctx context.Context, arg CopyTextParams) error {
 	return err
 }
 
+const countChat = `-- name: CountChat :one
+WITH said AS (
+    SELECT d.id, d.sent_at, d.thread_id, ($1::boolean OR d.thread_id IS NULL OR d.also_in_chat) AS shown
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
+    WHERE peer.owner_id = $2 AND peer.person_id = $3 AND NOT c.account_id = ANY ($4::text[])
+      AND d.scheduled_at IS NULL AND d.deleted_at IS NULL AND NOT d.removed AND NOT d.notice
+    UNION ALL
+    SELECT g.id, g.sent_at, g.thread_id, ($1::boolean OR g.thread_id IS NULL OR g.also_in_chat)
+    FROM message g
+    WHERE g.owner_id = $2 AND g.team_id = ANY ($5::text[])
+      AND g.scheduled_at IS NULL AND g.deleted_at IS NULL AND NOT g.removed AND NOT g.notice
+)
+SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thread_id)::integer AS threads,
+       (SELECT count(*) FROM attachment a JOIN said s ON s.id = a.message_id WHERE s.shown AND NOT a.voice)::integer AS files,
+       coalesce((SELECT s.id FROM said s ORDER BY s.sent_at, s.id LIMIT 1), '')::text AS first_id
+FROM said
+`
+
+type CountChatParams struct {
+	Replies  bool
+	OwnerID  string
+	PersonID string
+	Closed   []string
+	TeamIds  []string
+}
+
+type CountChatRow struct {
+	Messages int32
+	Threads  int32
+	Files    int32
+	FirstID  string
+}
+
+// What Tutti has of a person or of the teams of a chat. The messages and the
+// files count as in CountPersonTopics, and each thread counts one time.
+func (q *Queries) CountChat(ctx context.Context, arg CountChatParams) (CountChatRow, error) {
+	row := q.db.QueryRow(ctx, countChat,
+		arg.Replies,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.Closed,
+		arg.TeamIds,
+	)
+	var i CountChatRow
+	err := row.Scan(
+		&i.Messages,
+		&i.Threads,
+		&i.Files,
+		&i.FirstID,
+	)
+	return i, err
+}
+
 const countPersonTopics = `-- name: CountPersonTopics :many
 SELECT coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic_id,
        count(*)::integer AS messages, coalesce(sum(f.files), 0)::integer AS files
@@ -1225,6 +1280,62 @@ func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkPa
 	return network, err
 }
 
+const listChatFiles = `-- name: ListChatFiles :many
+SELECT m.id
+FROM (
+    SELECT d.id, d.owner_id, d.conversation_id, d.team_id, d.sender_identity_id, d.external_id, d.client_id, d.body, d.notice, d.topic_is_manual, d.topic_id, d.sent_at, d.edited_at, d.deleted_at, d.automated, d.scheduled_at, d.unread, d.reply_to_id, d.thread_id, d.also_in_chat, d.forwarded_from, d.held, d.read_at, d.remind_at, d.pinned_at, d.subject, d.only_identity_id, d.mentions, d.starred_at, d.removed, d.workflow_name, d.copied, d.topic_sorted, d.timer_seconds, d.expires_at, d.kept, d.place, d.received_at, c.network FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
+    WHERE peer.owner_id = $1 AND peer.person_id = $2 AND NOT c.account_id = ANY ($3::text[])
+    UNION ALL
+    SELECT g.id, g.owner_id, g.conversation_id, g.team_id, g.sender_identity_id, g.external_id, g.client_id, g.body, g.notice, g.topic_is_manual, g.topic_id, g.sent_at, g.edited_at, g.deleted_at, g.automated, g.scheduled_at, g.unread, g.reply_to_id, g.thread_id, g.also_in_chat, g.forwarded_from, g.held, g.read_at, g.remind_at, g.pinned_at, g.subject, g.only_identity_id, g.mentions, g.starred_at, g.removed, g.workflow_name, g.copied, g.topic_sorted, g.timer_seconds, g.expires_at, g.kept, g.place, g.received_at, coalesce(c.network, '') FROM message g
+    LEFT JOIN conversation c ON c.id = g.conversation_id
+    WHERE g.team_id = ANY ($4::text[])
+) m
+WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND NOT a.voice)
+       OR (m.network <> 'email' AND m.body ~* 'https?://[^[:space:]]'))
+ORDER BY m.sent_at DESC, m.id DESC
+LIMIT $5
+`
+
+type ListChatFilesParams struct {
+	OwnerID  string
+	PersonID string
+	Closed   []string
+	TeamIds  []string
+	MaxRows  int32
+}
+
+// The messages of a person or of the teams of a chat with a file or a link. A
+// voice message is not a file. An email has too many links that nobody wants to
+// see.
+func (q *Queries) ListChatFiles(ctx context.Context, arg ListChatFilesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listChatFiles,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.Closed,
+		arg.TeamIds,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDeliveries = `-- name: ListDeliveries :many
 SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
        coalesce(i.display_name, '')::text AS recipient
@@ -1660,54 +1771,6 @@ func (q *Queries) ListPersonChats(ctx context.Context, arg ListPersonChatsParams
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPersonFiles = `-- name: ListPersonFiles :many
-SELECT m.id
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
-  AND NOT c.account_id = ANY ($3::text[])
-  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND NOT a.voice)
-       OR (c.network <> 'email' AND m.body ~* 'https?://[^[:space:]]'))
-ORDER BY m.sent_at DESC, m.id DESC
-LIMIT $4
-`
-
-type ListPersonFilesParams struct {
-	OwnerID  string
-	PersonID string
-	Closed   []string
-	MaxRows  int32
-}
-
-// The direct messages with a file or a link. A voice message is not a file. An
-// email has too many links that nobody wants to see.
-func (q *Queries) ListPersonFiles(ctx context.Context, arg ListPersonFilesParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listPersonFiles,
-		arg.OwnerID,
-		arg.PersonID,
-		arg.Closed,
-		arg.MaxRows,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2501,14 +2564,16 @@ LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (NOT $2::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($3::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($4::text[])
+  AND (cardinality($5::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY ($5::text[]))
 ORDER BY x.last_at DESC LIMIT 50
 `
 
 type ListThreadsParams struct {
-	OwnerID  string
-	OnlyMine bool
-	Hidden   []string
-	Closed   []string
+	OwnerID   string
+	OnlyMine  bool
+	Hidden    []string
+	Closed    []string
+	OnlyChats []string
 }
 
 // The owner takes part in the threads of a direct conversation, and in the
@@ -2521,6 +2586,7 @@ func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]str
 		arg.OnlyMine,
 		arg.Hidden,
 		arg.Closed,
+		arg.OnlyChats,
 	)
 	if err != nil {
 		return nil, err
@@ -2598,19 +2664,26 @@ LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($2::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($3::text[])
+  AND (cardinality($4::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY ($4::text[]))
 ORDER BY x.last_at DESC LIMIT 50
 `
 
 type ListUnreadThreadsParams struct {
-	OwnerID string
-	Hidden  []string
-	Closed  []string
+	OwnerID   string
+	Hidden    []string
+	Closed    []string
+	OnlyChats []string
 }
 
 // The threads of ListThreads, for the owner only, that have an unread answer.
 // The query starts from the unread messages, which are few.
 func (q *Queries) ListUnreadThreads(ctx context.Context, arg ListUnreadThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUnreadThreads, arg.OwnerID, arg.Hidden, arg.Closed)
+	rows, err := q.db.Query(ctx, listUnreadThreads,
+		arg.OwnerID,
+		arg.Hidden,
+		arg.Closed,
+		arg.OnlyChats,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3095,19 +3168,21 @@ WHERE a.owner_id = $1 AND NOT a.voice AND NOT a.once AND m.scheduled_at IS NULL 
   AND m.sent_at >= $6::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($7::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($8::text[])
-ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT $9
+  AND (cardinality($9::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[]))
+ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT $10
 `
 
 type SearchFilesParams struct {
-	OwnerID  string
-	Patterns []string
-	Networks []string
-	FromMe   bool
-	FromName string
-	Since    time.Time
-	Hidden   []string
-	Closed   []string
-	MaxRows  int32
+	OwnerID   string
+	Patterns  []string
+	Networks  []string
+	FromMe    bool
+	FromName  string
+	Since     time.Time
+	Hidden    []string
+	Closed    []string
+	OnlyChats []string
+	MaxRows   int32
 }
 
 type SearchFilesRow struct {
@@ -3128,6 +3203,7 @@ func (q *Queries) SearchFiles(ctx context.Context, arg SearchFilesParams) ([]Sea
 		arg.Since,
 		arg.Hidden,
 		arg.Closed,
+		arg.OnlyChats,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -3162,20 +3238,22 @@ WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NO
   AND m.sent_at >= $7::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($9::text[])
-ORDER BY m.sent_at DESC, m.id DESC LIMIT $10
+  AND (cardinality($10::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($10::text[]))
+ORDER BY m.sent_at DESC, m.id DESC LIMIT $11
 `
 
 type SearchMessagesParams struct {
-	OwnerID  string
-	Patterns []string
-	Networks []string
-	FromMe   bool
-	FromName string
-	HasFile  bool
-	Since    time.Time
-	Hidden   []string
-	Closed   []string
-	MaxRows  int32
+	OwnerID   string
+	Patterns  []string
+	Networks  []string
+	FromMe    bool
+	FromName  string
+	HasFile   bool
+	Since     time.Time
+	Hidden    []string
+	Closed    []string
+	OnlyChats []string
+	MaxRows   int32
 }
 
 type SearchMessagesRow struct {
@@ -3195,6 +3273,7 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 		arg.Since,
 		arg.Hidden,
 		arg.Closed,
+		arg.OnlyChats,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -3229,21 +3308,23 @@ WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NO
   AND m.sent_at >= $8::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
   AND NOT coalesce(c.account_id, '') = ANY ($10::text[])
-ORDER BY m.sent_at DESC, m.id DESC LIMIT $11
+  AND (cardinality($11::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($11::text[]))
+ORDER BY m.sent_at DESC, m.id DESC LIMIT $12
 `
 
 type SearchMessagesByWordParams struct {
-	OwnerID  string
-	Word     string
-	Patterns []string
-	Networks []string
-	FromMe   bool
-	FromName string
-	HasFile  bool
-	Since    time.Time
-	Hidden   []string
-	Closed   []string
-	MaxRows  int32
+	OwnerID   string
+	Word      string
+	Patterns  []string
+	Networks  []string
+	FromMe    bool
+	FromName  string
+	HasFile   bool
+	Since     time.Time
+	Hidden    []string
+	Closed    []string
+	OnlyChats []string
+	MaxRows   int32
 }
 
 type SearchMessagesByWordRow struct {
@@ -3266,6 +3347,7 @@ func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesBy
 		arg.Since,
 		arg.Hidden,
 		arg.Closed,
+		arg.OnlyChats,
 		arg.MaxRows,
 	)
 	if err != nil {

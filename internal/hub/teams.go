@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -72,7 +73,7 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		if core.Mode(t.Mode) == core.Relay {
 			mode = tuttiv1.TeamMode_TEAM_MODE_RELAY
 		}
-		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag}
+		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag, CreatedAt: timestamppb.New(t.CreatedAt)}
 		people[t.ID] = nil
 	}
 	own, err := h.readMailTeams(ctx, d)

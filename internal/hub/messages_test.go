@@ -1085,6 +1085,26 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			return err
 		},
 		"ListFiles": func() error { _, err := e.ListFiles(ctx, &v1.ListFilesRequest{PersonId: person}); return err },
+		"ListFiles of a team": func() error {
+			_, err := e.ListFiles(ctx, &v1.ListFilesRequest{TeamId: hiddenTeam})
+			return err
+		},
+		"GetChatFacts": func() error {
+			_, err := e.GetChatFacts(ctx, &v1.GetChatFactsRequest{PersonId: person})
+			return err
+		},
+		"GetChatFacts of a team": func() error {
+			_, err := e.GetChatFacts(ctx, &v1.GetChatFactsRequest{TeamId: hiddenTeam})
+			return err
+		},
+		"ListThreads of the chat": func() error {
+			_, err := e.ListThreads(ctx, &v1.ListThreadsRequest{PersonId: person})
+			return err
+		},
+		"SearchMessages in the chat": func() error {
+			_, err := e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "hi", TeamId: hiddenTeam})
+			return err
+		},
 		"ListTestMessages": func() error {
 			_, err := e.ListTestMessages(ctx, &v1.ListTestMessagesRequest{Workflow: workflow(person, false, "hi")})
 			return err

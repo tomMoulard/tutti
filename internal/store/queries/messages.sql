@@ -204,20 +204,47 @@ WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND m.owner_id =
   AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
 GROUP BY 1;
 
--- name: ListPersonFiles :many
--- The direct messages with a file or a link. A voice message is not a file. An
--- email has too many links that nobody wants to see.
+-- name: ListChatFiles :many
+-- The messages of a person or of the teams of a chat with a file or a link. A
+-- voice message is not a file. An email has too many links that nobody wants to
+-- see.
 SELECT m.id
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
-  AND NOT c.account_id = ANY (@closed::text[])
-  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+FROM (
+    SELECT d.*, c.network FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
+    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[])
+    UNION ALL
+    SELECT g.*, coalesce(c.network, '') FROM message g
+    LEFT JOIN conversation c ON c.id = g.conversation_id
+    WHERE g.team_id = ANY (@team_ids::text[])
+) m
+WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
   AND (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND NOT a.voice)
-       OR (c.network <> 'email' AND m.body ~* 'https?://[^[:space:]]'))
+       OR (m.network <> 'email' AND m.body ~* 'https?://[^[:space:]]'))
 ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
+
+-- name: CountChat :one
+-- What Tutti has of a person or of the teams of a chat. The messages and the
+-- files count as in CountPersonTopics, and each thread counts one time.
+WITH said AS (
+    SELECT d.id, d.sent_at, d.thread_id, (@replies::boolean OR d.thread_id IS NULL OR d.also_in_chat) AS shown
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN message d ON d.conversation_id = c.id AND d.team_id IS NULL
+    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[])
+      AND d.scheduled_at IS NULL AND d.deleted_at IS NULL AND NOT d.removed AND NOT d.notice
+    UNION ALL
+    SELECT g.id, g.sent_at, g.thread_id, (@replies::boolean OR g.thread_id IS NULL OR g.also_in_chat)
+    FROM message g
+    WHERE g.owner_id = @owner_id AND g.team_id = ANY (@team_ids::text[])
+      AND g.scheduled_at IS NULL AND g.deleted_at IS NULL AND NOT g.removed AND NOT g.notice
+)
+SELECT (count(*) FILTER (WHERE shown))::integer AS messages, count(DISTINCT thread_id)::integer AS threads,
+       (SELECT count(*) FROM attachment a JOIN said s ON s.id = a.message_id WHERE s.shown AND NOT a.voice)::integer AS files,
+       coalesce((SELECT s.id FROM said s ORDER BY s.sent_at, s.id LIMIT 1), '')::text AS first_id
+FROM said;
 
 -- name: ListTeamMessages :many
 -- private adds the answers to only one person of an email. A removed message
@@ -286,6 +313,7 @@ LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND (cardinality(@only_chats::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
 ORDER BY x.last_at DESC LIMIT 50;
 
 -- name: ListUnreadThreads :many
@@ -304,6 +332,7 @@ LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND (cardinality(@only_chats::text[]) = 0 OR coalesce(t.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
 ORDER BY x.last_at DESC LIMIT 50;
 
 -- name: CountUnreadThreads :one
@@ -346,6 +375,7 @@ WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL
   AND m.sent_at >= @since::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND (cardinality(@only_chats::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
 ORDER BY m.sent_at DESC, m.id DESC LIMIT @max_rows;
 
 -- name: SearchMessagesByWord :many
@@ -365,6 +395,7 @@ WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL
   AND m.sent_at >= @since::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND (cardinality(@only_chats::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
 ORDER BY m.sent_at DESC, m.id DESC LIMIT @max_rows;
 
 -- name: SearchFiles :many
@@ -383,6 +414,7 @@ WHERE a.owner_id = @owner_id AND NOT a.voice AND NOT a.once AND m.scheduled_at I
   AND m.sent_at >= @since::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND (cardinality(@only_chats::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY (@only_chats::text[]))
 ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT @max_rows;
 
 -- name: OldestMessage :many
