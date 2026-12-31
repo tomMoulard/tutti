@@ -221,7 +221,7 @@ function dropExpired(answer: Proto): boolean {
   let dropped = false;
   for (const name of ["messages", "pinned"] as const) {
     const all = a[name];
-    if (!all || all.every(stays)) continue;
+    if (!Array.isArray(all) || all.every(stays)) continue;
     a[name] = all.filter(stays);
     dropped = true;
   }
@@ -234,8 +234,10 @@ const timedFiles = new Set<string>();
 
 /** Finds these files in an answer, before a screen shows it. A copy from before the timer goes away. */
 export function forgetTimedFiles(answer: Proto) {
-  const { messages, pinned } = answer as Proto & Partial<Record<"messages" | "pinned", Proto[]>>;
-  for (const item of [...(messages ?? []), ...(pinned ?? [])]) {
+  const { messages, pinned } = answer as Proto & { messages?: unknown; pinned?: unknown };
+  // In the answer about the space, the messages are a number.
+  const items = [messages, pinned].filter((x): x is Proto[] => Array.isArray(x)).flat();
+  for (const item of items) {
     // A search gives each message with its chat.
     const m = ("message" in item ? item.message : item) as Partial<Message> | undefined;
     if (!m?.timerSeconds) continue;

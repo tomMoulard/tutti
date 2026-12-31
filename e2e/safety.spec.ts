@@ -263,7 +263,7 @@ test("the user blocks a person, and ends the block", async ({ page, hub }, info)
   expect((await signals(hub)).filter((s) => s.includes(" block "))).toEqual([]);
   await button(page, "Block Sam Rivera on WhatsApp").click();
   await button(page, "Block").click();
-  await expect(page.getByText("Blocked. +33600000001")).toBeVisible();
+  await expect(page.getByText("Blocked. Sam Rivera, +33600000001")).toBeVisible();
   expect(await signals(hub)).toContain("whatsapp block +33600000001");
   await page.screenshot({ path: info.outputPath("person.png") });
   await button(page, "Unblock Sam Rivera on WhatsApp").click();
@@ -271,7 +271,7 @@ test("the user blocks a person, and ends the block", async ({ page, hub }, info)
 
   await button(page, "Block Sam Rivera on WhatsApp").click();
   await button(page, "Block").click();
-  await expect(page.getByText("Blocked. +33600000001")).toBeVisible();
+  await expect(page.getByText("Blocked. Sam Rivera, +33600000001")).toBeVisible();
   await openSettings(page, "Privacy and data");
   await page.getByText("Blocked people").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("blocked.png"), fullPage: true });
@@ -292,7 +292,7 @@ test("only LinkedIn can end a block there, and a network without an answer is na
   await button(page, "Block Lea Roy on LinkedIn").click();
   await expect(dialog(page)).toContainText("Only the app of LinkedIn can.");
   await button(page, "Block").click();
-  await expect(page.getByText(/^Blocked\. ACoAA1/)).toBeVisible();
+  await expect(page.getByText("Blocked. Lea Roy", { exact: true })).toBeVisible();
   await expect(button(page, "Unblock Lea Roy on LinkedIn")).toHaveCount(0);
   await hub.call("SetBehavior", { network: "signal", sendError: "no network" });
   await openSettings(page, "Privacy and data");

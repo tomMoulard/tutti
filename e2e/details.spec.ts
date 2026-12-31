@@ -385,7 +385,8 @@ test("the rules show all the networks at once, and one at a time on a phone", as
   await expect(table).toHaveCount(0);
   await button(page, "Slack").click();
   await expect(button(page, "Slack")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Slack has none")).toBeVisible();
+  for (const rule of ["Read receipts", "Timed messages"])
+    await expect(page.getByRole("group", { name: rule }).getByText("Slack has none")).toBeVisible();
   await expect(button(page, "Undo send for Slack: Same, Off")).toHaveText("Same, Off");
   await select(page, "Undo send for Slack", "30 s");
   await expect(button(page, "Undo send for Slack: 30 s")).toHaveText("30 s");
