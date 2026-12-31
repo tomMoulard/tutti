@@ -302,6 +302,7 @@ test.describe("on a phone", () => {
     for (let i = 0; i < 12; i++) await vic(hub, `Line ${i}`);
     await vic(hub, "the last", await film());
     await open(page, "Vic");
+    await expect(button(page, "Open one.png").locator("img")).toBeVisible();
     await button(page, "Open one.png").click();
     const cdp = await context.newCDPSession(page);
     const viewer = page.getByRole("dialog", { name: "one.png" });

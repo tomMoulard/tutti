@@ -239,12 +239,12 @@ function Viewer(
               {!phone && ask}
               {!phone && answer}
             </Header>
-            {error !== "" && (
-              <View style={{ padding: 12 }}>
-                <ErrorText text={error} />
-              </View>
-            )}
           </View>
+          {error !== "" && (
+            <View style={{ padding: 12 }}>
+              <ErrorText text={error} />
+            </View>
+          )}
           {bare && <ShowButtons onPress={flip} />}
           <Stage
             files={pictures.map((p) => p.file)}
@@ -347,7 +347,9 @@ function VideoSign() {
   const t = useTheme();
   return (
     <View style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center" }}>
-      <PlayFull color={t.ink} />
+      <View style={{ padding: 4, borderRadius: 14, backgroundColor: t.surface }}>
+        <PlayFull size={16} color={t.ink} />
+      </View>
     </View>
   );
 }
