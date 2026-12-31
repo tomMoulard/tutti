@@ -1719,6 +1719,9 @@ message GetPushKeyResponse {
   bool firebase = 950;
   // True when this server can send to the iPhone app, with a key of Apple.
   bool apple = 951;
+  // The Firebase project of this server. Only an app with the same project gets
+  // its messages.
+  string firebase_project = 2260;
 }
 // The values come from the subscription of the browser, or from the app of a phone.
 message SavePushRequest {

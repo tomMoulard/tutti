@@ -24,11 +24,13 @@ export const canPush = () =>
 
 /**
  * The ways to the app of a phone that this server can use, the best one first.
- * Firebase and Apple need an account of the server.
+ * Firebase and Apple need an account of the server, and Firebase also the
+ * project of the app. An older app opens only the server with its project.
  */
 export async function usablePushes(): Promise<PhonePush[]> {
-  const { firebase, apple } = await api.getPushKey({});
-  const works = { Firebase: firebase, Apple: apple, connection: true };
+  const { firebase, firebaseProject, apple } = await api.getPushKey({});
+  const appProject = shell()?.pushProject?.() ?? firebaseProject;
+  const works = { Firebase: firebase && appProject === firebaseProject, Apple: apple, connection: true };
   return phonePushes().filter((p) => works[p.by]);
 }
 

@@ -14,10 +14,14 @@ import org.json.JSONObject;
 
 /** Firebase, for the notifications while Tutti is closed. Android starts this service for each message of it. */
 public final class Push extends FirebaseMessagingService {
+  /** Empty when scripts/build-android.sh had no values of a Firebase project. */
+  static String project(Context c) {
+    return FirebaseApp.getApps(c).isEmpty() ? "" : FirebaseApp.getInstance().getOptions().getProjectId();
+  }
+
   /** Asks Firebase for the address of this phone. The answer is the one of Inbox.describe, or an "error". */
   static void start(Context c, Consumer<JSONObject> then) {
-    // scripts/build-android.sh had no values of a Firebase project.
-    if (FirebaseApp.getApps(c).isEmpty()) {
+    if (project(c).isEmpty()) {
       then.accept(new JSONObject(Map.of("error", "This version of the app has no Firebase.")));
       return;
     }
@@ -39,7 +43,7 @@ public final class Push extends FirebaseMessagingService {
 
   static void stop(Context c) {
     Inbox.forget(c);
-    if (!FirebaseApp.getApps(c).isEmpty()) FirebaseMessaging.getInstance().unregister();
+    if (!project(c).isEmpty()) FirebaseMessaging.getInstance().unregister();
   }
 
   @Override

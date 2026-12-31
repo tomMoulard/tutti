@@ -161,7 +161,7 @@ func cut(s string, most int) string {
 
 // GetPushKey implements the API.
 func (h *Hub) GetPushKey(context.Context, *tuttiv1.GetPushKeyRequest) (*tuttiv1.GetPushKeyResponse, error) {
-	return &tuttiv1.GetPushKeyResponse{Key: h.push.PublicKey(), Firebase: h.firebase != nil, Apple: h.apple != nil}, nil
+	return &tuttiv1.GetPushKeyResponse{Key: h.push.PublicKey(), Firebase: h.firebase != nil, FirebaseProject: h.firebase.Project(), Apple: h.apple != nil}, nil
 }
 
 // SavePush implements the API.

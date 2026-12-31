@@ -10468,9 +10468,12 @@ type GetPushKeyResponse struct {
 	// True when this server can send to the Android app, with Firebase.
 	Firebase bool `protobuf:"varint,950,opt,name=firebase,proto3" json:"firebase,omitempty"`
 	// True when this server can send to the iPhone app, with a key of Apple.
-	Apple         bool `protobuf:"varint,951,opt,name=apple,proto3" json:"apple,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Apple bool `protobuf:"varint,951,opt,name=apple,proto3" json:"apple,omitempty"`
+	// The Firebase project of this server. Only an app with the same project gets
+	// its messages.
+	FirebaseProject string `protobuf:"bytes,2260,opt,name=firebase_project,json=firebaseProject,proto3" json:"firebase_project,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetPushKeyResponse) Reset() {
@@ -10522,6 +10525,13 @@ func (x *GetPushKeyResponse) GetApple() bool {
 		return x.Apple
 	}
 	return false
+}
+
+func (x *GetPushKeyResponse) GetFirebaseProject() string {
+	if x != nil {
+		return x.FirebaseProject
+	}
+	return ""
 }
 
 // The values come from the subscription of the browser, or from the app of a phone.
@@ -28228,11 +28238,12 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12SetTimeZoneRequest\x12\x1b\n" +
 	"\ttime_zone\x18\x01 \x01(\tR\btimeZone\"\x15\n" +
 	"\x13SetTimeZoneResponse\"\x13\n" +
-	"\x11GetPushKeyRequest\"Z\n" +
+	"\x11GetPushKeyRequest\"\x86\x01\n" +
 	"\x12GetPushKeyResponse\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\fR\x03key\x12\x1b\n" +
 	"\bfirebase\x18\xb6\a \x01(\bR\bfirebase\x12\x15\n" +
-	"\x05apple\x18\xb7\a \x01(\bR\x05apple\"\xd5\x01\n" +
+	"\x05apple\x18\xb7\a \x01(\bR\x05apple\x12*\n" +
+	"\x10firebase_project\x18\xd4\x11 \x01(\tR\x0ffirebaseProject\"\xd5\x01\n" +
 	"\x0fSavePushRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\fR\x03key\x12\x12\n" +

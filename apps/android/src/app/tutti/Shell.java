@@ -186,6 +186,12 @@ final class Shell {
     Push.start(main, main::push);
   }
 
+  /** The Firebase project of this app, or an empty text. Only a server with the same project can send. */
+  @JavascriptInterface
+  public String pushProject() {
+    return Push.project(main);
+  }
+
   /** Nothing arrives again while Tutti is closed. */
   @JavascriptInterface
   public void pushStop() {

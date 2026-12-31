@@ -19,4 +19,4 @@ The Android app opened one address only, which the build writes in it. A person 
 - After a change during a sign-up, the page of the other server starts with "Log in". The user selects "Create an account" again.
 - The app does not open a hub at home that has only HTTP. Use the browser of the phone for that, or give the hub a domain with HTTPS.
 - The iPhone app and the Mac app keep one address. Their build fixes the domains that WebKit gives the functions of an app to (`WKAppBoundDomains`), and an app cannot change this list later.
-- Firebase works only for the server with the same project as the app. For each other server, the app keeps its own connection.
+- Firebase works only for the server with the same project as the app. The server tells the name of its project (`GetPushKey`), and the page compares it with the one of the app. For each other server, the app keeps its own connection.

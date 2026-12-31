@@ -21,6 +21,8 @@ export type Shell = {
   pushStart?: () => void;
   /** Ends this address. */
   pushStop?: () => void;
+  /** The Firebase project of the app, or an empty text. */
+  pushProject?: () => string;
   /**
    * The address of this phone for its own connection to the hub, with its keys, as JSON. The
    * connection brings the notifications while Tutti is closed, without Firebase.

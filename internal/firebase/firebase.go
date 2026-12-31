@@ -112,6 +112,14 @@ func New(text string) (*Sender, error) {
 	return s, nil
 }
 
+// Project is the name of the Firebase project, or empty without Firebase.
+func (s *Sender) Project() string {
+	if s == nil {
+		return ""
+	}
+	return s.account.Project
+}
+
 // Send gives a text to Firebase for one phone. It gives up after the limit.
 func (s *Sender) Send(ctx context.Context, d webpush.Device, text []byte) error {
 	ctx, stop := context.WithTimeout(ctx, s.Limit)

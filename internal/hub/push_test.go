@@ -216,8 +216,8 @@ func TestPushToTheAndroidApp(t *testing.T) {
 	e, ctx := Start(t), t.Context()
 	e.Firebase = server.Sender
 	e.Restart()
-	if !Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t).Firebase {
-		t.Error("the server has Firebase and does not tell it")
+	if r := Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t); !r.Firebase || r.FirebaseProject != "tutti-test" {
+		t.Errorf("the server has Firebase and tells %v", r)
 	}
 	const id = "installation-ID_1"
 	app := newPushBrowser(t) // Its keys only.
@@ -377,8 +377,8 @@ func TestPushToTheIPhoneApp(t *testing.T) {
 func TestPushWithoutFirebase(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
-	if Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t).Firebase {
-		t.Error("the server has no Firebase")
+	if r := Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t); r.Firebase || r.FirebaseProject != "" {
+		t.Errorf("the server has no Firebase and tells %v", r)
 	}
 	browser := newPushBrowser(t)
 	r := &v1.SavePushRequest{FirebaseId: "installation-ID_1", Key: browser.key.PublicKey().Bytes(), Auth: make([]byte, 16)}
