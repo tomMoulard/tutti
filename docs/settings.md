@@ -23,8 +23,8 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Done, for all the chats, for one network, and for one chat: never, photos only, or all. Off at the start. The computer of Tutti gets the files of a new message before you open them, up to 10 MB for each file. Some networks do not tell the size of a file. Then only a photo arrives by itself. |
 | New photos in the photos of the phone | Done, in the Android app only, for all the chats, for one network, and for one chat. Off at the start. The app saves them while it is open, and the photos from before its first start, or from before the option was on, stay in Tutti. Pictures of emails never go there. |
-| Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg. "Hide text" hides the text of one message, on this device only. |
-| A recording before it leaves: hear it, record it again, and send it as voice, text, or both | Done. The text needs whisper.cpp and ffmpeg. |
+| Voice messages as text | Done, on the computer of Tutti with whisper.cpp and ffmpeg, or on this device with TinyASR (`docs/adr/0020-voice-on-the-device.md`). "Hide text" hides the text of one message, on this device only. |
+| A recording before it leaves: hear it, record it again, and send it as voice, text, or both | Done. The text needs whisper.cpp and ffmpeg on the computer of Tutti, or the download on this device. |
 | Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. Each network can start with smaller photos. |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
@@ -121,6 +121,7 @@ Tutti also has these options for people who use it all day:
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 | Voice messages as text | On |
+| Voice messages become text | On the server |
 | Save files by itself: never, photos only, or all | Never |
 | Save photos to the camera roll, in the Android app | Never |
 | Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |

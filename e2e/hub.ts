@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { cp } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -124,6 +125,7 @@ export const test = base.extend<
     web: string;
     freeTranslation: boolean;
     voiceText: boolean;
+    deviceSpeech: boolean;
     split: boolean;
     google: boolean;
     mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
@@ -153,6 +155,8 @@ export const test = base.extend<
   freeTranslation: [false, { option: true }],
   // Voice messages get a text from the programs of internal/hubtest/voice.
   voiceText: [false, { option: true }],
+  // The hub has the simulated files that write a voice message as text on a device.
+  deviceSpeech: [false, { option: true }],
   // One address for the page and one for the API, as on the internet.
   split: [false, { option: true }],
   // The hub has a registration at a simulated Google, with a mail server.
@@ -195,6 +199,7 @@ export const test = base.extend<
         web,
         freeTranslation,
         voiceText,
+        deviceSpeech,
         split,
         mail,
         firebase,
@@ -206,6 +211,7 @@ export const test = base.extend<
     ) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
+      if (deviceSpeech) await cp(resolve(root, "e2e/speech"), info.outputPath("speech"), { recursive: true });
       const addr = `127.0.0.1:${await freePort()}`;
       // The two names are one site for a browser, as the names of one domain.
       const place = (name: string) => `http://${name}.tutti.localhost:${addr.split(":")[1]}`;

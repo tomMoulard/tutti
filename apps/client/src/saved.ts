@@ -128,6 +128,7 @@ const plain = new Set([
   "ListCalendars",
   "ListEvents",
   "GetThread",
+  "ListSpeechFiles",
 ]);
 
 /** The name of an answer. Undefined for an answer that the device does not keep. */

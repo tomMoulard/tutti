@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
-import { api, errorText, files, isUnlocked, onLock, upload } from "./api";
+import { errorText, files, isUnlocked, onLock, upload } from "./api";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Pause, Play, PlayFull, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
@@ -19,8 +19,10 @@ import { OnceCard } from "./Once";
 import { closePdf, drawPage, openPdf } from "./pdf";
 import { shrink } from "./pictures";
 import { useKept, usePrefs } from "./prefs";
+import { SpeechSheet } from "./SpeechSheet";
 import { savedFile, saveOpened } from "./saved";
 import { saveFile } from "./shell";
+import { languageName, MissingLanguage, useVoiceText, wordsOf } from "./speech";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import { later, whenVisible } from "./translate";
@@ -594,7 +596,7 @@ const useWordTurn = () =>
     () => wordTurn,
   );
 
-const wordsOf = (a: Attachment) => a.transcript ?? heard.get(a.id);
+const wordsIn = (a: Attachment) => a.transcript ?? heard.get(a.id);
 /** True when the message has the words already, so they do not show again. */
 const isSaid = (words: string, said: string) => words !== "" && words.trim() === said.trim();
 
@@ -604,33 +606,38 @@ export function useShowsWords(list: Attachment[], said: string): boolean {
   const { voiceText } = usePrefs();
   const sounds = voiceText ? list.filter(isSound) : [];
   return sounds.some((a) => {
-    const words = wordsOf(a);
+    const words = wordsIn(a);
     return words && !isSaid(words, said) && !silentOnes().includes(a.id);
   });
 }
 
-/** The words of a recording. The hub writes them when the user looks at it. */
+/** The words of a recording. The hub or this device writes them when the user looks at it. */
 function useTranscript(a: Attachment, said: string) {
   useWordTurn();
   const view = useRef<ComponentRef<typeof View>>(null);
   const { voiceText } = usePrefs();
+  const { ready, needs, onDevice, languages } = useVoiceText();
   const [error, setError] = useState<string>();
+  const [language, setLanguage] = useState("");
   const [busy, setBusy] = useState(false);
-  const words = voiceText ? wordsOf(a) : undefined;
+  const words = voiceText ? wordsIn(a) : undefined;
+  const missing = onDevice && language !== "" && !languages.includes(language);
   const text = words !== undefined && isSaid(words, said) ? undefined : words;
-  const ask = voiceText && words === undefined && !error;
+  const ask = ready && words === undefined && !error && !missing;
   useEffect(() => {
     if (!ask) return;
     const stops: (() => void)[] = [];
     let gone = false;
     const job = async () => {
       try {
-        const answer = await api.transcribeFile({ fileId: a.id });
+        const answer = await wordsOf(a.id, onDevice, () => getFile(a.id));
         if (gone) return;
-        heard.set(a.id, answer.text);
+        heard.set(a.id, answer);
         wordsChanged();
       } catch (e) {
-        if (!gone) setError(errorText(e));
+        if (gone) return;
+        if (e instanceof MissingLanguage) setLanguage(e.language);
+        else setError(errorText(e));
       }
     };
     stops.push(
@@ -644,8 +651,53 @@ function useTranscript(a: Attachment, said: string) {
       for (const stop of stops) stop();
       setBusy(false);
     };
-  }, [ask, a.id]);
-  return { view, busy, text, hidden: silentOnes().includes(a.id), error };
+  }, [ask, onDevice, a.id]);
+  const offer = words === undefined && (needs || missing);
+  return { view, busy, text, hidden: silentOnes().includes(a.id), error, offer, language };
+}
+
+/** A button below a recording, on the line of its words. */
+function WordsButton(props: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      role="button"
+      onPress={props.onPress}
+      style={({ pressed, hovered }: Press) => ({
+        minHeight: 44,
+        justifyContent: "center",
+        paddingHorizontal: 14,
+        borderRadius: Math.min(t.radius, 12),
+        backgroundColor: pressed ? t.pressed : hovered ? t.selected : "transparent",
+      })}
+    >
+      <T size={14} weight="medium">
+        {props.label}
+      </T>
+    </Pressable>
+  );
+}
+
+/** Offers the download that this device needs before it can write a recording as text. */
+function SpeechOffer(props: { language: string }) {
+  const [open, setOpen] = useState(false);
+  const name = props.language && languageName(props.language);
+  return (
+    <View style={{ alignItems: "flex-start" }}>
+      {name !== "" && (
+        <View style={{ paddingHorizontal: 14 }}>
+          <T size={14} muted>
+            This recording is in {name}.
+          </T>
+        </View>
+      )}
+      <WordsButton
+        label={name ? `Get ${name} for this device` : "Write it as text on this device"}
+        onPress={() => setOpen(true)}
+      />
+      {open && <SpeechSheet language={name} onClose={() => setOpen(false)} />}
+    </View>
+  );
 }
 
 /** Plays a recording. The address comes at the first play. */
@@ -800,6 +852,7 @@ function Sound(props: { file: Attachment; said: string }) {
             </T>
           </View>
         )}
+        {words.offer && <SpeechOffer language={words.language} />}
         {words.text === "" && (
           <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
             <T size={14} muted>
@@ -812,21 +865,10 @@ function Sound(props: { file: Attachment; said: string }) {
             {!words.hidden && (
               <T style={{ userSelect: "text", paddingTop: 2, paddingHorizontal: 14 }}>{words.text}</T>
             )}
-            <Pressable
-              role="button"
+            <WordsButton
+              label={words.hidden ? "Show text" : "Hide text"}
               onPress={() => showWords(a.id, words.hidden)}
-              style={({ pressed, hovered }: Press) => ({
-                minHeight: 44,
-                justifyContent: "center",
-                paddingHorizontal: 14,
-                borderRadius: Math.min(t.radius, 12),
-                backgroundColor: pressed ? t.pressed : hovered ? t.selected : "transparent",
-              })}
-            >
-              <T size={14} weight="medium">
-                {words.hidden ? "Show text" : "Hide text"}
-              </T>
-            </Pressable>
+            />
           </View>
         )}
         {(player.error || words.error) && (

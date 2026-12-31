@@ -130,7 +130,7 @@ func TestNothingWithoutASession(t *testing.T) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}
-	for _, path := range []string{"/export", "/files/x"} {
+	for _, path := range []string{"/export", "/files/x", "/speech/x"} {
 		for token, want := range map[string]int{"": http.StatusUnauthorized, "wrong": http.StatusUnauthorized} {
 			if got := status(t, http.DefaultClient, e.URL+path, token); got != want {
 				t.Errorf("%s with %q = %d", path, token, got)

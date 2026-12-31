@@ -458,6 +458,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     quickReactions: [],
     hideLinkPreviews: false,
     noVoiceText: false,
+    voiceTextOnDevice: false,
     saveFiles: SaveFiles.UNSPECIFIED,
     cameraRoll: false,
     language: "",

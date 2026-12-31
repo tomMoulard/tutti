@@ -3,6 +3,7 @@
 package hubtest
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/secret"
+	"github.com/tomMoulard/tutti/internal/speech"
 	"github.com/tomMoulard/tutti/internal/store"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
@@ -56,6 +58,8 @@ type Env struct {
 	Translator string
 	// Transcriber writes voice messages as text after the next start.
 	Transcriber *transcribe.Program
+	// Speech has the files for the devices after the next start.
+	Speech *speech.Library
 	// Voice changes the format of a voice message after the next start.
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
@@ -253,7 +257,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, Install: e.Install})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Speech: cmp.Or(e.Speech, speech.New(e.t.TempDir(), nil)), Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, Install: e.Install})
 	if err != nil {
 		e.t.Fatal(err)
 	}

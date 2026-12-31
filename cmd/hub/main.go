@@ -34,6 +34,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/secret"
+	"github.com/tomMoulard/tutti/internal/speech"
 	"github.com/tomMoulard/tutti/internal/store"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
@@ -197,6 +198,7 @@ func run(ctx context.Context) error {
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
 		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
+		Speech:  speech.New(filepath.Join(filepath.Dir(*keyFile), "speech"), speech.Pinned),
 		Install: hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})
 	if err != nil {

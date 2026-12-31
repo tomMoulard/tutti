@@ -33,6 +33,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/secret"
+	"github.com/tomMoulard/tutti/internal/speech"
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
@@ -51,6 +52,8 @@ type Config struct {
 	Translator string
 	// Transcriber writes voice messages as text, or nil.
 	Transcriber *transcribe.Program
+	// Speech has the files that write a voice message as text on a device.
+	Speech *speech.Library
 	// Voice changes the format of a voice message, or nil.
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
@@ -124,6 +127,7 @@ type Hub struct {
 	// translator is the address of the free translation, or empty.
 	translator  string
 	transcriber *transcribe.Program
+	speech      *speech.Library
 	voice       *voice.Converter
 	ollama      *ollama.Server
 	localModel  localModelDownload
@@ -151,7 +155,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, speech: cfg.Speech, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1),
 	}
 	if cfg.Public {

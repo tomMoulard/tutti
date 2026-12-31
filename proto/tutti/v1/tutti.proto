@@ -54,6 +54,9 @@ service TuttiService {
   // Writes a voice message as text. The computer of the hub does it, and no
   // other service gets the recording.
   rpc TranscribeFile(TranscribeFileRequest) returns (TranscribeFileResponse);
+  // Lists the files that write a voice message as text on a device, without the
+  // hub. "GET /speech/{name}" returns the content of one.
+  rpc ListSpeechFiles(ListSpeechFilesRequest) returns (ListSpeechFilesResponse);
   // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
   // MarkChatsRead marks each message of these chats as read, and also the
@@ -1171,6 +1174,9 @@ message Settings {
   bool quiet_pinned = 290;
   // Voice messages have no text below them.
   bool no_voice_text = 97;
+  // Each device writes the text of a voice message, and not the hub. The text
+  // stays on this device.
+  bool voice_text_on_device = 1760;
   // Who gets a reply to an email with many people, before you select.
   MailReply mail_reply = 98;
   // Asks before a reply to more people than this, and before the first reply to
@@ -1683,6 +1689,17 @@ message TranscribeFileRequest {
 }
 message TranscribeFileResponse {
   string text = 1;
+}
+message ListSpeechFilesRequest {}
+message ListSpeechFilesResponse {
+  repeated SpeechFile files = 1;
+}
+message SpeechFile {
+  string name = 1;
+  // The codes that the program knows, for example "fr" or "zh-Hans". Empty for
+  // the parts of the program, which each language needs.
+  repeated string languages = 2;
+  int64 bytes = 3;
 }
 message SetTypingRequest {
   string person_id = 1;

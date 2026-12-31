@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, onPictureWanted } from "./api";
+import { shelf } from "./shelf";
 
 // The background pictures stay on the devices of the user. The hub knows only
 // their names, and passes a picture between two devices that are online.
@@ -10,58 +11,33 @@ const maxStored = 200;
 const maxSide = 2560;
 const memory = new Map<string, Stored>(); // For a browser without a store.
 
-let opened: Promise<IDBDatabase> | undefined;
-
-function database(): Promise<IDBDatabase> {
-  opened ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open("tutti-pictures", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("pictures", { keyPath: "id" });
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-  return opened;
-}
-
-async function inStore<T>(
-  mode: IDBTransactionMode,
-  use: (s: IDBObjectStore) => IDBRequest<T>,
-): Promise<T | undefined> {
-  if (typeof indexedDB === "undefined") return undefined;
-  const store = (await database()).transaction("pictures", mode).objectStore("pictures");
-  const r = use(store);
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
+const pictures = shelf<Stored>("tutti-pictures", "pictures");
 
 /** Removes the pictures of this device. */
 export async function forgetPictures() {
   memory.clear();
-  await inStore("readwrite", (s) => s.clear());
+  await pictures.clear();
 }
 
 async function keep(id: string, type: string, data: ArrayBuffer) {
   const picture = { id, type, data, used: Date.now() };
   memory.set(id, picture);
-  await inStore("readwrite", (s) => s.put(picture));
+  await pictures.put(picture);
   // The browser does not remove the only copy when the disk is nearly full.
   // It can ask the user first, so do not wait for the answer.
   if (typeof navigator !== "undefined") void navigator.storage?.persist?.().catch(() => undefined);
-  const all = (await inStore<Stored[]>("readonly", (s) => s.getAll())) ?? [];
+  const all = await pictures.all();
   for (const old of all.sort((a, b) => b.used - a.used).slice(maxStored)) {
-    await inStore("readwrite", (s) => s.delete(old.id));
+    await pictures.remove(old.id);
   }
 }
 
 async function find(id: string): Promise<Stored | undefined> {
-  const picture =
-    memory.get(id) ??
-    (await inStore<Stored | undefined>("readonly", (s) => s.get(id)).catch(() => undefined));
+  const picture = memory.get(id) ?? (await pictures.get(id).catch(() => undefined));
   if (!picture) return undefined;
   memory.set(id, picture);
   picture.used = Date.now();
-  void inStore("readwrite", (s) => s.put(picture)).catch(() => undefined);
+  void pictures.put(picture).catch(() => undefined);
   return picture;
 }
 

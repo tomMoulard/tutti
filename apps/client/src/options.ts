@@ -87,6 +87,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Save files by itself: download photos",
     "Save photos to the camera roll: phone gallery",
     "Voice messages as text: transcribe",
+    "Voice messages become text: server device tinyasr",
     "Voice speed: listen fast",
     "Remove the place from photos: location gps",
     "Translate messages: language",

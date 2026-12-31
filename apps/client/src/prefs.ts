@@ -107,6 +107,7 @@ export function usePrefs() {
     autoTranslate: s.autoTranslate,
     assistantReadsHidden: s.assistantReadsHidden,
     voiceText: !s.noVoiceText,
+    voiceOnDevice: s.voiceTextOnDevice,
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
     onChat: s.swapSides ? swapped(chat) : chat,

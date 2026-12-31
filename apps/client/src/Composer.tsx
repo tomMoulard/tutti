@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
-import { api, errorText, useAction } from "./api";
+import { errorText, useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { draftOf, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
@@ -26,6 +26,7 @@ import { withEmoji } from "./emoticons";
 import {
   canPickFiles,
   canRecord,
+  getFile,
   maxFiles,
   OwnRecording,
   type Pending,
@@ -58,6 +59,7 @@ import { type Choice, MentionList, useMentions } from "./mentions";
 import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
 import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
+import { useVoiceText, wordsOf } from "./speech";
 import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
 import {
@@ -209,7 +211,8 @@ export function Composer(props: {
   onDraft?: (target: string, draft: { draft: string; change: string; messageId?: string }) => Promise<string>;
 }) {
   const t = useTheme();
-  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend, voiceText } = usePrefs();
+  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend } = usePrefs();
+  const { ready: voiceText, onDevice } = useVoiceText();
   // The first message on a network waits for an answer of the user.
   const [asks, setAsks] = useState<{ date?: Date }>();
   const [start] = useState(() => draftOf(props.draftKey) ?? noDraft);
@@ -292,28 +295,32 @@ export function Composer(props: {
   }, [props.draftKey, chat, text, picked, uploads.list, uploads.full, reply, as, spoken, receivers, names]);
 
   const voice = uploads.list.find((p) => p.file.voice);
-  // Without the programs of the hub, a recording has no words to choose from.
+  // When nothing writes the text, a recording has no words to choose from.
   const how = !voice || !voiceText ? "both" : as;
   const leaves = how === "text" ? uploads.list.filter((p) => p !== voice) : uploads.list;
   const wantsWords = voice && voiceText && how !== "voice" && text === "" && words?.key !== voice.key;
   const voiceKey = voice?.key ?? "";
-  const askWords = wantsWords ? voice.file.id : "";
+  // The device has the sound before the hub, and also without a connection.
+  const voiceData = onDevice ? voice?.data : undefined;
+  const voiceId = voiceData ? "" : (voice?.file.id ?? "");
+  const askWords = wantsWords && Boolean(voiceData || voiceId);
+  const waitsForWords = wantsWords && (askWords || !voice.error);
   useEffect(() => {
     if (!askWords) return;
     let current = true;
-    api.transcribeFile({ fileId: askWords }).then(
-      (r) => {
+    wordsOf(voiceId, onDevice, async () => voiceData ?? getFile(voiceId)).then(
+      (said) => {
         if (!current) return;
-        setWords({ key: voiceKey, text: r.text });
-        setText(r.text);
-        setSpoken(r.text !== "");
+        setWords({ key: voiceKey, text: said });
+        setText(said);
+        setSpoken(said !== "");
       },
       (e) => current && setWords({ key: voiceKey, error: errorText(e) }),
     );
     return () => {
       current = false;
     };
-  }, [askWords, voiceKey]);
+  }, [askWords, voiceId, voiceData, onDevice, voiceKey]);
   /** The words of a recording go away together with it. */
   const dropVoice = () => {
     if (voice) uploads.remove(voice.key);
@@ -814,12 +821,12 @@ export function Composer(props: {
               <Segments fill options={waysToSend} value={how} onChange={setAs} />
             </View>
             {how !== "voice" && (
-              <View style={{ paddingHorizontal: 4 }} aria-busy={wantsWords && !voice.error}>
+              <View style={{ paddingHorizontal: 4 }} aria-busy={waitsForWords}>
                 {words?.error ? (
                   <ErrorText text={words.error} />
                 ) : (
                   <T size={13} muted>
-                    {wantsWords && !voice.error
+                    {waitsForWords
                       ? "Writing it as text"
                       : spoken
                         ? "Text by the assistant. You can change it."

@@ -23,6 +23,7 @@ import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
 import { rollNote } from "./saving";
 import { shell } from "./shell";
+import { languageNames, removeSpeech, useKeptSpeech } from "./speech";
 import { useTheme } from "./theme";
 import { onDay } from "./time";
 import {
@@ -415,6 +416,7 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
   const { data } = useLive("storage", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.getStorage({}));
   const [freed, setFreed] = useState("");
   const [copies, setCopies] = useState(keepsData);
+  const speech = useKeptSpeech() ?? [];
   const { run, error, busy } = useAction();
   const files = data ? `${data.files} ${data.files === 1n ? "file" : "files"}` : "";
   const cleanUp = async () => {
@@ -455,6 +457,19 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
             onPress={() => void run(cleanUp)}
           />
         </OptionRow>
+        {speech.length > 0 && (
+          <OptionRow
+            title="Voice messages on this device"
+            subtitle={`${sizeText(speech.reduce((sum, f) => sum + f.data.size, 0))}. ${languageNames(speech.flatMap((f) => f.languages))}`}
+          >
+            <Button
+              kind="quiet"
+              label="Remove"
+              hint="Remove the languages for voice messages from this device"
+              onPress={() => void run(removeSpeech)}
+            />
+          </OptionRow>
+        )}
       </Card>
       <T size={14} muted>
         {freed ||

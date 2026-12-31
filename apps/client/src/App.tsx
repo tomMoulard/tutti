@@ -49,6 +49,7 @@ import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
 import { useCameraRoll } from "./saving";
 import { useShared, useShell } from "./shell";
+import { possibleVoice } from "./speech";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
@@ -84,9 +85,8 @@ function Signed() {
   const device = useColorScheme();
   const high = useHighContrast();
   const s = settings?.settings ?? noSettings;
-  // Without the programs, no recording asks for a text.
-  const canWrite = settings?.canTranscribe ?? false;
-  const prefs = useMemo(() => (canWrite ? s : { ...s, noVoiceText: true }), [s, canWrite]);
+  const hubWrites = settings?.canTranscribe ?? false;
+  const prefs = useMemo(() => possibleVoice(s, hubWrites), [s, hubWrites]);
   const theme = useMemo(() => makeTheme(s, { dark: device === "dark", high }), [s, device, high]);
   setClock(s.clock, s.dates);
   // The options of the device can be older than a lock without a connection.
