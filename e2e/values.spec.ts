@@ -120,9 +120,9 @@ test("a phone shows the values of one network at a time", async ({ page, hub }, 
   await expect(button(page, "Undo send everywhere: Off")).toBeVisible();
 });
 
-test.describe("with a registration at Google", () => {
-  // The Google account of the user is an option only then.
-  test.use({ google: true });
+test.describe("with a registration at Google and Apple", () => {
+  // These accounts of the user are options only then.
+  test.use({ google: true, withAppleLogin: true });
 
   test("the search knows each option, and opens its page", async ({ page, hub }, info) => {
     await setAll(page, hub);

@@ -1,19 +1,22 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { View } from "react-native";
-import { ContinueWithGoogle } from "./google";
+import type { ListDevicesResponse } from "./gen/tutti/v1/users_pb";
 import { Field, T } from "./kit";
+import { ContinueWith, connectedTo, serviceName, servicesOf } from "./LoginWith";
 
 /**
  * Asks who is at the screen. The value is the password. A user without a
- * password confirms with Google, and the hub then does not read the value.
+ * password confirms with a connected service. The value is then the name of this
+ * service, which the hub does not read.
  */
 export function Proof(props: {
   label: string;
-  noPassword?: boolean;
+  account?: ListDevicesResponse;
   value: string;
   onChange: (value: string) => void;
 }) {
-  if (!props.noPassword)
+  const { account } = props;
+  if (!account?.noPassword)
     return (
       <Field
         label={props.label}
@@ -24,23 +27,29 @@ export function Proof(props: {
         onChangeText={props.onChange}
       />
     );
-  if (props.value) return <T>Google confirmed that it is you.</T>;
-  return <ContinueWithGoogle onDone={() => props.onChange("confirmed")} />;
+  if (props.value) return <T>{`${props.value} confirmed that it is you.`}</T>;
+  const here = servicesOf(account);
+  return (
+    <ContinueWith
+      services={connectedTo(account).filter((x) => here.includes(x))}
+      onDone={(_, service) => props.onChange(serviceName(service))}
+    />
+  );
 }
 
 /**
- * Does an action that needs a proof. The confirmation of Google lasts some
- * minutes only. When the hub wants a new one, the button of Google returns.
+ * Does an action that needs a proof. The confirmation of a service lasts some
+ * minutes only. When the hub wants a new one, the buttons return.
  */
 export async function withProof(
-  noPassword: boolean | undefined,
+  account: ListDevicesResponse | undefined,
   onChange: (value: string) => void,
   action: () => Promise<unknown>,
 ) {
   try {
     await action();
   } catch (e) {
-    if (noPassword && ConnectError.from(e).code === Code.PermissionDenied) onChange("");
+    if (account?.noPassword && ConnectError.from(e).code === Code.PermissionDenied) onChange("");
     throw e;
   }
 }

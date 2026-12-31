@@ -55,6 +55,10 @@ export type Shell = {
   cover?: (blockScreenshots: boolean, hideInSwitcher: boolean) => void;
   /** Only in an app from before the fixed address: asks for a different address of the hub. */
   changeServer?: () => void;
+  /** The hosted server and the one of the user, as JSON. */
+  servers?: () => string;
+  /** Opens the server at this address in place of this page. tuttiServer tells why it does not. */
+  openServer?: (address: string) => void;
   /** Asks for the face, the finger, or the PIN of the phone. The answer arrives in tuttiConfirmed. */
   confirm?: () => void;
   /** Opens the settings of the app on the phone, with its permissions. */
@@ -100,6 +104,7 @@ type Hooks = {
   tuttiContacts?: (answer: BookAnswer) => void;
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
+  tuttiServer?: (problem: string) => void;
 };
 /** What page.js of the Mac app and the iPhone app (apps/apple) gives to this page. It can be older too. */
 type MacApp = {
@@ -239,6 +244,23 @@ export function phonePushes(): PhonePush[] {
 
 /** The app ends its own connection to the hub. */
 export const endConnection = () => shell()?.directStop?.();
+
+/** The address of the hosted server, and the one that the user entered or an empty text. */
+export type Servers = { hosted: string; own: string };
+
+/** The servers that this app can open. Undefined where the page belongs to one server. */
+export function servers(): Servers | undefined {
+  const text = shell()?.servers?.();
+  return text ? JSON.parse(text) : undefined;
+}
+
+/** Leaves this page for the one of a different server. It returns only with a problem. */
+export function openServer(address: string): Promise<never> {
+  return new Promise((_, fail) => {
+    hooks.tuttiServer = (problem) => fail(new Error(problem));
+    shell()?.openServer?.(address);
+  });
+}
 
 /** Asks Android to let the connection live while the phone sleeps. */
 export function askToStayAwake(): Promise<void> {

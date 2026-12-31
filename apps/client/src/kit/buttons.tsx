@@ -62,7 +62,7 @@ export function Button(props: {
         gap: spaces.gap,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: props.small ? 14 : spaces.side,
+        paddingHorizontal: !props.small ? spaces.side : props.wide ? 8 : 14,
         borderRadius: corners.control,
         borderWidth: kind === "inside" ? 0 : 1,
         borderColor: props.open ? t.ink : !disabled ? look.edge : kind === "light" ? t.line : "transparent",

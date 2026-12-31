@@ -32,9 +32,9 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Google Voice: copy one request of your browser, as the form tells. Use a private window of Firefox, and close it after the copy without a log out. Your Google account needs a Google Voice number, which Google gives only in some countries. It reaches only the numbers of the United States and Canada. A message can have one picture of 2 MB at most, and no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice. The connection is not official. |
 | 5 | X: copy one request to x.com in your browser, as the form tells. Tutti keeps only the cookies `auth_token`, `ct0`, and `twid`. X does not permit this and can close the account. Then stay logged in, as for Instagram. Tutti cannot read the encrypted chats of X, so keep the app of X for them. A message can have one JPEG, PNG, or WebP picture of 5 MB at most, and no GIF, no video, and no voice message. Tutti cannot create a group on X. |
 
-To start, open Tutti and create the first account, with a password or with Google. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
+To start, open Tutti and create the first account, with a password, with Google, or with Apple. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 
-If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. This also disconnects its Google account. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings. Each new password needs 12 characters or more, with one small letter, one capital letter, one digit, and one other character at least. A password from before this rule continues to work.
+If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. This also disconnects its Google account and its Apple account. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings. Each new password needs 12 characters or more, with one small letter, one capital letter, one digit, and one other character at least. A password from before this rule continues to work.
 
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 
@@ -91,6 +91,28 @@ TUTTI_TELEGRAM_HASH=...
 TUTTI_TEAMS_ID=...
 TUTTI_TEAMS_TENANT=... # Only for an app of one company.
 ```
+
+## Sign in with Apple
+
+The person who operates the hub does these steps one time. Then each person can log in to Tutti with the button "Continue with Apple". You need a paid account of the Apple Developer Program, and a server with a domain and HTTPS. Apple refuses `localhost` and an address of numbers, so `make run` does not show this button.
+
+1. Open `https://developer.apple.com/account/resources/identifiers/list`. If the iPhone app has an App ID already, open it. If not, create one: select "App IDs", then "App", and enter a name and an identifier, for example `com.example.tutti`.
+2. In the App ID, select the capability "Sign in with Apple" and save.
+3. Create an identifier of the type "Services IDs". Enter the name that people see, for example "Tutti", and an identifier, for example `com.example.tutti.login`.
+4. Open this Services ID, select "Sign in with Apple", then "Configure". Select the App ID of step 1 as the primary one. The domain is `api.tutti.example.com`, and the return URL is `https://api.tutti.example.com/apple`. Save, then select "Continue" and "Save" on the page of the Services ID.
+5. Open the page "Keys" and create a key. Select "Sign in with Apple", then "Configure", and select the same App ID.
+6. Download the key. Apple gives the file `AuthKey_....p8` one time only. Keep it in your password manager. The page shows its Key ID.
+7. The Team ID is on the page "Membership details" of the account.
+8. Write the key as one line with `base64 < AuthKey_....p8 | tr -d '\n'`. Then add these lines to `.env` on the server, and run `docker compose up -d tutti`. If `TUTTI_APPLE_TEAM` is there already for the notifications, keep it: the two use the same team.
+
+```sh
+TUTTI_APPLE_TEAM=...
+TUTTI_APPLE_LOGIN_ID=com.example.tutti.login
+TUTTI_APPLE_LOGIN_KEY_ID=...
+TUTTI_APPLE_LOGIN_KEY=...
+```
+
+The hub does not start when one of these values is absent and the key is there. A user who has an account already logs in with the password first, then connects Apple in Settings, Your account. Tutti does not connect the two by itself.
 
 ## The iPhone app on TestFlight
 

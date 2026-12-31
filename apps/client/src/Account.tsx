@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { leave, useAction, users } from "./api";
-import type { ListDevicesResponse, ListUsersResponse, User } from "./gen/tutti/v1/users_pb";
-import { ContinueWithGoogle } from "./google";
+import {
+  type ListDevicesResponse,
+  type ListUsersResponse,
+  LoginWith,
+  type User,
+} from "./gen/tutti/v1/users_pb";
 import * as I from "./icons";
 import {
   Avatar,
@@ -21,6 +25,7 @@ import {
   T,
 } from "./kit";
 import { useUser } from "./Login";
+import { addressAt, ContinueWith, connectedTo, serviceName, servicesOf } from "./LoginWith";
 import { isStrong, PasswordRule, Proof, withProof } from "./password";
 import { onDay } from "./time";
 
@@ -55,7 +60,7 @@ export function Account() {
           {renames && <NameSheet name={user.name} onClose={() => setRenames(false)} />}
         </Section>
         {data && <Devices data={data} onChange={load} />}
-        {(data?.google || data?.googleAddress) && <LogInWith data={data} onChange={load} />}
+        {data && <LogInWith data={data} onChange={load} />}
         <Password data={data} onChange={load} />
       </Column>
       {user.admin && (
@@ -145,12 +150,12 @@ function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<u
   const [open, setOpen] = useState(false);
   const changed = props.data?.passwordChangedAt;
   const none = props.data?.noPassword;
+  const names = props.data && connectedTo(props.data).map(serviceName).join(" and ");
   return (
     <Section title="Password">
       {open ? (
         <PasswordForm
-          noPassword={none}
-          googleAddress={props.data?.googleAddress}
+          account={props.data}
           onClose={(saved) => {
             setOpen(false);
             if (saved) void props.onChange(); // The other devices are logged out.
@@ -160,7 +165,7 @@ function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<u
         <Card>
           <OptionRow
             title="Account password"
-            subtitle={none ? "You log in with Google only" : changed && `Changed ${onDay(changed)}`}
+            subtitle={none ? `You log in with ${names} only` : changed && `Changed ${onDay(changed)}`}
           >
             <Button
               label={none ? "Set" : "Change"}
@@ -176,54 +181,80 @@ function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<u
 
 /** The accounts of other services that log in this user. */
 function LogInWith(props: { data: ListDevicesResponse; onChange: () => Promise<unknown> }) {
-  const { google, googleAddress: address, noPassword } = props.data;
-  const [open, setOpen] = useState(false);
-  const connected = address !== "";
-  const close = () => {
-    setOpen(false);
-    void props.onChange();
-  };
+  const { data } = props;
+  const [open, setOpen] = useState<LoginWith>();
+  const here = servicesOf(data);
+  const connected = connectedTo(data);
+  const shown = [LoginWith.GOOGLE, LoginWith.APPLE].filter((x) => here.includes(x) || connected.includes(x));
+  if (shown.length === 0) return null;
+  const names = shown.map(serviceName).join(" and ");
+  const many = shown.length > 1;
   return (
-    <Section title="Log in with" note="Google learns that you log in to Tutti. It does not see your chats.">
+    <Section
+      title="Log in with"
+      note={
+        many
+          ? `${names} learn that you log in to Tutti. They do not see your chats.`
+          : `${names} learns that you log in to Tutti. It does not see your chats.`
+      }
+    >
       <Card>
-        <OptionRow
-          title="Google"
-          subtitle={
-            !connected
-              ? "Not connected"
-              : noPassword
-                ? `${address}. Set a password before you disconnect it.`
-                : address
-          }
-        >
-          <Button
-            label={connected ? "Disconnect" : "Connect"}
-            hint={connected ? "Disconnect Google" : "Connect Google"}
-            disabled={connected ? noPassword : !google}
-            onPress={() => setOpen(true)}
-          />
-        </OptionRow>
+        {shown.map((service) => {
+          const address = addressAt(data, service);
+          const name = serviceName(service);
+          return (
+            <OptionRow
+              key={service}
+              title={name}
+              subtitle={
+                !address
+                  ? "Not connected"
+                  : data.noPassword
+                    ? `${address}. Set a password before you remove it.`
+                    : address
+              }
+            >
+              <Button
+                label={address ? "Remove" : "Connect"}
+                hint={address ? `Remove ${name}` : `Connect ${name}`}
+                disabled={address ? data.noPassword : !here.includes(service)}
+                onPress={() => setOpen(service)}
+              />
+            </OptionRow>
+          );
+        })}
       </Card>
-      {open && <GoogleSheet connected={connected} onClose={close} />}
+      {open !== undefined && (
+        <ServiceSheet
+          account={data}
+          service={open}
+          onClose={() => {
+            setOpen(undefined);
+            void props.onChange();
+          }}
+        />
+      )}
     </Section>
   );
 }
 
-function GoogleSheet(props: { connected: boolean; onClose: () => void }) {
-  const { connected, onClose } = props;
+function ServiceSheet(props: { account: ListDevicesResponse; service: LoginWith; onClose: () => void }) {
+  const { account, service, onClose } = props;
+  const connected = connectedTo(account).includes(service);
+  const name = serviceName(service);
   const [password, setPassword] = useState("");
-  const [atGoogle, setAtGoogle] = useState(false);
+  const [away, setAway] = useState(false);
   const { run, error, busy } = useAction();
   return (
-    <Sheet title={connected ? "Disconnect Google?" : "Connect Google"} onClose={onClose}>
-      {!atGoogle && (
+    <Sheet title={connected ? `Remove ${name}?` : `Connect ${name}`} onClose={onClose}>
+      {!away && (
         <>
           <T muted>
             {connected
-              ? "After this, you log in with your name and your password only. Your other devices must log in again."
-              : "After this, a person with your Google account can log in as you. Tutti gets your name and your address from Google, and no mail."}
+              ? `After this, ${name} does not log you in to Tutti. Your other devices must log in again.`
+              : `After this, a person with your ${name} account can log in as you. Tutti gets your name and your address from ${name}, and no mail.`}
           </T>
-          <Proof label="Password now" value={password} onChange={setPassword} />
+          <Proof label="Password now" account={account} value={password} onChange={setPassword} />
         </>
       )}
       {connected ? (
@@ -232,16 +263,19 @@ function GoogleSheet(props: { connected: boolean; onClose: () => void }) {
           <Button
             wide
             kind="solid"
-            label="Disconnect"
+            label="Remove"
             disabled={busy || !password}
-            onPress={() => void run(() => users.disconnectGoogle({ password })).then((ok) => ok && onClose())}
+            onPress={() =>
+              void run(() => users.disconnectLogin({ with: service, password })).then((ok) => ok && onClose())
+            }
           />
         </>
       ) : (
-        <ContinueWithGoogle
+        <ContinueWith
+          services={[service]}
           password={password}
           disabled={!password}
-          onProgress={setAtGoogle}
+          onProgress={setAway}
           onDone={onClose}
         />
       )}
@@ -249,20 +283,18 @@ function GoogleSheet(props: { connected: boolean; onClose: () => void }) {
   );
 }
 
-function PasswordForm(props: {
-  noPassword?: boolean;
-  googleAddress?: string;
-  onClose: (saved: boolean) => void;
-}) {
+function PasswordForm(props: { account?: ListDevicesResponse; onClose: (saved: boolean) => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
-  const [disconnectGoogle, setDisconnectGoogle] = useState(false);
+  const [removed, setRemoved] = useState<LoginWith[]>([]);
   const { run, error, busy } = useAction();
+  const { account } = props;
+  const connected = account ? connectedTo(account) : [];
   const different = again !== "" && next !== again;
   return (
     <Card padded>
-      <Proof label="Password now" noPassword={props.noPassword} value={current} onChange={setCurrent} />
+      <Proof label="Password now" account={props.account} value={current} onChange={setCurrent} />
       <Field
         label="New password"
         secureTextEntry
@@ -277,14 +309,17 @@ function PasswordForm(props: {
         value={again}
         onChangeText={setAgain}
       />
-      {props.googleAddress && (
+      {account && connected.length > 0 && (
         <View style={{ marginHorizontal: -16 }}>
-          <SwitchRow
-            title="Also disconnect Google"
-            subtitle={`${props.googleAddress} can log in as you`}
-            on={disconnectGoogle}
-            onChange={setDisconnectGoogle}
-          />
+          {connected.map((service) => (
+            <SwitchRow
+              key={service}
+              title={`Also remove ${serviceName(service)}`}
+              subtitle={`${addressAt(account, service)} can log in as you`}
+              on={removed.includes(service)}
+              onChange={(on) => setRemoved(on ? [...removed, service] : removed.filter((x) => x !== service))}
+            />
+          ))}
         </View>
       )}
       <ErrorText text={different ? "The two are not the same." : error} />
@@ -296,8 +331,13 @@ function PasswordForm(props: {
           disabled={busy || !current || !isStrong(next) || next !== again}
           onPress={() =>
             void run(() =>
-              withProof(props.noPassword, setCurrent, () =>
-                users.changePassword({ current, new: next, disconnectGoogle }),
+              withProof(account, setCurrent, () =>
+                users.changePassword({
+                  current,
+                  new: next,
+                  disconnectGoogle: removed.includes(LoginWith.GOOGLE),
+                  disconnectApple: removed.includes(LoginWith.APPLE),
+                }),
               ),
             ).then((ok) => ok && props.onClose(true))
           }
@@ -418,7 +458,7 @@ function UserSheet(props: { user?: User; onClose: () => void }) {
     <Sheet title={user ? `New password for ${user.name}` : "Add a person"} onClose={props.onClose}>
       <T muted>
         {user
-          ? "This logs out all the devices of this person, and disconnects Google. You know the password, so tell this person to change it."
+          ? "This logs out all the devices of this person, and disconnects Google and Apple. You know the password, so tell this person to change it."
           : "Give the name and the password to this person. You know the password, so tell this person to change it."}
       </T>
       {!user && <Field label="Name" autoFocus autoComplete="off" value={name} onChangeText={setName} />}

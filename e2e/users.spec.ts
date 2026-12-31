@@ -275,13 +275,13 @@ test("the login waits for the hub", async ({ page }) => {
   await expect(page.getByText("Create your account")).toBeVisible();
 });
 
-test("without a registration at Google, nothing about Google shows", async ({ page }) => {
+test("without a registration at Google and Apple, nothing about them shows", async ({ page }) => {
   await expect(button(page, "Create account")).toBeVisible();
-  await expect(button(page, "Continue with Google")).toHaveCount(0);
+  await expect(page.getByText(/Google|Apple/)).toHaveCount(0);
   await setUp(page);
   await openSettings(page, "Your account");
   await expect(button(page, "Change the password")).toBeVisible();
-  await expect(button(page, "Connect Google")).toHaveCount(0);
+  await expect(page.getByText("Log in with")).toHaveCount(0);
 });
 
 test.describe("with a registration at Google", () => {
@@ -349,7 +349,7 @@ test.describe("with a registration at Google", () => {
 
     await openSettings(page, "Your account");
     await expect(page.getByText("You log in with Google only")).toBeVisible();
-    await expect(button(page, "Disconnect Google")).toBeDisabled();
+    await expect(button(page, "Remove Google")).toBeDisabled();
     await page.screenshot({ path: info.outputPath("google-account.png") });
     await button(page, "Set a password").click();
     await allow(page);
@@ -361,18 +361,18 @@ test.describe("with a registration at Google", () => {
       (r) =>
         r.fulfill({
           status: 403,
-          json: { code: "permission_denied", message: "confirm with Google first" },
+          json: { code: "permission_denied", message: "confirm that it is you first" },
         }),
       { times: 1 },
     );
     await button(page, "Save").click();
-    await expect(page.getByRole("alert")).toContainText("confirm with Google first");
+    await expect(page.getByRole("alert")).toContainText("confirm that it is you first");
     await allow(page);
     await button(page, "Save").click();
     await expect(page.getByText("Changed today")).toBeVisible();
-    await button(page, "Disconnect Google").click();
+    await button(page, "Remove Google").click();
     await field(page, "Password now").fill(user.password);
-    await button(page, "Disconnect").click();
+    await button(page, "Remove").click();
     await expect(page.getByText("Not connected")).toBeVisible();
   });
 
@@ -422,7 +422,7 @@ test.describe("with a registration at Google", () => {
     await openSettings(page, "Your account");
     await button(page, "Change the password").click();
     await expect(page.getByText(`${mail?.address} can log in as you`)).toBeVisible();
-    await page.getByRole("switch", { name: "Also disconnect Google" }).click();
+    await page.getByRole("switch", { name: "Also remove Google" }).click();
     await page.screenshot({ path: info.outputPath("google-password.png") });
     await field(page, "Password now").fill(user.password);
     await field(page, "New password").fill(user.password);
@@ -434,7 +434,7 @@ test.describe("with a registration at Google", () => {
   test("a login continues after a lost connection, and ends after too many wrong codes", async ({ page }) => {
     // A phone stops the requests of Tutti while the page of Google is in front.
     let lost = 0;
-    await page.route("**/FinishGoogle", (r) => (lost++ === 0 ? r.abort() : r.continue()));
+    await page.route("**/FinishLogin", (r) => (lost++ === 0 ? r.abort() : r.continue()));
     await atGoogle(page, "Allow");
     const typed = page.getByLabel("The code on the page of Google");
     for (let tries = 1; tries <= 5; tries++) {
@@ -446,5 +446,83 @@ test.describe("with a registration at Google", () => {
     }
     await expect(button(page, "Continue with Google")).toBeEnabled();
     await expect(typed).toHaveCount(0);
+  });
+});
+
+test.describe("with a registration at Google and Apple", () => {
+  test.use({ google: true, withAppleLogin: true });
+
+  /** Selects an answer on the page of Apple, and gives the page after it. */
+  async function atApple(page: Page, answer: "Allow" | "Refuse") {
+    const [apple] = await Promise.all([
+      page.waitForEvent("popup"),
+      button(page, "Continue with Apple").click(),
+    ]);
+    await apple.getByRole("button", { name: answer }).click();
+    return apple;
+  }
+
+  /** Permits the login, and closes the page of the hub when its work is complete. */
+  async function allow(page: Page) {
+    const apple = await atApple(page, "Allow");
+    await expect(apple.getByText("Tutti continues with maya@privaterelay.example.")).toBeVisible();
+    await apple.close();
+  }
+
+  test("a person creates an account with Apple, connects Google, and removes Apple", async ({
+    page,
+    hub,
+  }, info) => {
+    await page.goto(hub.url.replace("127.0.0.1", "localhost"));
+    // The two buttons share one line.
+    const boxes = await Promise.all(
+      ["Google", "Apple"].map((x) => button(page, `Continue with ${x}`).boundingBox()),
+    );
+    expect(boxes[0]?.y).toBe(boxes[1]?.y);
+    expect(boxes[0]?.width).toBe(boxes[1]?.width);
+    await page.screenshot({ path: info.outputPath("sign-up.png") });
+    const refused = await atApple(page, "Refuse");
+    await expect(refused.getByRole("heading")).toHaveText("You are not logged in");
+    await expect(page.getByRole("alert")).toContainText("you did not permit the access");
+    await refused.close();
+
+    await allow(page);
+    await expect(page.getByText("No user has this Apple account.")).toBeVisible();
+    await expect(field(page, "Name")).toHaveValue("Maya Apple");
+    await button(page, "Create account").click();
+    await expect(chat(page, "Bob Chen")).toBeVisible();
+
+    await openSettings(page, "Your account");
+    await expect(page.getByText("You log in with Apple only")).toBeVisible();
+    await expect(
+      page.getByText("Google and Apple learn that you log in to Tutti. They do not see your chats."),
+    ).toBeVisible();
+    await page.screenshot({ path: info.outputPath("account.png") });
+    // Apple proves who is at the screen, then Google gets its connection.
+    await button(page, "Connect Google").click();
+    await expect(button(page, "Continue with Google")).toBeDisabled();
+    await allow(page);
+    await expect(page.getByText("Apple confirmed that it is you.")).toBeVisible();
+    const [google] = await Promise.all([
+      page.waitForEvent("popup"),
+      button(page, "Continue with Google").click(),
+    ]);
+    await google.getByRole("link", { name: "Allow" }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await google.close();
+    await expect(page.getByText("You log in with Google and Apple only")).toBeVisible();
+
+    await button(page, "Set a password").click();
+    await allow(page);
+    await expect(page.getByText("Apple confirmed that it is you.")).toBeVisible();
+    await field(page, "New password").fill(user.password);
+    await field(page, "New password again").fill(user.password);
+    const removesGoogle = page.getByRole("switch", { name: "Also remove Google" });
+    await removesGoogle.click();
+    await removesGoogle.click();
+    await page.getByRole("switch", { name: "Also remove Apple" }).click();
+    await button(page, "Save").click();
+    await expect(button(page, "Connect Apple")).toBeVisible();
+    await expect(button(page, "Remove Google")).toBeEnabled();
   });
 });

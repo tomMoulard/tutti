@@ -10,8 +10,9 @@ import {
   type LoginForm,
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
-import { GoogleCode, GoogleWait, untilBack } from "./google";
+import { LoginWith } from "./gen/tutti/v1/users_pb";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } from "./kit";
+import { PageCode, PageWait, untilBack } from "./LoginWith";
 import { NameField, type useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
@@ -211,7 +212,8 @@ function GoogleForm(props: Login & { name: string; address: string; onStep: (on:
     });
   if (step?.next === LoginStep.CODE) {
     return (
-      <GoogleCode
+      <PageCode
+        service={LoginWith.GOOGLE}
         label={busy ? "Connecting" : "Connect account"}
         busy={busy}
         error={error}
@@ -220,7 +222,7 @@ function GoogleForm(props: Login & { name: string; address: string; onStep: (on:
       />
     );
   }
-  if (step) return <GoogleWait url={step.url} onClose={onClose} />;
+  if (step) return <PageWait service={LoginWith.GOOGLE} url={step.url} onClose={onClose} />;
   return (
     <View style={{ gap: 12 }}>
       <Row>

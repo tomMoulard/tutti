@@ -9,11 +9,13 @@ import { loadDrafts } from "./drafts";
 import { useFont } from "./fonts";
 import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
-import { ContinueWithGoogle } from "./google";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { Button, ErrorText, Field, T } from "./kit";
+import { ContinueWith, servicesOf } from "./LoginWith";
 import { Page } from "./look";
 import { isStrong, PasswordRule } from "./password";
+import { ServerChoice } from "./ServerChoice";
+import { servers } from "./shell";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { startUpdates } from "./update";
 
@@ -79,7 +81,11 @@ export function Gate(props: { children: ReactNode }) {
           }}
         />
       ) : (
-        failed && <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
+        failed && (
+          <FormPage title="Tutti cannot reach the hub" text="It tries again every second.">
+            <ServerChoice>{null}</ServerChoice>
+          </FormPage>
+        )
       )}
     </Plain>
   );
@@ -129,16 +135,54 @@ function Or() {
   );
 }
 
-function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
+/** A page with the name of Tutti and one form. */
+function FormPage(props: { title: string; text: string; children: ReactNode }) {
   const t = useTheme();
-  const [{ needsSetUp: first, signUpClosed, google }, setSession] = useState(props.session);
+  return (
+    <ScrollView
+      style={{ flex: 1 }}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
+    >
+      <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}>
+        <View style={{ gap: 18, alignItems: "center" }}>
+          <T bold size={28} style={{ letterSpacing: 28 * t.scale * -0.03 }}>
+            Tutti
+          </T>
+          <View style={{ gap: 8, alignItems: "center" }}>
+            <T bold size={22} heading>
+              {props.title}
+            </T>
+            <T muted style={{ textAlign: "center" }}>
+              {props.text}
+            </T>
+          </View>
+        </View>
+        {props.children}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** What the page tells below its title. The phone app shows the address of the server in the form. */
+function loginText(isNew: boolean, first: boolean) {
+  if (isNew && first)
+    return "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people.";
+  if (isNew) return "One Tutti server can have several people. Each one sees only their own chats.";
+  return servers() ? "With your Tutti account." : `On ${location.host}`;
+}
+
+function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
+  const [{ needsSetUp: first, signUpClosed, ...hub }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
-  const [atGoogle, setAtGoogle] = useState(false);
+  /** The user is on the page of Google or Apple. */
+  const [away, setAway] = useState(false);
   const { run, error, busy } = useAction();
+  const services = servicesOf(hub);
   const different = isNew && again !== "" && password !== again;
   const ready = !busy && name.trim() && password && (!isNew || (isStrong(password) && password === again));
   const enter = () => {
@@ -159,94 +203,83 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
     void run(async () => undefined); // The last problem was on the other page.
   };
   return (
-    <ScrollView
-      style={{ flex: 1 }}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
-    >
-      <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}>
-        <View style={{ gap: 18, alignItems: "center" }}>
-          <T bold size={28} style={{ letterSpacing: 28 * t.scale * -0.03 }}>
-            Tutti
-          </T>
-          <View style={{ gap: 8, alignItems: "center" }}>
-            <T bold size={22} heading>
-              {isNew ? "Create your account" : "Log in"}
-            </T>
-            <T muted style={{ textAlign: "center" }}>
-              {isNew && first
-                ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people."
-                : isNew
-                  ? "One Tutti server can have several people. Each one sees only their own chats."
-                  : `On ${location.host}`}
-            </T>
-          </View>
-        </View>
-        {google && <ContinueWithGoogle onProgress={setAtGoogle} onDone={props.onDone} />}
-        {google && !atGoogle && <Or />}
-        {!atGoogle && (
-          <View style={{ gap: 14 }}>
-            <Field
-              label="Name"
-              autoFocus
-              autoCapitalize={isNew ? "words" : "none"}
-              autoCorrect={false}
-              autoComplete="username"
-              value={name}
-              onChangeText={setName}
-              onSubmitEditing={enter}
-            />
-            <Field
-              label="Password"
-              secureTextEntry
-              autoComplete={isNew ? "new-password" : "current-password"}
-              value={password}
-              onChangeText={setPassword}
-              onSubmitEditing={enter}
-            />
-            {isNew && (
+    <FormPage title={isNew ? "Create your account" : "Log in"} text={loginText(isNew, first)}>
+      <ServerChoice isNew={isNew}>
+        <View style={{ gap: 14 }}>
+          {services.length > 0 && (
+            <ContinueWith services={services} onProgress={setAway} onDone={props.onDone} />
+          )}
+          {services.length > 0 && !away && <Or />}
+          {!away && (
+            <>
               <Field
-                label="Password again"
-                secureTextEntry
-                autoComplete="new-password"
-                value={again}
-                onChangeText={setAgain}
+                label="Name"
+                autoFocus
+                autoCapitalize={isNew ? "words" : "none"}
+                autoCorrect={false}
+                autoComplete="username"
+                value={name}
+                onChangeText={setName}
                 onSubmitEditing={enter}
               />
-            )}
-            <ErrorText marked text={different ? "The two passwords are not the same." : error} />
-            {isNew && (
-              <PasswordRule
-                password={password}
-                then="Your Tutti server stores your messages, so write the password down."
+              <Field
+                label="Password"
+                secureTextEntry
+                autoComplete={isNew ? "new-password" : "current-password"}
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={enter}
               />
-            )}
-            <Button
-              wide
-              kind="solid"
-              label={isNew ? "Create account" : "Log in"}
-              disabled={!ready}
-              onPress={enter}
-            />
-          </View>
-        )}
-        {!first && !atGoogle && (
-          <View
-            style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}
-          >
-            <T size={14} muted>
-              {isNew
-                ? "You have an account?"
-                : signUpClosed
-                  ? "New on this server? Ask the person who manages it for an account."
-                  : "New on this server?"}
-            </T>
-            {(isNew || !signUpClosed) && (
-              <Button kind="quiet" small label={isNew ? "Log in" : "Create an account"} onPress={change} />
-            )}
-          </View>
-        )}
-      </View>
-    </ScrollView>
+              {isNew && (
+                <Field
+                  label="Password again"
+                  secureTextEntry
+                  autoComplete="new-password"
+                  value={again}
+                  onChangeText={setAgain}
+                  onSubmitEditing={enter}
+                />
+              )}
+              <ErrorText marked text={different ? "The two passwords are not the same." : error} />
+              {isNew && (
+                <PasswordRule
+                  password={password}
+                  then="Your Tutti server stores your messages, so write the password down."
+                />
+              )}
+              <Button
+                wide
+                kind="solid"
+                label={isNew ? "Create account" : "Log in"}
+                disabled={!ready}
+                onPress={enter}
+              />
+            </>
+          )}
+          {!first && !away && (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "center",
+                marginTop: 8,
+              }}
+            >
+              <T size={14} muted>
+                {isNew
+                  ? "You have an account?"
+                  : signUpClosed
+                    ? "New on this server? Ask the person who manages it for an account."
+                    : "New on this server?"}
+              </T>
+              {(isNew || !signUpClosed) && (
+                <Button kind="quiet" small label={isNew ? "Log in" : "Create an account"} onPress={change} />
+              )}
+            </View>
+          )}
+        </View>
+      </ServerChoice>
+    </FormPage>
   );
 }

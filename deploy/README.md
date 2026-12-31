@@ -69,7 +69,7 @@ Then:
 
 `TUTTI_TRAEFIK_NETWORK` in `.env` holds the name of the network. If the network does not exist, `setup.sh` and `update.sh` stop before they change the version.
 
-The Android app and the Mac app of a release open only `app.tutti.cyprin.eu`, so the landing page of a different server does not offer them. Use the browser there, or build them with your address: `make android SERVER=https://app.tutti.example.com`, and the same with `make mac`.
+The apps of a release open `app.tutti.cyprin.eu`, so the landing page of a different server does not offer them. In the Android app, select "My own server" at the login and enter `app.tutti.example.com`. For the Mac, use the browser, or build the app with your address: `make android SERVER=https://app.tutti.example.com`, and the same with `make mac`.
 
 ## A new version
 
@@ -98,6 +98,10 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 ## Telegram and Teams
 
 `TUTTI_TELEGRAM_ID` and `TUTTI_TELEGRAM_HASH` in `.env` are the app of this server at Telegram. With them, a user enters only the phone number and the code. `TUTTI_TEAMS_ID` is its app at Microsoft. With it, a user enters only a code on the page of Microsoft. `docs/human-steps.md` in the repository explains how to get them. Without them, each user enters an own app. An account keeps the app that it was made with.
+
+## Sign in with Apple
+
+`TUTTI_APPLE_TEAM`, `TUTTI_APPLE_LOGIN_ID`, `TUTTI_APPLE_LOGIN_KEY_ID`, and `TUTTI_APPLE_LOGIN_KEY` in `.env` are the registration of this server at Apple, for the login to Tutti. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button.
 
 ## Notifications of the Android app
 

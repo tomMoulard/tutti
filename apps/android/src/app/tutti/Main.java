@@ -65,7 +65,7 @@ public final class Main extends Activity {
   private Shell shell;
   private boolean failed;
   private String target = "";
-  /** The only address that opens here. scripts/build-android.sh writes it in the app. */
+  /** The server of now. Only its pages open here. */
   private String origin;
   private ValueCallback<Uri[]> wantsFiles;
   /** The place for the photo of the camera. Android keeps it with the photos of the user. */
@@ -109,7 +109,7 @@ public final class Main extends Activity {
       readTarget(getIntent());
       shell.share(getIntent(), true);
     }
-    origin = getString(R.string.server);
+    origin = Servers.now(this);
     open();
   }
 
@@ -117,6 +117,22 @@ public final class Main extends Activity {
     if (page == null) page = newPage();
     failed = false;
     page.loadUrl(origin + "/");
+  }
+
+  /** Opens a different server. Nothing of the old one arrives after this. */
+  void change(String server) {
+    Direct.stop(this);
+    Push.stop(this);
+    Buttons.forget(this);
+    shell.clearNotifications();
+    Servers.open(this, server);
+    origin = server;
+    open();
+  }
+
+  /** The app does not open the server that the user wants. */
+  void refused(String why) {
+    run("tuttiServer?.(" + JSONObject.quote(why) + ")");
   }
 
   private WebView newPage() {
@@ -461,7 +477,11 @@ public final class Main extends Activity {
     Button again = new Button(this);
     again.setText("Try again");
     again.setOnClickListener(v -> open());
-    for (View v : new View[] {text, again}) {
+    Button hosted = new Button(this);
+    hosted.setText("Open the hosted Tutti");
+    hosted.setOnClickListener(v -> change(Servers.hosted(this)));
+    hosted.setVisibility(origin.equals(Servers.hosted(this)) ? View.GONE : View.VISIBLE);
+    for (View v : new View[] {text, again, hosted}) {
       box.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2));
     }
     problem = box;

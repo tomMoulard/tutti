@@ -3,7 +3,7 @@
 # Gradle. The only libraries are the ones of Firebase, which can bring the
 # notifications while Tutti is closed. apps/android/libraries.txt has their checksums, and
 # scripts/list-android-libraries.mjs writes this list.
-#   SERVER  the only address that the app opens. For a test on a phone with a cable:
+#   SERVER  the hosted server. The user can select one other. For a test on a phone with a cable:
 #           SERVER=http://localhost:7800, and "adb reverse tcp:7800 tcp:7800"
 #   OUT     the file to write, from the root of the repository
 #   DEBUG   not empty: a computer can inspect the page

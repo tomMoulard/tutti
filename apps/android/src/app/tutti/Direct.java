@@ -174,7 +174,7 @@ public final class Direct extends Service implements Keeper.Phone, Line.Phone {
   public Keeper.Connection connect() {
     awake.acquire(60_000);
     stillHere();
-    return new Line(getString(R.string.server), address(this), kept(this).getString("last", ""), this);
+    return new Line(Servers.now(this), address(this), kept(this).getString("last", ""), this);
   }
 
   @Override

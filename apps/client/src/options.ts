@@ -19,7 +19,8 @@ export type Tab =
 const byPage: Partial<Record<Tab, string[]>> = {
   account: [
     "Account password: change login",
-    "Google: connect disconnect log in account",
+    "Google: connect remove log in account",
+    "Apple: connect remove log in account",
     "New people can join: sign up register",
     "Log out: session end",
   ],

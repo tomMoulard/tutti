@@ -48,6 +48,11 @@ public final class Buttons extends BroadcastReceiver {
     kept.edit().putString("targets", list.toString()).commit();
   }
 
+  /** The presses are for the chats of one server. */
+  static synchronized void forget(Context c) {
+    c.getSharedPreferences(KEPT, 0).edit().clear().commit();
+  }
+
   /** The oldest press that waits, one time, or an empty text. */
   static synchronized String take(Context c) {
     SharedPreferences kept = c.getSharedPreferences(KEPT, 0);

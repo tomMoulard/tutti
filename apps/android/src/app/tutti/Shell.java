@@ -232,6 +232,28 @@ final class Shell {
         });
   }
 
+  /** The servers that the app can open, as JSON. The own one is empty before the user enters it. */
+  @JavascriptInterface
+  public String servers() throws JSONException {
+    return new JSONObject().put("hosted", Servers.hosted(main)).put("own", Servers.own(main)).toString();
+  }
+
+  /** Opens a server in place of this page, when Tutti is there. */
+  @JavascriptInterface
+  public void openServer(String server) {
+    if (!Servers.mayOpen(main, server)) {
+      main.refused("The address needs HTTPS, for example https://tutti.home.example.");
+      return;
+    }
+    new Thread(
+            () -> {
+              if (Line.finds(server)) main.runOnUiThread(() -> main.change(server));
+              else main.refused("There is no Tutti at this address, or it does not answer.");
+            },
+            "server")
+        .start();
+  }
+
   void clearNotifications() {
     notifications.cancelAll();
   }

@@ -43,6 +43,23 @@ final class Line implements Keeper.Connection {
     this.phone = phone;
   }
 
+  /** True when Tutti answers there. Only Tutti knows /phone, and it refuses a phone without an address. */
+  static boolean finds(String server) {
+    Phone nobody =
+        new Phone() {
+          @Override
+          public void lives() {}
+
+          @Override
+          public void got(String id, byte[] secret) {}
+        };
+    try {
+      return !new Line(server, "", "", nobody).listen();
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
   /** Returns false when the server does not know this address. */
   @Override
   public boolean listen() throws IOException {

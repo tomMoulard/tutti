@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { startAppleLogin } from "./apple.ts";
 import { goCoverage, record } from "./coverage.ts";
 import { startOllama } from "./ollama.ts";
 import { startApple, startFirebase } from "./push.ts";
@@ -136,6 +137,8 @@ export const test = base.extend<
     ollama: Awaited<ReturnType<typeof startOllama>> | undefined;
     withApple: boolean;
     apple: Awaited<ReturnType<typeof startApple>> | undefined;
+    withAppleLogin: boolean;
+    appleLogin: Awaited<ReturnType<typeof startAppleLogin>> | undefined;
   },
   { sql: ReturnType<typeof openDatabase>["sql"] }
 >({
@@ -190,6 +193,13 @@ export const test = base.extend<
     await use(apple);
     apple?.stop();
   },
+  // The hub has a registration at a simulated Apple, for the login.
+  withAppleLogin: [false, { option: true }],
+  appleLogin: async ({ withAppleLogin }, use) => {
+    const apple = withAppleLogin ? await startAppleLogin() : undefined;
+    await use(apple);
+    apple?.stop();
+  },
   // Automatic, so that a test with only a page also has a hub.
   hub: [
     async (
@@ -209,6 +219,7 @@ export const test = base.extend<
         firebase,
         ollama,
         apple,
+        appleLogin,
       },
       use,
       info,
@@ -257,6 +268,7 @@ export const test = base.extend<
         }),
         ...firebase?.env,
         ...apple?.env,
+        ...appleLogin?.env,
         ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
         // A hub with real accounts must not find the Ollama of this computer.
         TUTTI_OLLAMA_URL: ollama?.url ?? (simulated ? "" : "http://127.0.0.1:9"),

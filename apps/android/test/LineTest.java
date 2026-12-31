@@ -11,6 +11,7 @@ import java.util.Base64;
  */
 final class LineTest {
   public static void main(String[] args) throws Exception {
+    if (!Line.finds(args[0]) || Line.finds(args[0] + "/other")) throw new AssertionError("Line.finds is wrong");
     Base64.Encoder out = Base64.getEncoder();
     Secret s = Secret.create();
     say(out.encodeToString(s.open()));

@@ -103,7 +103,7 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await button(page, "Log out").click();
   const question = page.getByRole("dialog", { name: "Log out of Tutti?" });
   await expect(question).toContainText(
-    "You need your account password, or your Google account, to come back.",
+    "You need your account password, or your Google or Apple account, to come back.",
   );
   await question.getByRole("button", { name: "Cancel" }).click();
   await button(page, "Log out").click();

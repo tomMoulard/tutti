@@ -11,6 +11,7 @@ import {
   HiddenForward,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
+import type { ListDevicesResponse } from "./gen/tutti/v1/users_pb";
 import { lockNow, minutesText, UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
@@ -555,11 +556,11 @@ function YourData(props: { locked: boolean }) {
 
 function DeleteSheet(props: { onClose: () => void }) {
   const [password, setPassword] = useState("");
-  const [noPassword, setNoPassword] = useState(false);
+  const [account, setAccount] = useState<ListDevicesResponse>();
   const { run, error, busy } = useAction();
-  useEffect(() => void run(async () => setNoPassword((await users.listDevices({})).noPassword)), [run]);
+  useEffect(() => void run(async () => setAccount(await users.listDevices({}))), [run]);
   const erase = async () => {
-    await withProof(noPassword, setPassword, () => users.deleteMyData({ password }));
+    await withProof(account, setPassword, () => users.deleteMyData({ password }));
     await forgetSaved();
     forgetKept();
     await forgetPictures().catch(() => undefined);
@@ -571,12 +572,7 @@ function DeleteSheet(props: { onClose: () => void }) {
         This deletes your messages, files, workflows, and options, and it disconnects your networks. It also
         logs out your other devices. Your account stays. You cannot undo this.
       </T>
-      <Proof
-        label="Password of your account"
-        noPassword={noPassword}
-        value={password}
-        onChange={setPassword}
-      />
+      <Proof label="Password of your account" account={account} value={password} onChange={setPassword} />
       <ErrorText text={error} />
       <Row end>
         <Button kind="quiet" label="Cancel" onPress={props.onClose} />
