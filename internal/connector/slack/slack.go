@@ -510,7 +510,8 @@ func (c *Connector) conversation(ctx context.Context, id string) (connector.Conv
 		}
 		// A large channel has thousands of people, and the first ones are enough.
 		people, err := patient(ctx, func() ([]string, error) {
-			list, _, err := c.api.GetUsersInConversationContext(ctx, &slack.GetUsersInConversationParameters{ChannelID: id, Limit: 50})
+			list, next, err := c.api.GetUsersInConversationContext(ctx, &slack.GetUsersInConversationParameters{ChannelID: id, Limit: 50})
+			conv.Partial = next != ""
 			return list, err
 		})
 		if err != nil {

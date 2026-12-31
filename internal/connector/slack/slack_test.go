@@ -198,6 +198,7 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 	case "conversations.members":
 		if form("channel") == "C2" {
 			out["members"] = []string{"U1", "ME", "U2", "U3", "U4", "U5", "U6"}
+			out["response_metadata"] = object{"next_cursor": "more"}
 			return ""
 		}
 		out["members"] = []string{"ME", "ALICE", "GHOST"}
@@ -488,6 +489,9 @@ func TestPeopleOfAChannelTogether(t *testing.T) {
 	}
 	if want := "U1 U2 U3 U4 U5 U6"; strings.Join(got, " ") != want {
 		t.Errorf("members = %v, want %s", got, want)
+	}
+	if !m.Conversation.Partial {
+		t.Error("the channel has more people, and the conversation does not tell it")
 	}
 	if most := s.most.Load(); most < 2 || most > together {
 		t.Errorf("%d requests at the same time, want 2 to %d", most, together)
