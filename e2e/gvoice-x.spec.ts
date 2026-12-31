@@ -34,7 +34,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await expect(button(page, "Google Voice. Not connected")).toBeVisible();
   });
 
-  test("the user gives the cookies of X, and Tutti tells what it cannot read", async ({ page }, info) => {
+  test("the user pastes a request of X, and Tutti tells what it cannot read", async ({ page }, info) => {
     await button(page, "Connect X").click();
     const form = dialog(page);
     await expect(form).toContainText("X does not permit this. It can lock or close your account.");
@@ -42,14 +42,13 @@ test.describe("with the programs of Google Voice and X", () => {
     await expect(form).toContainText("Tutti sends no GIF, no video, and no voice message to X");
     await expect(form.getByRole("button", { name: "Open X" })).toBeVisible();
     const connect = form.getByRole("button", { name: "Connect X" });
-    await form.getByLabel("Cookie auth_token").fill("old");
-    await form.getByLabel("Cookie ct0").fill("c");
+    const request = form.getByLabel("The copied request");
     await expect(connect).toBeDisabled();
-    await form.getByLabel("Cookie twid").fill("u%3D1");
+    await request.fill("curl 'https://x.com/home' -b 'auth_token=old; ct0=c; twid=u%3D1'");
     await page.screenshot({ path: info.outputPath("form.png") });
     await connect.click();
-    await expect(form).toContainText("copy the cookies again");
-    await form.getByLabel("Cookie auth_token").fill("new");
+    await expect(form).toContainText("copy the request again");
+    await request.fill("auth_token=new; ct0=c; twid=u%3D1");
     await connect.click();
     await expect(form).toHaveCount(0);
 

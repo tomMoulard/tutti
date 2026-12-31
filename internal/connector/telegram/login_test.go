@@ -3,6 +3,7 @@ package telegram_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -10,10 +11,33 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/telegram/telegramtest"
 )
 
+func TestParseApp(t *testing.T) {
+	t.Parallel()
+	for _, x := range []struct {
+		id, hash string
+		want     telegram.App
+		works    bool
+	}{
+		{"", "", telegram.App{}, true},
+		{"12", "secret", telegram.App{APIID: 12, APIHash: "secret"}, true},
+		{"12", "", telegram.App{}, false},
+		{"", "secret", telegram.App{}, false},
+		{"0", "secret", telegram.App{}, false},
+	} {
+		app, err := telegram.ParseApp(x.id, x.hash)
+		if app != x.want || (err == nil) != x.works {
+			t.Errorf("%q and %q = %v, %v", x.id, x.hash, app, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "secret") {
+			t.Errorf("the error has the hash: %v", err)
+		}
+	}
+}
+
 func TestLogin(t *testing.T) {
 	s := telegramtest.Start(t, nil)
 	ctx := t.Context()
-	l := telegram.Login{APIID: 1, APIHash: " hash ", Phone: "+1"}
+	l := telegram.Login{App: telegram.App{APIID: 1, APIHash: " hash "}, Phone: "+1"}
 	if _, err := telegram.Start(ctx, l); !errors.Is(err, connector.ErrLogin) {
 		t.Fatalf("a wrong phone number = %v", err)
 	}

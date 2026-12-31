@@ -20,6 +20,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
@@ -59,6 +60,9 @@ type ServerConfig struct {
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
 	Google *email.Google
+	// Telegram is the app of this server at Telegram. When it is empty, each
+	// user enters an own one.
+	Telegram telegram.App
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
 	// Ollama runs the models of this computer, or is nil. Only the first user of
@@ -183,7 +187,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}

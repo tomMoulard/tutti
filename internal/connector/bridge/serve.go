@@ -75,7 +75,17 @@ func only[P any](run func(P) error) func(P) (any, error) {
 func (s *server) handle(ctx context.Context, method string, data json.RawMessage) (any, error) {
 	switch method {
 	case "login":
-		return with(data, func(values map[string]string) (connector.Step, error) { return s.login(ctx, values) })
+		return with(data, func(values map[string]string) (connector.Step, error) {
+			p, err := s.driver.Start(ctx, values)
+			return s.follow(ctx, p, err)
+		})
+	case "renew":
+		r, ok := s.driver.(connector.Renewer)
+		if !ok {
+			return nil, connector.ErrUnsupported
+		}
+		p, err := r.Renew(ctx, data)
+		return s.follow(ctx, p, err)
 	case "open":
 		// The connector saves long after this call ends.
 		saveCtx := context.WithoutCancel(ctx)
@@ -209,9 +219,9 @@ func older(ctx context.Context, c connector.Connector, p olderParams) (out older
 	return out, nil
 }
 
-func (s *server) login(ctx context.Context, values map[string]string) (connector.Step, error) {
+// follow gives each step of a login to the hub, and returns the last one.
+func (s *server) follow(ctx context.Context, p *connector.Pending, err error) (connector.Step, error) {
 	var step connector.Step
-	p, err := s.driver.Start(ctx, values)
 	if err != nil {
 		return step, err
 	}

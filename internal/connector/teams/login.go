@@ -1,5 +1,5 @@
 // Package teams connects a Teams account of a company or a school, with
-// Microsoft Graph and an app that the user registers. The messages leave in the
+// Microsoft Graph and an app that the server or the user registers. The messages leave in the
 // name of the user. Microsoft gives no access to a personal Teams account.
 package teams
 
@@ -23,28 +23,53 @@ const (
 
 // Driver logs in to Teams.
 type Driver struct {
+	// App is the registration of the server. When it is empty, each user enters
+	// an own one.
+	App App
 	// API and Auth are the addresses of Microsoft. A test changes them.
 	API, Auth string
 }
 
 var _ connector.Driver = Driver{}
 
+// App is a registration at Microsoft. It is no secret. Without a Tenant, it is
+// for each company.
+type App struct{ Client, Tenant string }
+
+var guid = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
+
+// Check tells if the IDs are possible.
+func (a App) Check() error {
+	if !guid.MatchString(a.Client) || (a.Tenant != "" && !guid.MatchString(a.Tenant)) {
+		return errors.New("an ID has 36 characters, with numbers, letters from a to f, and dashes")
+	}
+	return nil
+}
+
 // Network implements connector.Driver.
 func (Driver) Network() string { return "teams" }
 
 // Form implements connector.Driver.
-func (Driver) Form() connector.Form {
+func (d Driver) Form() connector.Form {
+	const action = "Log in with Microsoft"
+	const warning = "A company can ask for the approval of an administrator. Microsoft does not permit this for a personal account."
+	if d.App != (App{}) {
+		return connector.Form{
+			Help:    "For an account of a company or a school. Tutti shows a code, and you enter it on the page of Microsoft.",
+			Warning: warning, Action: action,
+		}
+	}
 	return connector.Form{
 		Help: "For an account of a company or a school. Register an app in Microsoft Entra (any name, no redirect address). " +
 			"In \"Authentication\", permit public client flows. In \"API permissions\", add the delegated permissions User.Read, User.ReadBasic.All, Chat.ReadWrite, and Files.ReadWrite. " +
 			"Then copy the Application (client) ID from \"Overview\".",
-		Warning: "A company can ask for the approval of an administrator. Microsoft does not permit this for a personal account.",
+		Warning: warning,
 		Links:   []connector.Link{{Label: "Register an app", URL: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"}},
 		Fields: []connector.Field{
 			{Key: "client", Label: "Application (client) ID", Placeholder: "00000000-0000-0000-0000-000000000000"},
 			{Key: "tenant", Label: "Directory (tenant) ID", Placeholder: "Only if the app is for one company", Optional: true},
 		},
-		Action: "Log in with Microsoft",
+		Action: action,
 	}
 }
 
@@ -55,14 +80,13 @@ func (d Driver) graph(l Login, save func(json.RawMessage) error) *graph {
 	}
 }
 
-var guid = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
-
 // Start implements connector.Driver.
 func (d Driver) Start(ctx context.Context, values map[string]string) (*connector.Pending, error) {
-	l := Login{Client: values["client"], Tenant: cmp.Or(values["tenant"], "organizations"), Scopes: scopes}
-	if !guid.MatchString(l.Client) || (l.Tenant != "organizations" && !guid.MatchString(l.Tenant)) {
-		return nil, fmt.Errorf("%w: an ID has 36 characters, with numbers, letters from a to f, and dashes", connector.ErrLogin)
+	app := cmp.Or(d.App, App{Client: values["client"], Tenant: values["tenant"]})
+	if err := app.Check(); err != nil {
+		return nil, fmt.Errorf("%w: %w", connector.ErrLogin, err)
 	}
+	l := Login{Client: app.Client, Tenant: cmp.Or(app.Tenant, "organizations"), Scopes: scopes}
 	g := d.graph(l, nil)
 	base := g.auth + "/" + l.Tenant + "/oauth2/v2.0/"
 	var code struct {

@@ -127,6 +127,7 @@ export const test = base.extend<
     voiceText: boolean;
     deviceFiles: boolean;
     split: boolean;
+    serverApps: boolean;
     google: boolean;
     mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
     withFirebase: boolean;
@@ -159,6 +160,8 @@ export const test = base.extend<
   deviceFiles: [false, { option: true }],
   // One address for the page and one for the API, as on the internet.
   split: [false, { option: true }],
+  // The server has its own app at Telegram and at Microsoft.
+  serverApps: [false, { option: true }],
   // The hub has a registration at a simulated Google, with a mail server.
   google: [false, { option: true }],
   mail: async ({ google }, use) => {
@@ -201,6 +204,7 @@ export const test = base.extend<
         voiceText,
         deviceFiles,
         split,
+        serverApps,
         mail,
         firebase,
         ollama,
@@ -245,6 +249,11 @@ export const test = base.extend<
             IMAP: mail.imap,
             SMTP: mail.smtp,
           }),
+        }),
+        ...(serverApps && {
+          TUTTI_TELEGRAM_ID: "12345",
+          TUTTI_TELEGRAM_HASH: "0123456789abcdef",
+          TUTTI_TEAMS_ID: "00000000-0000-0000-0000-000000000000",
         }),
         ...firebase?.env,
         ...apple?.env,

@@ -11,6 +11,7 @@ import (
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -33,6 +34,9 @@ type login struct {
 type logins struct {
 	mu  sync.Mutex
 	all map[string]*login
+	// connected has each network with a last login that is complete. A phone can
+	// lose this answer while it shows a different app, so it asks again.
+	connected map[string]bool
 }
 
 // set replaces the login in progress, or removes it when x is nil.
@@ -43,8 +47,9 @@ func (l *logins) set(network string, x *login) {
 		old.pending.Close()
 	}
 	if l.all == nil {
-		l.all = map[string]*login{}
+		l.all, l.connected = map[string]*login{}, map[string]bool{}
 	}
+	delete(l.connected, network)
 	if delete(l.all, network); x != nil {
 		l.all[network] = x
 	}
@@ -71,8 +76,20 @@ func (l *logins) complete(network string, x *login) bool {
 	return true
 }
 
+func (l *logins) setConnected(network string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.connected[network] = true
+}
+
+func (l *logins) isConnected(network string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.connected[network]
+}
+
 func protoForm(f connector.Form) *tuttiv1.LoginForm {
-	out := &tuttiv1.LoginForm{Help: f.Help, Warning: f.Warning, Action: f.Action}
+	out := &tuttiv1.LoginForm{Help: f.Help, Warning: f.Warning, Action: f.Action, Renew: f.Renew}
 	for _, l := range f.Links {
 		out.Links = append(out.Links, &tuttiv1.LoginForm_Link{Label: l.Label, Url: l.URL})
 	}
@@ -84,6 +101,49 @@ func protoForm(f connector.Form) *tuttiv1.LoginForm {
 	return out
 }
 
+func valuesOf(f connector.Form, given map[string]string) (map[string]string, error) {
+	values := map[string]string{}
+	for _, x := range f.Fields {
+		values[x.Key] = strings.TrimSpace(given[x.Key])
+		if values[x.Key] == "" && !x.Optional {
+			return nil, invalid("enter the value %q", x.Label)
+		}
+	}
+	return values, nil
+}
+
+// renew starts a login with what the hub keeps of an account.
+func (h *Hub) renew(ctx context.Context, d connector.Driver, accountID string) (*connector.Pending, error) {
+	r, ok := d.(connector.Renewer)
+	if !ok || d.Form().Renew == "" {
+		return nil, invalid("%s needs a complete login", core.Label(d.Network()))
+	}
+	rows, err := h.q.ListAccountLogins(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.ID == accountID && row.Network == d.Network() {
+			saved, err := h.savedForm(row)
+			if err != nil {
+				return nil, err
+			}
+			return r.Renew(ctx, saved.Login)
+		}
+	}
+	return nil, precondition("Tutti has no login of this account: connect it again")
+}
+
+// savedForm reads the saved login of a network that has a form.
+func (h *Hub) savedForm(row db.Account) (saved formLogin, err error) {
+	text, err := h.secrets.Open(row.Login, h.loginContext(row.Network))
+	if err != nil {
+		return saved, err
+	}
+	err = json.Unmarshal([]byte(text), &saved)
+	return saved, err
+}
+
 // connectForm starts a login, or waits for its next step.
 func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogin) (*tuttiv1.ConnectAccountResponse, error) {
 	d := h.drivers[in.Network]
@@ -91,13 +151,18 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 		return nil, invalid("Tutti cannot connect the network %q", in.Network)
 	}
 	var account *link
-	if !in.Wait {
-		values := map[string]string{}
-		for _, f := range d.Form().Fields {
-			values[f.Key] = strings.TrimSpace(in.Values[f.Key])
-			if values[f.Key] == "" && !f.Optional {
-				return nil, invalid("enter the value %q", f.Label)
-			}
+	switch {
+	case in.Wait:
+	case in.Renew != "":
+		p, err := h.renew(ctx, d, in.Renew)
+		if err != nil {
+			return nil, err
+		}
+		h.logins.set(in.Network, &login{pending: p})
+	default:
+		values, err := valuesOf(d.Form(), in.Values)
+		if err != nil {
+			return nil, err
 		}
 		if one, ok := d.(connector.Exclusive); ok {
 			var resume func()
@@ -111,6 +176,9 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 		h.logins.set(in.Network, &login{pending: p})
 	}
 	x, last := h.logins.get(in.Network)
+	if x == nil && h.logins.isConnected(in.Network) {
+		return &tuttiv1.ConnectAccountResponse{}, nil
+	}
 	if x == nil {
 		return nil, precondition("the login ended: start again")
 	}
@@ -135,12 +203,16 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 		if err != nil {
 			return nil, err
 		}
-		return &tuttiv1.ConnectAccountResponse{}, h.saveLogin(ctx, c, step.Address, name, formLogin{step.Address, step.Login})
+		if err := h.saveLogin(ctx, c, step.Address, name, formLogin{step.Address, step.Login}); err != nil {
+			return nil, err
+		}
+		h.logins.setConnected(in.Network)
+		return &tuttiv1.ConnectAccountResponse{}, nil
 	}
 	h.logins.mu.Lock()
 	x.step = step
 	h.logins.mu.Unlock()
-	res := &tuttiv1.ConnectAccountResponse{Text: step.Text, Url: step.URL, Next: map[connector.StepKind]tuttiv1.LoginStep{
+	res := &tuttiv1.ConnectAccountResponse{Text: step.Text, Url: step.URL, Help: step.Help, Next: map[connector.StepKind]tuttiv1.LoginStep{
 		connector.StepScan: tuttiv1.LoginStep_LOGIN_STEP_SCAN, connector.StepOpen: tuttiv1.LoginStep_LOGIN_STEP_OPEN,
 		connector.StepConfirm: tuttiv1.LoginStep_LOGIN_STEP_CONFIRM,
 	}[step.Kind]}

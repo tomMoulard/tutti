@@ -66,6 +66,14 @@ func (x example) Open(login json.RawMessage, save func(json.RawMessage) error) (
 	return nil, fmt.Errorf("%w: log in again", connector.ErrLogin)
 }
 
+// Renew works for a login that lost its phone only.
+func (example) Renew(_ context.Context, login json.RawMessage) (*connector.Pending, error) {
+	if string(login) != `"no phone"` {
+		return nil, fmt.Errorf("%w: log in again", connector.ErrLogin)
+	}
+	return connector.Done("secret", "+1")
+}
+
 // Forget fails for a login that has no files.
 func (example) Forget(login json.RawMessage) error {
 	if string(login) != `"secret"` {
@@ -310,6 +318,28 @@ func TestMissingProgram(t *testing.T) {
 	}
 	if err := open(t, d, `"secret"`, nil).Run(t.Context(), nil); err == nil {
 		t.Error("a missing program runs")
+	}
+}
+
+func TestRenew(t *testing.T) {
+	t.Parallel()
+	renew := func(login string) (connector.Step, error) {
+		p, err := driver(t).Renew(t.Context(), json.RawMessage(login))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		return p.Next(t.Context(), connector.Step{})
+	}
+	if step, err := renew(`"no phone"`); err != nil || step.Kind != connector.StepDone || string(step.Login) != `"secret"` || step.Address != "+1" {
+		t.Errorf("step = %+v, %v", step, err)
+	}
+	if _, err := renew(`"other"`); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a login that ended = %v", err)
+	}
+	s := &server{driver: struct{ connector.Driver }{example{}}}
+	if _, err := s.handle(t.Context(), "renew", json.RawMessage(`"no phone"`)); !errors.Is(err, connector.ErrUnsupported) {
+		t.Errorf("a driver that needs all the values = %v", err)
 	}
 }
 

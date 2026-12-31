@@ -10,7 +10,10 @@ export const event = (type, data) =>
     write({ id: last, method: "event", data: { type, data } });
   });
 
-/** Answers the hub with these methods. An error of `login` is a refused login. */
+/** Shows a step of a login. */
+export const step = (data) => write({ id: ++last, method: "step", data });
+
+/** Answers the hub with these methods. An error of `login`, or with the kind "login", is a refused login. */
 export function serve(methods) {
   let rest = "";
   process.stdin.on("data", (chunk) => {
@@ -25,7 +28,7 @@ export function serve(methods) {
       const run = methods[method] ?? (async () => {});
       run(data).then(
         (result) => write({ id, data: result ?? null }),
-        (e) => write({ id, error: e.message, kind: method === "login" ? "login" : "" }),
+        (e) => write({ id, error: e.message, kind: e.kind ?? (method === "login" ? "login" : "") }),
       );
     }
   });

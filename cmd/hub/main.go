@@ -28,6 +28,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/irc"
 	"github.com/tomMoulard/tutti/internal/connector/slack"
 	"github.com/tomMoulard/tutti/internal/connector/teams"
+	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/connector/zulip"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/firebase"
@@ -61,8 +62,8 @@ func env(name, fallback string) string {
 // realNetworks returns the networks that a user can connect on this computer.
 // The Messages app has the messages of the person who owns the Mac, so this
 // person must permit the other users. Each user has a folder for the bridges.
-func realNetworks(owner, name, programs, data string) []connector.Driver {
-	out := []connector.Driver{slack.Driver{}, teams.Driver{}, zulip.Driver{}, irc.Driver{}, bluesky.Driver{}}
+func realNetworks(owner, name, programs, data string, teamsApp teams.App) []connector.Driver {
+	out := []connector.Driver{slack.Driver{}, teams.Driver{App: teamsApp}, zulip.Driver{}, irc.Driver{}, bluesky.Driver{}}
 	guest := ""
 	if owner != hub.FirstUser {
 		data, guest = filepath.Join(data, owner), name
@@ -90,6 +91,27 @@ func googleClient(addr string) (*email.Google, error) {
 		}
 	}
 	return g, nil
+}
+
+// appAtTeams returns the registration of this hub at Microsoft, or nothing.
+func appAtTeams() (teams.App, error) {
+	app := teams.App{Client: os.Getenv("TUTTI_TEAMS_ID"), Tenant: os.Getenv("TUTTI_TEAMS_TENANT")}
+	if app == (teams.App{}) {
+		return app, nil
+	}
+	if err := app.Check(); err != nil {
+		return app, fmt.Errorf("TUTTI_TEAMS_ID and TUTTI_TEAMS_TENANT: %w", err)
+	}
+	return app, nil
+}
+
+// appAtTelegram returns the registration of this hub at Telegram, or nothing.
+func appAtTelegram() (telegram.App, error) {
+	app, err := telegram.ParseApp(os.Getenv("TUTTI_TELEGRAM_ID"), os.Getenv("TUTTI_TELEGRAM_HASH"))
+	if err != nil {
+		return app, fmt.Errorf("TUTTI_TELEGRAM_ID and TUTTI_TELEGRAM_HASH: %w", err)
+	}
+	return app, nil
 }
 
 // firebaseSender returns what sends to the Android app, or nil.
@@ -169,12 +191,20 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	teamsApp, err := appAtTeams()
+	if err != nil {
+		return err
+	}
+	telegramApp, err := appAtTelegram()
+	if err != nil {
+		return err
+	}
 	networks := func(owner, name string) hub.Networks {
 		if *fakes {
 			simulated, log := fake.Defaults(*answer)
 			return hub.Networks{Simulated: simulated, Log: log, Contacts: contacts.Simulated}
 		}
-		n := hub.Networks{Drivers: realNetworks(owner, name, *bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"))}
+		n := hub.Networks{Drivers: realNetworks(owner, name, *bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"), teamsApp)}
 		if owner == hub.FirstUser {
 			n.Contacts = contacts.Mac(*helper)
 		}
@@ -206,7 +236,7 @@ func run(ctx context.Context) error {
 	deviceFiles := filepath.Join(filepath.Dir(*keyFile), "speech")
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
 		OnDevice: ondevice.New(deviceFiles, ondevice.Speech, ondevice.Translation),
 		Install:  hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})

@@ -28,6 +28,11 @@ services:
       # The registration for "Sign in with Google". Without it, Tutti does not show the button.
       TUTTI_GOOGLE_ID: '${TUTTI_GOOGLE_ID:-}'
       TUTTI_GOOGLE_SECRET: '${TUTTI_GOOGLE_SECRET:-}'
+      # The app of this server at Telegram and at Microsoft. Without them, each user enters an own one.
+      TUTTI_TELEGRAM_ID: '${TUTTI_TELEGRAM_ID:-}'
+      TUTTI_TELEGRAM_HASH: '${TUTTI_TELEGRAM_HASH:-}'
+      TUTTI_TEAMS_ID: '${TUTTI_TEAMS_ID:-}'
+      TUTTI_TEAMS_TENANT: '${TUTTI_TEAMS_TENANT:-}'
       TUTTI_FIREBASE_ACCOUNT: '${TUTTI_FIREBASE_ACCOUNT:-}'
       # The key for the notifications of the iPhone app.
       TUTTI_APPLE_TEAM: '${TUTTI_APPLE_TEAM:-}'

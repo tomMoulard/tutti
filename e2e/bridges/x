@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A simulated bridge for X. It refuses the cookie "old", and the chat with
+// A simulated bridge for X. It refuses the session "old", and the chat with
 // Bruno is encrypted.
 import { event, forever, serve } from "./serve.mjs";
 
@@ -16,7 +16,7 @@ const received = (from, ExternalID, Body) =>
 
 serve({
   async login(fields) {
-    if (fields.auth_token === "old") throw new Error("X closed the session, so copy the cookies again");
+    if (fields.request.includes("old")) throw new Error("X closed the session, so copy the request again");
     return { Kind: "done", Login: { auth_token: "1" }, Address: "@ada" };
   },
   async run() {

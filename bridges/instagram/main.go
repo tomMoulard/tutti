@@ -45,11 +45,7 @@ func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pen
 }
 
 func readCookies(fields map[string]string) (*cookies.Cookies, error) {
-	jar, err := meta.ReadCookies(types.Instagram, fields, append(cookies.IGRequiredCookies, cookies.IGCookieMachineID, cookies.IGCookieDeviceID)...)
-	if err == nil && len(jar.GetMissingCookieNames()) > 0 {
-		err = errors.New("give the cookies sessionid, csrftoken, and ds_user_id")
-	}
-	return jar, err
+	return meta.ReadCookies(types.Instagram, fields["request"], []cookies.MetaCookieName{cookies.IGCookieMachineID, cookies.IGCookieDeviceID}, "www.instagram.com")
 }
 
 func connect(ctx context.Context, jar *cookies.Cookies, s site) (connector.Step, error) {
@@ -59,7 +55,7 @@ func connect(ctx context.Context, jar *cookies.Cookies, s site) (connector.Step,
 	}
 	me := s.GetOwnFBID()
 	if me == 0 {
-		return connector.Step{}, errors.New("the page of Instagram does not tell who you are: copy the cookies again")
+		return connector.Step{}, errors.New("the page of Instagram does not tell who you are: copy the request again")
 	}
 	text, err := json.Marshal(login{me, jar})
 	return connector.Step{Kind: connector.StepDone, Login: text, Address: "@" + viewer.GetUsername()}, err
@@ -71,7 +67,7 @@ func (driver) Open(data json.RawMessage, save func(json.RawMessage) error) (conn
 		return nil, err
 	}
 	if l.Me == 0 || !l.Cookies.IsLoggedIn() {
-		return nil, fmt.Errorf("%w: give the cookies again", connector.ErrLogin)
+		return nil, fmt.Errorf("%w: copy a request again", connector.ErrLogin)
 	}
 	c := newConnector(l.Me, func(h handler) site { return newClient(l.Cookies, h, meta.Transport()) })
 	c.save = meta.Saver(l, string(data), save)

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -64,7 +66,11 @@ func describe(d *waCompanionReg.DeviceProps) {
 	d.HistorySyncConfig.StorageQuotaMb = proto.Uint32(100 << 10)
 }
 
-func (driver) Start(ctx context.Context, _ map[string]string) (*connector.Pending, error) {
+func (driver) Start(ctx context.Context, fields map[string]string) (*connector.Pending, error) {
+	phone := fields["phone"]
+	if phone != "" && !strings.HasPrefix(phone, "+") {
+		return nil, fmt.Errorf("%w: write the phone number with its country code, for example +33", connector.ErrLogin)
+	}
 	container, _, err := devices(ctx)
 	if err != nil {
 		return nil, err
@@ -90,7 +96,11 @@ func (driver) Start(ctx context.Context, _ map[string]string) (*connector.Pendin
 			return connector.Step{}, err
 		}
 		defer cli.Disconnect()
-		if err := pair(codes, show); err != nil {
+		link := scan(show)
+		if phone != "" {
+			link = enter(ctx, cli, phone, show)
+		}
+		if err := pair(codes, link); err != nil {
 			return connector.Step{}, err
 		}
 		select {
@@ -104,16 +114,46 @@ func (driver) Start(ctx context.Context, _ map[string]string) (*connector.Pendin
 	}), nil
 }
 
-// pair shows each code until the phone accepts one.
-func pair(codes <-chan whatsmeow.QRChannelItem, show func(connector.Step)) error {
+// scan shows each QR code.
+func scan(show func(connector.Step)) func(qrCode string) error {
+	return func(qrCode string) error {
+		show(connector.Step{Kind: connector.StepScan, Text: qrCode, Help: "On your phone, open WhatsApp, then Linked devices. Scan this code."})
+		return nil
+	}
+}
+
+// linker is the part of the library that links a phone without a camera.
+type linker interface {
+	PairPhone(ctx context.Context, phone string, notify bool, kind whatsmeow.PairClientType, name string) (string, error)
+}
+
+// enter shows one code that the user enters on the phone. WhatsApp accepts the
+// request for it only after the first QR code.
+func enter(ctx context.Context, cli linker, phone string, show func(connector.Step)) func(qrCode string) error {
+	once := sync.OnceValue(func() error {
+		// WhatsApp refuses a name that is not a known browser.
+		code, err := cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+		if err != nil {
+			return fmt.Errorf("WhatsApp gives no code for this number: %w", err)
+		}
+		show(connector.Step{Kind: connector.StepConfirm, Text: code, Help: "On your phone, open WhatsApp, then Linked devices, then Link a device, then Link with phone number instead. Enter this code there. It works for less than three minutes."})
+		return nil
+	})
+	return func(string) error { return once() }
+}
+
+// pair gives each QR code to link, until the phone accepts one.
+func pair(codes <-chan whatsmeow.QRChannelItem, link func(qrCode string) error) error {
 	for item := range codes {
 		switch item.Event {
 		case whatsmeow.QRChannelEventCode:
-			show(connector.Step{Kind: connector.StepScan, Text: item.Code})
+			if err := link(item.Code); err != nil {
+				return err
+			}
 		case whatsmeow.QRChannelSuccess.Event:
 			return nil
 		case whatsmeow.QRChannelTimeout.Event:
-			return errors.New("no phone scanned the code: start again")
+			return errors.New("no phone used the code in time: start again")
 		case whatsmeow.QRChannelClientOutdated.Event:
 			return errors.New("WhatsApp refuses this version of the bridge: update Tutti")
 		case whatsmeow.QRChannelEventPasskeyRequest:

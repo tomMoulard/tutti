@@ -1,14 +1,76 @@
 package hub_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/connector/telegram/telegramtest"
+	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
+	"github.com/tomMoulard/tutti/internal/secret"
 )
+
+// With the app of the server, a user enters the phone number only. An account
+// keeps the app that it was made with, also after the server gets one.
+//
+//nolint:paralleltest // The server of Telegram is the same for the complete process.
+func TestTelegramAppOfTheServer(t *testing.T) {
+	telegramtest.Start(t, nil)
+	e, ctx := StartReal(t), t.Context()
+	connectWith := func(first *v1.TelegramLogin) {
+		t.Helper()
+		for _, in := range []*v1.TelegramLogin{first, {Code: telegramtest.Code}} {
+			Must(e.ConnectAccount(ctx, &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Telegram{Telegram: in}}))(t)
+		}
+	}
+	list := func() *v1.ListAccountsResponse { return Must(e.ListAccounts(ctx, &v1.ListAccountsRequest{}))(t) }
+	connected := func() bool {
+		for _, a := range list().Accounts {
+			if a.Network == "telegram" {
+				return a.State == v1.AccountState_ACCOUNT_STATE_CONNECTED
+			}
+		}
+		return false
+	}
+	app := func() telegram.App {
+		var sealed []byte
+		if err := e.Pool.QueryRow(ctx, "SELECT login FROM account WHERE network = 'telegram'").Scan(&sealed); err != nil {
+			t.Fatal(err)
+		}
+		text := Must(Must(secret.NewBox(make([]byte, 32)))(t).Open(sealed, hub.FirstUser+"/account/telegram"))(t)
+		var login telegram.Login
+		if err := json.Unmarshal([]byte(text), &login); err != nil {
+			t.Fatal(err)
+		}
+		return login.App
+	}
+
+	if list().TelegramApp {
+		t.Error("the server has an app")
+	}
+	connectWith(&v1.TelegramLogin{ApiId: 1, ApiHash: "own", Phone: telegramtest.Phone})
+	e.Telegram = telegram.App{APIID: 2, APIHash: "of the server"}
+	e.Restart()
+	e.Eventually("the account connects with its own app", connected)
+	if got := app(); got.APIID != 1 || got.APIHash != "own" {
+		t.Errorf("the app of the old account = %v", got.APIID)
+	}
+
+	answer := list()
+	if !answer.TelegramApp || strings.Contains(answer.String(), "of the server") {
+		t.Errorf("answer = %v", answer)
+	}
+	connectWith(&v1.TelegramLogin{Phone: telegramtest.Phone})
+	e.Eventually("the account connects with the app of the server", connected)
+	if got := app(); got != e.Telegram {
+		t.Errorf("the app of the new login = %v", got.APIID)
+	}
+}
 
 //nolint:paralleltest // The server of Telegram is the same for the complete process.
 func TestTelegramAccount(t *testing.T) {

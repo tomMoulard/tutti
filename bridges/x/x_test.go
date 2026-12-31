@@ -442,7 +442,7 @@ func TestSendsOnlyOnce(t *testing.T) {
 		{http.StatusBadGateway, "", errLost, ""},
 		{http.StatusForbidden, "no reason", errLost, ""},
 		{http.StatusForbidden, `{"errors":[{"code":349,"message":"You cannot send messages to this user."}]}`, nil, "You cannot send"},
-		{http.StatusUnauthorized, `{"errors":[{"code":32}]}`, connector.ErrLogin, "copy the cookies again"},
+		{http.StatusUnauthorized, `{"errors":[{"code":32}]}`, connector.ErrLogin, "copy the request again"},
 		{http.StatusForbidden, `{"errors":[{"code":326}]}`, connector.ErrLogin, "locked"},
 		{http.StatusTooManyRequests, `x`, nil, "15 minutes"},
 	} {
@@ -686,7 +686,7 @@ func TestRunEnds(t *testing.T) {
 func TestLogin(t *testing.T) {
 	t.Parallel()
 	s := newSite()
-	fields := map[string]string{"auth_token": ` "secret" `, "ct0": "c", "twid": "u%3D100"}
+	fields := map[string]string{"request": `curl "https://x.com/home" -b "auth_token=secret; ct0=c; twid=u%3D100; lang=en"`}
 	login := func() (connector.Step, error) {
 		p, err := driver{s}.Start(t.Context(), fields)
 		if err != nil {
@@ -695,15 +695,15 @@ func TestLogin(t *testing.T) {
 		defer p.Close()
 		return p.Next(t.Context(), connector.Step{})
 	}
-	if step, err := login(); err != nil || step.Kind != connector.StepDone || step.Address != "@me" || !strings.Contains(string(step.Login), `"auth_token":"secret"`) {
+	if step, err := login(); err != nil || step.Kind != connector.StepDone || step.Address != "@me" || string(step.Login) != `{"auth_token":"secret","ct0":"c","twid":"u%3D100"}` {
 		t.Errorf("login = %+v, %v", step, err)
 	}
 	s.fail["GetUsersByIdsForXChat"], s.refusal = http.StatusUnauthorized, `{"errors":[{"code":32}]}`
 	if _, err := login(); !errors.Is(err, connector.ErrLogin) {
 		t.Errorf("no session = %v", err)
 	}
-	for _, wrong := range []map[string]string{{}, {"auth_token": "a; b=c", "ct0": "c", "twid": "u%3D100"}, {"auth_token": "a", "ct0": "c", "twid": "me"}} {
-		if _, err := (driver{s}).Start(t.Context(), wrong); err == nil {
+	for _, wrong := range []string{"", "auth_token=a; ct0=c", "auth_token=a; ct0=c; twid=me"} {
+		if _, err := (driver{s}).Start(t.Context(), map[string]string{"request": wrong}); err == nil {
 			t.Errorf("%v works", wrong)
 		}
 	}

@@ -51,7 +51,7 @@ The rules of the networks are different:
   - The older service has no live connection, so Tutti asks for the changes each one to two minutes, as the library does.
   - The website of X computes a code for each request, against programs, and sends measurements of its page. The library can imitate the two. Tutti does not call this part, and its connection is the normal one of Go, as for Instagram. X can refuse such a connection. In that case, the login fails.
   - Tutti sends a JPEG, PNG, or WebP picture, and no video. For a video that X cannot read, the library waits without an end.
-- Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
+- Slack and Teams: Tutti uses the official API with an app that the user creates. For Teams, the server can have one app for all its users. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
 - Bluesky: Tutti uses the official API (`chat.bsky`) with an app password, for the direct messages and the group chats only.
   - Tutti accepts only the form of an app password, so the password of the account never leaves by mistake. It does not store the app password. It stores the session, which renews itself, and asks for a new login when Bluesky ends it.
   - A person can change the handle, so the address of the account is the DID, which stays. Tutti shows the present handle.

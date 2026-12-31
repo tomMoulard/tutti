@@ -13,21 +13,20 @@ import {
 test.describe("with the program of Messenger", () => {
   test.use({ simulated: false, bridges: "bridges" });
 
-  test("the user gives the cookies, gets a message, and answers", async ({ page }, info) => {
+  test("the user pastes a request, gets a message, and answers", async ({ page }, info) => {
     await button(page, "Connect Messenger").click();
     const form = dialog(page);
     await expect(form).toContainText("Meta does not permit this. It can restrict or close your account");
     await expect(form).toContainText("A new device cannot read the older messages of these chats.");
     await expect(form.getByRole("button", { name: "Open Messenger" })).toBeVisible();
     const connect = form.getByRole("button", { name: "Connect Messenger" });
-    await form.getByLabel("Cookie c_user").fill("1");
-    await form.getByLabel("Cookie xs").fill("old");
+    const request = form.getByLabel("The copied request");
     await expect(connect).toBeDisabled();
-    await form.getByLabel("Cookie datr").fill("d");
+    await request.fill("curl 'https://www.facebook.com/' -b 'c_user=1; xs=old; datr=d'");
     await page.screenshot({ path: info.outputPath("form.png") });
     await connect.click();
-    await expect(form).toContainText("copy the cookies again");
-    await form.getByLabel("Cookie xs").fill("new");
+    await expect(form).toContainText("copy the request again");
+    await request.fill("c_user=1; xs=new; datr=d");
     await connect.click();
     await expect(form).toHaveCount(0);
 

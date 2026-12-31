@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +18,29 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 )
 
-// Login opens the account. Session is the key of the device, so it is a secret.
-type Login struct {
+// App is a registration at Telegram. APIHash is a secret.
+type App struct {
 	APIID   int
 	APIHash string
+}
+
+// ParseApp reads the app of a server. Two empty texts are no app.
+func ParseApp(id, hash string) (App, error) {
+	if id == "" && hash == "" {
+		return App{}, nil
+	}
+	number, err := strconv.Atoi(id)
+	if err != nil || number <= 0 || hash == "" {
+		return App{}, errors.New("give the number api_id and the text api_hash of https://my.telegram.org, or none of them")
+	}
+	return App{APIID: number, APIHash: hash}, nil
+}
+
+// Login opens the account. It keeps the App that it was made with, because
+// Session belongs to it. Session is the key of the device, so it is a secret.
+type Login struct {
+	App
+
 	Phone   string
 	Session []byte
 }

@@ -73,16 +73,17 @@ type login struct {
 var platforms = []types.Platform{types.Facebook, types.Messenger}
 
 func (d driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
-	jar, err := meta.ReadCookies(types.Facebook, fields, cookies.FBRequiredCookies...)
-	if err == nil && len(jar.GetMissingCookieNames()) > 0 {
-		err = errors.New("give the cookies c_user, xs, and datr")
-	}
+	jar, err := readCookies(fields)
 	if err != nil {
 		return nil, err
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
 		return d.connect(ctx, jar, func(jar *cookies.Cookies) site { return newClient(jar, nil, meta.Transport()) })
 	}), nil
+}
+
+func readCookies(fields map[string]string) (*cookies.Cookies, error) {
+	return meta.ReadCookies(types.Facebook, fields["request"], nil, "www.facebook.com", "www.messenger.com")
 }
 
 // connect finds the website of the cookies. Each website gets its own copy,
@@ -103,7 +104,7 @@ func (d driver) connect(ctx context.Context, given *cookies.Cookies, open func(*
 	}
 	l := login{user.GetFBID(), uuid.NewString(), jar.Platform, jar}
 	if l.Me == 0 {
-		return connector.Step{}, errors.New("the page of Messenger does not tell who you are: copy the cookies again")
+		return connector.Step{}, errors.New("the page of Messenger does not tell who you are: copy the request again")
 	}
 	if err := os.WriteFile(d.path(l.Me, "login"), []byte(l.Session), 0o600); err != nil {
 		return connector.Step{}, err
@@ -121,7 +122,7 @@ func read(data json.RawMessage) (login, error) {
 	err := json.Unmarshal(data, &l)
 	l.Cookies.Platform = l.Platform
 	if err == nil && (l.Me == 0 || !l.Cookies.IsLoggedIn()) {
-		err = fmt.Errorf("%w: give the cookies again", connector.ErrLogin)
+		err = fmt.Errorf("%w: copy a request again", connector.ErrLogin)
 	}
 	return l, err
 }

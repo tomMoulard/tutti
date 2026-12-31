@@ -1097,10 +1097,48 @@ func TestPair(t *testing.T) {
 		}
 		close(codes)
 		shown := ""
-		err := pair(codes, func(s connector.Step) { shown = s.Text })
+		err := pair(codes, scan(func(s connector.Step) { shown = s.Text }))
 		if shown != "1@x" || (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
 			t.Errorf("%q = %v after %q", last, err, shown)
 		}
+	}
+}
+
+// phoneLinker gives the code that the user enters on the phone.
+type phoneLinker struct {
+	numbers []string
+	err     error
+}
+
+func (l *phoneLinker) PairPhone(_ context.Context, phone string, _ bool, _ whatsmeow.PairClientType, _ string) (string, error) {
+	l.numbers = append(l.numbers, phone)
+	return "ABCD-1234", l.err
+}
+
+func TestPairWithoutACamera(t *testing.T) {
+	t.Parallel()
+	login := func(l *phoneLinker) ([]connector.Step, error) {
+		codes := make(chan whatsmeow.QRChannelItem, 3)
+		codes <- whatsmeow.QRChannelItem{Event: "code", Code: "1@x"}
+		codes <- whatsmeow.QRChannelItem{Event: "code", Code: "2@x"}
+		codes <- whatsmeow.QRChannelItem{Event: "success"}
+		var shown []connector.Step
+		err := pair(codes, enter(t.Context(), l, "+33612345678", func(s connector.Step) { shown = append(shown, s) }))
+		return shown, err
+	}
+	l := &phoneLinker{}
+	shown, err := login(l)
+	if err != nil || len(shown) != 1 || shown[0].Kind != connector.StepConfirm || shown[0].Text != "ABCD-1234" || !strings.Contains(shown[0].Help, "Link with phone number") {
+		t.Errorf("steps = %+v, %v", shown, err)
+	}
+	if len(l.numbers) != 1 || l.numbers[0] != "+33612345678" {
+		t.Errorf("Tutti asked for the codes of %q", l.numbers)
+	}
+	if shown, err := login(&phoneLinker{err: whatsmeow.ErrPhoneNumberTooShort}); !errors.Is(err, whatsmeow.ErrPhoneNumberTooShort) || len(shown) != 0 {
+		t.Errorf("a wrong number = %+v, %v", shown, err)
+	}
+	if _, err := (driver{}).Start(t.Context(), map[string]string{"phone": "0612345678"}); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a number without its country = %v", err)
 	}
 }
 
@@ -1151,13 +1189,15 @@ func TestDevices(t *testing.T) {
 // Without a network, the login must end and tell the reason.
 func TestLoginWithoutANetwork(t *testing.T) {
 	t.Setenv(bridge.DataVariable, t.TempDir())
-	p, err := driver{}.Start(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
-	if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
-		t.Errorf("step = %+v", step)
+	for _, phone := range []string{"", "+33612345678"} {
+		p, err := driver{}.Start(t.Context(), map[string]string{"phone": phone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
+			t.Errorf("step = %+v with the number %q", step, phone)
+		}
+		p.Close()
 	}
 }
 

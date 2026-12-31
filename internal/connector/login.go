@@ -23,6 +23,9 @@ type Form struct {
 	Action string
 	// Single is true when the user can have one account only.
 	Single bool
+	// Renew tells how a signed out account signs in again with its stored login.
+	// It is empty when the Driver is not a Renewer.
+	Renew string
 }
 
 // Link is a page to open in a browser.
@@ -43,7 +46,7 @@ const (
 	StepScan StepKind = "scan"
 	// StepOpen asks the user to open URL and to enter Text there.
 	StepOpen StepKind = "open"
-	// StepConfirm asks the user to confirm Text on the phone.
+	// StepConfirm asks the user to select or enter Text on the phone.
 	StepConfirm StepKind = "confirm"
 	// StepDone has the complete login.
 	StepDone StepKind = "done"
@@ -53,6 +56,8 @@ const (
 type Step struct {
 	Kind      StepKind
 	Text, URL string
+	// Help tells where the user does this. It can be empty.
+	Help string
 	// Login is the secret to store, and Address is the name of the account.
 	Login   json.RawMessage
 	Address string
@@ -67,6 +72,13 @@ type Driver interface {
 	// Open makes a connector from a stored login. The connector calls save when
 	// the login changes, for example after the network gives a new token.
 	Open(login json.RawMessage, save func(json.RawMessage) error) (Connector, error)
+}
+
+// Renewer is a Driver that can sign in again with a stored login, when the
+// network ended only a part of it.
+type Renewer interface {
+	Driver
+	Renew(ctx context.Context, login json.RawMessage) (*Pending, error)
 }
 
 // Forgetter is a connector that keeps files outside of its login, for example

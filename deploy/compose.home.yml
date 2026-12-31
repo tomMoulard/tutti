@@ -10,6 +10,11 @@ services:
     depends_on: { database: { condition: service_healthy } }
     environment:
       TUTTI_DATABASE_URL: 'postgres://postgres:tutti@database:5432/postgres'
+      # The app of this server at Telegram and at Microsoft. Without them, each user enters an own one.
+      TUTTI_TELEGRAM_ID: '${TUTTI_TELEGRAM_ID:-}'
+      TUTTI_TELEGRAM_HASH: '${TUTTI_TELEGRAM_HASH:-}'
+      TUTTI_TEAMS_ID: '${TUTTI_TEAMS_ID:-}'
+      TUTTI_TEAMS_TENANT: '${TUTTI_TEAMS_TENANT:-}'
       # The page "Version" shows these.
       TUTTI_IMAGE: *image
       TUTTI_UPDATE_COMMANDS: |-

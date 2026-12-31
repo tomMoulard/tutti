@@ -583,29 +583,6 @@ func TestEnds(t *testing.T) {
 	}
 }
 
-func TestPair(t *testing.T) {
-	t.Parallel()
-	var shown []string
-	show := func(s connector.Step) { shown = append(shown, s.Text) }
-	paired := make(chan *gmproto.PairedData, 1)
-	refresh := func() (string, error) { paired <- nil; return "second", nil }
-	if err := pair(t.Context(), "first", refresh, time.Millisecond, paired, show); err != nil || strings.Join(shown, " ") != "first second" {
-		t.Errorf("pair = %v, %q", err, shown)
-	}
-	next := func() (string, error) { return "x", nil }
-	if err := pair(t.Context(), "x", next, 0, nil, show); err == nil || !strings.Contains(err.Error(), "no phone") {
-		t.Errorf("nobody scans = %v", err)
-	}
-	if err := pair(t.Context(), "x", func() (string, error) { return "", errors.New("offline") }, 0, nil, show); err == nil {
-		t.Error("no code")
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := pair(ctx, "x", next, time.Hour, nil, show); !errors.Is(err, context.Canceled) {
-		t.Errorf("cancel = %v", err)
-	}
-}
-
 func TestOpen(t *testing.T) {
 	t.Parallel()
 	text, err := json.Marshal(libgm.NewAuthData())
@@ -629,16 +606,33 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-// Without a network, the login must end and tell the reason.
+// Without a network, each login must end and tell the reason.
 func TestLoginWithoutANetwork(t *testing.T) {
 	t.Parallel()
-	p, err := driver{}.Start(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
+	start := func() (*connector.Pending, error) {
+		return driver{}.Start(t.Context(), map[string]string{"request": copied})
 	}
-	defer p.Close()
-	if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
-		t.Errorf("step = %+v", step)
+	renew := func() (*connector.Pending, error) {
+		return driver{}.Renew(t.Context(), json.RawMessage(`{"cookies": {"SID": "a"}}`))
+	}
+	for name, login := range map[string]func() (*connector.Pending, error){"start": start, "renew": renew} {
+		p, err := login()
+		if err != nil {
+			t.Fatalf("%s = %v", name, err)
+		}
+		if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
+			t.Errorf("%s = %+v", name, step)
+		}
+		p.Close()
+	}
+}
+
+func TestRenewNeedsASessionOfGoogle(t *testing.T) {
+	t.Parallel()
+	for _, login := range []string{"[", "{}"} {
+		if _, err := (driver{}).Renew(t.Context(), json.RawMessage(login)); err == nil {
+			t.Errorf("%s works", login)
+		}
 	}
 }
 

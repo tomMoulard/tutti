@@ -15,6 +15,8 @@ import { NameField, type useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
 
+const copied = "Copy a request from your browser";
+
 /** How the user connects an account, for the list of the networks. */
 const ways: Record<string, { first: string; more?: string }> = {
   whatsapp: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
@@ -23,16 +25,16 @@ const ways: Record<string, { first: string; more?: string }> = {
   email: { first: "Gmail, Outlook or IMAP" },
   slack: { first: "Sign in to a workspace", more: "Sign in to another workspace" },
   teams: { first: "Sign in with your work account", more: "Sign in with another work account" },
-  linkedin: { first: "Sign in with your email and password" },
-  instagram: { first: "Sign in to your account" },
-  messenger: { first: "Sign in to your account" },
+  linkedin: { first: copied },
+  instagram: { first: copied },
+  messenger: { first: copied },
   gvoice: { first: "Use your US number of Google Voice", more: "Use another Google account" },
-  x: { first: "Sign in to your account" },
+  x: { first: copied },
   signal: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
   zulip: { first: "Use the API key of your account", more: "Sign in to another organization" },
   irc: { first: "Choose a server and a nickname", more: "Connect to another server" },
   bluesky: { first: "Use an app password", more: "Sign in to another account" },
-  googlechat: { first: "Copy a request from your browser", more: "Sign in to another account" },
+  googlechat: { first: copied, more: "Sign in to another account" },
   imessage: { first: "Needs a Mac that is on" },
 };
 export const wayOf = (network: string, more: boolean) => {
@@ -75,7 +77,7 @@ export function AddAccount(props: {
 }) {
   const t = useTheme();
   const { account, first, onClose } = props;
-  const { all, networks, google } = props.accounts;
+  const { all, networks, google, telegramApp } = props.accounts;
   const [picked, setPicked] = useState(props.network);
   const [name, setName] = useState("");
   const [done, setDone] = useState(false);
@@ -140,9 +142,9 @@ export function AddAccount(props: {
       ) : (
         <>
           {!account && <NameField network={n.id} value={name} onChange={setName} />}
-          {n.id === "telegram" && <TelegramForm {...login} />}
+          {n.id === "telegram" && <TelegramForm hasApp={telegramApp} {...login} />}
           {n.id === "email" && <EmailForm google={google} address={account?.address ?? ""} {...login} />}
-          {form && <NetworkForm network={n.id} label={n.label} form={form} {...login} />}
+          {form && <NetworkForm network={n.id} label={n.label} form={form} account={account} {...login} />}
         </>
       )}
     </Sheet>
@@ -325,86 +327,101 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
 }
 
 /** The login of a network that describes its own form. */
-function NetworkForm(props: Login & { network: string; label: string; form: LoginForm }) {
-  const { form, network, accountName, onClose, onDone } = props;
+function NetworkForm(props: Login & { network: string; label: string; form: LoginForm; account?: Account }) {
+  const { form, network, account, accountName, onClose, onDone } = props;
   const [values, setValues] = useState<Record<string, string>>({});
+  const [renews, setRenews] = useState(account?.signedOut === true && form.renew !== "");
   const [step, setStep] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
-  // The login needs the phone or a browser, so this waits for each next step.
+  const trip = useRef(new AbortController());
+  useEffect(() => () => trip.current.abort(), []);
+  const ask = (value: { values?: Record<string, string>; renew?: string; wait?: boolean }) =>
+    api.connectAccount(
+      { accountName, login: { case: "form", value: { network, ...value } } },
+      { signal: trip.current.signal },
+    );
+  // The user does each step in a different app or on a different device.
   const connect = () =>
     void run(async () => {
-      let wait = false;
-      while (open.current) {
-        const next = await api.connectAccount({
-          accountName,
-          login: { case: "form", value: { network, values, wait } },
-        });
-        if (next.next === LoginStep.UNSPECIFIED) {
-          onDone();
-          return;
-        }
+      trip.current = new AbortController();
+      let next = await ask(renews ? { renew: account?.id } : { values });
+      while (next.next !== LoginStep.UNSPECIFIED) {
         setStep(next);
-        wait = true;
+        next = await untilBack(
+          trip.current.signal,
+          () => ask({ wait: true }),
+          () => false,
+        );
       }
+      onDone();
     }).then((ok) => ok || setStep(undefined));
-  const ready = form.fields.every((f) => f.optional || values[f.key]?.trim());
+  const ready = renews || form.fields.every((f) => f.optional || values[f.key]?.trim());
   return (
     <View style={{ gap: 12 }}>
       {step ? (
         <StepView step={step} label={props.label} />
+      ) : renews ? (
+        <T size={14}>{form.renew}</T>
       ) : (
-        <>
-          <T size={14}>{form.help}</T>
-          {form.warning !== "" && (
-            <T size={14} weight="medium">
-              {form.warning}
-            </T>
-          )}
-          {form.links.length > 0 && (
-            <Row>
-              {form.links.map((l) => (
-                <Button key={l.url} label={l.label} onPress={() => void Linking.openURL(l.url)} />
-              ))}
-            </Row>
-          )}
-          {form.fields.map((f) => (
-            <Field
-              key={f.key}
-              label={f.label}
-              placeholder={f.placeholder}
-              autoCapitalize="none"
-              secureTextEntry={f.secret}
-              value={values[f.key] ?? ""}
-              onChangeText={(x) => setValues({ ...values, [f.key]: x })}
-            />
-          ))}
-          {form.fields.some((f) => f.secret) && (
-            <T size={13} muted>
-              {kept}
-            </T>
-          )}
-        </>
+        <FormValues form={form} values={values} onChange={setValues} />
       )}
       <Row>
         {!step && (
           <Button
             kind="solid"
-            label={busy ? "Please wait" : form.action}
+            label={busy ? "Please wait" : renews ? "Sign in again" : form.action}
             disabled={busy || !ready}
             onPress={connect}
           />
+        )}
+        {!step && renews && (
+          <Button label="Use a new login" disabled={busy} onPress={() => setRenews(false)} />
         )}
         <Button kind="quiet" label="Cancel" onPress={onClose} />
       </Row>
       <ErrorText text={error} />
     </View>
+  );
+}
+
+function FormValues(props: {
+  form: LoginForm;
+  values: Record<string, string>;
+  onChange: (values: Record<string, string>) => void;
+}) {
+  const { form, values, onChange } = props;
+  return (
+    <>
+      <T size={14}>{form.help}</T>
+      {form.warning !== "" && (
+        <T size={14} weight="medium">
+          {form.warning}
+        </T>
+      )}
+      {form.links.length > 0 && (
+        <Row>
+          {form.links.map((l) => (
+            <Button key={l.url} label={l.label} onPress={() => void Linking.openURL(l.url)} />
+          ))}
+        </Row>
+      )}
+      {form.fields.map((f) => (
+        <Field
+          key={f.key}
+          label={f.label}
+          placeholder={f.placeholder}
+          autoCapitalize="none"
+          secureTextEntry={f.secret}
+          value={values[f.key] ?? ""}
+          onChangeText={(x) => onChange({ ...values, [f.key]: x })}
+        />
+      ))}
+      {form.fields.some((f) => f.secret) && (
+        <T size={13} muted>
+          {kept}
+        </T>
+      )}
+    </>
   );
 }
 
@@ -414,7 +431,7 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
   if (step.next === LoginStep.SCAN) {
     return (
       <View style={{ gap: 12, alignItems: "flex-start" }}>
-        <T>Scan this code with {label} on your phone. The code changes after some seconds.</T>
+        <T>{step.help || `Scan this code with ${label} on your phone.`}</T>
         <View
           style={{
             alignSelf: "center",
@@ -433,6 +450,9 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
             style={{ width: 280, maxWidth: "100%", aspectRatio: 1 }}
           />
         </View>
+        <T size={14} muted>
+          The code changes after some seconds.
+        </T>
       </View>
     );
   }
@@ -441,7 +461,7 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
       <T>
         {step.next === LoginStep.OPEN
           ? "Open the page, enter this code, and log in there. Tutti continues after it."
-          : "Look at your phone. Select or confirm this there:"}
+          : step.help || "Look at your phone. Select or confirm this there:"}
       </T>
       <T size={26} weight="semibold" style={{ userSelect: "text" }}>
         {step.text}
@@ -454,7 +474,8 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
 }
 
 /** Telegram sends a code to your other devices. The second password is optional there. */
-function TelegramForm(props: Login) {
+function TelegramForm(props: Login & { /** The server has its own API ID. */ hasApp: boolean }) {
+  const { hasApp } = props;
   const [apiId, setApiId] = useState("");
   const [apiHash, setApiHash] = useState("");
   const [phone, setPhone] = useState("");
@@ -482,7 +503,7 @@ function TelegramForm(props: Login) {
     });
   const ready =
     step === undefined
-      ? Number(apiId) > 0 && apiHash.trim() && phone.trim()
+      ? (hasApp || (Number(apiId) > 0 && apiHash.trim())) && phone.trim()
       : step === LoginStep.CODE
         ? code.trim()
         : password;
@@ -490,18 +511,22 @@ function TelegramForm(props: Login) {
     <View style={{ gap: 12 }}>
       {step === undefined && (
         <>
-          <T size={13} muted>
-            Telegram gives a free API ID to each person. Create an application on its page, then copy the two
-            values here.
-          </T>
-          <Row>
-            <Button
-              label="Open my.telegram.org"
-              onPress={() => void Linking.openURL("https://my.telegram.org/apps")}
-            />
-          </Row>
-          <Field label="API ID" inputMode="numeric" value={apiId} onChangeText={setApiId} />
-          <Field label="API hash" autoCapitalize="none" value={apiHash} onChangeText={setApiHash} />
+          {!hasApp && (
+            <>
+              <T size={13} muted>
+                Telegram gives a free API ID to each person. Create an application on its page, then copy the
+                two values here.
+              </T>
+              <Row>
+                <Button
+                  label="Open my.telegram.org"
+                  onPress={() => void Linking.openURL("https://my.telegram.org/apps")}
+                />
+              </Row>
+              <Field label="API ID" inputMode="numeric" value={apiId} onChangeText={setApiId} />
+              <Field label="API hash" autoCapitalize="none" value={apiHash} onChangeText={setApiHash} />
+            </>
+          )}
           <Field
             label="Phone number"
             placeholder="+33 6 12 34 56 78"

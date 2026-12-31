@@ -59,6 +59,8 @@ type Config struct {
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
 	Google *email.Google
+	// Telegram is the app of this server at Telegram, or empty.
+	Telegram telegram.App
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
 	// Ollama downloads models to this computer, or nil when this user cannot.
@@ -149,6 +151,7 @@ type Hub struct {
 	// downloads has the files that the hub gets from a network now.
 	downloads singleflight.Group
 
+	telegramApp telegram.App
 	// telegram is a login that waits for its code.
 	telegramMu sync.Mutex
 	telegram   *telegram.Pending
@@ -168,7 +171,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {

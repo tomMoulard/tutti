@@ -750,7 +750,7 @@ test.describe("with a network in a separate program", () => {
       }).observe(document.body, { subtree: true, childList: true, attributes: true });
       return seen;
     });
-    await button(page, "Show the QR code").click();
+    await button(page, "Show the code").click();
     await expect.poll(() => codes.evaluate((seen) => seen.size)).toBe(2);
     await expect(account).toHaveCount(0);
     await button(page, "Open Tutti").click();

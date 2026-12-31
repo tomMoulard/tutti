@@ -348,6 +348,14 @@ func (h *Hub) attachSaved(ctx context.Context) error {
 
 // openLogin makes the connector of a saved login.
 func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
+	if d := h.drivers[row.Network]; d != nil {
+		saved, err := h.savedForm(row)
+		if err != nil {
+			return nil, "", err
+		}
+		c, err := d.Open(saved.Login, h.keepLogin(row.Network, saved.Address))
+		return c, saved.Address, err
+	}
 	text, err := h.secrets.Open(row.Login, h.loginContext(row.Network))
 	if err != nil {
 		return nil, "", err
@@ -362,14 +370,6 @@ func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
 		var login telegram.Login
 		err := json.Unmarshal([]byte(text), &login)
 		return telegram.New(login), login.Phone, err
-	}
-	if d := h.drivers[row.Network]; d != nil {
-		var saved formLogin
-		if err := json.Unmarshal([]byte(text), &saved); err != nil {
-			return nil, "", err
-		}
-		c, err := d.Open(saved.Login, h.keepLogin(row.Network, saved.Address))
-		return c, saved.Address, err
 	}
 	return nil, "", errors.New("this version cannot connect the network")
 }
@@ -393,7 +393,7 @@ func (h *Hub) ListAccounts(ctx context.Context, _ *tuttiv1.ListAccountsRequest) 
 	if err != nil {
 		return nil, err
 	}
-	res := &tuttiv1.ListAccountsResponse{Google: h.google != nil && !h.simulated}
+	res := &tuttiv1.ListAccountsResponse{Google: h.google != nil && !h.simulated, TelegramApp: h.telegramApp != telegram.App{}}
 	for _, id := range core.OrderNetworks(core.NetworkIDs(), s.NetworkOrder) {
 		n, _ := core.FindNetwork(id)
 		none := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
@@ -475,7 +475,7 @@ func (h *Hub) connectTelegram(ctx context.Context, name string, in *tuttiv1.Tele
 	h.telegramMu.Lock()
 	defer h.telegramMu.Unlock()
 	if in.Code == "" && in.Password == "" {
-		p, err := telegram.Start(ctx, telegram.Login{APIID: int(in.ApiId), APIHash: in.ApiHash, Phone: in.Phone})
+		p, err := telegram.Start(ctx, telegram.Login{App: cmp.Or(h.telegramApp, telegram.App{APIID: int(in.ApiId), APIHash: in.ApiHash}), Phone: in.Phone})
 		if err != nil {
 			return complete, err
 		}

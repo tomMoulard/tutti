@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
-	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 	"go.mau.fi/util/exhttp"
 
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -28,6 +26,8 @@ func main() {
 
 type driver struct{}
 
+var _ connector.Renewer = driver{}
+
 func (driver) Network() string      { return "sms" }
 func (driver) Form() connector.Form { return connector.Form{} } // The hub has it.
 
@@ -38,59 +38,28 @@ func newClient(auth *libgm.AuthData) *libgm.Client {
 	return libgm.NewClient(auth, nil, zerolog.Nop(), settings)
 }
 
-const (
-	codeLife = 30 * time.Second
-	maxCodes = 6
-)
-
-// Start pairs with the Google account of a copied request. Without a request,
-// it shows a QR code for an older phone.
+// Start pairs with the Google account of a copied request.
 func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
-	if command := fields["request"]; command != "" {
-		return startGoogle(command)
+	cookies, err := cookiesOf(fields["request"])
+	if err != nil {
+		return nil, err
 	}
-	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
-		auth := libgm.NewAuthData()
-		cli := newClient(auth)
-		defer cli.Disconnect()
-		paired := make(chan *gmproto.PairedData, 1)
-		done := func(d *gmproto.PairedData) { paired <- d }
-		cli.PairCallback.Store(&done)
-		code, err := cli.StartLogin(ctx)
-		if err != nil {
-			return connector.Step{}, fmt.Errorf("no code from Google: %w", err)
-		}
-		if err := pair(ctx, code, cli.RefreshPhoneRelay, codeLife, paired, show); err != nil {
-			return connector.Step{}, err
-		}
-		// The phone needs a moment to store the new device.
-		select {
-		case <-ctx.Done():
-			return connector.Step{}, ctx.Err()
-		case <-time.After(3 * time.Second):
-		}
-		text, err := json.Marshal(auth)
-		return connector.Step{Kind: connector.StepDone, Login: text, Address: "Google Messages"}, err
-	}), nil
+	auth := libgm.NewAuthData()
+	auth.SetCookies(cookies)
+	return startGoogle(auth), nil
 }
 
-// pair shows a new code when the old one ends, until the phone scans one.
-func pair(ctx context.Context, code string, refresh func() (string, error), life time.Duration, paired <-chan *gmproto.PairedData, show func(connector.Step)) error {
-	for range maxCodes {
-		show(connector.Step{Kind: connector.StepScan, Text: code})
-		select {
-		case <-paired:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(life):
-		}
-		var err error
-		if code, err = refresh(); err != nil {
-			return fmt.Errorf("no code from Google: %w", err)
-		}
+// Renew implements connector.Renewer. It pairs again with the same Google
+// session, for example after the phone removed this device.
+func (driver) Renew(_ context.Context, login json.RawMessage) (*connector.Pending, error) {
+	old := libgm.NewAuthData()
+	if err := json.Unmarshal(login, old); err != nil {
+		return nil, err
 	}
-	return errors.New("no phone scanned the code: start again")
+	if len(old.Cookies) == 0 { // An older login with a QR code.
+		return nil, errors.New("Tutti has no Google session of this phone: copy a request") //nolint:staticcheck // Tutti is a name.
+	}
+	return startGoogle(old.CopyForRepair()), nil
 }
 
 func (driver) Open(data json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {

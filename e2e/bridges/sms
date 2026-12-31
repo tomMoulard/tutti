@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// A simulated bridge for Google Messages. The phone removes the first pairing,
+// so the account needs a second one with the same Google session.
+import { event, forever, serve, step } from "./serve.mjs";
+
+/** The user selects the emoji on the phone some time after it is there. */
+const pair = async (login) => {
+  step({ Kind: "confirm", Text: "🦊" });
+  await new Promise((done) => setTimeout(done, 1500));
+  return { Kind: "done", Login: login, Address: "ada@example.com" };
+};
+let login;
+
+serve({
+  login: () => pair({ removed: true }),
+  renew: () => pair({ removed: false }),
+  async open(saved) {
+    login = saved;
+  },
+  async run() {
+    if (login.removed)
+      throw Object.assign(new Error("the phone removed this device, so pair it again"), { kind: "login" });
+    await event("Connected", {});
+    await forever();
+  },
+});

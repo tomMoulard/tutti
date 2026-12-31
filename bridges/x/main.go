@@ -13,12 +13,12 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow/cookies"
 
+	"github.com/tomMoulard/tutti/bridges/internal/curl"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 )
@@ -38,30 +38,17 @@ func (driver) Network() string      { return "x" }
 func (driver) Form() connector.Form { return connector.Form{} } // The hub has it.
 
 // needed are the cookies of a session of X. The last one has the ID of the owner.
-var needed = []cookies.XCookieName{cookies.XAuthToken, cookies.XCt0, cookies.XTwid}
-
-// cookiesOf accepts the values with the quotes that a browser shows.
-func cookiesOf(fields map[string]string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, name := range needed {
-		value := strings.Trim(strings.TrimSpace(fields[string(name)]), `"`)
-		if value == "" || strings.ContainsAny(value, "; \t\r\n\"") {
-			return nil, fmt.Errorf("copy only the value of the cookie %s", name)
-		}
-		out[string(name)] = value
-	}
-	return out, nil
-}
+var needed = []string{string(cookies.XAuthToken), string(cookies.XCt0), string(cookies.XTwid)}
 
 // Start implements connector.Driver. It asks X for the name of the account.
 func (d driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
-	jar, err := cookiesOf(fields)
+	jar, err := curl.Session(fields["request"], needed, nil, "x.com", "api.x.com")
 	if err != nil {
 		return nil, err
 	}
 	client := d.client(jar)
 	if _, err := strconv.ParseUint(client.GetCurrentUserID(), 10, 64); err != nil {
-		return nil, errors.New("the cookie twid has the number of your account, for example u%3D0123456789: copy it again")
+		return nil, errors.New("this request does not have the number of your account in its cookie twid: load the page again, and copy the request again")
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
 		me, err := client.GetCurrentUserProfile(ctx)
@@ -97,11 +84,11 @@ var (
 func explain(err error) error {
 	switch {
 	case errors.Is(err, twittermeow.ErrAccountTemporarilyLocked) || errors.Is(err, twittermeow.ErrAccountSuspended):
-		return fmt.Errorf("%w: X locked this account. Open x.com and do what it asks, then copy the cookies again", connector.ErrLogin)
+		return fmt.Errorf("%w: X locked this account. Open x.com and do what it asks, then copy a request again", connector.ErrLogin)
 	case errors.Is(err, twittermeow.ErrNotActive):
 		return errors.New("X accepts only encrypted messages for this account, and Tutti cannot write them: use the app of X") //nolint:staticcheck // X is a name.
 	case twittermeow.IsAuthError(err) || errors.Is(err, twittermeow.ErrCSRFMismatch):
-		return fmt.Errorf("%w: X closed the session, so copy the cookies again", connector.ErrLogin)
+		return fmt.Errorf("%w: X closed the session, so copy the request again", connector.ErrLogin)
 	case errors.Is(err, twittermeow.ErrRatelimitExceeded):
 		return errors.New("X refuses more requests for now: wait 15 minutes") //nolint:staticcheck // X is a name.
 	}

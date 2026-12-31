@@ -1,6 +1,7 @@
 package curl
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,29 @@ func TestCookies(t *testing.T) {
 	h, _ := Read(copied, "example.com")
 	if got := Cookies(h); len(got) != 2 || got["SID"] != "a" || got["HSID"] != "b" {
 		t.Errorf("cookies = %v", got)
+	}
+}
+
+func TestSession(t *testing.T) {
+	t.Parallel()
+	read := func(text string) (map[string]string, error) {
+		return Session(text, []string{"SID"}, []string{"HSID", "NID"}, "www.example.com", "example.com")
+	}
+	header := `SID=a; HSID="b"; other=c`
+	for name, text := range map[string]string{
+		"a command": copied, "a header": "Cookie: " + header, "a header in small letters": "cookie:" + header, "the text of a header": " " + header + "\n",
+	} {
+		if got, err := read(text); err != nil || !maps.Equal(got, map[string]string{"SID": "a", "HSID": "b"}) {
+			t.Errorf("%s = %v, %v", name, got, err)
+		}
+	}
+	for text, want := range map[string]string{
+		"": "www.example.com", "hello": "www.example.com", "curl 'https://example.org/' -b 'SID=a'": "www.example.com", "a b=c": "www.example.com",
+		"HSID=b": "no session", "SID=": "no session",
+	} {
+		if got, err := read(text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q = %v, %v", text, got, err)
+		}
 	}
 }
 

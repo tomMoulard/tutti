@@ -95,6 +95,10 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 
 `TUTTI_GOOGLE_ID` and `TUTTI_GOOGLE_SECRET` in `.env` are the registration of this server at Google, for the login to Tutti and for Gmail. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button, and Gmail needs an app password.
 
+## Telegram and Teams
+
+`TUTTI_TELEGRAM_ID` and `TUTTI_TELEGRAM_HASH` in `.env` are the app of this server at Telegram. With them, a user enters only the phone number and the code. `TUTTI_TEAMS_ID` is its app at Microsoft. With it, a user enters only a code on the page of Microsoft. `docs/human-steps.md` in the repository explains how to get them. Without them, each user enters an own app. An account keeps the app that it was made with.
+
 ## Notifications of the Android app
 
 `TUTTI_FIREBASE_ACCOUNT` in `.env` is the key of the service account of a Firebase project, as base64. `docs/human-steps.md` in the repository explains how to get it. The app needs the file `google-services.json` of the same project when it is built. They are optional: without them, the Android app keeps its own connection to this server, at `https://app.tutti.SITE/phone`. It works only while the gate is open.

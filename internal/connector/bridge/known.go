@@ -31,6 +31,12 @@ func Capabilities(network string) connector.Capabilities {
 	return connector.Capabilities{}
 }
 
+// copyRequest tells how to copy the session of a website.
+func copyRequest(name, host string) string {
+	return "Log in to " + name + " in the browser of a computer, then open the developer tools (F12), then \"Network\", and load the page again. " +
+		"Click the first request to " + host + " with the right button, and select \"Copy as cURL\". Then paste the text here. The text of its header \"Cookie\" is also good."
+}
+
 const day = 24 * time.Hour
 
 var all = []Driver{
@@ -38,9 +44,10 @@ var all = []Driver{
 		Name: "whatsapp",
 		Login: connector.Form{
 			Help: "Tutti becomes a linked device of your phone, like WhatsApp Web. " +
-				"On the phone, open WhatsApp, then \"Linked devices\", then \"Link a device\", and scan the code.",
+				"To scan a QR code with the phone, leave the number empty. If you have only this phone, enter its number, and Tutti shows a code of 8 characters for WhatsApp. WhatsApp then lists Tutti as Chrome.",
 			Warning: "This connection is not official. WhatsApp can block an account that uses it. The keys of the device are in a file on this computer, without encryption.",
-			Action:  "Show the QR code",
+			Fields:  []connector.Field{{Key: "phone", Label: "Phone number", Placeholder: "+33 6 12 34 56 78", Optional: true}},
+			Action:  "Show the code",
 		},
 		Capabilities: connector.Capabilities{Places: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, NoVoiceCaption: true, Reactions: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
 	},
@@ -53,14 +60,14 @@ var all = []Driver{
 				"If it shows something else, open messages.google.com/web/config in the same window. " +
 				"Open the developer tools (F12), then \"Network\", select \"All\", and load the page again. The list then has one request with the name \"config\". " +
 				"Click it with the right button, and select \"Copy as cURL\". " +
-				"Then close the private window without a log out, and paste the text here. Tutti then shows an emoji, and you select the same one on the phone. " +
-				"If \"Device pairing\" on your phone has a QR code scanner, leave the field empty to get a QR code.",
+				"Then close the private window without a log out, and paste the text here. Tutti then shows an emoji, and you select the same one on the phone.",
 			Warning: "This connection is not official. Google can change it at any time. The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
 			Links:   []connector.Link{{Label: "Open Google", URL: "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"}},
 			Fields: []connector.Field{
-				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://messages.google.com/web/config'...", Secret: true, Optional: true},
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://messages.google.com/web/config'...", Secret: true},
 			},
 			Action: "Connect the phone",
+			Renew:  "Tutti still has your Google session. Open Google Messages on the phone. Tutti then shows an emoji, and you select the same one on the phone.",
 		},
 		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, TellsReceived: true, Receipts: true, Typing: true, Numbers: true},
 	},
@@ -94,16 +101,11 @@ var all = []Driver{
 	{
 		Name: "instagram",
 		Login: connector.Form{
-			Help: "Tutti uses the session of your browser. Open Instagram in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". " +
-				"Copy the values of the cookies.",
+			Help:    "Tutti uses the session of your browser. " + copyRequest("Instagram", "www.instagram.com"),
 			Warning: "Instagram does not permit this. It can restrict or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open Instagram", URL: "https://www.instagram.com/direct/inbox/"}},
 			Fields: []connector.Field{
-				{Key: "sessionid", Label: "Cookie sessionid", Secret: true},
-				{Key: "csrftoken", Label: "Cookie csrftoken", Secret: true},
-				{Key: "ds_user_id", Label: "Cookie ds_user_id", Placeholder: "0123456789"},
-				{Key: "mid", Label: "Cookie mid", Secret: true, Optional: true},
-				{Key: "ig_did", Label: "Cookie ig_did", Secret: true, Optional: true},
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://www.instagram.com/...", Secret: true},
 			},
 			Action: "Connect Instagram",
 		},
@@ -115,16 +117,13 @@ var all = []Driver{
 	{
 		Name: "messenger",
 		Login: connector.Form{
-			Help: "Tutti uses the session of your browser. Open Facebook or Messenger in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". " +
-				"Copy the values of the cookies. " +
+			Help: "Tutti uses the session of your browser. " + copyRequest("Messenger", "www.facebook.com") + " " +
 				"Tutti becomes a new device of your account for the chats with end-to-end encryption. A new device cannot read the older messages of these chats.",
 			Warning: "Meta does not permit this. It can restrict or close your account, on Facebook too. Tutti reads slowly to reduce the danger, but it cannot remove it. " +
 				"The keys of the encrypted chats are in a folder on the computer of Tutti, without encryption.",
 			Links: []connector.Link{{Label: "Open Messenger", URL: "https://www.facebook.com/messages/"}},
 			Fields: []connector.Field{
-				{Key: "c_user", Label: "Cookie c_user", Placeholder: "0123456789"},
-				{Key: "xs", Label: "Cookie xs", Secret: true},
-				{Key: "datr", Label: "Cookie datr", Secret: true},
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://www.facebook.com/...", Secret: true},
 			},
 			Action: "Connect Messenger",
 		},
@@ -159,13 +158,11 @@ var all = []Driver{
 				"X encrypts the other chats from January 2027, and their keys need your passcode. Tutti never asks for it. It shows that a new encrypted message is there, and you read it in the app of X. " +
 				"A new message can arrive two minutes late. " +
 				"A message can have one JPEG, PNG, or WebP picture of 5 MB at most. Tutti sends no GIF, no video, and no voice message to X, and it cannot create a group there. " +
-				"Tutti uses the session of your browser. Open X in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". Copy the values of the cookies.",
+				"Tutti uses the session of your browser. " + copyRequest("X", "x.com"),
 			Warning: "X does not permit this. It can lock or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open X", URL: "https://x.com/messages"}},
 			Fields: []connector.Field{
-				{Key: "auth_token", Label: "Cookie auth_token", Secret: true},
-				{Key: "ct0", Label: "Cookie ct0", Secret: true},
-				{Key: "twid", Label: "Cookie twid", Placeholder: "u%3D0123456789"},
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://x.com/...", Secret: true},
 			},
 			Action: "Connect X",
 		},

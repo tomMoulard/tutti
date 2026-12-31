@@ -1309,7 +1309,7 @@ func TestOlder(t *testing.T) {
 	}
 }
 
-var good = map[string]string{"c_user": "1", "xs": ` "a%3Ab" `, "datr": "d"}
+var good = map[string]string{"request": "Cookie: c_user=1; xs=a%3Ab; datr=d"}
 
 func TestLogin(t *testing.T) {
 	t.Parallel()
@@ -1317,12 +1317,12 @@ func TestLogin(t *testing.T) {
 	if d.Network() != "messenger" || d.Form().Action != "" {
 		t.Error("driver")
 	}
-	for _, fields := range []map[string]string{{}, {"xs": "a"}, {"c_user": "1", "xs": "a; b=c", "datr": "x"}} {
-		if _, err := d.Start(t.Context(), fields); err == nil {
-			t.Errorf("%v works", fields)
+	for _, request := range []string{"", "xs=a", "curl 'https://example.com/' -b 'c_user=1; xs=a; datr=d'"} {
+		if _, err := d.Start(t.Context(), map[string]string{"request": request}); err == nil {
+			t.Errorf("%q works", request)
 		}
 	}
-	jar, err := meta.ReadCookies(types.Facebook, good, cookies.FBRequiredCookies...)
+	jar, err := readCookies(good)
 	if err != nil || jar.Get("xs") != "a%3Ab" {
 		t.Fatalf("cookies = %v", err)
 	}
@@ -1341,7 +1341,7 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("step = %+v, %v", step, err)
 	}
 	for want, change := range map[string]func(){
-		"copy the cookies again": func() { s.err, s.owner = nil, 0 }, "gave no cookies": func() { s.err = errors.New("gave no cookies") },
+		"copy the request again": func() { s.err, s.owner = nil, 0 }, "gave no cookies": func() { s.err = errors.New("gave no cookies") },
 		"has a question": func() { s.err = httpclient.ErrCheckpointRequired }, "closed the session": func() { s.err = httpclient.ErrTokenInvalidated },
 	} {
 		change()
@@ -1421,7 +1421,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 // The real library must use the normal connection, and send a message one time.
 func TestClient(t *testing.T) {
 	t.Parallel()
-	jar, err := meta.ReadCookies(types.Facebook, good, cookies.FBRequiredCookies...)
+	jar, err := readCookies(good)
 	if err != nil {
 		t.Fatal(err)
 	}

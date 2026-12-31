@@ -685,20 +685,20 @@ func TestSendProblems(t *testing.T) {
 
 func second[T any](_ T, err error) error { return err }
 
-var good = map[string]string{"sessionid": ` "a%3Ab" `, "csrftoken": "c", "ds_user_id": "1", "mid": "m"}
+var good = map[string]string{"request": `curl 'https://www.instagram.com/' -b 'sessionid=a%3Ab; csrftoken=c; ds_user_id=1; mid=m; other=x'`}
 
 func TestLogin(t *testing.T) {
 	t.Parallel()
 	if (driver{}).Network() != "instagram" || (driver{}).Form().Action != "" {
 		t.Error("driver")
 	}
-	for _, fields := range []map[string]string{{}, {"sessionid": "a"}, {"sessionid": "a; b=c", "csrftoken": "x", "ds_user_id": "1"}} {
-		if _, err := (driver{}).Start(t.Context(), fields); err == nil {
-			t.Errorf("%v works", fields)
+	for _, request := range []string{"", "sessionid=a", "curl 'https://example.com/' -b 'sessionid=a; csrftoken=c; ds_user_id=1'"} {
+		if _, err := (driver{}).Start(t.Context(), map[string]string{"request": request}); err == nil {
+			t.Errorf("%q works", request)
 		}
 	}
 	jar, err := readCookies(good)
-	if err != nil || jar.Get("sessionid") != "a%3Ab" || jar.Get("mid") != "m" {
+	if err != nil || jar.Get("sessionid") != "a%3Ab" || jar.Get("mid") != "m" || jar.Get("other") != "" {
 		t.Fatalf("cookies = %v", err)
 	}
 	_, s := start(nil)

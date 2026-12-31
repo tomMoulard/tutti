@@ -495,6 +495,28 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+func TestLoginWithTheAppOfTheServer(t *testing.T) {
+	t.Parallel()
+	d := start(t).driver()
+	d.App = App{Client: client}
+	if f := d.Form(); len(f.Fields) != 0 || len(f.Links) != 0 || f.Warning == "" || f.Action == "" {
+		t.Errorf("form = %+v", f)
+	}
+	p, err := d.Start(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if step, err := p.Next(t.Context(), connector.Step{}); err != nil || step.Text != "ABC" {
+		t.Errorf("step = %+v, %v", step, err)
+	}
+	for _, wrong := range []App{{Client: "x"}, {Tenant: client}, {Client: client, Tenant: "x"}} {
+		if err := wrong.Check(); err == nil {
+			t.Errorf("%+v is possible", wrong)
+		}
+	}
+}
+
 func TestText(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{

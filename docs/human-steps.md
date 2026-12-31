@@ -4,14 +4,14 @@ An agent cannot do these steps. The simulated networks need no step.
 
 | Milestone | Step |
 |---|---|
-| 2 | Create a Telegram API ID at my.telegram.org. Then connect Telegram in the settings, and enter the code that Telegram sends. |
+| 2 | Connect Telegram in the settings, and enter the code that Telegram sends. If the server has no app at Telegram, create an API ID at my.telegram.org first. See "One app for Telegram and for Teams" below. |
 | 2 | Permit the notifications of Tutti in the browser. |
 | 2 | To use a passkey, open Tutti at http://localhost with the port. A browser refuses a passkey for 127.0.0.1. |
 | 2 | Create an app password for each email account, then connect the account in the settings. |
 | 2 | Gmail without an app password: create the registration of the hub at Google one time. See "Sign in with Google" below. |
-| 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". WhatsApp can block an account that uses an unofficial app. |
+| 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". If the phone is your only device, enter its number in Tutti. Then select "Link with phone number instead" in WhatsApp, and enter the code of Tutti. WhatsApp can block an account that uses an unofficial app. |
 | 2 | Signal: install Java 25 or newer (`brew install openjdk`), and start Tutti with `make run`, which downloads signal-cli. Then scan the QR code with the phone, in "Settings", "Linked devices". If you disconnect Signal in Tutti, also remove the device "Tutti" on the phone. |
-| 2 | SMS with Android: copy one request of your browser, as the form tells, then select the emoji in Google Messages on the phone. The copied text opens your complete Google account. An older version of Google Messages can also scan a QR code, in "Device pairing". |
+| 2 | SMS with Android: copy one request of your browser, as the form tells, then select the emoji in Google Messages on the phone. The copied text opens your complete Google account. If the phone removes Tutti later, select "Sign in again". Tutti then needs only the emoji, while Google accepts the session. |
 | 2 | SMS and iMessage with an iPhone: log in to Messages on the Mac, and turn on Text Message Forwarding on the iPhone. Then give Full Disk Access to the program that starts Tutti. |
 | 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |
@@ -20,17 +20,17 @@ An agent cannot do these steps. The simulated networks need no step.
 | 4 | The versions of GitHub: the secret `ANDROID_KEYSTORE` of the repository holds the key of the Android app, as base64. Without it, a version has no Android app. A lost key means that each phone removes Tutti and installs it again. To make a new one: `keytool -genkeypair -keystore key -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Tutti`, then `base64 < key \| gh secret set ANDROID_KEYSTORE`. |
 | 4 | The image of the server: after the first version, open the package `tutti` in "Packages" of the GitHub account and make it public. Without this step, the server needs `docker login ghcr.io`. |
 | 5 | Slack: create the Slack app with the button in the settings, then copy its two tokens. |
-| 5 | Teams: register an app in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
+| 5 | Teams: if the server has no app at Microsoft, register one in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
 | 5 | Zulip: in Zulip, open the personal settings, then "Account & privacy". Select "Show/change your API key" and enter your password. Then open Tutti, Settings, Networks, Zulip, and enter the address of the server, your email address, and the key. If you log in to Zulip with Google or GitHub only, create a password first with "Forgot your password?" on the login page of Zulip. |
 | 5 | IRC: choose a server and a nickname. To keep the nickname, register it one time in an IRC program: `/msg NickServ REGISTER password address`, then follow the email. Then open Tutti, Settings, Networks, IRC, and enter the server, the nickname, its password, and your channels. The server must accept TLS, usually on port 6697. To change the channels later, select "Add another account", then enter the same server and nickname, and all your channels. |
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
 | 5 | LinkedIn: copy one request of your browser, as the form tells. Use a private window and close it after the copy. LinkedIn does not permit this and can close the account. |
-| 5 | Instagram: copy the cookies `sessionid`, `csrftoken`, and `ds_user_id` of your browser (`mid` and `ig_did` are optional). Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
-| 5 | Messenger: copy the cookies `c_user`, `xs`, and `datr` of facebook.com or messenger.com in your browser. Meta does not permit this and can close the account, on Facebook too. Then stay logged in, as for Instagram. Messenger shows Tutti as a new device in its list of devices. If you disconnect Messenger in Tutti, also remove this device there. |
+| 5 | Instagram: copy one request of your browser, as the form tells. The text of its header `Cookie` is also good. Tutti keeps only the cookies `sessionid`, `csrftoken`, `ds_user_id`, `mid`, and `ig_did`. Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
+| 5 | Messenger: copy one request to facebook.com or messenger.com in your browser, as the form tells. Tutti keeps only the cookies `c_user`, `xs`, and `datr`. Meta does not permit this and can close the account, on Facebook too. Then stay logged in, as for Instagram. Messenger shows Tutti as a new device in its list of devices. If you disconnect Messenger in Tutti, also remove this device there. |
 | 5 | Bluesky: in Bluesky, open Settings, then "Privacy and security", then "App passwords". Make a new one, and select "Allow access to your direct messages". Then open Tutti, Settings, Networks, Bluesky, and enter your handle and this app password. If your account is on another server than bsky.social, also enter its address. Bluesky permits this. Tutti shows the direct messages and the group chats only. It has no files, no edit, no typing signal, and no read receipt of the other person, because Bluesky has none for a program. When you delete a message in Bluesky, it stays in Tutti. If Tutti does not run for some months, or if you remove the app password, make a new one and connect again. |
 | 5 | Google Chat: open a private window of Firefox and log in to chat.google.com. Open the developer tools (F12), then "Network", and load the page again. Click the first request to chat.google.com with the right button, and select "Copy as cURL". Close the window without a log out. Then open Tutti, Settings, Networks, Google Chat, and paste the text. The form also needs the key of the page. Open its second link, and copy the value of `apiKey`. The connection is not official. Google can end the session or restrict your account, and the copied text opens your complete Google account. If the account shows "Signed out", copy a new request. Tutti gets the newest messages only. It has no older messages, no calls, and no invitations to a space. Other persons can see you as active while Tutti runs. |
 | 5 | Google Voice: copy one request of your browser, as the form tells. Use a private window of Firefox, and close it after the copy without a log out. Your Google account needs a Google Voice number, which Google gives only in some countries. It reaches only the numbers of the United States and Canada. A message can have one picture of 2 MB at most, and no video and no voice message. A chat that you read in Tutti stays unread on the website of Google Voice. The connection is not official. |
-| 5 | X: copy the cookies `auth_token`, `ct0`, and `twid` of x.com in your browser. X does not permit this and can close the account. Then stay logged in, as for Instagram. Tutti cannot read the encrypted chats of X, so keep the app of X for them. A message can have one JPEG, PNG, or WebP picture of 5 MB at most, and no GIF, no video, and no voice message. Tutti cannot create a group on X. |
+| 5 | X: copy one request to x.com in your browser, as the form tells. Tutti keeps only the cookies `auth_token`, `ct0`, and `twid`. X does not permit this and can close the account. Then stay logged in, as for Instagram. Tutti cannot read the encrypted chats of X, so keep the app of X for them. A message can have one JPEG, PNG, or WebP picture of 5 MB at most, and no GIF, no video, and no voice message. Tutti cannot create a group on X. |
 
 To start, open Tutti and create the first account, with a password or with Google. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 
@@ -65,6 +65,32 @@ Google did not examine the app, so it shows a warning before the sign-in. Select
 A user who has an account already logs in with the password first, then connects Google in Settings, Your account. Tutti does not connect the two by itself, also when the address is the same.
 
 With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in. A phone that opens this hub by its address on the Wi-Fi does not show the button "Continue with Google".
+
+## One app for Telegram and for Teams
+
+This is optional. The person who operates the hub does these steps one time. Then no user must create an app. An account that exists keeps the app that it was made with.
+
+For Telegram:
+
+1. Open `https://my.telegram.org/apps` and log in with your phone number.
+2. Create an application. Any name and any platform are good.
+3. Copy `api_id` and `api_hash`. The hash is a secret. Telegram can block an ID that many programs use, so do not publish it.
+
+For Teams:
+
+1. Open `https://entra.microsoft.com`, then "App registrations", and register an app. It needs no redirect address. Select the accounts of any organization, or of one company only.
+2. In "Authentication", permit public client flows.
+3. In "API permissions", add the delegated permissions `User.Read`, `User.ReadBasic.All`, `Chat.ReadWrite`, and `Files.ReadWrite`.
+4. Copy the "Application (client) ID" from "Overview". For an app of one company, also copy the "Directory (tenant) ID". They are not secrets.
+
+On the server, add the lines below to `.env`, then run `docker compose up -d tutti`. For `make run`, put them in `.tutti/telegram.env` and `.tutti/teams.env`. The hub does not start with a value that is wrong, and it tells the reason in its log.
+
+```sh
+TUTTI_TELEGRAM_ID=...
+TUTTI_TELEGRAM_HASH=...
+TUTTI_TEAMS_ID=...
+TUTTI_TEAMS_TENANT=... # Only for an app of one company.
+```
 
 ## The iPhone app on TestFlight
 

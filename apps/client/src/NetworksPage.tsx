@@ -71,7 +71,7 @@ export function useAccounts() {
     const list = all.filter((a) => a.network === id);
     return { id, label: list[0]?.label ?? id, accounts: list.filter((a) => a.id !== "") };
   });
-  return { all, networks, google: data?.google ?? false, error };
+  return { all, networks, google: data?.google ?? false, telegramApp: data?.telegramApp ?? false, error };
 }
 
 export const isBroken = (a: Account) => a.state === AccountState.FAILED;

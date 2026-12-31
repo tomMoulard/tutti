@@ -576,7 +576,7 @@ func TestExplain(t *testing.T) {
 	if err := explain(errors.New("no route")); errors.Is(err, connector.ErrLogin) {
 		t.Error("a network problem is not a login problem")
 	}
-	for _, l := range []Login{{}, {APIID: 1, APIHash: "x", Phone: "0600000000"}} {
+	for _, l := range []Login{{}, {App: App{APIID: 1, APIHash: "x"}, Phone: "0600000000"}} {
 		if _, err := Start(t.Context(), l); !errors.Is(err, connector.ErrLogin) {
 			t.Errorf("%+v: %v", l, err)
 		}

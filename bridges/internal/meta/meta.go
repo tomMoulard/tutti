@@ -22,6 +22,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 
+	"github.com/tomMoulard/tutti/bridges/internal/curl"
 	"github.com/tomMoulard/tutti/bridges/internal/web"
 	"github.com/tomMoulard/tutti/internal/connector"
 )
@@ -37,7 +38,7 @@ func Explain(network string, err error) error {
 	}
 	switch {
 	case is(httpclient.ErrTokenInvalidated):
-		return fmt.Errorf("%w: %s closed the session, so give the cookies again", connector.ErrLogin, network)
+		return fmt.Errorf("%w: %s closed the session, so copy the request again", connector.ErrLogin, network)
 	case is(httpclient.ErrChallengeRequired, httpclient.ErrCheckpointRequired, httpclient.ErrConsentRequired):
 		return fmt.Errorf("%w: %[2]s has a question for you. Open %[2]s in the browser and answer it, then connect again", connector.ErrLogin, network)
 	case is(httpclient.ErrAccountSuspended):
@@ -146,20 +147,15 @@ func Photo(ctx context.Context, address, version string, get func(context.Contex
 	return p, err
 }
 
-// ReadCookies reads the cookies of a form. It accepts the values with the
-// quotes that a browser shows.
-func ReadCookies(platform types.Platform, fields map[string]string, names ...cookies.MetaCookieName) (*cookies.Cookies, error) {
-	values := map[cookies.MetaCookieName]string{}
-	for _, name := range names {
-		value := strings.Trim(strings.TrimSpace(fields[string(name)]), `"`)
-		if strings.ContainsAny(value, "; \t\r\n\"") {
-			return nil, errors.New("copy only the value of each cookie")
-		}
-		if value != "" {
-			values[name] = value
-		}
-	}
+// ReadCookies reads the session of a website from a copied request to one of
+// the hosts.
+func ReadCookies(platform types.Platform, request string, optional []cookies.MetaCookieName, hosts ...string) (*cookies.Cookies, error) {
 	jar := &cookies.Cookies{Platform: platform}
+	needed := jar.GetMissingCookieNames() // All of them, because the jar is empty.
+	values, err := curl.Session(request, needed, optional, hosts...)
+	if err != nil {
+		return nil, err
+	}
 	jar.UpdateValues(values)
 	return jar, nil
 }

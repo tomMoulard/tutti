@@ -4589,7 +4589,9 @@ type ListAccountsResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Accounts []*Account             `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
 	// True when a user can sign in with Google for an email account.
-	Google        bool `protobuf:"varint,2,opt,name=google,proto3" json:"google,omitempty"`
+	Google bool `protobuf:"varint,2,opt,name=google,proto3" json:"google,omitempty"`
+	// True when the server has an API ID of Telegram, so no user enters one.
+	TelegramApp   bool `protobuf:"varint,1790,opt,name=telegram_app,json=telegramApp,proto3" json:"telegram_app,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4634,6 +4636,13 @@ func (x *ListAccountsResponse) GetAccounts() []*Account {
 func (x *ListAccountsResponse) GetGoogle() bool {
 	if x != nil {
 		return x.Google
+	}
+	return false
+}
+
+func (x *ListAccountsResponse) GetTelegramApp() bool {
+	if x != nil {
+		return x.TelegramApp
 	}
 	return false
 }
@@ -4795,7 +4804,7 @@ func (x *EmailLogin) GetName() string {
 // user. The second request has the code, and the password when Telegram asks.
 type TelegramLogin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// From https://my.telegram.org. Telegram gives them to each developer.
+	// From https://my.telegram.org. The ones of the server win, see telegram_app.
 	ApiId         int32  `protobuf:"varint,1,opt,name=api_id,json=apiId,proto3" json:"api_id,omitempty"`
 	ApiHash       string `protobuf:"bytes,2,opt,name=api_hash,json=apiHash,proto3" json:"api_hash,omitempty"`
 	Phone         string `protobuf:"bytes,3,opt,name=phone,proto3" json:"phone,omitempty"`
@@ -5001,7 +5010,10 @@ type FormLogin struct {
 	Values map[string]string `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// True asks for the next step of the login that is in progress. The answer
 	// comes when the step changes, or after some seconds.
-	Wait          bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
+	Wait bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
+	// The account that signs in again with its stored login, without values. Its
+	// network must have the text renew in its login_form.
+	Renew         string `protobuf:"bytes,1790,opt,name=renew,proto3" json:"renew,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5057,14 +5069,24 @@ func (x *FormLogin) GetWait() bool {
 	return false
 }
 
+func (x *FormLogin) GetRenew() string {
+	if x != nil {
+		return x.Renew
+	}
+	return ""
+}
+
 type LoginForm struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Help  string                 `protobuf:"bytes,1,opt,name=help,proto3" json:"help,omitempty"`
 	// A danger for the account of the user. It can be empty.
-	Warning       string             `protobuf:"bytes,2,opt,name=warning,proto3" json:"warning,omitempty"`
-	Links         []*LoginForm_Link  `protobuf:"bytes,3,rep,name=links,proto3" json:"links,omitempty"`
-	Fields        []*LoginForm_Field `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty"`
-	Action        string             `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	Warning string             `protobuf:"bytes,2,opt,name=warning,proto3" json:"warning,omitempty"`
+	Links   []*LoginForm_Link  `protobuf:"bytes,3,rep,name=links,proto3" json:"links,omitempty"`
+	Fields  []*LoginForm_Field `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty"`
+	Action  string             `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	// How a signed out account signs in again with its stored login. Empty when
+	// the network needs the values again.
+	Renew         string `protobuf:"bytes,1790,opt,name=renew,proto3" json:"renew,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5134,13 +5156,22 @@ func (x *LoginForm) GetAction() string {
 	return ""
 }
 
+func (x *LoginForm) GetRenew() string {
+	if x != nil {
+		return x.Renew
+	}
+	return ""
+}
+
 type ConnectAccountResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Next  LoginStep              `protobuf:"varint,1,opt,name=next,proto3,enum=tutti.v1.LoginStep" json:"next,omitempty"`
 	Text  string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	Url   string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
 	// The QR code as a PNG picture.
-	QrCode        []byte `protobuf:"bytes,4,opt,name=qr_code,json=qrCode,proto3" json:"qr_code,omitempty"`
+	QrCode []byte `protobuf:"bytes,4,opt,name=qr_code,json=qrCode,proto3" json:"qr_code,omitempty"`
+	// Where the user does this step. It can be empty.
+	Help          string `protobuf:"bytes,1790,opt,name=help,proto3" json:"help,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5201,6 +5232,13 @@ func (x *ConnectAccountResponse) GetQrCode() []byte {
 		return x.QrCode
 	}
 	return nil
+}
+
+func (x *ConnectAccountResponse) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
 }
 
 type DisconnectAccountRequest struct {
@@ -27657,10 +27695,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"signed_out\x18\xd5\x01 \x01(\bR\tsignedOut\x12\x1e\n" +
 	"\n" +
 	"can_import\x18\xd6\x01 \x01(\bR\tcanImport\"\x15\n" +
-	"\x13ListAccountsRequest\"]\n" +
+	"\x13ListAccountsRequest\"\x81\x01\n" +
 	"\x14ListAccountsResponse\x12-\n" +
 	"\baccounts\x18\x01 \x03(\v2\x11.tutti.v1.AccountR\baccounts\x12\x16\n" +
-	"\x06google\x18\x02 \x01(\bR\x06google\"c\n" +
+	"\x06google\x18\x02 \x01(\bR\x06google\x12\"\n" +
+	"\ftelegram_app\x18\xfe\r \x01(\bR\vtelegramApp\"c\n" +
 	"\vGoogleLogin\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
@@ -27687,20 +27726,22 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x04form\x18\x03 \x01(\v2\x13.tutti.v1.FormLoginH\x00R\x04form\x12/\n" +
 	"\x06google\x18\x04 \x01(\v2\x15.tutti.v1.GoogleLoginH\x00R\x06google\x12\"\n" +
 	"\faccount_name\x18\xd2\x01 \x01(\tR\vaccountNameB\a\n" +
-	"\x05login\"\xad\x01\n" +
+	"\x05login\"\xc4\x01\n" +
 	"\tFormLogin\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x127\n" +
 	"\x06values\x18\x02 \x03(\v2\x1f.tutti.v1.FormLogin.ValuesEntryR\x06values\x12\x12\n" +
-	"\x04wait\x18\x03 \x01(\bR\x04wait\x1a9\n" +
+	"\x04wait\x18\x03 \x01(\bR\x04wait\x12\x15\n" +
+	"\x05renew\x18\xfe\r \x01(\tR\x05renew\x1a9\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xec\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\x03\n" +
 	"\tLoginForm\x12\x12\n" +
 	"\x04help\x18\x01 \x01(\tR\x04help\x12\x18\n" +
 	"\awarning\x18\x02 \x01(\tR\awarning\x12.\n" +
 	"\x05links\x18\x03 \x03(\v2\x18.tutti.v1.LoginForm.LinkR\x05links\x121\n" +
 	"\x06fields\x18\x04 \x03(\v2\x19.tutti.v1.LoginForm.FieldR\x06fields\x12\x16\n" +
-	"\x06action\x18\x05 \x01(\tR\x06action\x1a.\n" +
+	"\x06action\x18\x05 \x01(\tR\x06action\x12\x15\n" +
+	"\x05renew\x18\xfe\r \x01(\tR\x05renew\x1a.\n" +
 	"\x04Link\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x1a\x85\x01\n" +
@@ -27709,12 +27750,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
 	"\vplaceholder\x18\x03 \x01(\tR\vplaceholder\x12\x16\n" +
 	"\x06secret\x18\x04 \x01(\bR\x06secret\x12\x1a\n" +
-	"\boptional\x18\x05 \x01(\bR\boptional\"\x80\x01\n" +
+	"\boptional\x18\x05 \x01(\bR\boptional\"\x95\x01\n" +
 	"\x16ConnectAccountResponse\x12'\n" +
 	"\x04next\x18\x01 \x01(\x0e2\x13.tutti.v1.LoginStepR\x04next\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x10\n" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12\x17\n" +
-	"\aqr_code\x18\x04 \x01(\fR\x06qrCode\"S\n" +
+	"\aqr_code\x18\x04 \x01(\fR\x06qrCode\x12\x13\n" +
+	"\x04help\x18\xfe\r \x01(\tR\x04help\"S\n" +
 	"\x18DisconnectAccountRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x1d\n" +
 	"\n" +

@@ -68,6 +68,16 @@ func TestStart(t *testing.T) {
 		t.Errorf("the simulated disk = %d, %v", free, err)
 	}
 	t.Setenv("TUTTI_OLLAMA_URL", "")
+	t.Setenv("TUTTI_TELEGRAM_HASH", "0123456789abcdef")
+	if err := start(t.Context(), "-key-file", key); err == nil || !strings.Contains(err.Error(), "TUTTI_TELEGRAM_ID") || strings.Contains(err.Error(), "0123456789abcdef") {
+		t.Errorf("an API hash without its ID = %v", err)
+	}
+	t.Setenv("TUTTI_TELEGRAM_ID", "12345")
+	t.Setenv("TUTTI_TEAMS_ID", "x")
+	if err := start(t.Context(), "-key-file", key); err == nil || !strings.Contains(err.Error(), "TUTTI_TEAMS_ID") {
+		t.Errorf("a wrong ID for Teams = %v", err)
+	}
+	t.Setenv("TUTTI_TEAMS_ID", "00000000-0000-0000-0000-000000000000")
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	go func() { ended <- start(ctx, "-key-file", key, "-fake", "-seed", "-web", "", "-addr", address) }()

@@ -2,14 +2,17 @@
 package curl
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
 // Read returns the headers of a copied request. ok is false if
 // the text is not a command, or if the request goes to a different host.
-func Read(command, host string) (header http.Header, ok bool) {
+func Read(command string, hosts ...string) (header http.Header, ok bool) {
 	words := split(command)
 	if len(words) < 2 || words[0] != "curl" {
 		return nil, false
@@ -34,7 +37,7 @@ func Read(command, host string) (header http.Header, ok bool) {
 		}
 	}
 	u, err := url.Parse(address)
-	return header, err == nil && u.Hostname() == host
+	return header, err == nil && slices.Contains(hosts, u.Hostname())
 }
 
 // Cookies returns the cookies of a copied request, by name.
@@ -44,6 +47,37 @@ func Cookies(header http.Header) map[string]string {
 		out[c.Name] = c.Value
 	}
 	return out
+}
+
+// Session returns the cookies of a login, and no others. It reads a copied
+// request to one of the hosts, or the text of its Cookie header.
+func Session[Name ~string](text string, needed, optional []Name, hosts ...string) (map[Name]string, error) {
+	header, ok := Read(text, hosts...)
+	if !ok {
+		header, ok = cookieHeader(text)
+	}
+	if !ok {
+		return nil, fmt.Errorf("copy a request to %s with \"Copy as cURL\", and paste all of it", hosts[0])
+	}
+	all, out := Cookies(header), map[Name]string{}
+	for _, name := range slices.Concat(needed, optional) {
+		if value := all[string(name)]; value != "" {
+			out[name] = value
+		}
+	}
+	if slices.ContainsFunc(needed, func(name Name) bool { return out[name] == "" }) {
+		return nil, errors.New("this request has no session: log in to the website, load the page again, and copy the request again")
+	}
+	return out, nil
+}
+
+// cookieHeader reads "Cookie: a=b; c=d", with or without its name.
+func cookieHeader(text string) (header http.Header, ok bool) {
+	if name, value, found := strings.Cut(text, ":"); found && strings.EqualFold(strings.TrimSpace(name), "cookie") {
+		text = value
+	}
+	first, _, ok := strings.Cut(strings.TrimSpace(text), "=")
+	return http.Header{"Cookie": {text}}, ok && !strings.ContainsAny(first, " \t\r\n")
 }
 
 // split cuts a command into its words, as a shell does. A field of a form can

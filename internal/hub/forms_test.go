@@ -14,6 +14,7 @@ import (
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/connector/irc"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -204,5 +205,63 @@ func TestDisconnectRemovesTheKeys(t *testing.T) {
 				t.Errorf("account = %v", a)
 			}
 		}
+	}
+}
+
+// renewDriver signs in again with the stored login.
+type renewDriver struct{ keyDriver }
+
+func (d *renewDriver) Form() connector.Form {
+	f := d.keyDriver.Form()
+	f.Renew = "Look at the phone"
+	return f
+}
+
+func (*renewDriver) Renew(_ context.Context, login json.RawMessage) (*connector.Pending, error) {
+	return connector.Done(string(login)+" again", "tom")
+}
+
+func TestRenewLogin(t *testing.T) {
+	d := &renewDriver{}
+	e := StartReal(t, d, &irc.Driver{})
+	ctx := t.Context()
+	do := func(ctx context.Context, in *v1.FormLogin) error {
+		_, err := e.Hub.ConnectAccount(ctx, &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: in}})
+		return err
+	}
+	if err := do(ctx, &v1.FormLogin{Network: "slack", Values: map[string]string{"token": "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	// The device can lose the last answer, and then it asks again.
+	if err := do(ctx, &v1.FormLogin{Network: "slack", Wait: true}); err != nil {
+		t.Errorf("a login that is complete = %v", err)
+	}
+	wantCode(t, do(ctx, &v1.FormLogin{Network: "irc", Wait: true}), connect.CodeFailedPrecondition)
+	id := accountOf(t, e, "slack", "tom")
+	if err := do(ctx, &v1.FormLogin{Network: "slack", Renew: id}); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.all(); got != `"login" "\"login\" again"` {
+		t.Errorf("logins = %s", got)
+	}
+	if again := accountOf(t, e, "slack", "tom"); again != id {
+		t.Errorf("the account %s is now %s", id, again)
+	}
+	for _, a := range Must(e.ListAccounts(ctx, &v1.ListAccountsRequest{}))(t).Accounts {
+		if a.Network == "slack" && a.LoginForm.Renew != "Look at the phone" {
+			t.Errorf("form = %v", a.LoginForm)
+		}
+	}
+
+	wantCode(t, do(ctx, &v1.FormLogin{Network: "irc", Renew: id}), connect.CodeInvalidArgument)
+	wantCode(t, do(ctx, &v1.FormLogin{Network: "slack", Renew: "nobody"}), connect.CodeFailedPrecondition)
+	if err := do(WithFault(ctx, 1), &v1.FormLogin{Network: "slack", Renew: id}); err == nil {
+		t.Error("a login without the database works")
+	}
+	if _, err := e.Pool.Exec(ctx, "UPDATE account SET login = 'broken'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := do(ctx, &v1.FormLogin{Network: "slack", Renew: id}); err == nil {
+		t.Error("a login that nobody can read works")
 	}
 }

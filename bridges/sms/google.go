@@ -40,16 +40,10 @@ type google interface {
 	Disconnect()
 }
 
-func startGoogle(command string) (*connector.Pending, error) {
-	cookies, err := cookiesOf(command)
-	if err != nil {
-		return nil, err
-	}
+func startGoogle(auth *libgm.AuthData) *connector.Pending {
 	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
-		auth := libgm.NewAuthData()
-		auth.SetCookies(cookies)
 		return pairGoogle(ctx, newClient(auth), auth, show)
-	}), nil
+	})
 }
 
 // pairGoogle shows an emoji. The user selects the same one on the phone.
@@ -81,6 +75,7 @@ func reason(err error) error {
 		// The first one, because it is also a "no permission" for the library.
 		{events.ErrAttestationRequired, "Google asks for an additional security check that Tutti cannot do: open Google Messages on the phone, and try again later"},
 		{libgm.ErrNoDevicesFound, "Google knows no phone for this account: on the phone, open Google Messages, then your picture, then \"Device pairing\", and use the same Google account"},
+		{libgm.ErrPhoneNotFound, "Google does not find the phone of the last pairing: open Google Messages on it, and start again. For a different phone, copy a new request"},
 		{libgm.ErrPairingInitTimeout, "the phone does not answer: open Google Messages on the phone, make sure that it is online, and start again"},
 		{libgm.ErrIncorrectEmoji, "you selected a different emoji on the phone: start again"},
 		{libgm.ErrPairingCancelled, "you refused the pairing on the phone"},

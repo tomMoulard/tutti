@@ -13,7 +13,12 @@ const received = (ExternalID, Body) =>
   event("MessageReceived", { Conversation: conversation, Sender: sam, ExternalID, Body, At: new Date() });
 
 const methods = {
-  async login() {
+  async login({ phone }) {
+    if (phone) {
+      call("step", { Kind: "confirm", Text: "ABCD-1234", Help: "Enter this code in WhatsApp." });
+      await wait(3000);
+      return { Kind: "done", Login: { device: 1 }, Address: phone };
+    }
     for (const Text of ["code 1", "code 2"]) {
       call("step", { Kind: "scan", Text });
       await wait(700);
