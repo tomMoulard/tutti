@@ -14002,6 +14002,7 @@ type Receipt struct {
 	// Empty when it did not happen, or when the network does not tell it.
 	ReceivedAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
 	ReadAt        *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=read_at,json=readAt,proto3" json:"read_at,omitempty"`
+	IdentityId    string                 `protobuf:"bytes,7,opt,name=identity_id,json=identityId,proto3" json:"identity_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14076,6 +14077,13 @@ func (x *Receipt) GetReadAt() *timestamppb.Timestamp {
 		return x.ReadAt
 	}
 	return nil
+}
+
+func (x *Receipt) GetIdentityId() string {
+	if x != nil {
+		return x.IdentityId
+	}
+	return ""
 }
 
 type SetTypingRequest struct {
@@ -27918,7 +27926,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\"E\n" +
 	"\x14ListReceiptsResponse\x12-\n" +
-	"\breceipts\x18\x01 \x03(\v2\x11.tutti.v1.ReceiptR\breceipts\"\x90\x02\n" +
+	"\breceipts\x18\x01 \x03(\v2\x11.tutti.v1.ReceiptR\breceipts\"\xb1\x02\n" +
 	"\aReceipt\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x120\n" +
@@ -27926,7 +27934,9 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\asent_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12;\n" +
 	"\vreceived_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"receivedAt\x123\n" +
-	"\aread_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\"\x81\x01\n" +
+	"\aread_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12\x1f\n" +
+	"\videntity_id\x18\a \x01(\tR\n" +
+	"identityId\"\x81\x01\n" +
 	"\x10SetTypingRequest\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x17\n" +

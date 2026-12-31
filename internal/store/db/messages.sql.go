@@ -2016,7 +2016,7 @@ SELECT own.id FROM (
     WHERE m.conversation_id = $1 AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL
 ) own JOIN message l ON l.id = $2
 WHERE (own.id = l.id OR (NOT $3::boolean AND own.sent_at <= l.sent_at)) AND own.sent_at >= $4::timestamptz
-  AND CASE WHEN $5::boolean THEN own.read_at ELSE own.received_at END IS NULL
+  AND own.read_at IS NULL AND ($5::boolean OR own.received_at IS NULL)
 `
 
 type ListReachedParams struct {
@@ -2028,7 +2028,7 @@ type ListReachedParams struct {
 }
 
 // The messages of the owner that a new receipt is about: one, or all of them
-// until this one.
+// until this one. A message that is read has no arrival that is still to come.
 func (q *Queries) ListReached(ctx context.Context, arg ListReachedParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listReached,
 		arg.ConversationID,
@@ -2152,7 +2152,7 @@ WITH copy AS (
     SELECT c.identity_id, c.network, copy.received_at, copy.read_at
     FROM copy JOIN conversation c ON c.id = copy.conversation_id WHERE c.identity_id IS NOT NULL
 )
-SELECT i.display_name AS name, c.network, copy.status, copy.sent_at, told.received_at, told.read_at
+SELECT i.id AS identity_id, i.display_name AS name, c.network, copy.status, copy.sent_at, told.received_at, told.read_at
 FROM copy
 JOIN conversation c ON c.id = copy.conversation_id
 LEFT JOIN team_leg l ON l.conversation_id = c.id AND c.identity_id IS NULL
@@ -2170,6 +2170,7 @@ type ListReceiptsParams struct {
 }
 
 type ListReceiptsRow struct {
+	IdentityID string
 	Name       string
 	Network    string
 	Status     string
@@ -2190,6 +2191,7 @@ func (q *Queries) ListReceipts(ctx context.Context, arg ListReceiptsParams) ([]L
 	for rows.Next() {
 		var i ListReceiptsRow
 		if err := rows.Scan(
+			&i.IdentityID,
 			&i.Name,
 			&i.Network,
 			&i.Status,
@@ -3325,13 +3327,13 @@ func (q *Queries) StarMessage(ctx context.Context, arg StarMessageParams) error 
 	return err
 }
 
-const storeReceipts = `-- name: StoreReceipts :exec
+const storeReceipts = `-- name: StoreReceipts :execrows
 INSERT INTO message_receipt AS old (owner_id, message_id, identity_id, received_at, read_at)
 SELECT $1, id, $2, CASE WHEN NOT $3::boolean THEN $4::timestamptz END, CASE WHEN $3::boolean THEN $4::timestamptz END
 FROM unnest($5::text[]) id
 ON CONFLICT (message_id, identity_id) DO UPDATE
-SET received_at = coalesce(old.received_at, excluded.received_at), read_at = coalesce(old.read_at, excluded.read_at)
-WHERE (old.received_at IS NULL AND excluded.received_at IS NOT NULL) OR (old.read_at IS NULL AND excluded.read_at IS NOT NULL)
+SET received_at = coalesce(old.received_at, excluded.received_at), read_at = excluded.read_at
+WHERE old.read_at IS NULL AND (excluded.read_at IS NOT NULL OR old.received_at IS NULL)
 `
 
 type StoreReceiptsParams struct {
@@ -3342,16 +3344,20 @@ type StoreReceiptsParams struct {
 	MessageIds []string
 }
 
-// The receipts of one member of a group. The first time stays.
-func (q *Queries) StoreReceipts(ctx context.Context, arg StoreReceiptsParams) error {
-	_, err := q.db.Exec(ctx, storeReceipts,
+// The receipts of one member of a group. The first time stays, and a person who
+// read a message gets no later arrival.
+func (q *Queries) StoreReceipts(ctx context.Context, arg StoreReceiptsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, storeReceipts,
 		arg.OwnerID,
 		arg.IdentityID,
 		arg.IsRead,
 		arg.At,
 		arg.MessageIds,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateScheduled = `-- name: UpdateScheduled :exec

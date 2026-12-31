@@ -3,6 +3,7 @@ import { ActivityIndicator, useWindowDimensions, View, type ViewStyle } from "re
 import { AddAccount } from "./Accounts";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
+import { receiptsNote } from "./delivery";
 import { idBelow, useGrab } from "./drag";
 import {
   type Account,
@@ -416,7 +417,7 @@ function OnePage(
                     ? `Mark messages as read in ${n.label} too`
                     : "Tell people you read their message"
                 }
-                subtitle={known.ownReceipts ? "Other people do not see it." : undefined}
+                subtitle={known.ownReceipts ? "Other people do not see it." : receiptsNote}
                 on={rule?.readReceipts ?? s.readReceipts}
                 onChange={(readReceipts) => change({ readReceipts })}
               />

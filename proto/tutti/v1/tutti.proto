@@ -2015,6 +2015,7 @@ message Receipt {
   // Empty when it did not happen, or when the network does not tell it.
   google.protobuf.Timestamp received_at = 5;
   google.protobuf.Timestamp read_at = 6;
+  string identity_id = 7;
 }
 message SetTypingRequest {
   string person_id = 1;

@@ -339,6 +339,9 @@ test("you change your message, and then delete it for everyone", async ({ page, 
   await ask.getByRole("button", { name: "Delete for everyone" }).click();
   await expect(ask).toHaveCount(0);
   await expect(messages(page)).toContainText("You deleted this message");
+  await expect(
+    bubble(page, "You deleted this message").getByRole("button", { name: "Sent. Show when" }),
+  ).toBeVisible();
   await expect(messages(page)).not.toContainText("See you at nine");
   const list = page.getByRole("list", { name: "Chats" });
   await expect(list.getByRole("button", { name: row("Carol Diaz") })).toContainText("You: Deleted message");
@@ -584,6 +587,7 @@ test("a message that one person did not get stays solid, and one that nobody got
       .getByText(text, { exact: true })
       .locator("xpath=ancestor::*[contains(@style, 'background-color')][1]");
   await expect(bubble(page, "the van")).toContainText("1 of 2 people");
+  await expect(bubble(page, "the van").getByRole("button", { name: /Show when$/ })).toHaveCount(0);
   await expect(button(page, "Retry for Bob Chen by SMS")).toBeVisible();
   await expect(back("I bring the van.")).toHaveCSS("background-color", "rgb(24, 25, 27)");
 
