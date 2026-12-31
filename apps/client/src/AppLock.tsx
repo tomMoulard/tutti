@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { leave, onNotification, setUnlockToken, useAction, users } from "./api";
+import { hasLeft } from "./device";
 import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
@@ -73,7 +74,7 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
     if (locked || typeof document === "undefined") return;
     const look = () => {
       // All the windows lock, and the lock stays when the user closes this one.
-      if (minutes === atOnce && document.visibilityState === "hidden") lockApp();
+      if (minutes === atOnce && hasLeft()) lockApp();
       if (!isLate()) return;
       setUnlockToken("");
       setTarget("");

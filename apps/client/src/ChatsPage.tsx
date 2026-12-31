@@ -232,7 +232,8 @@ export function ChatsPage(props: {
               <Slider
                 label="Undo send"
                 from={0}
-                to={30}
+                // An older version permitted 60 seconds.
+                to={Math.max(30, s.undoSendSeconds)}
                 step={5}
                 value={s.undoSendSeconds}
                 text={(n) => (n ? `${n} s` : "Off")}

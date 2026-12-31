@@ -298,6 +298,12 @@ func TestPushToTheAndroidApp(t *testing.T) {
 	if p := next(); p.Title != "Sam" || p.Body != "New message" || p.Target != "" {
 		t.Errorf("hidden, with the name = %+v", p)
 	}
+	// "Not sent" is not a name.
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms", SendError: "no network"}))(t)
+	Must(e.SendMessage(open, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "a secret"}))(t)
+	if p := next(); p.Title != "Tutti" || p.Body != "New message" || p.Target != "" {
+		t.Errorf("a hidden message that failed = %+v", p)
+	}
 
 	// A phone without the app goes away, but not one with a short problem.
 	server.Refuse.Store("INTERNAL")

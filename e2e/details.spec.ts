@@ -1010,11 +1010,21 @@ test("a slider keeps a move that the user makes while the hub saves the one befo
   const asked = page.waitForRequest("**/UpdateSettings");
   await slider.fill("20");
   await asked;
-  // The answer for 20 arrives just after the move to 40, before the hub gets 40.
-  await slider.fill("40");
+  // The answer for 20 arrives just after the move to 30, before the hub gets 30.
+  await slider.fill("30");
   answer.resolve();
-  await expect.poll(async () => (await hub.call("GetSettings")).settings.undoSendSeconds).toBe(40);
-  await expect(slider).toHaveValue("40");
+  await expect.poll(async () => (await hub.call("GetSettings")).settings.undoSendSeconds).toBe(30);
+  await expect(slider).toHaveValue("30");
+});
+
+test("a longer time of an older version stays until the user moves the slider", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, undoSendSeconds: 60 } });
+  await openSettings(page, "Chats and messages");
+  const slider = page.getByRole("slider", { name: "Undo send" });
+  await expect(slider).toHaveValue("60");
+  await slider.fill("30");
+  await expect(slider).toHaveAttribute("max", "30");
 });
 
 test("a color keeps a change that the user makes while the hub saves the one before", async ({

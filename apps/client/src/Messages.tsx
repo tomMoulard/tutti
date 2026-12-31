@@ -280,7 +280,7 @@ export function MessageList(
   const common = useFixed(props);
   // The times of a message name the day, so a new day draws them again.
   const today = new Date().toDateString();
-  const { groupMinutes, networkOnChange, networkIcons } = usePrefs();
+  const { groupMinutes, networkOnChange } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
@@ -456,10 +456,7 @@ export function MessageList(
                     message={m}
                     first={first}
                     flat={picks}
-                    noMark={
-                      networkIcons === NetworkIcons.NEVER ||
-                      (networkOnChange && before?.network === m.network && !before.notice)
-                    }
+                    noMark={networkOnChange && before?.network === m.network && !before.notice}
                     // A message with its own state shows it, also inside a group.
                     last={
                       !sameGroup(m, next, groupMinutes) ||
@@ -940,7 +937,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             paddingTop: lines ? 0 : 12,
           }}
         >
-          {first && !props.noMark && <Mark message={m} networks={props.networks} />}
+          {first && !props.noMark && networkIcons !== NetworkIcons.NEVER && (
+            <Mark message={m} networks={props.networks} />
+          )}
         </View>
         <View
           style={{

@@ -987,7 +987,7 @@ export function Composer(props: {
             // The browser moves the cursor before it tells the new text.
             setCursor((input.current as { selectionEnd?: number } | null)?.selectionEnd ?? v.length);
             if (!v) setWritten(false);
-            if (v && target && Date.now() - lastTyping.current > 4000) {
+            if (v && target && !noNetwork && Date.now() - lastTyping.current > 4000) {
               lastTyping.current = Date.now();
               props.onTyping?.(target.id);
             }

@@ -486,8 +486,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
         }
         filterKey={filterKey}
-        // The user already selected the network of this chat, or of this filter.
-        asksNetwork={asksNetwork && networks.length === 0 && !data?.options?.replyBy}
+        // The user already selected the network of this chat, or of a filter with one network.
+        asksNetwork={asksNetwork && networks.length !== 1 && !data?.options?.replyBy}
         put={put}
         messages={data?.messages}
         onSend={({ target, receivers: _r, mentions: _m, ...m }) =>

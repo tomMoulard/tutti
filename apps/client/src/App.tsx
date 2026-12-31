@@ -17,7 +17,7 @@ import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
 import { StarredSheet } from "./change";
-import { useHighContrast } from "./device";
+import { hasLeft, useHighContrast } from "./device";
 import { isHiddenChat, waitingDraftsAre, workflowDraftsAre } from "./drafts";
 import { useFont } from "./fonts";
 import {
@@ -179,7 +179,7 @@ function useAutoLock(unlocked: boolean, minutes: number) {
   useEffect(() => {
     if (!unlocked || minutes < 0 || typeof document === "undefined") return;
     if (minutes === 0) {
-      const onLeave = () => document.visibilityState === "hidden" && setUnlockToken("");
+      const onLeave = () => hasLeft() && setUnlockToken("");
       document.addEventListener("visibilitychange", onLeave);
       return () => document.removeEventListener("visibilitychange", onLeave);
     }
@@ -547,6 +547,7 @@ function Main(props: {
       )}
       {place === "team" && (
         <NewTeamPage
+          key={teamOf.join()}
           networks={nets}
           people={teamOf}
           onBack={() => go("chats")}

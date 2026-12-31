@@ -91,6 +91,15 @@ test("a person has values that win over the network", async ({ page, hub }, info
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
 });
 
+test("the reset of the rules also clears the language of the replies", async ({ page, hub }) => {
+  await openSettings(page, "Rules by network");
+  await select(page, "Reply language everywhere", "French");
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Reply language everywhere: Theirs")).toBeVisible();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  expect((await hub.call("GetSettings")).settings.replyLanguage ?? "").toBe("");
+});
+
 test("a phone shows the values of one network at a time", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "Settings").click();

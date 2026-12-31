@@ -139,8 +139,8 @@ test("two fingers on the trackpad archive a chat", async ({ page }) => {
 test("a chat that waits above another one merges with it", async ({ page, hub }) => {
   // The complete list has a place, so it does not scroll during a move.
   await page.setViewportSize({ width: 1280, height: 1400 });
-  const drag = async (wait: number, words = "Merge with") => {
-    const from = await middle(page, "Bob Chen");
+  const drag = async (wait: number, words = "Merge with", name = "Bob Chen") => {
+    const from = await middle(page, name);
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     // The pointer rests outside the chats while a slow computer finds the next place.
@@ -162,6 +162,10 @@ test("a chat that waits above another one merges with it", async ({ page, hub })
   await expect(page.getByRole("heading", { name: "New team" })).toBeVisible();
   for (const name of ["Network for Bob Chen: SMS", "Network for Dan Okafor: Telegram"])
     await expect(button(page, name)).toBeVisible();
+  // The page stays beside the list, and takes the next two people.
+  await drag(1, "Make a team with", "Alice Martin, WhatsApp");
+  await expect(button(page, "Network for Alice Martin: WhatsApp")).toBeVisible();
+  await expect(button(page, "Network for Bob Chen: SMS")).toHaveCount(0);
   await changeHere(page, hub, { dragMakesTeam: false });
   await drag(1);
   await button(page, "Merge 2 chats").click();

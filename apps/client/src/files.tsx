@@ -12,6 +12,7 @@ import {
 } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
 import { errorText, files, isUnlocked, onLock, upload } from "./api";
+import { openChooser } from "./device";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Pause, Play, PlayFull, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
@@ -1092,7 +1093,7 @@ export function pickFiles(
   input.accept = how.only ?? "";
   if (how.camera) input.setAttribute("capture", "environment");
   input.onchange = () => onPick(input.files);
-  input.click();
+  openChooser(input);
 }
 
 /** The files that leave with the next message. */

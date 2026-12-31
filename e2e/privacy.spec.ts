@@ -150,6 +150,26 @@ test("a lock can come as soon as the user leaves, or never", async ({ page, hub 
   await expect(lock(page)).toBeVisible();
 });
 
+test("the file window and the camera of a phone do not lock Tutti", async ({ page, hub }) => {
+  await openPrivacy(page, hub);
+  await select(page, "Lock Tutti", "At once");
+  await select(page, "Lock again by itself", "At once");
+  await button(page, "Chats").click();
+  await row(page, "Bob Chen").click();
+  await button(page, "Attach").click();
+  const chooser = page.waitForEvent("filechooser");
+  await dialog(page).getByRole("button", { name: "File", exact: true }).click();
+  const file = await chooser;
+  await setVisible(page, "hidden");
+  await setVisible(page, "visible");
+  await file.setFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(dialog(page)).toContainText("plan.txt");
+  // The hidden chats are still open too.
+  await expect(page.getByText("Hidden chats are visible until you leave Tutti")).toBeVisible();
+  await setVisible(page, "hidden");
+  await expect(lock(page)).toBeVisible();
+});
+
 test("the phone opens the locked screen, and a notification opens its chat after that", async ({
   page,
   hub,

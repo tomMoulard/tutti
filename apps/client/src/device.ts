@@ -44,3 +44,25 @@ export const textSelect = (): "none" | "text" => (onlyTouch() ? "none" : "text")
 
 /** The country of this device, for a number without its country code. */
 export const region = () => new Intl.Locale(navigator.language).maximize().region ?? "";
+
+let chooserIsOpen = false;
+
+/** Opens the file window or the camera for this field, and knows when it is closed again. */
+export function openChooser(input: HTMLInputElement) {
+  const events = new AbortController();
+  const { signal } = events;
+  const end = () => {
+    chooserIsOpen = false;
+    events.abort();
+  };
+  chooserIsOpen = true;
+  input.addEventListener("change", end, { signal });
+  input.addEventListener("cancel", end, { signal });
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && end(), {
+    signal,
+  });
+  input.click();
+}
+
+/** True when the user left the page. A phone also hides it below a chooser, and then the user comes back with a file. */
+export const hasLeft = () => document.visibilityState === "hidden" && !chooserIsOpen;

@@ -37,6 +37,16 @@ func newNews(kind core.NewsKind, network, personID, teamID, title, body string) 
 	return &news{kind: kind, network: network, personID: personID, teamID: teamID, title: title, body: body}
 }
 
+// hasNameAsTitle is false for a title about an event, such as "Not sent".
+func (n news) hasNameAsTitle() bool {
+	switch n.kind {
+	case core.NewsPerson, core.NewsTeam, core.NewsMention, core.NewsReaction, core.NewsCall:
+		return true
+	default:
+		return false
+	}
+}
+
 // notify tells the clients to show a notification, when the options of the user
 // permit it. A problem here never stops a message.
 func (h *Hub) notify(ctx context.Context, n news) {
@@ -139,7 +149,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 			return nil
 		}
 		e.PersonId, e.TeamId, e.Notification.Body, e.Notification.Network = "", "", "New message", ""
-		if tells == tellsNoName || !s.HiddenNameOnly {
+		if tells == tellsNoName || !s.HiddenNameOnly || !n.hasNameAsTitle() {
 			e.Notification.Title = "Tutti"
 		}
 	}

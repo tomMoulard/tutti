@@ -151,6 +151,7 @@ export const clearNetworkPage = (s: Settings) => ({
 
 /** Resets the page "Rules by network". What only the page Networks shows stays. */
 export const clearRules = (s: Settings) => ({
+  replyLanguage: "",
   networkRules: change(s, {
     undoSendSeconds: undefined,
     readReceipts: undefined,

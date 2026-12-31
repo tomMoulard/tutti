@@ -450,12 +450,41 @@ test("the composer asks for the network of each message", async ({ page, hub }) 
     await expect.poll(hub.sent).toContain(`whatsapp:${words}`);
     await expectTarget(page, "Select a network");
   }
+  // A filter with one network selects it, but a filter with two does not.
+  await button(page, "Show only SMS").click();
+  await expectTarget(page, "SMS");
+  await button(page, "Show only WhatsApp").click();
+  await expectTarget(page, "Select a network");
+  await button(page, "Show only SMS").click();
+  await button(page, "Show only WhatsApp").click();
   // A chat with its own network does not ask.
   await button(page, "More").click();
   await expect(dialog(page)).toContainText("Tutti asks for the network of each message, as in the settings.");
   await dialog(page).getByRole("button", { name: "SMS", exact: true }).click();
   await dialog(page).getByRole("button", { name: "Close" }).click();
   await expectTarget(page, "SMS");
+});
+
+test("no network gets the typing signal before the user selects one", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await change(hub, { replyBy: "REPLY_BY_ASK", typingSignal: true });
+  await expectTarget(page, "Select a network");
+  const told: string[] = [];
+  page.on("request", (r) => r.url().endsWith("/SetTyping") && told.push(r.postDataJSON().network));
+  const text = page.getByLabel(field, { exact: true });
+  await text.fill("H");
+  await sendWith(page, "SMS");
+  await text.fill("Hello");
+  await expect.poll(() => told).toEqual(["sms"]);
+});
+
+test("a thread without the network icons has none", async ({ page, hub }) => {
+  await button(page, "Threads").click();
+  const message = page.getByRole("log", { name: "Thread" }).first().getByRole("article").first();
+  const icon = message.locator(":scope > div").first().locator("svg");
+  await expect(icon).toBeVisible();
+  await change(hub, { networkIcons: "NETWORK_ICONS_NEVER" });
+  await expect(icon).toHaveCount(0);
 });
 
 test("a forward asks if it says who wrote the message", async ({ page, hub }) => {
