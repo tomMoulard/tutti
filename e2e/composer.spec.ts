@@ -206,7 +206,7 @@ test.describe("on a phone", () => {
     await dialog(page).getByRole("button", { name: "Close" }).click();
     await button(page, "Add").click();
     await sheet.getByRole("button", { name: "Location" }).click();
-    await expect(dialog(page)).toHaveAccessibleName("Send a location to Dan Okafor");
+    await expect(dialog(page)).toHaveAccessibleName("Send a location to Dan");
     await dialog(page).getByRole("button", { name: "Close" }).click();
     await text(page).fill("");
     await button(page, "Add").click();

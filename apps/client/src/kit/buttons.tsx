@@ -17,7 +17,7 @@ export function Button(props: {
   network?: string;
   /** True when the button sends to this network. */
   next?: boolean;
-  /** Red text. The kind "danger" has a red background. */
+  /** Red text, and a red border for the kind "light". The kind "danger" has a red background. */
   danger?: boolean;
   /** Shows an arrow after the label, because the button opens something. */
   opens?: boolean;
@@ -36,7 +36,13 @@ export function Button(props: {
     solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
     soft: { rest: t.soft, over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
     quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
-    light: { rest: t.surface, over: t.soft, down: t.pressed, edge: t.edge, color: t.ink },
+    light: {
+      rest: t.surface,
+      over: t.soft,
+      down: t.pressed,
+      edge: props.danger ? t.danger : t.edge,
+      color: t.ink,
+    },
     inside: { rest: "transparent", over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
     danger: {
       rest: t.danger,

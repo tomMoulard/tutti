@@ -1,19 +1,19 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
-import { SendFooter } from "./AttachSheet";
+import { useWindowDimensions, View } from "react-native";
+import { AsideOrSheet, SendFooter } from "./AttachSheet";
 import { api, useAction } from "./api";
 import type { Target } from "./Composer";
 import { LiveWay, type Place, PlaceSchema } from "./gen/tutti/v1/tutti_pb";
-import { Check, type Icon, Locate, MapPin } from "./icons";
-import { Button, ErrorText, Field, ListRow, Segments, Sheet, T } from "./kit";
+import { type Icon, Locate, MapPin, Search } from "./icons";
+import { Button, Card, ErrorText, Field, ListRow, MenuRow, Segments, T } from "./kit";
 import { useNow } from "./live";
 import { accuracyOf, distance, metersBetween, type Point, whereAmI } from "./place";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
 import { time } from "./time";
-import { WorldMap } from "./WorldMap";
+import { MapFrame, WorldMap } from "./WorldMap";
 
 /** A place that the user sends. With minutes, it moves for that time. */
 export type Spot = { place: Place; minutes: number };
@@ -81,7 +81,7 @@ function usePlaces() {
 }
 
 export function PlaceSheet(props: {
-  /** The name of the person, or "the team". */
+  /** The first name of the person, the name of the group, or "the team". */
   to: string;
   target: Target;
   /** Starts with the live location. */
@@ -92,6 +92,7 @@ export function PlaceSheet(props: {
   onClose: () => void;
 }) {
   const { to, target } = props;
+  const phone = useWindowDimensions().width < 600;
   const [live, setLive] = useState(props.live ?? false);
   const [minutes, setMinutes] = useState(60);
   const places = usePlaces();
@@ -100,9 +101,9 @@ export function PlaceSheet(props: {
   const by = target.label;
   const cannot = live && target.live === LiveWay.UNSPECIFIED;
   return (
-    <Sheet
+    <AsideOrSheet
+      footerLine
       title={`Send a location to ${to}`}
-      width={440}
       onClose={props.onClose}
       footer={
         <SendFooter
@@ -111,7 +112,7 @@ export function PlaceSheet(props: {
           disabled={!place || cannot}
           onSend={() => place && props.onSend({ place, minutes: live ? minutes : 0 })}
         >
-          <T weight="medium" lines={1}>
+          <T bold lines={1}>
             {live ? `Live for ${timeName(minutes)}` : place ? titleOf(place, me) : "No place yet"}
           </T>
           <T size={13} muted lines={1}>
@@ -123,6 +124,8 @@ export function PlaceSheet(props: {
     >
       <Segments
         tabs
+        fill
+        low
         options={[
           { label: "A place", value: false },
           { label: "Live", value: true },
@@ -130,23 +133,28 @@ export function PlaceSheet(props: {
         value={live}
         onChange={setLive}
       />
-      <View style={{ borderRadius: 16, overflow: "hidden" }}>
+      <MapFrame>
         <WorldMap
           moves
           label={live ? "Map. It shows where you are" : "Map. Select a point to move the pin"}
-          height={230}
+          height={phone ? 220 : 250}
           markers={place ? [{ ...place, live }] : []}
           onPick={live ? undefined : places.pick}
         />
-      </View>
+      </MapFrame>
       {lost && <NoPosition live={live} />}
       <ErrorText text={places.error} />
       {live ? (
-        <LiveChoice to={to} target={target} minutes={minutes} onMinutes={setMinutes} />
+        <LiveChoice
+          who={to === "the team" ? "Everyone in it" : to}
+          target={target}
+          minutes={minutes}
+          onMinutes={setMinutes}
+        />
       ) : (
         <PlaceChoice {...places} />
       )}
-    </Sheet>
+    </AsideOrSheet>
   );
 }
 
@@ -157,14 +165,16 @@ function NoPosition(props: { live: boolean }) {
   const app = shell();
   const place = app ? "phone" : "browser";
   return (
-    <View role="status" style={{ gap: 10, alignItems: "flex-start" }}>
-      <View>
-        <T weight="medium">Tutti cannot see where you are</T>
-        <T size={14} muted>
-          Allow it in the {place} settings{props.live ? "." : ", or choose a place on the map."}
-        </T>
-      </View>
-      {app?.openSettings && <Button label="Open settings" onPress={() => app.openSettings?.()} />}
+    <View role="status">
+      <Card>
+        <ListRow
+          whole
+          icon={MapPin}
+          title="Tutti cannot see where you are"
+          subtitle={`Allow it in the ${place} settings${props.live ? "." : ", or choose a place on the map."}`}
+          right={app?.openSettings && <Button label="Open settings" onPress={() => app.openSettings?.()} />}
+        />
+      </Card>
     </View>
   );
 }
@@ -179,17 +189,16 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
   const search = () =>
     void run(async () => setFound((await api.findPlaces({ query: text, near: chosen ?? me })).places));
   const from = me ?? point;
-  const row = (p: Place, title: string, subtitle: string, icon: Icon = MapPin) => (
-    <View key={`${title} ${p.latitude} ${p.longitude}`} style={{ borderRadius: 12, overflow: "hidden" }}>
-      <ListRow
-        icon={icon}
-        title={title}
-        subtitle={subtitle || undefined}
-        selected={p === chosen}
-        right={p === chosen && <Check color={t.ink} />}
-        onPress={() => choose(p)}
-      />
-    </View>
+  const row = (p: Place, label: string, detail: string, Mark: Icon = MapPin) => (
+    <MenuRow
+      key={`${label} ${p.latitude} ${p.longitude}`}
+      onPage
+      left={<Mark color={t.ink} />}
+      label={label}
+      detail={detail}
+      selected={p === chosen}
+      onPress={() => choose(p)}
+    />
   );
   const known = (p: Place) =>
     row(
@@ -201,6 +210,8 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
     <>
       <Field
         hideLabel
+        adds
+        icon={Search}
         label="Search a place or an address"
         placeholder="Search a place or an address"
         returnKeyType="search"
@@ -212,7 +223,7 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
         onSubmitEditing={() => text.trim() && !busy && search()}
       />
       <ErrorText text={error} />
-      <View role="group" aria-label="Places" style={{ marginHorizontal: -8 }}>
+      <View role="group" aria-label="Places" style={{ gap: 2 }}>
         {found ? (
           found.map(known)
         ) : (
@@ -229,7 +240,7 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
           </>
         )}
         {found?.length === 0 && (
-          <T size={14} muted style={{ padding: 8 }}>
+          <T size={14} muted>
             No place has this name. Select a point on the map.
           </T>
         )}
@@ -238,23 +249,19 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
   );
 }
 
-function LiveChoice(props: { to: string; target: Target; minutes: number; onMinutes: (m: number) => void }) {
-  const { to, target } = props;
+function LiveChoice(props: { who: string; target: Target; minutes: number; onMinutes: (m: number) => void }) {
+  const { who, target } = props;
   const end = time(timestampFromMs(useNow(20) + props.minutes * 60_000));
-  const who = to === "the team" ? "Everyone in it" : to;
-  const relay = target.people !== undefined;
   const text = {
     [LiveWay.NETWORK]: `${who} sees you move on a map in ${target.label}, until ${end}. You can stop before.`,
-    [LiveWay.LINK]: `${relay ? "" : `${target.label} has no live location. `}${who} gets a link to a map on your Tutti server. It stops working at ${end}.`,
+    [LiveWay.LINK]: `${target.people ? "" : `${target.label} has no live location. `}${who} gets a link to a map on your Tutti server. It stops working at ${end}.`,
     [LiveWay.UNSPECIFIED]: `${target.label} has no live location, and your Tutti server has no public address for a link.`,
   }[target.live ?? LiveWay.UNSPECIFIED];
   return (
     <>
-      <View role="group" aria-label="For how long" style={{ gap: 8 }}>
-        <T size={14} weight="medium">
-          For how long
-        </T>
-        <Segments options={times} value={props.minutes} onChange={props.onMinutes} />
+      <View role="group" aria-label="For how long" style={{ gap: 10 }}>
+        <T bold>For how long</T>
+        <Segments fill low options={times} value={props.minutes} onChange={props.onMinutes} />
       </View>
       <T size={14} muted>
         {text}

@@ -38,6 +38,8 @@ export function ListRow(props: {
   deletes?: boolean;
   /** The subtitle tells a problem. */
   danger?: boolean;
+  /** The title is as strong as the one of a card. */
+  bold?: boolean;
   /** Shows an arrow, because the row opens something. */
   opens?: boolean;
   /** Shows the complete subtitle. The controls on the right go below it when they leave no space for a word. */
@@ -53,7 +55,7 @@ export function ListRow(props: {
       {props.left}
       {Mark && <Mark color={props.deletes ? t.danger : t.ink} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium" danger={props.deletes} lines={1}>
+        <T weight={props.bold ? "semibold" : "medium"} danger={props.deletes} lines={1}>
           {props.title}
         </T>
         {props.subtitle && (

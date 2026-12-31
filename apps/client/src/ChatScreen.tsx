@@ -25,6 +25,7 @@ import { messageActions } from "./gestures";
 import { FixedNetwork, useFitsBeside } from "./InPlace";
 import { More, Phone, Tag } from "./icons";
 import { Avatar, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./kit";
+import { LiveBar } from "./live";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
@@ -562,6 +563,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       </Header>
       {/* Not the known ones, which are from before the network stopped. */}
       <OfflineBar networks={props.networks.filter((n) => known.networks.some((k) => k.id === n.id))} />
+      <LiveBar />
       {(known.networks.length > 1 || topics.length > 0 || topicId === noTopic) && (
         <Filters>
           {known.networks.length > 1 &&
@@ -1009,6 +1011,7 @@ function TeamView(props: Common & { teamId: string }) {
         <IconButton label="Chat options" icon={More} onPress={() => setSheet("more")} />
       </Header>
       <OfflineBar networks={nets} />
+      <LiveBar />
       {places.length > 1 && (
         <Filters>
           {places.map((x) => (

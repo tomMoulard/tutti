@@ -62,6 +62,7 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
+import { LiveRow } from "./live";
 import { MergeSheet, SamePerson } from "./Merge";
 import { PeopleAvatar } from "./mail";
 import { folded } from "./match";
@@ -682,6 +683,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
               count={props.newCalls}
               onPress={() => props.onPlace("calls")}
             />
+            <LiveRow />
             <SamePerson networks={props.networks} />
             <View
               style={{

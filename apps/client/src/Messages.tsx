@@ -1152,6 +1152,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 {map && (
                   <PlaceCard
                     message={m}
+                    network={m.network && networkLabel(props.networks, m.network)}
                     own={props.ownLive}
                     onShare={props.onShareLive && (() => props.onShareLive?.(m))}
                   />

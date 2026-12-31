@@ -8,19 +8,27 @@ import { Button, ErrorText, Sheet, T } from "./kit";
 import { useNow } from "./live";
 import { firstName } from "./names";
 import { accuracyOf, directionsTo, distance, metersBetween, placeWords, timeLeft } from "./place";
+import { plural } from "./Topics";
 import { useTheme } from "./theme";
 import { howLong, time } from "./time";
-import { type Marker, WorldMap } from "./WorldMap";
+import { MapFrame, type Marker, WorldMap } from "./WorldMap";
 
 const quiet = 5 * 60_000;
 
 export const runs = (m: Message) => m.live !== undefined && !m.live.endedAt;
 
+/** For example "10 seconds", "14 minutes", or "1 h 5 min". */
+function ageOf(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  return minutes > 0 && minutes < 60 ? plural(minutes, "minute") : howLong(Math.floor(ms / 1000));
+}
+
 /** The words of a live location, for the map of the chat and the large one. */
-function liveWords(m: Message, own: Message | undefined, now: number) {
+function liveWords(m: Message, own: Message | undefined, now: number, network: string) {
   const live = m.live;
   const end = live?.endsAt;
   const until = end ? `Until ${time(end)}` : "";
+  const by = network && `By ${network}. `;
   const age = live?.seenAt ? Math.max(0, now - timestampMs(live.seenAt)) : 0;
   const who = firstName(m.senderName);
   if (!runs(m)) {
@@ -29,10 +37,10 @@ function liveWords(m: Message, own: Message | undefined, now: number) {
   if (m.fromMe) {
     const left = end ? `, ${timeLeft(timestampMs(end) - now)} left` : "";
     return live?.link
-      ? { title: "Your live location, as a link", line: until, old: false }
+      ? { title: "Your live location, as a link", line: by + until, old: false }
       : { title: "Your live location", line: until + left, old: false };
   }
-  const seen = `Seen ${howLong(Math.floor(age / 1000))} ago`;
+  const seen = `Seen ${ageOf(age)} ago`;
   if (age > quiet) return { title: `${who}, live`, line: seen, old: true };
   if (own?.place && m.place) {
     return {
@@ -53,6 +61,8 @@ function detail({ place, sentAt }: Message): string {
 /** A place, or a live location, as a map in the chat. */
 export function PlaceCard(props: {
   message: Message;
+  /** The name of the network. Empty for a message with many of them. */
+  network: string;
   /** Your live location in the same chat. */
   own?: Message;
   /** Opens the sheet that shares a live location. */
@@ -67,16 +77,22 @@ export function PlaceCard(props: {
   const now = useNow(10, live);
   const own = live && !m.fromMe ? props.own : undefined;
   const { place } = m;
-  const words = m.live ? liveWords(m, own, now) : { title: placeWords(m) ?? "", line: detail(m), old: false };
+  const words = m.live
+    ? liveWords(m, own, now, props.network)
+    : { title: placeWords(m) ?? "", line: detail(m), old: false };
   const markers: Marker[] = !place
     ? []
     : [
-        { ...place, live, name: live && !m.fromMe ? m.senderName : undefined },
-        ...(own?.place && !words.old ? [{ ...own.place, live: true, name: undefined }] : []),
+        {
+          ...place,
+          live,
+          person: live && !m.fromMe ? { id: m.senderPersonId, name: m.senderName } : undefined,
+        },
+        ...(own?.place && !words.old ? [{ ...own.place, live: true }] : []),
       ];
   const stop = (id: string) => () => void run(() => api.stopLive({ messageId: id }));
-  const directions = place && !m.fromMe && !words.old && (
-    <Button kind="light" label="Directions" onPress={() => void Linking.openURL(directionsTo(place))} />
+  const directions = place && !m.fromMe && !own && !words.old && (
+    <Button label="Directions" onPress={() => void Linking.openURL(directionsTo(place))} />
   );
   const link = live && m.live?.link;
   return (
@@ -94,9 +110,9 @@ export function PlaceCard(props: {
       }}
     >
       {place && <WorldMap label="Map" height={130} markers={markers} pale={words.old} />}
-      <View style={{ padding: 14, gap: 10 }}>
+      <View style={{ paddingTop: 10, paddingHorizontal: 14, paddingBottom: 12, gap: 10 }}>
         <View>
-          <T weight="medium" lines={2}>
+          <T bold lines={2}>
             {words.title}
           </T>
           {words.line !== "" && (
@@ -108,7 +124,6 @@ export function PlaceCard(props: {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {link && (
             <Button
-              kind="light"
               label={copied ? "Copied" : "Copy the link"}
               onPress={() => void run(() => Clipboard.setStringAsync(link)).then(setCopied)}
             />
@@ -119,22 +134,20 @@ export function PlaceCard(props: {
           {directions}
           {own && <Button kind="light" danger label="Stop mine" disabled={busy} onPress={stop(own.id)} />}
           {place && (!live || words.old) && (
-            <Button kind="light" label="Open the map" onPress={() => setOpen(true)} />
+            <Button kind={directions ? "quiet" : "soft"} label="Open the map" onPress={() => setOpen(true)} />
           )}
           {live && !m.fromMe && !own && !words.old && onShare && (
-            <Button kind="light" label="Share mine too" onPress={onShare} />
+            <Button label="Share mine too" onPress={onShare} />
           )}
-          {m.live && !live && m.fromMe && onShare && (
-            <Button kind="light" label="Share again" onPress={onShare} />
-          )}
+          {m.live && !live && m.fromMe && onShare && <Button label="Share again" onPress={onShare} />}
         </View>
         <ErrorText text={error} />
       </View>
       {open && (
         <Sheet title={words.title} width={720} footer={directions} onClose={() => setOpen(false)}>
-          <View style={{ borderRadius: 16, overflow: "hidden" }}>
+          <MapFrame>
             <WorldMap moves label="Map" height={420} markers={markers} pale={words.old} />
-          </View>
+          </MapFrame>
           {words.line !== "" && <T muted>{words.line}</T>}
         </Sheet>
       )}

@@ -151,7 +151,7 @@ export function Segments<V>(props: {
    * not fit go to a second row.
    */
   side?: number;
-  /** For a row of a list that has two lines of text. */
+  /** For a row of a list that has two lines of text, or a pane with many parts. */
   low?: boolean;
   disabled?: boolean;
   /** Uses the complete width. The parts are equal, but never smaller than their text. */
@@ -187,7 +187,7 @@ export function Segments<V>(props: {
               flexGrow: o.share ?? 1,
               flexShrink: 1,
               flexBasis: props.fill ? 0 : "auto",
-              minHeight: props.fill ? sizes.touch : props.low ? 38 : 40,
+              minHeight: props.low ? 38 : props.fill ? sizes.touch : 40,
               minWidth: props.fill ? "auto" : below ? 34 : 0,
               paddingHorizontal: side,
               borderRadius: corners.inner,

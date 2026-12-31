@@ -48,9 +48,15 @@ function Pane(props: Omit<ComponentProps<typeof SidePane>, "width">) {
 }
 
 /** A dialog beside the chat on a wide screen, and above it on a small one. */
-export function AsideOrSheet(props: Omit<ComponentProps<typeof Pane>, "width">) {
+export function AsideOrSheet({
+  footerLine,
+  ...props
+}: ComponentProps<typeof Pane> & {
+  /** A line above the footer, also on a phone. */
+  footerLine?: boolean;
+}) {
   const phone = useWindowDimensions().width < 600;
-  return usePane() ? <Pane {...props} /> : <Sheet openFooter={phone} {...props} />;
+  return usePane() ? <Pane {...props} /> : <Sheet openFooter={phone && !footerLine} {...props} />;
 }
 
 /** The place where a message goes, some words about it, and the button that sends it. */

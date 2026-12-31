@@ -1,16 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type GestureResponderEvent, Image, Linking, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { Minus, Plus } from "./icons";
 import { Avatar, IconButton, T } from "./kit";
 import { loadTile, maxZoom, type Pixel, type Point, pixelOf, pointOf, streets, tileSide } from "./place";
-import { useTheme } from "./theme";
+import { corners, useTheme } from "./theme";
 
 /** A place has a pin. A live location has a dot, or the photo of the other person. */
-export type Marker = Point & { live?: boolean; name?: string };
+export type Marker = Point & { live?: boolean; person?: { id: string; name: string } };
 
 type Size = { width: number; height: number };
 type Look = { center: Point; zoom: number };
+
+/** The line around a map, because its streets have the color of the page. */
+export function MapFrame(props: { children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ borderRadius: corners.menu, borderWidth: 1, borderColor: t.edge, overflow: "hidden" }}>
+      {props.children}
+    </View>
+  );
+}
 
 /** The view that has all the markers. Without a marker, it is the world. */
 function viewOf(markers: Marker[], size: Size): Look {
@@ -184,10 +194,14 @@ function Sign(props: { marker: Marker; at: Pixel }) {
       height,
       pointerEvents: "none",
     }) as const;
-  if (m.name) {
+  if (m.person) {
+    const { id, name } = m.person;
+    const shadow = `0 2px 6px ${t.shadow}`;
     return (
-      <View style={[box(50, 50), { padding: 3, borderRadius: 25, backgroundColor: t.surface }]}>
-        <Avatar name={m.name} size={44} />
+      <View
+        style={[box(44, 44), { padding: 3, borderRadius: 22, backgroundColor: t.surface, boxShadow: shadow }]}
+      >
+        <Avatar name={name} of={{ case: "personId", value: id }} size={38} />
       </View>
     );
   }
@@ -196,7 +210,7 @@ function Sign(props: { marker: Marker; at: Pixel }) {
       <View style={box(72, 72)}>
         <Svg width={72} height={72}>
           <Circle cx={36} cy={36} r={36} fill={t.ink} fillOpacity={0.12} />
-          <Circle cx={36} cy={36} r={9.5} fill={t.ink} stroke={t.surface} strokeWidth={3} />
+          <Circle cx={36} cy={36} r={9} fill={t.ink} stroke={t.surface} strokeWidth={4} />
         </Svg>
       </View>
     );

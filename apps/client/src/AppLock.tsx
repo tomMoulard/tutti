@@ -7,7 +7,7 @@ import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName, lastUser } from "./kept";
 import { Button, ErrorText, Sheet, SheetButtons, T } from "./kit";
-import { LiveBar } from "./live";
+import { LiveBar, LiveShares } from "./live";
 import { Page } from "./look";
 import { startNotifications } from "./notify";
 import { keepPress } from "./presses";
@@ -160,7 +160,9 @@ function LockScreen(props: {
   }, []);
   return (
     <View style={{ flex: 1 }}>
-      <LiveBar />
+      <LiveShares>
+        <LiveBar />
+      </LiveShares>
       <ScrollView
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"

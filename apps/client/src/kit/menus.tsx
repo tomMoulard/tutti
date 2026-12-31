@@ -1,7 +1,7 @@
 import { type ComponentRef, type ReactNode, type Ref, useRef, useState } from "react";
 import { Modal, ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
 import { Check, Down, type Icon, Plus } from "../icons";
-import { corners, sizes, useTheme } from "../theme";
+import { corners, sizes, spaces, useTheme } from "../theme";
 import { Switch } from "./fields";
 import { Net } from "./networks";
 import { Backdrop, Tap, Touch } from "./press";
@@ -81,6 +81,8 @@ export function MenuRow(props: {
   selected?: boolean;
   /** As high as a row of a card. */
   tall?: boolean;
+  /** On a page. A selected row looks like the open chat of the list. */
+  onPage?: boolean;
   /** As selected, but the row shows it with what is at its left. */
   checked?: boolean;
   /** Red, for an end or a deletion. */
@@ -88,26 +90,29 @@ export function MenuRow(props: {
   onPress: () => void;
 }) {
   const t = useTheme();
+  const { tall, onPage } = props;
+  const large = tall || onPage;
   return (
     <Tap
       label={props.hint ?? props.label}
+      kind={onPage ? "list" : "plain"}
       corner="control"
       selected={props.selected}
       aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{
-        minHeight: props.tall ? sizes.row : 48,
+        minHeight: tall ? sizes.row : onPage ? 56 : 48,
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
-        paddingHorizontal: props.tall ? 12 : 10,
+        gap: onPage ? spaces.near : 10,
+        paddingHorizontal: large ? 12 : 10,
         paddingVertical: 4,
       }}
     >
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T
-          size={props.labelStyle ? 19 : props.tall ? sizes.text.normal : sizes.text.second}
+          size={props.labelStyle ? 19 : large ? sizes.text.normal : sizes.text.second}
           weight="medium"
           danger={props.danger}
           lines={1}
@@ -116,7 +121,7 @@ export function MenuRow(props: {
           {props.label}
         </T>
         {props.detail && (
-          <T size={props.tall ? sizes.text.second : sizes.text.small} muted lines={1}>
+          <T size={large ? sizes.text.second : sizes.text.small} muted lines={1}>
             {props.detail}
           </T>
         )}

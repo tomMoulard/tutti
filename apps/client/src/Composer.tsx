@@ -848,6 +848,7 @@ export function Composer(props: {
   // A person who wrote to you there is no surprise, also before your first answer.
   const first = Boolean(target?.first) && !props.messages?.some((m) => m.network === target?.network);
   const to = shortName(props.to);
+  const receiver = props.thread || target?.name || target?.people ? props.to : to;
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
   // It tells before the send that a link leaves, and when it ends.
@@ -997,7 +998,7 @@ export function Composer(props: {
   );
 
   // Something beside the chat, or above it, sends the next message.
-  const aside = attach || extra !== undefined;
+  const aside = attach || Boolean(extra ?? locates);
   const pad = phone ? 10 : 14;
   // The buttons of the row are higher than wide, so that all of them fit on a phone.
   const width = phone ? 44 : 38;
@@ -1198,7 +1199,7 @@ export function Composer(props: {
                   ? "Reply"
                   : props.thread
                     ? "Reply in this thread"
-                    : `Message to ${target.name || target.people ? props.to : shortName(props.to)}`
+                    : `Message to ${receiver}`
             }
             style={{
               lineHeight,
@@ -1245,7 +1246,7 @@ export function Composer(props: {
               <View style={{ flex: 1, minWidth: mail && !many ? 0 : 44, alignItems: "flex-start" }}>
                 {aside
                   ? target && !mail && <Behind>{targetMark(target, false)}</Behind>
-                  : !locates && targetButton(false)}
+                  : targetButton(false)}
               </View>
             )}
             <View
@@ -1414,7 +1415,7 @@ export function Composer(props: {
       )}
       {locates && target && (
         <PlaceSheet
-          to={props.to}
+          to={receiver}
           target={target}
           live={locates === "live"}
           network={networkMark(target)}

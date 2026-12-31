@@ -9,6 +9,7 @@ import {
   Close,
   Download,
   Forward,
+  MapPin,
   Merge,
   More,
   NoSignal,
@@ -451,6 +452,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Deletes">
             <Button kind="quiet" danger label="Delete" onPress={nothing} />
           </Shown>
+          <Shown name="Stops something">
+            <Button kind="light" danger label="Stop sharing" onPress={nothing} />
+          </Shown>
           <Shown name="Small">
             <Button small label="Add" onPress={nothing} />
           </Shown>
@@ -800,6 +804,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Selected" wide>
             <ListRow title="WhatsApp" subtitle="+33 6 55 50 41 18" selected onPress={nothing} />
           </Shown>
+          <Shown name="With a strong title" wide>
+            <ListRow bold icon={MapPin} title="Inès sees where you are" subtitle="Until 10:48, 1 hour left" />
+          </Shown>
           <Shown name="Error" wide>
             <ListRow icon={Settings} title="LinkedIn" subtitle="Signed out" danger opens />
           </Shown>
@@ -1097,6 +1104,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Tall" wide>
             <MenuRow label="Gemma 3 4B" detail="3 GB" tall onPress={nothing} />
+          </Shown>
+          <Shown name="On a page, selected" wide>
+            <MenuRow label="Agence Roy" detail="3 rue Oberkampf, 350 m" onPage selected onPress={nothing} />
           </Shown>
           <Shown name="Checked" wide>
             <MenuRow left={<CheckExample />} label="Newest first" checked onPress={nothing} />

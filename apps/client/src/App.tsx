@@ -48,7 +48,7 @@ import { lockNow, UnlockSheet } from "./Hidden";
 import { ImportPage, useImports } from "./Import";
 import { Gate, Welcome } from "./Login";
 import { isStopped, withLevel } from "./levels";
-import { LiveBar } from "./live";
+import { LiveBar, LiveShares } from "./live";
 import { Page } from "./look";
 import { NewChatPage } from "./NewChat";
 import { NewTeamPage } from "./NewTeam";
@@ -693,12 +693,12 @@ function Main(props: {
     ) : wide && folded ? null : (
       <ChatList {...list} wide={wide} error={error} />
     );
-  return (
+  const screen = (
     <View style={{ flex: 1 }}>
-      {/* A chat has the bar below its own header. */}
+      {/* A chat has these bars below its own header. */}
       {!showsChat && <OfflineBar />}
       <CallBar networks={nets} />
-      <LiveBar onChat={openChat} />
+      {!showsChat && <LiveBar />}
       {wide ? (
         <View style={{ flex: 1, flexDirection: "row" }}>
           {side ? (
@@ -768,4 +768,5 @@ function Main(props: {
       )}
     </View>
   );
+  return <LiveShares onChat={openChat}>{screen}</LiveShares>;
 }

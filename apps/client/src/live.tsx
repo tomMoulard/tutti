@@ -1,13 +1,15 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Chat, type LiveShare } from "./gen/tutti/v1/tutti_pb";
 import { MapPin } from "./icons";
 import { keptName } from "./kept";
-import { Button, Card, ErrorText, ListRow, Sheet, T } from "./kit";
+import { Button, Card, ErrorText, ListRow, PlaceRow, Sheet, T } from "./kit";
+import { firstName } from "./names";
 import { type Fix, followMe, timeLeft } from "./place";
-import { useTheme } from "./theme";
+import { plural } from "./Topics";
+import { spaces, useTheme } from "./theme";
 import { time } from "./time";
 
 /** The time of now, again after some seconds. */
@@ -72,81 +74,142 @@ function useMyPosition(shares: LiveShare[]): boolean {
   return lost;
 }
 
+type Sharing = {
+  shares: LiveShare[];
+  /** The time of now, for the time that is left. */
+  now: number;
+  /** This device cannot see its position. */
+  lost: boolean;
+  busy: boolean;
+  error: string;
+  stop: (shares: LiveShare[]) => void;
+  /** Opens the chat of a live location. Undefined on the locked screen. */
+  onOpen?: (s: LiveShare) => void;
+  /** Shows all the live locations. */
+  onAll: () => void;
+};
+const SharingContext = createContext<Sharing | undefined>(undefined);
+
 const nameOf = (s: LiveShare) => s.title || "A hidden chat";
 const chatOf = (s: LiveShare): Chat["target"] =>
   s.teamId ? { case: "teamId", value: s.teamId } : { case: "personId", value: s.personId };
+const until = (s: LiveShare, now: number) =>
+  s.endsAt ? `Until ${time(s.endsAt)}, ${timeLeft(timestampMs(s.endsAt) - now)} left` : "";
 
 /**
- * Tells on each screen that somebody sees where the user is, and stops it with
- * one press. Without onChat, it tells no name: the screen is locked.
+ * Gives the position of this device to its live locations, on each screen. Without
+ * onChat, the screen is locked.
  */
-export function LiveBar({ onChat }: { onChat?: (target: Chat["target"]) => void }) {
-  const t = useTheme();
+export function LiveShares(props: { onChat?: (target: Chat["target"]) => void; children: ReactNode }) {
+  const { onChat } = props;
   const { data } = useLive("live", [ChangeKind.CHAT], (hub) => hub.listLive({}));
   const now = useNow(20, Boolean(data?.shares.length));
   const shares = (data?.shares ?? []).filter((s) => s.endsAt && timestampMs(s.endsAt) > now);
   const lost = useMyPosition(shares);
   const { run, error, busy } = useAction();
   const [all, setAll] = useState(false);
-  const stop = (list: LiveShare[]) =>
-    void run(() => Promise.all(list.map((s) => api.stopLive({ messageId: s.messageId }))));
-  const until = (s: LiveShare) =>
-    s.endsAt ? `Until ${time(s.endsAt)}, ${timeLeft(timestampMs(s.endsAt) - now)} left` : "";
+  const sharing: Sharing = {
+    shares,
+    now,
+    lost,
+    busy,
+    error,
+    stop: (list) => void run(() => Promise.all(list.map((s) => api.stopLive({ messageId: s.messageId })))),
+    onOpen:
+      onChat &&
+      ((s) => {
+        setAll(false);
+        onChat(chatOf(s));
+      }),
+    onAll: () => setAll(true),
+  };
+  return (
+    <SharingContext value={sharing}>
+      {props.children}
+      {all && shares.length > 0 && <SharesSheet {...sharing} onClose={() => setAll(false)} />}
+    </SharingContext>
+  );
+}
+
+/** Tells that somebody sees where the user is, and stops it with one press. The locked screen tells no name. */
+export function LiveBar() {
+  const t = useTheme();
+  const sharing = useContext(SharingContext);
+  if (!sharing) return null;
+  const { shares, now, lost, error, onOpen } = sharing;
   const [first] = shares;
   if (!first) return <ErrorText text={error} />;
   const many = shares.length > 1;
-  const open = (s: LiveShare) => {
-    setAll(false);
-    onChat?.(chatOf(s));
-  };
-  const opens = onChat && (many || first.title !== "");
-  const who = many ? `${shares.length} chats see` : `${onChat ? nameOf(first) : "A chat"} sees`;
-  const about = many ? opens && "Select it to see them" : until(first);
+  const who = !onOpen ? "A chat" : first.personId ? firstName(nameOf(first)) : nameOf(first);
+  const about = many ? onOpen && "Select it to see them" : until(first, now);
+  const opens = onOpen && (many ? sharing.onAll : first.title ? () => onOpen(first) : undefined);
   return (
-    <View
-      role="region"
-      aria-label="Your live location"
-      style={{ backgroundColor: t.soft, borderBottomWidth: 1, borderColor: t.line }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingRight: 14 }}>
+    <View role="region" aria-label="Your live location" style={{ backgroundColor: t.soft }}>
+      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 4, paddingRight: spaces.near }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <ListRow
+            bold
+            height={56}
             icon={MapPin}
-            title={`${who} where you are`}
-            subtitle={lost ? "Tutti cannot see where you are" : about || undefined}
+            title={`${many ? `${shares.length} chats see` : `${who} sees`} where you are`}
+            subtitle={lost ? "Tutti cannot see where you are" : about}
             danger={lost}
-            onPress={opens ? () => (many ? setAll(true) : open(first)) : undefined}
+            onPress={opens}
           />
         </View>
-        <Button kind="light" label="Stop" hint="Stop sharing" disabled={busy} onPress={() => stop(shares)} />
+        <StopButton {...sharing} of={shares} hint="Stop sharing" />
       </View>
       <ErrorText text={error} />
-      {all && (
-        <Sheet title="You share your location" onClose={() => setAll(false)}>
-          <Card>
-            {shares.map((s) => (
-              <ListRow
-                key={s.messageId}
-                title={nameOf(s)}
-                subtitle={until(s)}
-                onPress={s.title ? () => open(s) : undefined}
-                right={
-                  <Button
-                    kind="light"
-                    label="Stop"
-                    hint={`Stop sharing with ${nameOf(s)}`}
-                    disabled={busy}
-                    onPress={() => stop([s])}
-                  />
-                }
-              />
-            ))}
-          </Card>
-          <T size={14} muted>
-            Tutti keeps only the last position, and deletes it at the end.
-          </T>
-        </Sheet>
-      )}
     </View>
+  );
+}
+
+/** The line of the chat list, while the user shares a live location. */
+export function LiveRow() {
+  const sharing = useContext(SharingContext);
+  if (!sharing?.shares.length) return null;
+  return (
+    <PlaceRow
+      label="You share your location"
+      icon={MapPin}
+      note={plural(sharing.shares.length, "chat")}
+      onPress={sharing.onAll}
+    />
+  );
+}
+
+function StopButton(props: Pick<Sharing, "stop" | "busy"> & { of: LiveShare[]; hint: string }) {
+  return (
+    <Button
+      danger
+      kind="light"
+      label="Stop"
+      hint={props.hint}
+      disabled={props.busy}
+      onPress={() => props.stop(props.of)}
+    />
+  );
+}
+
+function SharesSheet(props: Sharing & { onClose: () => void }) {
+  const { shares, now, onOpen } = props;
+  return (
+    <Sheet title="You share your location" onClose={props.onClose}>
+      <Card>
+        {shares.map((s) => (
+          <ListRow
+            key={s.messageId}
+            title={nameOf(s)}
+            subtitle={until(s, now)}
+            onPress={onOpen && s.title ? () => onOpen(s) : undefined}
+            right={<StopButton {...props} of={[s]} hint={`Stop sharing with ${nameOf(s)}`} />}
+          />
+        ))}
+      </Card>
+      <ErrorText text={props.error} />
+      <T size={14} muted>
+        Tutti keeps only the last position, and deletes it at the end.
+      </T>
+    </Sheet>
   );
 }

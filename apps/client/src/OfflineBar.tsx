@@ -7,6 +7,7 @@ import type { Network } from "./gen/tutti/v1/tutti_pb";
 import { callNow, lastContact, useReach } from "./hubState";
 import { Check, NoServer, NoSignal } from "./icons";
 import { Button, Notice } from "./kit";
+import { LiveBar } from "./live";
 import { useWent } from "./outbox";
 import { shell } from "./shell";
 import { dayTime } from "./time";
@@ -80,10 +81,11 @@ function NoNetwork({ network: n }: { network: Network }) {
   );
 }
 
-/** A page of a chat, which shows the bar above its own header. */
+/** A page that shows the bars above its own header. */
 export const BelowBar = (props: { children: ReactNode }) => (
   <>
     <OfflineBar />
+    <LiveBar />
     {props.children}
   </>
 );
