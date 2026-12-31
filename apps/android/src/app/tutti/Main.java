@@ -7,9 +7,7 @@ import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
-import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -34,7 +32,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.window.OnBackInvokedDispatcher;
 import java.util.Arrays;
 import org.json.JSONObject;
 
@@ -47,12 +44,10 @@ public final class Main extends Activity {
   static final int BATTERY = 5;
   private static final int LOCATION = 6;
   static final int NEW_CONTACT = 7;
+  private static final int LOGIN = 8;
   private static final String[] WHERE = {
     Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
   };
-  private static final int LIGHT_BARS =
-      WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-          | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
 
   /** True while Tutti is on the screen. */
   static volatile boolean visible;
@@ -78,35 +73,16 @@ public final class Main extends Activity {
   private WebChromeClient.CustomViewCallback videoEnds;
 
   @Override
-  @SuppressWarnings("deprecation") // Android 15 and newer always draw behind the bars.
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     root = new FrameLayout(this);
     setContentView(root);
-    boolean dark =
-        (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-            == Configuration.UI_MODE_NIGHT_YES;
-    setColors(dark ? Color.rgb(23, 23, 26) : Color.WHITE, dark);
-    if (Build.VERSION.SDK_INT >= 30) {
-      getWindow().setDecorFitsSystemWindows(false);
-      root.setOnApplyWindowInsetsListener(
-          (v, all) -> {
-            Insets i =
-                all.getInsets(
-                    WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout()
-                        | WindowInsets.Type.ime());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
-            return WindowInsets.CONSUMED;
-          });
-    }
-    if (Build.VERSION.SDK_INT >= 33) {
-      getOnBackInvokedDispatcher()
-          .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
-    }
+    Edges.fit(this, root);
+    Edges.onBack(this, this::back);
     shell = new Shell(this);
     live = this;
     if (state == null) {
+      Login.forget(this); // The phone can stop during a login.
       readTarget(getIntent());
       shell.share(getIntent(), true);
     }
@@ -277,6 +253,7 @@ public final class Main extends Activity {
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
     if (request == BATTERY) batteryAnswered();
+    if (request == LOGIN) loggedIn(data);
     if (request != FILES || wantsFiles == null) return;
     Uri[] files = null;
     ClipData many = data == null ? null : data.getClipData();
@@ -338,6 +315,21 @@ public final class Main extends Activity {
 
   void contactAdded(JSONObject answer) {
     run("tuttiContactAdded?.(" + answer + ")");
+  }
+
+  /** Opens the login page of a network. The answer arrives in tuttiLoggedIn. */
+  void openLogin(String wish) {
+    Intent login = new Intent(this, Login.class).putExtra(Login.WISH, wish);
+    runOnUiThread(() -> startActivityForResult(login, LOGIN));
+  }
+
+  private void loggedIn(Intent data) {
+    Login.forget(this);
+    String answer =
+        data == null
+            ? Login.answer("error", "Android stopped the login window. Try again.").toString()
+            : data.getStringExtra(Login.ANSWER);
+    run("tuttiLoggedIn?.(" + answer + ")");
   }
 
   /** Another app shared something. The page takes it when the user is in. */
@@ -461,11 +453,7 @@ public final class Main extends Activity {
   }
 
   void setColors(int background, boolean dark) {
-    root.setBackgroundColor(background);
-    getWindow().getDecorView().setBackgroundColor(background);
-    if (Build.VERSION.SDK_INT >= 30) {
-      getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : LIGHT_BARS, LIGHT_BARS);
-    }
+    Edges.paint(this, root, background, dark);
   }
 
   /** The only screen of the app. The page opens without a connection, but not the first time. */

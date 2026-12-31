@@ -270,6 +270,12 @@ final class Shell {
         .start();
   }
 
+  /** Opens the login page of a network in a window of its own. */
+  @JavascriptInterface
+  public void openLogin(String wish) {
+    main.openLogin(wish);
+  }
+
   void clearNotifications() {
     notifications.cancelAll();
   }

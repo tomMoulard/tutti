@@ -26,6 +26,15 @@
     <string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string>
   </array>
-  <key>WKAppBoundDomains</key><array><string>$(TUTTI_SERVER)</string></array>
+  <!-- Tutti, and the websites whose cookies the login window can read. The system permits 10. -->
+  <key>WKAppBoundDomains</key>
+  <array>
+    <string>$(TUTTI_SERVER)</string>
+    <string>linkedin.com</string>
+    <string>instagram.com</string>
+    <string>facebook.com</string>
+    <string>x.com</string>
+    <string>google.com</string>
+  </array>
 </dict>
 </plist>

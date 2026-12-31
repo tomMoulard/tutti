@@ -15,7 +15,7 @@ app=$out/Tutti.app/Contents
 mkdir -p "$app/MacOS" "$app/Resources" "$out/icon.iconset" bin
 version=0.1.$(git rev-list --count HEAD)
 sed "s|SERVER|${server#https://}|; s|VERSION|$version|" apps/mac/Info.plist > "$app/Info.plist"
-cp apps/apple/page.js "$app/Resources/"
+cp apps/apple/page.js apps/apple/logins.txt "$app/Resources/"
 for size in 16 32 128 256 512; do
   sips -z $size $size apps/mac/icon.png --out "$out/icon.iconset/icon_${size}x$size.png" > /dev/null
   sips -z $((size * 2)) $((size * 2)) apps/mac/icon.png --out "$out/icon.iconset/icon_${size}x$size@2x.png" > /dev/null
@@ -24,7 +24,7 @@ iconutil -c icns "$out/icon.iconset" -o "$app/Resources/icon.icns"
 
 jobs=()
 for cpu in arm64 x86_64; do
-  swiftc -O ${CHECK:+-D CHECK} -target $cpu-apple-macos14.0 -o "$out/$cpu" apps/mac/main.swift apps/apple/Page.swift apps/apple/shared/Notices.swift &
+  swiftc -O ${CHECK:+-D CHECK} -target $cpu-apple-macos14.0 -o "$out/$cpu" apps/mac/main.swift apps/apple/*.swift apps/apple/shared/Notices.swift &
   jobs[${#jobs[@]}]=$!
 done
 for job in "${jobs[@]}"; do wait "$job"; done

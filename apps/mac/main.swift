@@ -70,10 +70,28 @@ final class App: Page, NSApplicationDelegate, NSWindowDelegate {
     alert.beginSheetModal(for: window)
   }
 
+  /// The title of the window is the address of the page, so nothing can hide it.
+  override func show(_ login: LoginPage) {
+    let new = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 520, height: 720),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    new.isReleasedWhenClosed = false
+    new.contentView = login.web
+    new.delegate = self
+    login.show = { new.title = $0; new.subtitle = $1 }
+    login.dismiss = { new.delegate = nil; new.close() }
+    new.center()
+    new.makeKeyAndOrderFront(nil)
+  }
+
   // MARK: the window
 
   /// Closing the window keeps Tutti open, so that notifications arrive.
-  func windowShouldClose(_: NSWindow) -> Bool {
+  func windowShouldClose(_ closing: NSWindow) -> Bool {
+    if closing != window {
+      login?.close()
+      return false
+    }
     NSApp.hide(nil)
     return false
   }

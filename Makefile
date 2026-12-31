@@ -104,7 +104,7 @@ bin/TuttiContacts.app/Contents/MacOS/tutti-contacts: apps/contacts-mac/main.swif
 ## /tutti.apk. SERVER is the only address that the app opens.
 .PHONY: android
 android: bin/Tutti.apk
-bin/Tutti.apk: scripts/build-android.sh $(shell find apps/android -type f -not -path "*/test/*")
+bin/Tutti.apk: scripts/build-android.sh apps/apple/logins.txt $(shell find apps/android -type f -not -path "*/test/*")
 	./scripts/build-android.sh
 
 ## mac: the app for a Mac, also a window for the web app of the server.

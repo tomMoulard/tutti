@@ -129,6 +129,18 @@ final class Window: Page, UIWindowSceneDelegate {
     screen.present(sheet, animated: true)
   }
 
+  /// The bar shows the address of the page, so nothing can hide it.
+  override func show(_ login: LoginPage) {
+    let inside = UIViewController()
+    inside.view = login.web
+    inside.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { _ in login.close() })
+    let bar = UINavigationController(rootViewController: inside)
+    bar.modalPresentationStyle = .fullScreen
+    login.show = { inside.title = $0; inside.navigationItem.prompt = $1 }
+    login.dismiss = { bar.dismiss(animated: true) }
+    screen.present(bar, animated: true)
+  }
+
   override func tell(_ title: String, _ text: String) {
     let alert = UIAlertController(title: title, message: text, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "OK", style: .default))

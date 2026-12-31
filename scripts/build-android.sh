@@ -29,7 +29,7 @@ fi
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-mkdir -p "$out/values" "$out/classes" "$out/rules" "$out/lib" ../../bin
+mkdir -p "$out/values" "$out/raw" "$out/classes" "$out/rules" "$out/lib" ../../bin
 
 # The libraries stay on this computer. Each build tests their checksums.
 store=${XDG_CACHE_HOME:-$HOME/.cache}/tutti/android
@@ -105,7 +105,8 @@ done < <(awk '{print $2}' "$out/sums")
 # Android installs an update only when its number is not smaller.
 version=$(git rev-list --count HEAD)
 "$tools/aapt2" compile --dir res -o "$out/res.zip"
-"$tools/aapt2" compile "$out"/values/*.xml -o "$out"
+cp ../apple/logins.txt "$out/raw/"
+"$tools/aapt2" compile "$out"/values/*.xml "$out/raw/logins.txt" -o "$out"
 "$tools/aapt2" link -o "$out/app.apk" -I "$platform" --manifest AndroidManifest.xml --java "$out/java" \
   --auto-add-overlay --extra-packages "${packages#:}" --proguard "$out/rules/manifest.pro" \
   --version-code "$version" --version-name "0.1.$version" ${DEBUG:+--debug-mode} "${resources[@]}" -R "$out/res.zip" $(printf -- '-R %s ' "$out"/*.flat)

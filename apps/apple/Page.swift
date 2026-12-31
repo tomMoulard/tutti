@@ -18,6 +18,8 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   var files: [WKDownload: URL] = [:]
   /// One new contact after the other, so the second one finds the first one.
   let newContacts = DispatchQueue(label: "contacts")
+  /// The login page that is open.
+  var login: LoginPage?
 
   // MARK: what each system does in its own way
 
@@ -32,6 +34,8 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   func tell(_ title: String, _ text: String) {}
   /// False when the page shows no notification, because another way brings it.
   func mayNotify() -> Bool { true }
+  /// Shows the login page of a network in a window of its own.
+  func show(_: LoginPage) {}
   /// A message of page.js for one system only.
   func other(_ kind: String) {}
 
@@ -181,6 +185,8 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
       call("tuttiContactsMay", mayReadContacts() ? "yes" : "no")
     case "addContact":
       addContact(d["contact"] as? [String: Any] ?? [:]) { self.call("tuttiContactAdded", $0) }
+    case "login":
+      openLogin(d["wish"] as? String ?? "")
     case "badge":
       let count = d["count"] as? Int ?? 0
       setBadge(count)
@@ -198,6 +204,19 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
       }
     default: other(kind)
     }
+  }
+
+  // MARK: the login page of a network
+
+  func openLogin(_ wish: String) {
+    login?.close()
+    let new = LoginPage { [weak self] answer in
+      self?.login = nil
+      self?.call("tuttiLoginEnded", String(data: try! JSONEncoder().encode(answer), encoding: .utf8)!)
+    }
+    guard new.open(wish) else { return }
+    login = new
+    show(new)
   }
 
   // MARK: the contacts

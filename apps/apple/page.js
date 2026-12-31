@@ -86,6 +86,15 @@
     });
   window.tuttiContactAdded = (answer) => added(JSON.parse(answer));
 
+  // The same answer as tuttiLoggedIn of the Android app.
+  let endLogin = () => undefined;
+  window.tuttiOpenLogin = (wish) =>
+    new Promise((done) => {
+      endLogin = done;
+      send("login", { wish });
+    });
+  window.tuttiLoginEnded = (answer) => endLogin(JSON.parse(answer));
+
   // Only an iPhone stops an open app, so only there Apple brings the notifications.
   if (window.tuttiIsPhone) {
     let answer = () => undefined;
