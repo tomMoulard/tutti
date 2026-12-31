@@ -271,6 +271,16 @@ test("a question about a file of Slack goes to its thread", async ({ page, hub }
   expect(await hub.sent()).toEqual([]);
 });
 
+test("a page that the browser cannot draw tells it", async ({ page, hub }) => {
+  await receive(hub, "The plan", planA);
+  await openMerged(page, "Sam Rivera");
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = (done) => done(null);
+  });
+  await page.getByRole("button", { name: /Plan A\.pdf/ }).first().click();
+  await expect(viewer(page, "Plan A.pdf")).toContainText("The browser cannot draw this file.");
+});
+
 test("the page of a person has the files and the links", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 1360, height: 960 });
   await receive(hub, "Here are the plans", planA, planB, text);

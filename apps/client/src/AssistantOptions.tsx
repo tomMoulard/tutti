@@ -349,9 +349,11 @@ function Levels(props: {
   options: { label: string; value: AssistantLevel }[];
   onChange: (level: AssistantLevel) => void;
 }) {
+  // On a phone, the three levels fit in one row, whatever font the phone draws.
+  const narrow = useWindowDimensions().width < 600;
   return (
     <Segments
-      side={13}
+      side={narrow ? 6 : 13}
       value={props.value}
       onChange={props.onChange}
       options={props.options.map((o) => ({ ...o, hint: `${props.name}: ${o.label}` }))}

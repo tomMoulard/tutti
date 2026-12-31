@@ -544,7 +544,7 @@ test("the oldest files make place for a new one, and no file is read or written 
       const real = IDBObjectStore.prototype[name] as (...args: unknown[]) => IDBRequest;
       Object.assign(IDBObjectStore.prototype, {
         [name](this: IDBObjectStore, ...args: unknown[]) {
-          calls.push(`${this.name}.${name}`);
+          calls.push(`${this.transaction.db.name}/${this.name}.${name}`);
           return real.apply(this, args);
         },
       });
@@ -574,11 +574,11 @@ test("the oldest files make place for a new one, and no file is read or written 
   expect(kept.length).toBeGreaterThanOrEqual(3);
   await expect.poll(() => saved(page, "sizes", "tutti-sizes")).toEqual(expect.arrayContaining(kept));
   expect(await saved(page, "sizes", "tutti-sizes")).not.toContain("old");
-  expect(await calls("files.getAll")).toEqual([]);
+  expect(await calls("tutti-saved/files.getAll")).toEqual([]);
 
   // A file from the device shows again, and only its time of use changes.
   await page.reload();
   await row(page, "Nora Photo").click();
-  await expect.poll(async () => (await calls("sizes.put")).length).toBeGreaterThanOrEqual(2);
-  expect(await calls("files.put")).toEqual([]);
+  await expect.poll(async () => (await calls("tutti-sizes/sizes.put")).length).toBeGreaterThanOrEqual(2);
+  expect(await calls("tutti-saved/files.put")).toEqual([]);
 });

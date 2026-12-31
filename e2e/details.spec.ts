@@ -362,10 +362,16 @@ test("the list of the settings shows its groups, and the search keeps only the p
 });
 
 test("the rules show all the networks at once, and one at a time on a phone", async ({ page, hub }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1720, height: 900 });
   await openSettings(page, "Rules by network");
   const table = page.getByRole("table", { name: "Values by network" });
-  await expect(table.getByRole("columnheader").last()).toBeInViewport({ ratio: 1 });
+  const last = table.getByRole("columnheader").last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // A smaller window scrolls to the last network, and the names of the rules stay.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(table.getByRole("rowheader").first()).toBeInViewport({ ratio: 1 });
   const border = (name: string) => button(page, name).evaluate((e) => getComputedStyle(e).borderTopColor);
   await select(page, "Undo send for SMS", "10 s");
   await expect(button(page, "Undo send for SMS: 10 s")).toBeVisible();

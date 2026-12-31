@@ -983,6 +983,7 @@ test.describe("with Firebase", () => {
     hub,
     firebase,
   }) => {
+    test.slow(); // The page waits ten seconds for an answer of Firebase.
     let hasFirebase = false;
     await page.route("**/GetPushKey", async (route) => {
       const res = await route.fetch();

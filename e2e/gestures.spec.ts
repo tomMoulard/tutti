@@ -261,6 +261,8 @@ test.describe("with a finger", () => {
     await button(page, "Back").click();
     await change(hub, { pullDown: "PULL_ACTION_QUICK_ACCESS" });
     await expect(async () => {
+      // Until the page has the new option, a pull opens the search again.
+      if (await page.getByLabel("Search everything").isVisible()) await button(page, "Back").click();
       await touch(cdp, down);
       await expect(dialog(page)).toBeVisible({ timeout: 500 });
     }).toPass();

@@ -7,7 +7,7 @@ import { File as FileIcon } from "./icons";
 import { closePdf, drawPage, openPdf, type Pdf } from "./pdf";
 import { useTheme } from "./theme";
 import { whenVisible } from "./translate";
-import { T } from "./ui";
+import { ErrorText, T } from "./ui";
 
 /** A file that Tutti cannot show. */
 export function NoPreview(props: { file: Attachment; reason?: string }) {
@@ -79,6 +79,7 @@ function PdfPage(props: { pdf: Pdf; at: number; shape: number; width: number; na
   const { pdf, at, width } = props;
   const place = useRef<ComponentRef<typeof View>>(null);
   const [page, setPage] = useState<{ url: string; shape: number }>();
+  const [error, setError] = useState("");
   useEffect(() => {
     let gone = false;
     let url = "";
@@ -89,8 +90,11 @@ function PdfPage(props: { pdf: Pdf; at: number; shape: number; width: number; na
       url = URL.createObjectURL(picture);
       setPage({ url, shape });
     };
-    // The page stays empty when the viewer closes the file during the work.
-    const stop = whenVisible(place.current, () => void draw().catch(() => undefined));
+    // The work also fails when the viewer closes the file during it, and nobody looks then.
+    const failed = (e: unknown) => {
+      if (!gone) setError(errorText(e));
+    };
+    const stop = whenVisible(place.current, () => void draw().catch(failed));
     return () => {
       gone = true;
       stop();
@@ -110,6 +114,7 @@ function PdfPage(props: { pdf: Pdf; at: number; shape: number; width: number; na
         overflow: "hidden",
       }}
     >
+      {!page && <ErrorText text={error} />}
       {page && (
         <Image
           source={{ uri: page.url }}
