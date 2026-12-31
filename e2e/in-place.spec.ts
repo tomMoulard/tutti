@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openMerged, sendWith, test } from "./hub.ts";
+import {
+  button,
+  expect,
+  type Hub,
+  type Json,
+  messages,
+  nextMessage,
+  openMerged,
+  sendWith,
+  test,
+} from "./hub.ts";
 
 // Each option is in the menu of the thing that it changes, with a way back.
 
@@ -22,7 +32,7 @@ test("the menu of the networks fixes one for the person", async ({ page, hub }, 
   await openMerged(page, "Sam Rivera");
   const replyBy = async () => (await chat(hub, "Sam Rivera")).options?.replyBy ?? "";
   await sendWith(page, "WhatsApp");
-  await page.getByRole("button", { name: /^Next message: / }).click();
+  await nextMessage(page).click();
   await expect(page.getByRole("menu")).toContainText("Now: the network of the last message");
   await page.screenshot({ path: info.outputPath("networks.png") });
   await option(page, "Always use WhatsApp for Sam").click();
@@ -185,7 +195,7 @@ test("a section shows without a chat when the user wants it", async ({ page, hub
 
 test("a change in the options of a chat has a way back", async ({ page, hub }, info) => {
   await row(page, "Bob Chen").click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   const mute = page.getByRole("switch", { name: "Mute for 1 hour" });
   await mute.click();
   await expect(mute).toBeChecked();
@@ -216,7 +226,7 @@ test("a change in the options of a chat has a way back", async ({ page, hub }, i
 
 test("a deletion of old messages has no way back", async ({ page, hub }) => {
   await row(page, "Bob Chen").click();
-  await button(page, "More").click();
+  await button(page, "Chat options").click();
   await page.getByRole("switch", { name: "Always tell me" }).click();
   await expect(bar(page, "Changed for Bob Chen")).toBeVisible();
   await button(page, "Keep messages in this chat: Same").click();
@@ -260,7 +270,7 @@ test("on a phone, the bar is above the field of a thread that opens from the act
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   const field = thread.getByLabel("Reply in this thread");
   await field.fill("Thanks");
-  await thread.getByRole("button", { name: "Reply by Slack" }).click();
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const mine = thread.getByRole("article").filter({ hasText: "Thanks" });
   await mine.hover();
   await mine.getByRole("button", { name: "More actions" }).click();
