@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -254,7 +255,7 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 			run.SourceFrom = &tuttiv1.Identity{Network: r.Network, Address: r.SourceAddress, DisplayName: r.SourceName, Phone: r.SourcePhone}
 		}
 		if r.WorkflowID == nil {
-			run.WorkflowName = "Assistant"
+			run.WorkflowName = cmp.Or(r.Agent, "Assistant")
 		}
 		if r.TeamID != nil {
 			t, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *r.TeamID})

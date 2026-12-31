@@ -1,12 +1,14 @@
-import { create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { Fragment, useEffect, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Account } from "./Account";
+import { AdvancedPage } from "./Advanced";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
-import { api, errorText, useAction } from "./api";
+import { api, useAction } from "./api";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
+import { isAnyChanged, ResetAll } from "./ConfigEditor";
 import { GesturesPage } from "./GesturesPage";
 import {
   type Chat,
@@ -31,7 +33,6 @@ import {
   ReplyBy,
   SaveFiles,
   type Settings,
-  SettingsSchema,
   TapSpeed,
   TextSize,
   Theme,
@@ -40,7 +41,6 @@ import {
   Bell,
   Bot,
   Chats,
-  Check,
   Draft,
   Fork,
   Gesture,
@@ -63,7 +63,6 @@ import {
   ErrorText,
   Field,
   Header,
-  Input,
   ListRow,
   MenuRow,
   Net,
@@ -73,7 +72,6 @@ import {
   Tap,
 } from "./kit";
 import { LookPage, Sample, SampleStrip } from "./LookPage";
-import { mono } from "./markdown";
 import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
 import { NotifyPage, PauseButton, pausedUntil } from "./NotifyPage";
 import { allOptions, showOption, type Tab } from "./options";
@@ -219,9 +217,10 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       {
         id: "advanced",
         title: "Advanced",
-        text: "All the options as text",
+        text: "Config file, profiles, scripts",
         head: "",
-        words: "configuration json file copy",
+        words:
+          "configuration toml text import export compare history profile holidays webhook signature agent token developer",
         icon: SettingsIcon,
       },
       {
@@ -545,6 +544,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     keepDays: 0,
     keepTimed: false,
   },
+  advanced: { noApi: false, noCommandLine: false, mcp: false, css: "" },
 };
 
 const none = create(NotificationSettingsSchema);
@@ -595,6 +595,7 @@ export function SettingsPage(props: {
   const { run, error } = useAction();
   const [sheet, setSheet] = useState<Chat>();
   const [loss, setLoss] = useState<GetStorageResponse>();
+  const [resetsAll, setResetsAll] = useState(false);
   const { width } = useWindowDimensions();
   const { scale } = useTheme();
   const phone = width < 600;
@@ -618,6 +619,8 @@ export function SettingsPage(props: {
       />
     );
   const start = resets[tab];
+  const changed = start?.isChanged(s);
+  const all = tab === "advanced" && isAnyChanged(s);
   const commands = `${props.actions.length} commands`;
   const text =
     tab === "keys"
@@ -649,14 +652,18 @@ export function SettingsPage(props: {
         foot={paused && `Paused until ${time(paused)}`}
         onBack={props.onBack}
         reset={
-          start?.isChanged(s) && (
-            <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />
+          (all || changed) && (
+            <>
+              {all && <Button kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />}
+              {changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
+            </>
           )
         }
       >
         {pause}
       </Header>
       {loss && <KeepQuestion loss={loss} onClose={() => setLoss(undefined)} onAgree={clear} />}
+      {resetsAll && <ResetAll onClose={() => setResetsAll(false)} />}
       {tab === "look" && !beside && <SampleStrip settings={s} networks={props.networks} />}
       {/* The key puts each page at its top. */}
       <Page
@@ -666,7 +673,7 @@ export function SettingsPage(props: {
             ? rulesWidth(props.networks.length, scale)
             : tab === "version"
               ? 560
-              : tab === "people" || tab === "advanced"
+              : tab === "people"
                 ? 720
                 : 960
         }
@@ -704,6 +711,8 @@ export function SettingsPage(props: {
             error={error}
             onAssistant={() => props.onTab("assistant")}
           />
+        ) : tab === "advanced" ? (
+          <AdvancedPage settings={s} set={set} chats={props.chats} error={error} />
         ) : tab === "account" ? (
           <Account />
         ) : tab === "assistant" ? (
@@ -731,7 +740,6 @@ export function SettingsPage(props: {
               />
             )}
             {tab === "version" && <VersionPage />}
-            {tab === "advanced" && <AsText settings={s} />}
           </Column>
         )}
         {tab === "look" && beside && (
@@ -881,123 +889,5 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetO
         {actions.some((a) => a.network) && card("Networks")}
       </Column>
     </>
-  );
-}
-
-/** Reads the text of the options. The error tells what is wrong in it. */
-function readText(text: string): { settings: Settings } | { error: string } {
-  try {
-    return { settings: fromJsonString(SettingsSchema, text) };
-  } catch (e) {
-    return { error: errorText(e) };
-  }
-}
-
-/** All the options as text, to copy to another computer or to keep in a file. */
-function AsText(props: { settings: Settings }) {
-  const saved = toJsonString(SettingsSchema, props.settings, { prettySpaces: 2, alwaysEmitImplicit: true });
-  const t = useTheme();
-  const phone = useWindowDimensions().width < 600;
-  const [text, setText] = useState<string>();
-  /** The text that the hub refused. Its error goes away with the next change. */
-  const [refused, setRefused] = useState<string>();
-  const [focus, setFocus] = useState(false);
-  const { run, error, busy } = useAction();
-  const changed = text !== undefined && text !== saved;
-  const now = changed ? readText(text) : { settings: props.settings };
-  const problem = "error" in now ? now.error : text === refused ? error : "";
-  const count = "settings" in now ? countChanges(now.settings) : 0;
-  const size = (phone ? 13 : 14) * t.scale;
-  const lineHeight = Math.round(size * 1.55);
-  return (
-    <Section
-      title="Configuration as text"
-      note="These are all the options, without the passphrase and the API key."
-    >
-      <View
-        style={{
-          borderRadius: t.radius,
-          borderWidth: 1,
-          borderColor: focus ? t.ink : t.edge,
-          boxShadow: focus ? `0 0 0 1px ${t.ink}` : undefined,
-          backgroundColor: t.surface,
-          overflow: "hidden",
-        }}
-      >
-        <View
-          style={{
-            minHeight: 56,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingVertical: 6,
-            paddingLeft: 16,
-            paddingRight: 8,
-            borderBottomWidth: 1,
-            borderColor: t.line,
-            backgroundColor: t.panel,
-          }}
-        >
-          <T size={14} weight="medium" lines={1} style={{ flex: 1 }}>
-            Configuration
-          </T>
-          {changed && <Button kind="quiet" label="Cancel" onPress={() => setText(undefined)} />}
-          <Button
-            kind="solid"
-            label="Apply"
-            disabled={busy || !changed}
-            onPress={() =>
-              void run(async () => {
-                const settings = fromJsonString(SettingsSchema, text ?? saved);
-                await api.updateSettings({ settings: settings });
-              }).then((ok) => (ok ? setText(undefined) : setRefused(text)))
-            }
-          />
-        </View>
-        <Input
-          label="Configuration"
-          multiline
-          spellCheck={false}
-          autoCapitalize="none"
-          value={text ?? saved}
-          onChangeText={setText}
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
-          style={{
-            // 22 lines, and the space around them.
-            height: lineHeight * 22 + 32,
-            padding: 16,
-            fontFamily: mono,
-            fontSize: size,
-            lineHeight,
-            color: t.ink,
-          }}
-        />
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-            borderTopWidth: 1,
-            borderColor: t.line,
-          }}
-        >
-          {problem ? (
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <ErrorText text={problem} />
-            </View>
-          ) : (
-            <>
-              <Check size={16} color={t.muted} />
-              <T size={13} muted style={{ flex: 1 }}>
-                {`No errors. ${count} ${count === 1 ? "option differs" : "options differ"} from the default.`}
-              </T>
-            </>
-          )}
-        </View>
-      </View>
-    </Section>
   );
 }

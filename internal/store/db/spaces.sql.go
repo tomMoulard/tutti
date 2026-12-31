@@ -695,7 +695,7 @@ func (q *Queries) StopSpaceWorkflows(ctx context.Context, arg StopSpaceWorkflows
 	return err
 }
 
-const switchSpace = `-- name: SwitchSpace :execrows
+const switchSpace = `-- name: SwitchSpace :exec
 UPDATE settings SET open_space_id = $1::text, space_since = $2, space_left_id = open_space_id
 WHERE owner_id = $3 AND open_space_id = $4::text AND space_since = $5 AND NOT space_stays
 `
@@ -709,16 +709,13 @@ type SwitchSpaceParams struct {
 }
 
 // It does nothing when the user opened a space in the meantime.
-func (q *Queries) SwitchSpace(ctx context.Context, arg SwitchSpaceParams) (int64, error) {
-	result, err := q.db.Exec(ctx, switchSpace,
+func (q *Queries) SwitchSpace(ctx context.Context, arg SwitchSpaceParams) error {
+	_, err := q.db.Exec(ctx, switchSpace,
 		arg.ToID,
 		arg.At,
 		arg.OwnerID,
 		arg.FromID,
 		arg.Since,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	return err
 }

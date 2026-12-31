@@ -192,6 +192,8 @@ func run(ctx context.Context) error {
 	answer := flag.Duration("answer-after", 2*time.Second, "time before a simulated person answers a call")
 	flag.Parse()
 
+	logs := hub.NewLogBook(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(slog.New(logs))
 	if *seed && !*fakes {
 		return errors.New("example data needs simulated networks: add -fake")
 	}
@@ -265,6 +267,7 @@ func run(ctx context.Context) error {
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
 		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, AppleLogin: withApple, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
+		Logs:     logs,
 		OnDevice: ondevice.New(deviceFiles, ondevice.Speech, ondevice.Translation),
 		Install:  hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})

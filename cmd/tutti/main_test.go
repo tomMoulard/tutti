@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -174,5 +176,41 @@ func TestAnswersOfTheHub(t *testing.T) {
 	}
 	if err := at("http://a b"); err == nil {
 		t.Error("a wrong address works")
+	}
+}
+
+func TestShortNames(t *testing.T) {
+	t.Parallel()
+	e := hubtest.Start(t)
+	sam := e.Receive("sms", "+33600000001", "Sam", "the invoice")
+	cli(t, e, "send", "personId="+sam, "network=sms", "2+2=4, see you")
+	e.Eventually("the message leaves", func() bool {
+		sent := e.Sent()
+		return len(sent) == 1 && sent[0] == "sms:2+2=4, see you"
+	})
+	if m := list(cli(t, e, "search", "invoice"), "messages"); len(m) != 1 {
+		t.Errorf("found %v", m)
+	}
+}
+
+// The switch of the command and the one of the API are separate.
+func TestCommandHasItsOwnSwitch(t *testing.T) {
+	t.Parallel()
+	e := hubtest.Start(t)
+	ctx := t.Context()
+	s := hubtest.Must(e.GetSettings(ctx, &tuttiv1.GetSettingsRequest{}))(t).Settings
+	s.NoCommandLine = true
+	hubtest.Must(e.UpdateSettings(ctx, &tuttiv1.UpdateSettingsRequest{Settings: s}))(t)
+	err := run([]string{"ListChats"}, io.Discard, func(name string) string {
+		return map[string]string{"TUTTI_URL": e.URL, "TUTTI_TOKEN": e.Token}[name]
+	})
+	if err == nil || !strings.Contains(err.Error(), "the command line is off") {
+		t.Errorf("error = %v", err)
+	}
+	s.NoCommandLine, s.NoApi = false, true
+	hubtest.Must(e.UpdateSettings(ctx, &tuttiv1.UpdateSettingsRequest{Settings: s}))(t)
+	cli(t, e, "ListChats")
+	if _, err := e.ListChats(ctx, &tuttiv1.ListChatsRequest{}); err == nil {
+		t.Error("the API works while it is off")
 	}
 }

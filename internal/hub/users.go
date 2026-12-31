@@ -57,13 +57,16 @@ var (
 // visitor is who sends a request.
 type visitor struct {
 	token  string
-	visit  string // The key of the login with Google or Apple in progress.
-	cookie string // The name of the cookie for this address.
-	host   string // The address of the hub in this request.
-	from   string // The address of the device.
-	site   string // The part of this address that one customer of a provider has.
-	device string // The name of the device, for the list of the user.
-	public bool   // The device uses the address on the internet, with HTTPS.
+	bearer bool // A program sent the token, and not a page.
+	// command tells that the program is the command "tutti".
+	command bool
+	visit   string // The key of the login with Google or Apple in progress.
+	cookie  string // The name of the cookie for this address.
+	host    string // The address of the hub in this request.
+	from    string // The address of the device.
+	site    string // The part of this address that one customer of a provider has.
+	device  string // The name of the device, for the list of the user.
+	public  bool   // The device uses the address on the internet, with HTTPS.
 	// The language of the device, for example "French". Empty when it is unknown.
 	language string
 }
@@ -91,7 +94,7 @@ func newVisitor(r *http.Request, public bool) visitor {
 	}
 	v.from, v.site = network(v.from, 64), network(v.from, 48)
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		v.token = token
+		v.token, v.bearer, v.command = token, true, r.UserAgent() == core.CommandAgent
 	} else if c, err := r.Cookie(v.cookie); err == nil {
 		v.token = c.Value
 	}
@@ -158,6 +161,9 @@ func (s *Server) forUser(w http.ResponseWriter, r *http.Request) {
 		u, err = s.user(ctx, user.Id)
 	}
 	if err == nil {
+		err = u.hub.permits(ctx, visitorOf(ctx))
+	}
+	if err == nil {
 		// A page that closes was open until now, possibly for days.
 		if r.URL.Path == tuttiv1connect.TuttiServiceSubscribeProcedure {
 			defer s.leave(ctx, token)
@@ -169,11 +175,18 @@ func (s *Server) forUser(w http.ResponseWriter, r *http.Request) {
 		_ = e.Write(w, r, err)
 		return
 	}
-	code := http.StatusInternalServerError
-	if errors.Is(err, errLogIn) {
-		code = http.StatusUnauthorized
+	http.Error(w, err.Error(), httpStatus(err))
+}
+
+// httpStatus returns the number for an error of a request that is not of the API.
+func httpStatus(err error) int {
+	switch {
+	case errors.Is(err, errLogIn):
+		return http.StatusUnauthorized
+	case connect.CodeOf(err) == connect.CodePermissionDenied:
+		return http.StatusForbidden
 	}
-	http.Error(w, err.Error(), code)
+	return http.StatusInternalServerError
 }
 
 // leave saves the time of a session at the end of its page. The context of the

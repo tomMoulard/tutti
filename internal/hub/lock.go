@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -377,18 +378,31 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	if err != nil {
 		return nil, err
 	}
-	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: h.ownerID, Options: options})
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := h.keepVersion(ctx, q); err != nil {
+			return err
+		}
+		return q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: h.ownerID, Options: options})
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.useSettings(ctx, before, s)
+	if !sameKeepDays(before, s) {
+		err = h.deleteOld(ctx)
+	}
+	return &tuttiv1.UpdateSettingsResponse{}, err
+}
+
+// useSettings starts the work that depends on the options, after a change.
+func (h *Hub) useSettings(ctx context.Context, before, now *tuttiv1.Settings) {
 	h.bus.directory()
 	h.photosWanted()
 	h.timersChanged()
-	if err == nil && !sameKeepDays(before, s) {
-		err = h.deleteOld(ctx)
-	}
-	if err == nil && networksChanged(before, s) {
-		h.changePeriod(ctx, before, s)
+	if networksChanged(before, now) {
+		h.changePeriod(ctx, before, now)
 		h.bus.account()
 	}
-	return &tuttiv1.UpdateSettingsResponse{}, err
 }
 
 // sameKeepDays is true when the rules for the old messages are equal.
@@ -405,13 +419,19 @@ func sameKeepDays(a, b *tuttiv1.Settings) bool {
 	return maps.Equal(days(a), days(b))
 }
 
-// sameLock is true when the lock and the options of the hidden chats are equal.
+// lockOptions are the lock and the options of the hidden chats.
+var lockOptions = []protoreflect.Name{
+	"auto_lock_minutes", "lock_minutes", "lock_passphrase_only", "hidden_apart", "hidden_forward", "hidden_silent",
+	"hidden_not_in_search", "assistant_reads_hidden", "hidden_camera_roll", "hidden_name_only",
+}
+
+// sameLock is true when these options are equal.
 func sameLock(a, b *tuttiv1.Settings) bool {
-	return a.AutoLockMinutes == b.AutoLockMinutes && a.LockMinutes == b.LockMinutes &&
-		a.LockPassphraseOnly == b.LockPassphraseOnly && a.HiddenApart == b.HiddenApart &&
-		a.HiddenForward == b.HiddenForward && a.HiddenSilent == b.HiddenSilent &&
-		a.HiddenNotInSearch == b.HiddenNotInSearch && a.AssistantReadsHidden == b.AssistantReadsHidden &&
-		a.HiddenCameraRoll == b.HiddenCameraRoll && a.HiddenNameOnly == b.HiddenNameOnly
+	fields := a.ProtoReflect().Descriptor().Fields()
+	return !slices.ContainsFunc(lockOptions, func(name protoreflect.Name) bool {
+		f := fields.ByName(name)
+		return !a.ProtoReflect().Get(f).Equal(b.ProtoReflect().Get(f))
+	})
 }
 
 // SetTimeZone implements the API.

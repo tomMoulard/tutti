@@ -246,6 +246,24 @@ func (q *Queries) DisconnectLogin(ctx context.Context, arg DisconnectLoginParams
 	return err
 }
 
+const findAgent = `-- name: FindAgent :one
+SELECT id, owner_id, name, token_hash, added_at, seen_at FROM agent WHERE token_hash = $1
+`
+
+func (q *Queries) FindAgent(ctx context.Context, tokenHash []byte) (Agent, error) {
+	row := q.db.QueryRow(ctx, findAgent, tokenHash)
+	var i Agent
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.TokenHash,
+		&i.AddedAt,
+		&i.SeenAt,
+	)
+	return i, err
+}
+
 const findOwnerByLogin = `-- name: FindOwnerByLogin :one
 SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address, apple_sub, apple_address FROM owner WHERE google_sub = $1::text OR apple_sub = $2::text
 `

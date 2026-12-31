@@ -218,6 +218,7 @@ const names: Record<string, string> = {
   rules: "Rules by network",
   assistant: "Assistant",
   privacy: "Privacy and data",
+  advanced: "Advanced",
   version: "Version",
   people: "People",
 };

@@ -541,16 +541,17 @@ test("a double tap copies a message, and a swipe answers it", async ({ page, con
   expect(await hub.sent()).toEqual([]);
 });
 
-test("the options are also text", async ({ page }) => {
+test("the options are also a file", async ({ page }) => {
   await openSettings(page, "Advanced");
-  const field = page.getByLabel("Configuration", { exact: true });
-  const text = JSON.parse(await field.inputValue());
-  await field.fill("{ no");
-  await button(page, "Apply").click();
+  const field = page.getByRole("textbox", { name: "Config file" });
+  const text = await field.inputValue();
+  await field.fill("[ no");
   await expect(page.getByRole("alert")).toBeVisible();
-  await field.fill(JSON.stringify({ ...text, density: "DENSITY_COMPACT", hidePreviews: true }));
-  await button(page, "Apply").click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await field.fill(
+    text.replace(/^(density += ).*$/m, '$1"compact"').replace(/^(hide_previews += ).*$/m, "$1true"),
+  );
+  await button(page, "Save").click();
+  await expect(button(page, "Cancel")).toHaveCount(0);
   await button(page, "Chats").click();
   await expect(page.getByRole("list", { name: "Chats" })).not.toContainText("in the train");
   // A compact chat has the icon of its network, and a screen reader says the name.

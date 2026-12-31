@@ -215,7 +215,21 @@ func TestUsersAreSeparate(t *testing.T) {
 	flow := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: answerTo(sam)}))(t).Workflow
 	run := Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: flow.Id}))(t).Run.Id
 	setLLM(t, ana, e.URL+"/fake/llm/v1", "") // Without a model, each workflow fails.
+	profile := Must(e.SaveProfile(ctx, &v1.SaveProfileRequest{Profile: &v1.Profile{Name: "Holidays"}}))(t).Profile.Id
+	webhook := Must(e.SaveWebhook(ctx, &v1.SaveWebhookRequest{Webhook: &v1.Webhook{Url: "https://example.com/tom"}}))(t).Webhook.Id
+	agent := Must(e.AddAgent(ctx, &v1.AddAgentRequest{Name: "Tom's agent"}))(t).Agent.Id
+	if n := len(Must(ana.ListProfiles(ctx, &v1.ListProfilesRequest{}))(t).Profiles) + len(Must(ana.ListWebhooks(ctx, &v1.ListWebhooksRequest{}))(t).Webhooks) + len(Must(ana.ListAgents(ctx, &v1.ListAgentsRequest{}))(t).Agents) + len(Must(ana.ListSettingsVersions(ctx, &v1.ListSettingsVersionsRequest{}))(t).Versions); n != 0 {
+		t.Errorf("Ana sees %d profiles, webhooks, agents, and versions of Tom", n)
+	}
 	for name, err := range map[string]error{
+		"SaveProfile":      run1(ana.SaveProfile, &v1.SaveProfileRequest{Profile: &v1.Profile{Id: profile, Name: "x"}})(ctx),
+		"SaveProfile in":   run1(ana.SaveProfile, &v1.SaveProfileRequest{Profile: &v1.Profile{Name: "x", SpaceId: space.Id}})(ctx),
+		"UseProfile":       run1(ana.UseProfile, &v1.UseProfileRequest{ProfileId: profile})(ctx),
+		"DeleteProfile":    run1(ana.DeleteProfile, &v1.DeleteProfileRequest{ProfileId: profile})(ctx),
+		"SaveWebhook":      run1(ana.SaveWebhook, &v1.SaveWebhookRequest{Webhook: &v1.Webhook{Id: webhook, Url: "https://example.com"}})(ctx),
+		"DeleteWebhook":    run1(ana.DeleteWebhook, &v1.DeleteWebhookRequest{WebhookId: webhook})(ctx),
+		"RemoveAgent":      run1(ana.RemoveAgent, &v1.RemoveAgentRequest{AgentId: agent})(ctx),
+		"ListLogs":         run1(ana.ListLogs, &v1.ListLogsRequest{})(ctx),
 		"OpenSpace":        run1(ana.OpenSpace, &v1.OpenSpaceRequest{SpaceId: space.Id})(ctx),
 		"DeleteSpace":      run1(ana.DeleteSpace, &v1.DeleteSpaceRequest{SpaceId: space.Id})(ctx),
 		"SaveSpace":        run1(ana.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Id: space.Id, Name: "x"}})(ctx),

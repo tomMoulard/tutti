@@ -412,7 +412,7 @@ func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun
 			saved, err = q.CreateRun(ctx, db.CreateRunParams{
 				ID: r.ID, OwnerID: r.OwnerID, WorkflowID: r.WorkflowID, Status: r.Status, Body: r.Body, Error: r.Error, PersonID: r.PersonID,
 				TeamID: r.TeamID, Network: r.Network, MessageID: r.MessageID, Steps: r.Steps, State: r.State, ResumeAt: r.ResumeAt,
-				Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo, Accounts: r.Accounts,
+				Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo, Accounts: r.Accounts, Agent: r.Agent,
 			})
 		} else {
 			saved, err = q.ContinueRun(ctx, db.ContinueRunParams{

@@ -351,13 +351,24 @@ export const ThemeContext = createContext<Theme>(
 );
 export const useTheme = () => useContext(ThemeContext);
 
+function writeStyles(id: string, css: string) {
+  const style = document.getElementById(id) ?? document.head.appendChild(document.createElement("style"));
+  style.id = id;
+  style.textContent = css;
+}
+
+/** Adds the CSS of the user. The address ends with "?plain" when the user cannot use Tutti with it. */
+export function installOwnCSS(css: string) {
+  if (typeof document === "undefined") return;
+  writeStyles("tutti-own-css", new URLSearchParams(location.search).has("plain") ? "" : css);
+}
+
 /** The styles that React Native cannot express. They apply to the web only. */
 export function installWebStyles(t: Theme, still = false) {
   if (typeof document === "undefined") return;
-  const id = "tutti-styles";
-  const style = document.getElementById(id) ?? document.head.appendChild(document.createElement("style"));
-  style.id = id;
-  style.textContent = `
+  writeStyles(
+    "tutti-styles",
+    `
     input[type="range"] { appearance: none; height: 28px; margin: 0; background: none; cursor: pointer; }
     input[type="range"]::-webkit-slider-runnable-track {
       height: 8px; border-radius: 4px; border: 1px solid ${t.edge};
@@ -405,5 +416,6 @@ export function installWebStyles(t: Theme, still = false) {
         [data-sheet="slide"] > [role="dialog"] { transform: translateY(100%); }
       }
     }
-    ${still ? "*, *::before, *::after { animation: none !important; transition: none !important; }" : ""}`;
+    ${still ? "*, *::before, *::after { animation: none !important; transition: none !important; }" : ""}`,
+  );
 }

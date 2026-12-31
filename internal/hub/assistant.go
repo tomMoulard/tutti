@@ -748,20 +748,9 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
-	closed, err := h.closed(ctx)
+	chats, err := h.latestChats(ctx, s, hidden)
 	if err != nil {
 		return nil, "", err
-	}
-	latest, err := h.q.ListLatestMessages(ctx, db.ListLatestMessagesParams{OwnerID: h.ownerID, Closed: closed.accounts})
-	if err != nil {
-		return nil, "", err
-	}
-	chats, err := h.readableChats(ctx, s, hidden, nil, latest)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(chats) == 0 {
-		return nil, "", errNoReadable
 	}
 	text, err := h.writeChats(ctx, chats, location(s))
 	return chatsByName(chats), text, err
@@ -775,6 +764,24 @@ func chatsByName(chats []readable) map[string]*tuttiv1.Chat {
 		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: c.networks}
 	}
 	return known
+}
+
+// latestChats returns the chats of the view that the assistant can read, with
+// their last messages.
+func (h *Hub) latestChats(ctx context.Context, s *tuttiv1.Settings, hidden map[string]bool) ([]readable, error) {
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	latest, err := h.q.ListLatestMessages(ctx, db.ListLatestMessagesParams{OwnerID: h.ownerID, Closed: closed.accounts})
+	if err != nil {
+		return nil, err
+	}
+	chats, err := h.readableChats(ctx, s, hidden, nil, latest)
+	if err == nil && len(chats) == 0 {
+		err = errNoReadable
+	}
+	return chats, err
 }
 
 // writeChats writes the last messages of each chat for the LLM.

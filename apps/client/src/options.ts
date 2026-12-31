@@ -183,6 +183,13 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Export everything: backup zip",
     "Delete everything in Tutti: erase",
   ],
+  advanced: [
+    "API: script program rest server",
+    "Command line: terminal script send search",
+    "MCP server: agent token claude",
+    "Your own CSS: style look",
+    "Logs: errors problem",
+  ],
   version: [
     "Version of this device: number code",
     "Server started: restart time docker image",

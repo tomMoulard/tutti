@@ -75,6 +75,9 @@ type Config struct {
 	Public bool
 	// Install tells how this server was installed.
 	Install Install
+	// Logs has the last lines of the log, or is nil when this user cannot read
+	// them.
+	Logs *LogBook
 	// World gets the map.
 	World *worldmap.Map
 	// LiveURL starts the address of each public page of a live location. It is
@@ -162,6 +165,7 @@ type Hub struct {
 	googleLogins googleLogins
 
 	install Install
+	logs    *LogBook
 
 	drivers map[string]connector.Driver
 	logins  logins
@@ -173,7 +177,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), spaceWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {
@@ -201,7 +205,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := h.q.CreateSettings(ctx, h.ownerID); err != nil {
 		return nil, err
 	}
-	queues := map[string]river.QueueConfig{h.queueName(river.QueueDefault): {MaxWorkers: 4}, h.queueName(fileQueue): {MaxWorkers: 2}}
+	queues := map[string]river.QueueConfig{h.queueName(river.QueueDefault): {MaxWorkers: 4}, h.queueName(fileQueue): {MaxWorkers: 2}, h.queueName(webhookQueue): {MaxWorkers: 2}}
 	for _, n := range core.Networks {
 		// One worker per network keeps the messages in order. A slow network
 		// does not block the others.
@@ -229,6 +233,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &fileWorker{hub: h})
 	river.AddWorker(workers, &sortWorker{hub: h})
 	river.AddWorker(workers, &endLiveWorker{hub: h})
+	river.AddWorker(workers, newWebhookWorker(h))
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
 		// Each user has a client, and two clients must not have the same ID.
 		ID:     "tutti_" + newID(),

@@ -57,6 +57,9 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 	}
 	forward := func(r *v1.ForwardMessageRequest) func(context.Context) error { return run1(h.ForwardMessage, r) }
 	quiet := &v1.QuietHours{StartMinute: 5000}
+	webhook := func(address string) func(context.Context) error {
+		return run1(h.SaveWebhook, &v1.SaveWebhookRequest{Webhook: &v1.Webhook{Url: address}})
+	}
 	waiting := w.later(true)
 	for name, x := range map[string]struct {
 		code connect.Code
@@ -108,14 +111,30 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"signature": {bad, set(func(s *v1.Settings) {
 			s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Signature: strings.Repeat("é", 251)}}
 		})},
-		"import":        {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 7}} })},
-		"order":         {bad, set(func(s *v1.Settings) { s.NetworkOrder = []string{"fax"} })},
-		"order twice":   {bad, set(func(s *v1.Settings) { s.NetworkOrder = []string{"sms", "sms"} })},
-		"quiet of rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Quiet: quiet}} })},
-		"shortcut":      {bad, set(func(s *v1.Settings) { s.Shortcuts = map[string]string{"": "a"} })},
-		"SavePush":      {bad, run1(h.SavePush, &v1.SavePushRequest{Endpoint: "push"})},
-		"phone address": {bad, run1(h.SavePush, &v1.SavePushRequest{DirectAddress: "short"})},
-		"SetTimeZone":   {bad, run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Local"})},
+		"import":                     {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 7}} })},
+		"order":                      {bad, set(func(s *v1.Settings) { s.NetworkOrder = []string{"fax"} })},
+		"order twice":                {bad, set(func(s *v1.Settings) { s.NetworkOrder = []string{"sms", "sms"} })},
+		"quiet of rule":              {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Quiet: quiet}} })},
+		"shortcut":                   {bad, set(func(s *v1.Settings) { s.Shortcuts = map[string]string{"": "a"} })},
+		"SavePush":                   {bad, run1(h.SavePush, &v1.SavePushRequest{Endpoint: "push"})},
+		"phone address":              {bad, run1(h.SavePush, &v1.SavePushRequest{DirectAddress: "short"})},
+		"CSS that loads":             {bad, set(func(s *v1.Settings) { s.Css = "a { background: url(https://example.com) }" })},
+		"CSS that is long":           {bad, set(func(s *v1.Settings) { s.Css = strings.Repeat("x", 20_001) })},
+		"SaveProfile":                {bad, run1(h.SaveProfile, &v1.SaveProfileRequest{})},
+		"SaveProfile long":           {bad, run1(h.SaveProfile, &v1.SaveProfileRequest{Profile: &v1.Profile{Name: long}})},
+		"SaveProfile missing":        {unknown, run1(h.SaveProfile, &v1.SaveProfileRequest{Profile: &v1.Profile{Id: missing, Name: "x"}})},
+		"SaveProfile no space":       {unknown, run1(h.SaveProfile, &v1.SaveProfileRequest{Profile: &v1.Profile{SpaceId: missing, Name: "x"}})},
+		"UseProfile":                 {unknown, run1(h.UseProfile, &v1.UseProfileRequest{ProfileId: missing})},
+		"DeleteProfile":              {unknown, run1(h.DeleteProfile, &v1.DeleteProfileRequest{ProfileId: missing})},
+		"SaveWebhook":                {bad, webhook("")},
+		"SaveWebhook without a host": {bad, webhook("https://")},
+		"SaveWebhook with a login":   {bad, webhook("https://tom:secret@example.com")},
+		"SaveWebhook of a file":      {bad, webhook("file:///etc/passwd")},
+		"SaveWebhook missing":        {unknown, run1(h.SaveWebhook, &v1.SaveWebhookRequest{Webhook: &v1.Webhook{Id: missing, Url: "https://example.com"}})},
+		"DeleteWebhook":              {unknown, run1(h.DeleteWebhook, &v1.DeleteWebhookRequest{WebhookId: missing})},
+		"AddAgent":                   {bad, run1(h.AddAgent, &v1.AddAgentRequest{Name: " "})},
+		"RemoveAgent":                {unknown, run1(h.RemoveAgent, &v1.RemoveAgentRequest{AgentId: missing})},
+		"SetTimeZone":                {bad, run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Local"})},
 		"many shortcuts": {bad, set(func(s *v1.Settings) {
 			s.Shortcuts = map[string]string{}
 			for i := range 201 {

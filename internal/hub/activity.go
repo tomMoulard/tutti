@@ -231,14 +231,19 @@ func (h *Hub) noteFailed(ctx context.Context, messageID string) {
 		if err != nil {
 			return err
 		}
-		err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 			// A relay can fail on many networks. One line is sufficient.
 			if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: h.ownerID, MessageID: messageID}); err != nil {
 				return err
 			}
-			return q.CreateActivity(ctx, db.CreateActivityParams{
+			if err := q.CreateActivity(ctx, db.CreateActivityParams{
 				ID: newID(), OwnerID: h.ownerID, Kind: "failed", MessageID: &messageID, CreatedAt: time.Now(),
-			})
+			}); err != nil {
+				return err
+			}
+			return h.tellWebhooks(ctx, tx, webhookEvent{
+				Event: "message.not_sent", Network: m.Network, MessageID: messageID, PersonID: m.personID, TeamID: m.TeamId,
+			}, m.AccountId)
 		})
 		if err != nil {
 			return err

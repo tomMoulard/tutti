@@ -78,6 +78,7 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	} {
 		mux.Handle(path, within(requestTime, http.HandlerFunc(s.forUser)))
 	}
+	mux.Handle(agentPath, within(visitorTime, http.HandlerFunc(s.forAgent)))
 	mux.Handle("GET "+GooglePath, sentBack(GooglePath))
 	mux.Handle("POST "+GooglePath, within(visitorTime, http.HandlerFunc(s.tripBack)))
 	mux.Handle("POST "+ApplePath, within(visitorTime, sentBack(appleBack)))

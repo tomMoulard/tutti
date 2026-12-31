@@ -88,3 +88,6 @@ export function useFont(font: Font): boolean {
   }, [name, files]);
   return font === Font.SYSTEM || ready === name || isLoaded(`${name}_regular`);
 }
+
+/** The font of a code, a command, and a file. */
+export const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";

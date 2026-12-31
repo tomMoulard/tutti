@@ -272,6 +272,10 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			return err
 		} else if news, noted, err = h.noteMessage(ctx, tx, q, msg, network, x.accountID, personID, title, team, newsText(msg, !e.LiveUntil.IsZero(), names), e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
 			return err
+		} else if err := h.tellWebhooks(ctx, tx, webhookEvent{
+			Event: "message.received", Network: network, MessageID: msg.ID, PersonID: personID, TeamID: teamID,
+		}, x.accountID); err != nil {
+			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
 			return nil

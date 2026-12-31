@@ -64,11 +64,9 @@ func (h *Hub) switchSpace(ctx context.Context) error {
 	if to == open {
 		return nil
 	}
-	n, err := h.q.SwitchSpace(ctx, db.SwitchSpaceParams{OwnerID: h.ownerID, FromID: open, ToID: to, Since: row.SpaceSince, At: at})
-	if n > 0 {
-		h.spacesChanged()
-	}
-	return err
+	return h.changeProfile(ctx, func(q *db.Queries) error {
+		return q.SwitchSpace(ctx, db.SwitchSpaceParams{OwnerID: h.ownerID, FromID: open, ToID: to, Since: row.SpaceSince, At: at})
+	})
 }
 
 // switched tells which space the hours closed, until the user saw it.

@@ -33,6 +33,15 @@ type Activity struct {
 	Seen       bool
 }
 
+type Agent struct {
+	ID        string
+	OwnerID   string
+	Name      string
+	TokenHash []byte
+	AddedAt   time.Time
+	SeenAt    *time.Time
+}
+
 type AssistantMessage struct {
 	ID           string
 	OwnerID      string
@@ -325,6 +334,14 @@ type Photo struct {
 	CheckedAt      time.Time
 }
 
+type Profile struct {
+	ID      string
+	OwnerID string
+	Name    string
+	SpaceID *string
+	Options []byte
+}
+
 type PushDevice struct {
 	SessionHash []byte
 	OwnerID     string
@@ -375,6 +392,15 @@ type Setting struct {
 	SpaceSince      time.Time
 	SpaceStays      bool
 	SpaceLeftID     *string
+	ProfileID       *string
+	BaseOptions     []byte
+}
+
+type SettingsVersion struct {
+	ID      string
+	OwnerID string
+	Options []byte
+	Until   time.Time
 }
 
 type SilentMessage struct {
@@ -441,6 +467,16 @@ type TopicRule struct {
 	TopicID  string
 }
 
+type Webhook struct {
+	ID           string
+	OwnerID      string
+	Url          string
+	SealedSecret []byte
+	Off          bool
+	LastAt       *time.Time
+	LastError    string
+}
+
 type Workflow struct {
 	ID                string
 	OwnerID           string
@@ -481,4 +517,5 @@ type WorkflowRun struct {
 	LastSentAt *time.Time
 	DraftTaken bool
 	Accounts   []string
+	Agent      string
 }

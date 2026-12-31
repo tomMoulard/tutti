@@ -2,6 +2,9 @@ package core
 
 import "strings"
 
+// CommandAgent is the "User-Agent" of the command "tutti".
+const CommandAgent = "tutti-command"
+
 // DeviceName tells the program and the computer of a browser, from the text
 // that it sends with each request. Another program gets a general name.
 func DeviceName(userAgent string) string {

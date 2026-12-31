@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 import { textSelect } from "./device";
+import { mono } from "./fonts";
 import type { Mention } from "./gen/tutti/v1/tutti_pb";
 import { T } from "./kit";
 import { type Named, ShowNames, takeNames, withNames } from "./mentions";
@@ -60,7 +61,6 @@ function Styled(props: Look & { children: ReactNode }) {
   );
 }
 
-export const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const item = /^\s*(?:([-*•])|(\d{1,3})[.)])\s+(.+)$/;
 
 type Block = { code: string } | { items: { mark: string; text: string }[] } | { text: string };

@@ -66,8 +66,8 @@ SELECT * FROM workflow WHERE owner_id = $1 AND id = $2 FOR UPDATE;
 
 -- name: CreateRun :one
 INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps,
-                          state, resume_at, sent, last_sent_at, read_to, accounts)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *;
+                          state, resume_at, sent, last_sent_at, read_to, accounts, agent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *;
 
 -- name: ContinueRun :one
 -- Writes the next state of a run. A run that has a different status now, for
@@ -209,7 +209,7 @@ SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
-       w.space_id, r.accounts, r.message_id, m.sent_at AS source_at,
+       w.space_id, r.accounts, r.agent, r.message_id, m.sent_at AS source_at,
        coalesce(i.address, '')::text AS source_address, coalesce(i.display_name, '')::text AS source_name, coalesce(i.phone, '')::text AS source_phone,
        (r.status = 'failed' AND r.state IS NOT NULL)::boolean AS can_retry
 FROM workflow_run r

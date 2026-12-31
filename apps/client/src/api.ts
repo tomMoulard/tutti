@@ -92,7 +92,9 @@ export function isUnreachable(e: unknown): boolean {
 // The hub serves this page, so its address is the address of the page. On the
 // internet, the API has its own address, and the hub writes it in the page.
 const apiMeta = () => document.querySelector<HTMLMetaElement>('meta[name="tutti-api"]')?.content;
-const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : (apiMeta() ?? location.origin);
+/** The address of the API, also for a different program. */
+export const baseUrl =
+  typeof location === "undefined" ? "http://127.0.0.1:7800" : (apiMeta() ?? location.origin);
 /** Sends the session also to an API with its own address. */
 const send: typeof fetch = (to, init) => fetch(to, { ...init, credentials: "include" });
 /** Reads a file. It uses the same address and token as the API. */

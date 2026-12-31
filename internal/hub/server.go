@@ -83,6 +83,9 @@ type ServerConfig struct {
 	Site Site
 	// Install tells how this server was installed.
 	Install Install
+	// Logs has the last lines of the log, or is nil. Only the first user can read
+	// them.
+	Logs *LogBook
 }
 
 // Server holds one hub for each user, and the sessions of the users. A request
@@ -192,6 +195,9 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
+	}
+	if ownerID == FirstUser {
+		cfg.Logs = s.cfg.Logs
 	}
 	if cfg.Public {
 		cfg.LiveURL = s.cfg.Site.app.String() + livePath
@@ -353,7 +359,7 @@ var ownedTables = []string{
 	"photo", "message_translation", "message_receiver", "message_receipt", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "live_location", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "space_chat", "section",
-	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "space", "account",
+	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "settings_version", "profile", "webhook", "agent", "space", "account",
 }
 
 // erase deletes all the data of a user, but not the account and the sessions.
@@ -421,7 +427,7 @@ func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*user
 		<-old.done
 	}
 	h := &Hub{ownerID: ownerID}
-	queues := []string{h.queueName(river.QueueDefault), h.queueName(fileQueue)}
+	queues := []string{h.queueName(river.QueueDefault), h.queueName(fileQueue), h.queueName(webhookQueue)}
 	for _, n := range core.Networks {
 		queues = append(queues, h.queueName(sendQueue(n.ID)))
 	}

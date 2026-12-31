@@ -101,3 +101,6 @@ DELETE FROM session WHERE created_at <= @before::timestamptz;
 
 -- name: OrderPinned :exec
 UPDATE owner SET pinned_position = $2 WHERE id = $1;
+
+-- name: FindAgent :one
+SELECT * FROM agent WHERE token_hash = $1;

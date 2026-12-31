@@ -158,17 +158,25 @@ type Change<M> = Partial<Omit<M, "$typeName" | "$unknown">>;
 
 /** Changes some options of the user. The ones on the screen can be older than the last save. */
 export const changeSettings = (change: (now: Settings) => Change<Settings>) =>
+  replaceSettings((now) => ({ ...now, ...change(now) }));
+
+/** Puts new options in the place of all the old ones. */
+export const replaceSettings = (next: (now: Settings) => Settings) =>
   inOrder(async () => {
     const now = (await api.getSettings({})).settings ?? create(SettingsSchema);
-    await api.updateSettings({ settings: { ...now, ...change(now) } });
+    await api.updateSettings({ settings: next(now) });
   });
 
 /** Changes some options of one chat, which the open space shows unless `allSpaces` is on. */
 export const changeChat = (chat: Chat, change: Change<ChatOptions>, allSpaces = false) =>
+  replaceChatOptions(chat, { ...(chat.options ?? create(ChatOptionsSchema)), ...change }, allSpaces);
+
+/** Puts new options in the place of all the old ones of a chat. */
+export const replaceChatOptions = (chat: Chat, options: ChatOptions, allSpaces = false) =>
   inOrder(() =>
     api.setChatOptions({
       target: chat.target as { case: "personId"; value: string },
-      options: { ...(chat.options ?? create(ChatOptionsSchema)), ...change },
+      options,
       allSpaces,
     }),
   );

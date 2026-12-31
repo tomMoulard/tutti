@@ -32,6 +32,8 @@ import {
   CheckLine,
   CheckRow,
   Chip,
+  CodeField,
+  CodeText,
   Column,
   Count,
   EmojiButton,
@@ -208,6 +210,27 @@ function SliderExample() {
 function SwitchExample(props: { on: boolean; disabled?: boolean }) {
   const [on, setOn] = useState(props.on);
   return <Switch label="Undo send" on={on} disabled={props.disabled} onChange={setOn} />;
+}
+
+const codeSample = '[look]\ntheme        = "device"\nclock        = "device"';
+
+function CodeExample() {
+  const [text, setText] = useState(codeSample);
+  return (
+    <CodeField
+      label="File"
+      title="tutti.toml"
+      value={text}
+      onChangeText={setText}
+      lines={4}
+      buttons={<Button kind="solid" label="Save" small onPress={nothing} />}
+      foot={
+        <T size={sizes.text.small} muted>
+          No errors.
+        </T>
+      }
+    />
+  );
 }
 
 function CheckLineExample() {
@@ -552,6 +575,21 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       Input: () => (
         <Shown name="Without a border" wide>
           <Input label="Message" placeholder="Message to Inès" />
+        </Shown>
+      ),
+      CodeField: () => (
+        <>
+          <Shown name="With a line below" wide>
+            <CodeExample />
+          </Shown>
+          <Focus wide>
+            <CodeExample />
+          </Focus>
+        </>
+      ),
+      CodeText: () => (
+        <Shown name="Rest" wide>
+          <CodeText label="Part of a file" text={codeSample} />
         </Shown>
       ),
       Slider: () => (

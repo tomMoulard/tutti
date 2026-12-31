@@ -22,7 +22,7 @@ DELETE FROM space WHERE owner_id = $1 AND id = $2;
 UPDATE settings SET open_space_id = sqlc.narg('space_id'), space_stays = @stays, space_since = now(), space_left_id = NULL
 WHERE owner_id = @owner_id;
 
--- name: SwitchSpace :execrows
+-- name: SwitchSpace :exec
 -- It does nothing when the user opened a space in the meantime.
 UPDATE settings SET open_space_id = @to_id::text, space_since = @at, space_left_id = open_space_id
 WHERE owner_id = @owner_id AND open_space_id = @from_id::text AND space_since = @since AND NOT space_stays;

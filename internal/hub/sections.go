@@ -413,6 +413,12 @@ func checkSettings(s *tuttiv1.Settings) error {
 	if s.TranslateInto != "" && s.TranslateInto != core.DeviceLanguage && !translate.Known(s.TranslateInto) {
 		return invalid("Tutti does not know the language %q", s.TranslateInto)
 	}
+	if len(s.Css) > core.MaxCSS {
+		return invalid("your own CSS is longer than %d characters", core.MaxCSS)
+	}
+	if part := core.CSSLoads(s.Css); part != "" {
+		return invalid("your own CSS cannot have %q, because it can load a file", part)
+	}
 	if len(s.Views) > maxViews {
 		return invalid("there are more than %d filters", maxViews)
 	}

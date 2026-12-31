@@ -1,0 +1,214 @@
+import { create } from "@bufbuild/protobuf";
+import { useState } from "react";
+import { useWindowDimensions } from "react-native";
+import { Agents, Logs, OwnCSS, Webhooks, webhooksText } from "./AdvancedSheets";
+import { useLive } from "./api";
+import { ConfigEditor } from "./ConfigEditor";
+import { ChangeKind, type Chat, type Profile, ProfileSchema, type Settings } from "./gen/tutti/v1/tutti_pb";
+import { Plus } from "./icons";
+import { Button, Card, Column, ErrorText, ListRow, OptionRow, Row, Section, SwitchRow, T } from "./kit";
+import { useUser } from "./Login";
+import { ProfileSheet } from "./ProfileSheet";
+import type { SetOptions } from "./Settings";
+import { useSpaces } from "./Spaces";
+
+type Common = { settings: Settings; set: SetOptions };
+
+/** The options as a file, the profiles, and what other programs can do. */
+export function AdvancedPage(props: Common & { chats: Chat[]; error?: string }) {
+  const phone = useWindowDimensions().width < 600;
+  const file = <ConfigEditor settings={props.settings} chats={props.chats} />;
+  if (phone)
+    return (
+      <Column gap={20}>
+        <ErrorText text={props.error} />
+        <Profiles />
+        {file}
+        <More {...props} />
+      </Column>
+    );
+  return (
+    <>
+      <Column width={432} grow={1.2}>
+        <ErrorText text={props.error} />
+        {file}
+      </Column>
+      <Column width={360}>
+        <Profiles />
+        <Scripts {...props} />
+        <UnderTheHood />
+      </Column>
+    </>
+  );
+}
+
+function Profiles() {
+  const phone = useWindowDimensions().width < 600;
+  const { spaces } = useSpaces();
+  const { data, error } = useLive("profiles", [ChangeKind.DIRECTORY], (hub) => hub.listProfiles({}));
+  const [edit, setEdit] = useState<Profile>();
+  const profiles = data?.profiles ?? [];
+  const whenOn = (p: Profile) =>
+    p.spaceId
+      ? `When you are in ${spaces.find((s) => s.id === p.spaceId)?.name ?? "its space"}`
+      : "You turn it on";
+  return (
+    <Section
+      title="Profiles"
+      note={phone ? undefined : "A profile is a full set of values that turns on with a space, or by hand."}
+    >
+      <ErrorText text={error} />
+      {profiles.length > 0 && (
+        <Card>
+          {profiles.map((p) => (
+            <ListRow
+              key={p.id}
+              title={p.name}
+              subtitle={whenOn(p)}
+              right={
+                p.on && (
+                  <T size={14} weight="medium">
+                    On now
+                  </T>
+                )
+              }
+              opens={!p.on}
+              onPress={() => setEdit(p)}
+            />
+          ))}
+        </Card>
+      )}
+      <Row>
+        <Button label="New profile" icon={Plus} onPress={() => setEdit(create(ProfileSchema))} />
+      </Row>
+      {edit && <ProfileSheet profile={edit} others={profiles} onClose={() => setEdit(undefined)} />}
+    </Section>
+  );
+}
+
+function Scripts(props: Common) {
+  return (
+    <Section title="For your scripts">
+      <Card>
+        <ApiRow {...props} />
+        <CommandRow {...props} />
+        <WebhooksRow />
+        <McpRow {...props} />
+        {props.settings.mcp && <AgentsRow />}
+        <CssRow {...props} />
+      </Card>
+    </Section>
+  );
+}
+
+function UnderTheHood() {
+  const { admin } = useUser() ?? {};
+  if (!admin) return null;
+  return (
+    <Section title="Under the hood">
+      <Card>
+        <LogsRow />
+      </Card>
+    </Section>
+  );
+}
+
+/** The other rows of a phone, in one card. */
+function More(props: Common) {
+  const { admin } = useUser() ?? {};
+  return (
+    <Section title="More">
+      <Card>
+        <WebhooksRow />
+        <ApiRow {...props} />
+        <CommandRow {...props} />
+        <McpRow {...props} />
+        {props.settings.mcp && <AgentsRow />}
+        <CssRow {...props} />
+        {admin && <LogsRow />}
+      </Card>
+    </Section>
+  );
+}
+
+const ApiRow = ({ settings, set }: Common) => (
+  <SwitchRow
+    title="API"
+    subtitle="At the address of your Tutti server"
+    on={!settings.noApi}
+    onChange={(on) => set({ noApi: !on })}
+  />
+);
+
+const CommandRow = ({ settings, set }: Common) => (
+  <SwitchRow
+    title="Command line"
+    subtitle="tutti send, tutti search"
+    on={!settings.noCommandLine}
+    onChange={(on) => set({ noCommandLine: !on })}
+  />
+);
+
+const McpRow = ({ settings, set }: Common) => (
+  <SwitchRow
+    title="MCP server"
+    subtitle="Lets other agents ask Tutti"
+    on={settings.mcp}
+    onChange={(mcp) => set({ mcp })}
+  />
+);
+
+function WebhooksRow() {
+  const [open, setOpen] = useState(false);
+  const { data, error, reload } = useLive("webhooks", [], (hub) => hub.listWebhooks({}));
+  const webhooks = data?.webhooks ?? [];
+  return (
+    <>
+      <ListRow title="Webhooks" subtitle={webhooksText(webhooks)} opens onPress={() => setOpen(true)} />
+      {open && (
+        <Webhooks webhooks={webhooks} error={error} onChange={reload} onClose={() => setOpen(false)} />
+      )}
+    </>
+  );
+}
+
+function AgentsRow() {
+  const [open, setOpen] = useState(false);
+  const { data, error, reload } = useLive("agents", [], (hub) => hub.listAgents({}));
+  const agents = data?.agents ?? [];
+  return (
+    <>
+      <ListRow
+        title="Agents"
+        subtitle={agents.map((a) => a.name).join(", ") || "None"}
+        opens
+        onPress={() => setOpen(true)}
+      />
+      {open && <Agents agents={agents} error={error} onChange={reload} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function CssRow(props: Common) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <OptionRow title="Your own CSS">
+        <Button kind="quiet" small label="Edit" hint="Edit your own CSS" onPress={() => setOpen(true)} />
+      </OptionRow>
+      {open && <OwnCSS css={props.settings.css} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function LogsRow() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <OptionRow title="Logs" subtitle="Without message text">
+        <Button kind="quiet" small label="Open" hint="Open the logs" onPress={() => setOpen(true)} />
+      </OptionRow>
+      {open && <Logs onClose={() => setOpen(false)} />}
+    </>
+  );
+}

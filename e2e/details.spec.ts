@@ -1507,7 +1507,7 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await expect(button(page, lockAgain)).toHaveCount(0);
 });
 
-test("the shortcuts and the text of the options can go back", async ({ page }) => {
+test("the shortcuts can go back", async ({ page }) => {
   await openSettings(page, "Shortcuts");
   const call = button(page, "Change the keys of Call");
   const change = async (key: string) => {
@@ -1531,16 +1531,6 @@ test("the shortcuts and the text of the options can go back", async ({ page }) =
   await change("Alt+c");
   await expect(call).not.toContainText("None");
   await expect(button(page, "Reset this page")).toHaveCount(0);
-  await button(page, "Advanced").click();
-  const text = page.getByLabel("Configuration", { exact: true });
-  const before = await text.inputValue();
-  await expect(page.getByText("No errors. 0 options differ from the default.")).toBeVisible();
-  await text.fill('{ "hidePreviews": true, "enterIsSend": true, "autoLockMinutes": 5 }');
-  await expect(page.getByText("No errors. 1 option differs from the default.")).toBeVisible();
-  await text.fill("{ no");
-  await expect(page.getByRole("alert")).toBeVisible();
-  await button(page, "Cancel").click();
-  await expect(text).toHaveValue(before);
 });
 
 test("the app says that the hub is not there, and comes back", async ({ page, hub }) => {

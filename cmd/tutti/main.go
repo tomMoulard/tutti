@@ -18,16 +18,20 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 const usage = `Usage: tutti METHOD [field=value ...]
 
 Examples:
   tutti ListChats
+  tutti search invoice
+  tutti send personId=0193 network=sms "See you soon"
   tutti SendMessage personId=0193 network=sms body="See you soon"
   tutti SendMessage personId=0193 network=sms body="Happy birthday" sendAt=2027-01-05T08:00:00Z
   tutti CreateTeam name=Trip members='[{"personId":"0193"},{"personId":"0194"}]' acceptRelay=true
 
+"send" is SendMessage and "search" is SearchMessages. The text needs no name.
 A list of texts accepts commas: networks=sms,whatsapp
 TUTTI_URL is the address of the hub (default http://127.0.0.1:7800).
 TUTTI_TOKEN is your session. The first two commands create the first account
@@ -56,17 +60,44 @@ func run(args []string, out io.Writer, getenv func(string) string) error {
 	if len(args) == 0 || slices.Contains([]string{"help", "-h", "--help"}, args[0]) {
 		return help(out)
 	}
+	name, args := args[0], args[1:]
+	short, isShort := shorts[name]
+	if isShort {
+		name = short.method
+	}
 	for _, service := range services() {
-		m := service.Methods().ByName(protoreflect.Name(args[0]))
+		m := service.Methods().ByName(protoreflect.Name(name))
 		if m == nil {
 			continue
 		}
 		if m.IsStreamingServer() {
-			return fmt.Errorf("%s is a stream, use a client library", args[0])
+			return fmt.Errorf("%s is a stream, use a client library", name)
 		}
-		return call(m, args[1:], out, getenv)
+		if isShort {
+			args = withName(m.Input(), args, short.text)
+		}
+		return call(m, args, out, getenv)
 	}
-	return fmt.Errorf("unknown method %q, see: tutti help", args[0])
+	return fmt.Errorf("unknown method %q, see: tutti help", name)
+}
+
+// shorts are the names for a person. text is the field for the argument without
+// a name.
+var shorts = map[string]struct{ method, text string }{
+	"send": {"SendMessage", "body"}, "search": {"SearchMessages", "query"},
+}
+
+// withName gives a name to each argument that does not start with the name of a
+// field. A text can contain "=" too.
+func withName(d protoreflect.MessageDescriptor, args []string, text string) []string {
+	out := slices.Clone(args)
+	for i, arg := range args {
+		name, _, _ := strings.Cut(arg, "=")
+		if d.Fields().ByJSONName(name) == nil || name == arg {
+			out[i] = text + "=" + arg
+		}
+	}
+	return out
 }
 
 func help(out io.Writer) error {
@@ -102,6 +133,7 @@ func call(m protoreflect.MethodDescriptor, args []string, out io.Writer, getenv 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", core.CommandAgent)
 	if token := getenv("TUTTI_TOKEN"); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

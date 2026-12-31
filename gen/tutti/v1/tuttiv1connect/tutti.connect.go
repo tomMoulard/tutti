@@ -373,6 +373,38 @@ const (
 	// TuttiServiceSetTimeZoneProcedure is the fully-qualified name of the TuttiService's SetTimeZone
 	// RPC.
 	TuttiServiceSetTimeZoneProcedure = "/tutti.v1.TuttiService/SetTimeZone"
+	// TuttiServiceListSettingsVersionsProcedure is the fully-qualified name of the TuttiService's
+	// ListSettingsVersions RPC.
+	TuttiServiceListSettingsVersionsProcedure = "/tutti.v1.TuttiService/ListSettingsVersions"
+	// TuttiServiceListProfilesProcedure is the fully-qualified name of the TuttiService's ListProfiles
+	// RPC.
+	TuttiServiceListProfilesProcedure = "/tutti.v1.TuttiService/ListProfiles"
+	// TuttiServiceSaveProfileProcedure is the fully-qualified name of the TuttiService's SaveProfile
+	// RPC.
+	TuttiServiceSaveProfileProcedure = "/tutti.v1.TuttiService/SaveProfile"
+	// TuttiServiceDeleteProfileProcedure is the fully-qualified name of the TuttiService's
+	// DeleteProfile RPC.
+	TuttiServiceDeleteProfileProcedure = "/tutti.v1.TuttiService/DeleteProfile"
+	// TuttiServiceUseProfileProcedure is the fully-qualified name of the TuttiService's UseProfile RPC.
+	TuttiServiceUseProfileProcedure = "/tutti.v1.TuttiService/UseProfile"
+	// TuttiServiceListWebhooksProcedure is the fully-qualified name of the TuttiService's ListWebhooks
+	// RPC.
+	TuttiServiceListWebhooksProcedure = "/tutti.v1.TuttiService/ListWebhooks"
+	// TuttiServiceSaveWebhookProcedure is the fully-qualified name of the TuttiService's SaveWebhook
+	// RPC.
+	TuttiServiceSaveWebhookProcedure = "/tutti.v1.TuttiService/SaveWebhook"
+	// TuttiServiceDeleteWebhookProcedure is the fully-qualified name of the TuttiService's
+	// DeleteWebhook RPC.
+	TuttiServiceDeleteWebhookProcedure = "/tutti.v1.TuttiService/DeleteWebhook"
+	// TuttiServiceListAgentsProcedure is the fully-qualified name of the TuttiService's ListAgents RPC.
+	TuttiServiceListAgentsProcedure = "/tutti.v1.TuttiService/ListAgents"
+	// TuttiServiceAddAgentProcedure is the fully-qualified name of the TuttiService's AddAgent RPC.
+	TuttiServiceAddAgentProcedure = "/tutti.v1.TuttiService/AddAgent"
+	// TuttiServiceRemoveAgentProcedure is the fully-qualified name of the TuttiService's RemoveAgent
+	// RPC.
+	TuttiServiceRemoveAgentProcedure = "/tutti.v1.TuttiService/RemoveAgent"
+	// TuttiServiceListLogsProcedure is the fully-qualified name of the TuttiService's ListLogs RPC.
+	TuttiServiceListLogsProcedure = "/tutti.v1.TuttiService/ListLogs"
 	// TuttiServiceGetPushKeyProcedure is the fully-qualified name of the TuttiService's GetPushKey RPC.
 	TuttiServiceGetPushKeyProcedure = "/tutti.v1.TuttiService/GetPushKey"
 	// TuttiServiceSavePushProcedure is the fully-qualified name of the TuttiService's SavePush RPC.
@@ -702,6 +734,34 @@ type TuttiServiceClient interface {
 	// Changes only the time zone, so that a client can do it at its start without
 	// a loss of a change by a different client.
 	SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error)
+	// ListSettingsVersions gives the options from before the last changes, the
+	// newest first.
+	ListSettingsVersions(context.Context, *v1.ListSettingsVersionsRequest) (*v1.ListSettingsVersionsResponse, error)
+	// A profile is a full set of options. While it is on, GetSettings and
+	// UpdateSettings read and change the options of this profile.
+	ListProfiles(context.Context, *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error)
+	// SaveProfile makes a profile with the options of now, or changes the name and
+	// the space of one.
+	SaveProfile(context.Context, *v1.SaveProfileRequest) (*v1.SaveProfileResponse, error)
+	DeleteProfile(context.Context, *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error)
+	// UseProfile turns on a profile without a space. It stays on in each space,
+	// until UseProfile ends it.
+	UseProfile(context.Context, *v1.UseProfileRequest) (*v1.UseProfileResponse, error)
+	// A webhook tells a program on the internet that something happened. It never
+	// has the text of a message or a name, and it tells nothing about a hidden
+	// chat.
+	ListWebhooks(context.Context, *v1.ListWebhooksRequest) (*v1.ListWebhooksResponse, error)
+	SaveWebhook(context.Context, *v1.SaveWebhookRequest) (*v1.SaveWebhookResponse, error)
+	DeleteWebhook(context.Context, *v1.DeleteWebhookRequest) (*v1.DeleteWebhookResponse, error)
+	// The agents that can ask Tutti at the address "/mcp", while the option mcp is
+	// on. They read what the assistant can read, and a message of an agent waits
+	// for ApproveRun.
+	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
+	AddAgent(context.Context, *v1.AddAgentRequest) (*v1.AddAgentResponse, error)
+	RemoveAgent(context.Context, *v1.RemoveAgentRequest) (*v1.RemoveAgentResponse, error)
+	// ListLogs gives the last lines of the log of this server, without the text of
+	// a message. Only the first user can read them.
+	ListLogs(context.Context, *v1.ListLogsRequest) (*v1.ListLogsResponse, error)
 	// The notifications of a browser while Tutti is closed there. A log out ends
 	// them.
 	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
@@ -1533,6 +1593,78 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("SetTimeZone")),
 			connect.WithClientOptions(opts...),
 		),
+		listSettingsVersions: connect.NewClient[v1.ListSettingsVersionsRequest, v1.ListSettingsVersionsResponse](
+			httpClient,
+			baseURL+TuttiServiceListSettingsVersionsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListSettingsVersions")),
+			connect.WithClientOptions(opts...),
+		),
+		listProfiles: connect.NewClient[v1.ListProfilesRequest, v1.ListProfilesResponse](
+			httpClient,
+			baseURL+TuttiServiceListProfilesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListProfiles")),
+			connect.WithClientOptions(opts...),
+		),
+		saveProfile: connect.NewClient[v1.SaveProfileRequest, v1.SaveProfileResponse](
+			httpClient,
+			baseURL+TuttiServiceSaveProfileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SaveProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteProfile: connect.NewClient[v1.DeleteProfileRequest, v1.DeleteProfileResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteProfileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		useProfile: connect.NewClient[v1.UseProfileRequest, v1.UseProfileResponse](
+			httpClient,
+			baseURL+TuttiServiceUseProfileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("UseProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		listWebhooks: connect.NewClient[v1.ListWebhooksRequest, v1.ListWebhooksResponse](
+			httpClient,
+			baseURL+TuttiServiceListWebhooksProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListWebhooks")),
+			connect.WithClientOptions(opts...),
+		),
+		saveWebhook: connect.NewClient[v1.SaveWebhookRequest, v1.SaveWebhookResponse](
+			httpClient,
+			baseURL+TuttiServiceSaveWebhookProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SaveWebhook")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteWebhook: connect.NewClient[v1.DeleteWebhookRequest, v1.DeleteWebhookResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteWebhookProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteWebhook")),
+			connect.WithClientOptions(opts...),
+		),
+		listAgents: connect.NewClient[v1.ListAgentsRequest, v1.ListAgentsResponse](
+			httpClient,
+			baseURL+TuttiServiceListAgentsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListAgents")),
+			connect.WithClientOptions(opts...),
+		),
+		addAgent: connect.NewClient[v1.AddAgentRequest, v1.AddAgentResponse](
+			httpClient,
+			baseURL+TuttiServiceAddAgentProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("AddAgent")),
+			connect.WithClientOptions(opts...),
+		),
+		removeAgent: connect.NewClient[v1.RemoveAgentRequest, v1.RemoveAgentResponse](
+			httpClient,
+			baseURL+TuttiServiceRemoveAgentProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("RemoveAgent")),
+			connect.WithClientOptions(opts...),
+		),
+		listLogs: connect.NewClient[v1.ListLogsRequest, v1.ListLogsResponse](
+			httpClient,
+			baseURL+TuttiServiceListLogsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListLogs")),
+			connect.WithClientOptions(opts...),
+		),
 		getPushKey: connect.NewClient[v1.GetPushKeyRequest, v1.GetPushKeyResponse](
 			httpClient,
 			baseURL+TuttiServiceGetPushKeyProcedure,
@@ -1823,6 +1955,18 @@ type tuttiServiceClient struct {
 	getSettings            *connect.Client[v1.GetSettingsRequest, v1.GetSettingsResponse]
 	updateSettings         *connect.Client[v1.UpdateSettingsRequest, v1.UpdateSettingsResponse]
 	setTimeZone            *connect.Client[v1.SetTimeZoneRequest, v1.SetTimeZoneResponse]
+	listSettingsVersions   *connect.Client[v1.ListSettingsVersionsRequest, v1.ListSettingsVersionsResponse]
+	listProfiles           *connect.Client[v1.ListProfilesRequest, v1.ListProfilesResponse]
+	saveProfile            *connect.Client[v1.SaveProfileRequest, v1.SaveProfileResponse]
+	deleteProfile          *connect.Client[v1.DeleteProfileRequest, v1.DeleteProfileResponse]
+	useProfile             *connect.Client[v1.UseProfileRequest, v1.UseProfileResponse]
+	listWebhooks           *connect.Client[v1.ListWebhooksRequest, v1.ListWebhooksResponse]
+	saveWebhook            *connect.Client[v1.SaveWebhookRequest, v1.SaveWebhookResponse]
+	deleteWebhook          *connect.Client[v1.DeleteWebhookRequest, v1.DeleteWebhookResponse]
+	listAgents             *connect.Client[v1.ListAgentsRequest, v1.ListAgentsResponse]
+	addAgent               *connect.Client[v1.AddAgentRequest, v1.AddAgentResponse]
+	removeAgent            *connect.Client[v1.RemoveAgentRequest, v1.RemoveAgentResponse]
+	listLogs               *connect.Client[v1.ListLogsRequest, v1.ListLogsResponse]
 	getPushKey             *connect.Client[v1.GetPushKeyRequest, v1.GetPushKeyResponse]
 	savePush               *connect.Client[v1.SavePushRequest, v1.SavePushResponse]
 	removePush             *connect.Client[v1.RemovePushRequest, v1.RemovePushResponse]
@@ -3012,6 +3156,114 @@ func (c *tuttiServiceClient) SetTimeZone(ctx context.Context, req *v1.SetTimeZon
 	return nil, err
 }
 
+// ListSettingsVersions calls tutti.v1.TuttiService.ListSettingsVersions.
+func (c *tuttiServiceClient) ListSettingsVersions(ctx context.Context, req *v1.ListSettingsVersionsRequest) (*v1.ListSettingsVersionsResponse, error) {
+	response, err := c.listSettingsVersions.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListProfiles calls tutti.v1.TuttiService.ListProfiles.
+func (c *tuttiServiceClient) ListProfiles(ctx context.Context, req *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error) {
+	response, err := c.listProfiles.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SaveProfile calls tutti.v1.TuttiService.SaveProfile.
+func (c *tuttiServiceClient) SaveProfile(ctx context.Context, req *v1.SaveProfileRequest) (*v1.SaveProfileResponse, error) {
+	response, err := c.saveProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteProfile calls tutti.v1.TuttiService.DeleteProfile.
+func (c *tuttiServiceClient) DeleteProfile(ctx context.Context, req *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error) {
+	response, err := c.deleteProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UseProfile calls tutti.v1.TuttiService.UseProfile.
+func (c *tuttiServiceClient) UseProfile(ctx context.Context, req *v1.UseProfileRequest) (*v1.UseProfileResponse, error) {
+	response, err := c.useProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListWebhooks calls tutti.v1.TuttiService.ListWebhooks.
+func (c *tuttiServiceClient) ListWebhooks(ctx context.Context, req *v1.ListWebhooksRequest) (*v1.ListWebhooksResponse, error) {
+	response, err := c.listWebhooks.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SaveWebhook calls tutti.v1.TuttiService.SaveWebhook.
+func (c *tuttiServiceClient) SaveWebhook(ctx context.Context, req *v1.SaveWebhookRequest) (*v1.SaveWebhookResponse, error) {
+	response, err := c.saveWebhook.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteWebhook calls tutti.v1.TuttiService.DeleteWebhook.
+func (c *tuttiServiceClient) DeleteWebhook(ctx context.Context, req *v1.DeleteWebhookRequest) (*v1.DeleteWebhookResponse, error) {
+	response, err := c.deleteWebhook.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListAgents calls tutti.v1.TuttiService.ListAgents.
+func (c *tuttiServiceClient) ListAgents(ctx context.Context, req *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error) {
+	response, err := c.listAgents.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddAgent calls tutti.v1.TuttiService.AddAgent.
+func (c *tuttiServiceClient) AddAgent(ctx context.Context, req *v1.AddAgentRequest) (*v1.AddAgentResponse, error) {
+	response, err := c.addAgent.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RemoveAgent calls tutti.v1.TuttiService.RemoveAgent.
+func (c *tuttiServiceClient) RemoveAgent(ctx context.Context, req *v1.RemoveAgentRequest) (*v1.RemoveAgentResponse, error) {
+	response, err := c.removeAgent.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListLogs calls tutti.v1.TuttiService.ListLogs.
+func (c *tuttiServiceClient) ListLogs(ctx context.Context, req *v1.ListLogsRequest) (*v1.ListLogsResponse, error) {
+	response, err := c.listLogs.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // GetPushKey calls tutti.v1.TuttiService.GetPushKey.
 func (c *tuttiServiceClient) GetPushKey(ctx context.Context, req *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error) {
 	response, err := c.getPushKey.CallUnary(ctx, connect.NewRequest(req))
@@ -3501,6 +3753,34 @@ type TuttiServiceHandler interface {
 	// Changes only the time zone, so that a client can do it at its start without
 	// a loss of a change by a different client.
 	SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error)
+	// ListSettingsVersions gives the options from before the last changes, the
+	// newest first.
+	ListSettingsVersions(context.Context, *v1.ListSettingsVersionsRequest) (*v1.ListSettingsVersionsResponse, error)
+	// A profile is a full set of options. While it is on, GetSettings and
+	// UpdateSettings read and change the options of this profile.
+	ListProfiles(context.Context, *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error)
+	// SaveProfile makes a profile with the options of now, or changes the name and
+	// the space of one.
+	SaveProfile(context.Context, *v1.SaveProfileRequest) (*v1.SaveProfileResponse, error)
+	DeleteProfile(context.Context, *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error)
+	// UseProfile turns on a profile without a space. It stays on in each space,
+	// until UseProfile ends it.
+	UseProfile(context.Context, *v1.UseProfileRequest) (*v1.UseProfileResponse, error)
+	// A webhook tells a program on the internet that something happened. It never
+	// has the text of a message or a name, and it tells nothing about a hidden
+	// chat.
+	ListWebhooks(context.Context, *v1.ListWebhooksRequest) (*v1.ListWebhooksResponse, error)
+	SaveWebhook(context.Context, *v1.SaveWebhookRequest) (*v1.SaveWebhookResponse, error)
+	DeleteWebhook(context.Context, *v1.DeleteWebhookRequest) (*v1.DeleteWebhookResponse, error)
+	// The agents that can ask Tutti at the address "/mcp", while the option mcp is
+	// on. They read what the assistant can read, and a message of an agent waits
+	// for ApproveRun.
+	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
+	AddAgent(context.Context, *v1.AddAgentRequest) (*v1.AddAgentResponse, error)
+	RemoveAgent(context.Context, *v1.RemoveAgentRequest) (*v1.RemoveAgentResponse, error)
+	// ListLogs gives the last lines of the log of this server, without the text of
+	// a message. Only the first user can read them.
+	ListLogs(context.Context, *v1.ListLogsRequest) (*v1.ListLogsResponse, error)
 	// The notifications of a browser while Tutti is closed there. A log out ends
 	// them.
 	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
@@ -4328,6 +4608,78 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("SetTimeZone")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceListSettingsVersionsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListSettingsVersionsProcedure,
+		svc.ListSettingsVersions,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListSettingsVersions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListProfilesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListProfilesProcedure,
+		svc.ListProfiles,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListProfiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSaveProfileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSaveProfileProcedure,
+		svc.SaveProfile,
+		connect.WithSchema(tuttiServiceMethods.ByName("SaveProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteProfileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteProfileProcedure,
+		svc.DeleteProfile,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceUseProfileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceUseProfileProcedure,
+		svc.UseProfile,
+		connect.WithSchema(tuttiServiceMethods.ByName("UseProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListWebhooksHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListWebhooksProcedure,
+		svc.ListWebhooks,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListWebhooks")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSaveWebhookHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSaveWebhookProcedure,
+		svc.SaveWebhook,
+		connect.WithSchema(tuttiServiceMethods.ByName("SaveWebhook")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteWebhookHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteWebhookProcedure,
+		svc.DeleteWebhook,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteWebhook")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListAgentsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListAgentsProcedure,
+		svc.ListAgents,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListAgents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceAddAgentHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceAddAgentProcedure,
+		svc.AddAgent,
+		connect.WithSchema(tuttiServiceMethods.ByName("AddAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceRemoveAgentHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceRemoveAgentProcedure,
+		svc.RemoveAgent,
+		connect.WithSchema(tuttiServiceMethods.ByName("RemoveAgent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListLogsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListLogsProcedure,
+		svc.ListLogs,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListLogs")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceGetPushKeyHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceGetPushKeyProcedure,
 		svc.GetPushKey,
@@ -4744,6 +5096,30 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceUpdateSettingsHandler.ServeHTTP(w, r)
 		case TuttiServiceSetTimeZoneProcedure:
 			tuttiServiceSetTimeZoneHandler.ServeHTTP(w, r)
+		case TuttiServiceListSettingsVersionsProcedure:
+			tuttiServiceListSettingsVersionsHandler.ServeHTTP(w, r)
+		case TuttiServiceListProfilesProcedure:
+			tuttiServiceListProfilesHandler.ServeHTTP(w, r)
+		case TuttiServiceSaveProfileProcedure:
+			tuttiServiceSaveProfileHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteProfileProcedure:
+			tuttiServiceDeleteProfileHandler.ServeHTTP(w, r)
+		case TuttiServiceUseProfileProcedure:
+			tuttiServiceUseProfileHandler.ServeHTTP(w, r)
+		case TuttiServiceListWebhooksProcedure:
+			tuttiServiceListWebhooksHandler.ServeHTTP(w, r)
+		case TuttiServiceSaveWebhookProcedure:
+			tuttiServiceSaveWebhookHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteWebhookProcedure:
+			tuttiServiceDeleteWebhookHandler.ServeHTTP(w, r)
+		case TuttiServiceListAgentsProcedure:
+			tuttiServiceListAgentsHandler.ServeHTTP(w, r)
+		case TuttiServiceAddAgentProcedure:
+			tuttiServiceAddAgentHandler.ServeHTTP(w, r)
+		case TuttiServiceRemoveAgentProcedure:
+			tuttiServiceRemoveAgentHandler.ServeHTTP(w, r)
+		case TuttiServiceListLogsProcedure:
+			tuttiServiceListLogsHandler.ServeHTTP(w, r)
 		case TuttiServiceGetPushKeyProcedure:
 			tuttiServiceGetPushKeyHandler.ServeHTTP(w, r)
 		case TuttiServiceSavePushProcedure:
@@ -5319,6 +5695,54 @@ func (UnimplementedTuttiServiceHandler) UpdateSettings(context.Context, *v1.Upda
 
 func (UnimplementedTuttiServiceHandler) SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTimeZone is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListSettingsVersions(context.Context, *v1.ListSettingsVersionsRequest) (*v1.ListSettingsVersionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListSettingsVersions is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListProfiles(context.Context, *v1.ListProfilesRequest) (*v1.ListProfilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListProfiles is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SaveProfile(context.Context, *v1.SaveProfileRequest) (*v1.SaveProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SaveProfile is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteProfile(context.Context, *v1.DeleteProfileRequest) (*v1.DeleteProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteProfile is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) UseProfile(context.Context, *v1.UseProfileRequest) (*v1.UseProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UseProfile is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListWebhooks(context.Context, *v1.ListWebhooksRequest) (*v1.ListWebhooksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListWebhooks is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SaveWebhook(context.Context, *v1.SaveWebhookRequest) (*v1.SaveWebhookResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SaveWebhook is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteWebhook(context.Context, *v1.DeleteWebhookRequest) (*v1.DeleteWebhookResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteWebhook is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListAgents is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) AddAgent(context.Context, *v1.AddAgentRequest) (*v1.AddAgentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AddAgent is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) RemoveAgent(context.Context, *v1.RemoveAgentRequest) (*v1.RemoveAgentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RemoveAgent is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListLogs(context.Context, *v1.ListLogsRequest) (*v1.ListLogsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListLogs is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error) {

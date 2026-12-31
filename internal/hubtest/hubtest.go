@@ -7,7 +7,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,6 +86,8 @@ type Env struct {
 	Site hub.Site
 	// Install tells how the server was installed, for the next start.
 	Install hub.Install
+	// Logs has the last lines of the log that the first user can read.
+	Logs    *hub.LogBook
 	drivers []connector.Driver
 	log     *fake.Log
 	fakes   []*fake.Network
@@ -265,7 +269,8 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install})
+	e.Logs = hub.NewLogBook(slog.NewTextHandler(io.Discard, nil))
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install, Logs: e.Logs})
 	if err != nil {
 		e.t.Fatal(err)
 	}

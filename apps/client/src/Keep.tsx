@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, download, useAction } from "./api";
 import { sizeText } from "./files";
-import type { GetStorageResponse } from "./gen/tutti/v1/tutti_pb";
+import type { Chat, ChatOptions, GetStorageResponse, Settings } from "./gen/tutti/v1/tutti_pb";
 import { Button, ErrorText, type PickerLook, Row, Select, Sheet, T } from "./kit";
 import { forgetSaved } from "./saved";
 import { saveFile } from "./shell";
@@ -134,6 +134,64 @@ export function KeepQuestion(props: {
           {remove}
         </Row>
       )}
+    </Sheet>
+  );
+}
+
+type Rule = Scope & { days?: number };
+/** What a file changes in the times to keep messages. */
+function changedRules(now: Settings, next: Settings, chats: Map<Chat, ChatOptions>): Rule[] {
+  const networks = new Set([...Object.keys(now.networkRules), ...Object.keys(next.networkRules)]);
+  return [
+    { was: now.keepDays, days: next.keepDays },
+    ...[...networks].map((network) => ({
+      network,
+      was: now.networkRules[network]?.keepDays,
+      days: next.networkRules[network]?.keepDays,
+    })),
+    ...[...chats].map(([chat, options]) => ({
+      [chat.target.case ?? ""]: chat.target.value,
+      was: chat.options?.keepDays,
+      days: options.keepDays,
+    })),
+  ].flatMap(({ was, ...rule }) => (was === rule.days ? [] : [rule]));
+}
+
+/** The number of the messages that new times delete now. Undefined when they delete nothing, also later. */
+export async function deletedBy(
+  now: Settings,
+  next: { settings: Settings; chats: Map<Chat, ChatOptions> },
+): Promise<number | undefined> {
+  const rules = changedRules(now, next.settings, next.chats);
+  const losses = await Promise.all(rules.map((check) => api.getStorage({ check })));
+  const messages = losses.reduce((n, loss) => n + Number(loss.oldMessages), 0);
+  return messages > 0 || rules.some((r) => r.days) ? messages : undefined;
+}
+
+/** Asks before a file with new times to keep messages. */
+export function SaveAndDelete(props: { messages: number; onClose: () => void; onAgree: () => void }) {
+  const { messages } = props;
+  return (
+    <Sheet title="Save the file and delete messages?" onClose={props.onClose}>
+      <T>
+        {messages > 0
+          ? `The file has new times to keep messages. Tutti deletes ${messages.toLocaleString("en-US")} ${messages === 1 ? "message" : "messages"} now, and each message that becomes older.`
+          : "The file has new times to keep messages. Tutti deletes each message that becomes older."}
+      </T>
+      <T size={14} muted>
+        You cannot undo this. Pinned messages stay, and the networks keep their copy.
+      </T>
+      <Row end>
+        <Button label="Cancel" onPress={props.onClose} />
+        <Button
+          kind="danger"
+          label="Save and delete"
+          onPress={() => {
+            props.onClose();
+            props.onAgree();
+          }}
+        />
+      </Row>
     </Sheet>
   );
 }

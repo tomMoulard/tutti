@@ -8,6 +8,7 @@ import { isUnlocked, useLive } from "./api";
 import { useBack } from "./back";
 import { ChatAvatar, named } from "./ChatList";
 import { AlbumContext, isSound, sizeText } from "./files";
+import { mono } from "./fonts";
 import {
   ChangeKind,
   type Chat,
@@ -20,7 +21,6 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Back, Close, File, More, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
-import { mono } from "./markdown";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
 import { placeWords } from "./place";

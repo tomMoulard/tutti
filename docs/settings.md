@@ -137,7 +137,14 @@ Tutti also has these options for people who use it all day:
 | A limit in words for what the assistant says to one person | None |
 | The assistant asks before it sends more than a number of messages a day, or no such limit | 20 messages |
 | Swipe on the icon of the network to change the network | Off |
-| All the options as text, to edit or to copy to another computer | Advanced page |
+| All the options as a file (`tutti.toml`): edit, import, export, compare with the default, and go back to an older one | Advanced page |
+| Profiles: a full set of values that turns on with a space, or by hand. The lock, the times to keep messages, the time zone, and the options for scripts are the same in each profile | None |
+| The API, for a program with a token of your account | On |
+| The commands of `tutti` | On |
+| Webhooks: Tutti calls an address when a message arrives, or was not sent (`docs/scripts.md`) | None |
+| The MCP server, where other agents ask Tutti (`docs/scripts.md`) | Off |
+| Your own CSS. It cannot load a file. An address with `?plain` at its end opens Tutti without it | None |
+| Logs of the server without message text, for the first user only | Advanced page |
 | Voice messages as text | On |
 | Voice messages become text | On the server |
 | Save files by itself: never, photos only, or all | Never |

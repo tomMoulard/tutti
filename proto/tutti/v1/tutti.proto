@@ -282,6 +282,34 @@ service TuttiService {
   // Changes only the time zone, so that a client can do it at its start without
   // a loss of a change by a different client.
   rpc SetTimeZone(SetTimeZoneRequest) returns (SetTimeZoneResponse);
+  // ListSettingsVersions gives the options from before the last changes, the
+  // newest first.
+  rpc ListSettingsVersions(ListSettingsVersionsRequest) returns (ListSettingsVersionsResponse);
+  // A profile is a full set of options. While it is on, GetSettings and
+  // UpdateSettings read and change the options of this profile.
+  rpc ListProfiles(ListProfilesRequest) returns (ListProfilesResponse);
+  // SaveProfile makes a profile with the options of now, or changes the name and
+  // the space of one.
+  rpc SaveProfile(SaveProfileRequest) returns (SaveProfileResponse);
+  rpc DeleteProfile(DeleteProfileRequest) returns (DeleteProfileResponse);
+  // UseProfile turns on a profile without a space. It stays on in each space,
+  // until UseProfile ends it.
+  rpc UseProfile(UseProfileRequest) returns (UseProfileResponse);
+  // A webhook tells a program on the internet that something happened. It never
+  // has the text of a message or a name, and it tells nothing about a hidden
+  // chat.
+  rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse);
+  rpc SaveWebhook(SaveWebhookRequest) returns (SaveWebhookResponse);
+  rpc DeleteWebhook(DeleteWebhookRequest) returns (DeleteWebhookResponse);
+  // The agents that can ask Tutti at the address "/mcp", while the option mcp is
+  // on. They read what the assistant can read, and a message of an agent waits
+  // for ApproveRun.
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc AddAgent(AddAgentRequest) returns (AddAgentResponse);
+  rpc RemoveAgent(RemoveAgentRequest) returns (RemoveAgentResponse);
+  // ListLogs gives the last lines of the log of this server, without the text of
+  // a message. Only the first user can read them.
+  rpc ListLogs(ListLogsRequest) returns (ListLogsResponse);
   // The notifications of a browser while Tutti is closed there. A log out ends
   // them.
   rpc GetPushKey(GetPushKeyRequest) returns (GetPushKeyResponse);
@@ -1522,6 +1550,15 @@ message Settings {
   ColorSet color_set = 1820;
   // The device does not give its address book again by itself.
   bool no_contact_updates = 1780;
+  // A program with "Authorization: Bearer" cannot use Tutti.
+  bool no_api = 2280;
+  // The same for the command "tutti", which has its own switch.
+  bool no_command_line = 2281;
+  // The agents of ListAgents can ask Tutti.
+  bool mcp = 2282;
+  // The user wrote it for the page. It cannot load a file. 20,000 characters at
+  // most.
+  string css = 2283;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -1786,6 +1823,108 @@ message UpdateSettingsRequest {
   Settings settings = 1;
 }
 message UpdateSettingsResponse {}
+message SettingsVersion {
+  string id = 1;
+  // The end of these options.
+  google.protobuf.Timestamp until = 2;
+  Settings settings = 3;
+}
+message ListSettingsVersionsRequest {}
+message ListSettingsVersionsResponse {
+  repeated SettingsVersion versions = 1;
+}
+message Profile {
+  string id = 1;
+  string name = 2;
+  // The profile is on while this space is open. Empty means that the user turns
+  // it on. A space has one profile at most.
+  string space_id = 3;
+  // Set by the hub.
+  bool on = 4;
+}
+message ListProfilesRequest {}
+message ListProfilesResponse {
+  repeated Profile profiles = 1;
+}
+message SaveProfileRequest {
+  // An empty ID creates a profile.
+  Profile profile = 1;
+}
+message SaveProfileResponse {
+  Profile profile = 1;
+}
+message DeleteProfileRequest {
+  string profile_id = 1;
+}
+message DeleteProfileResponse {}
+message UseProfileRequest {
+  // Empty turns the profile off. Then the open space decides again.
+  string profile_id = 1;
+}
+message UseProfileResponse {}
+message Webhook {
+  string id = 1;
+  // It starts with "https://".
+  string url = 2;
+  bool off = 3;
+  // The last try. Unset before the first one.
+  google.protobuf.Timestamp last_at = 4;
+  // Empty when the last try worked.
+  string last_error = 5;
+}
+message ListWebhooksRequest {}
+message ListWebhooksResponse {
+  repeated Webhook webhooks = 1;
+}
+message SaveWebhookRequest {
+  // An empty ID creates a webhook. The hub sets last_at and last_error.
+  Webhook webhook = 1;
+}
+message SaveWebhookResponse {
+  Webhook webhook = 1;
+  // Only for a new webhook, one time. The header "Tutti-Signature" has the time
+  // "t" and the signature "v1", which is the HMAC-SHA256 of "TIME.BODY" with
+  // this secret.
+  string secret = 2;
+}
+message DeleteWebhookRequest {
+  string webhook_id = 1;
+}
+message DeleteWebhookResponse {}
+message Agent {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp added_at = 3;
+  // Unset before its first question.
+  google.protobuf.Timestamp seen_at = 4;
+}
+message ListAgentsRequest {}
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+message AddAgentRequest {
+  string name = 1;
+}
+message AddAgentResponse {
+  Agent agent = 1;
+  // The agent sends "Authorization: Bearer TOKEN". Nobody can read it again.
+  string token = 2;
+}
+message RemoveAgentRequest {
+  string agent_id = 1;
+}
+message RemoveAgentResponse {}
+message LogLine {
+  google.protobuf.Timestamp at = 1;
+  // "INFO", "WARN", or "ERROR".
+  string level = 2;
+  string text = 3;
+}
+message ListLogsRequest {}
+message ListLogsResponse {
+  // The newest first.
+  repeated LogLine lines = 1;
+}
 message SetTimeZoneRequest {
   // For example "Europe/Paris".
   string time_zone = 1;
@@ -3396,7 +3535,7 @@ message WorkflowRun {
   string body = 3;
   string error = 4;
   google.protobuf.Timestamp created_at = 5;
-  // "Assistant" for an answer of the assistant.
+  // "Assistant" for an answer of the assistant, or the name of an agent.
   string workflow_name = 6;
   string workflow_id = 7;
   oneof target {

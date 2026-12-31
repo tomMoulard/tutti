@@ -55,7 +55,7 @@ import { useCameraRoll } from "./saving";
 import { useShared, useShell } from "./shell";
 import { possibleVoice } from "./speech";
 import { ThreadPanel, ThreadsPage } from "./Threads";
-import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
+import { installOwnCSS, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
 import { update } from "./update";
 import { WorkflowsPage } from "./Workflows";
@@ -107,6 +107,7 @@ function Signed() {
     startEvents();
   }, []);
   useEffect(() => installWebStyles(theme, s.noMotion), [theme, s.noMotion]);
+  useEffect(() => installOwnCSS(s.css), [s.css]);
   useCover(s.showInSwitcher, s.blockScreenshots);
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (

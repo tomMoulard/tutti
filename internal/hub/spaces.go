@@ -600,11 +600,14 @@ func (h *Hub) DeleteSpace(ctx context.Context, r *tuttiv1.DeleteSpaceRequest) (*
 	if err := h.guardSpaces(ctx); err != nil {
 		return nil, err
 	}
-	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	return &tuttiv1.DeleteSpaceResponse{}, h.changeProfile(ctx, func(q *db.Queries) error {
 		if err := q.StopSpaceWorkflows(ctx, db.StopSpaceWorkflowsParams{OwnerID: h.ownerID, SpaceID: &r.SpaceId}); err != nil {
 			return err
 		}
 		if err := q.StopOpenRuns(ctx, db.StopOpenRunsParams{OwnerID: h.ownerID, SpaceID: r.SpaceId, Error: "You deleted its space."}); err != nil {
+			return err
+		}
+		if err := h.leaveSpace(ctx, q, r.SpaceId); err != nil {
 			return err
 		}
 		n, err := q.DeleteSpace(ctx, db.DeleteSpaceParams{OwnerID: h.ownerID, ID: r.SpaceId})
@@ -613,8 +616,6 @@ func (h *Hub) DeleteSpace(ctx context.Context, r *tuttiv1.DeleteSpaceRequest) (*
 		}
 		return err
 	})
-	h.spacesChanged()
-	return &tuttiv1.DeleteSpaceResponse{}, err
 }
 
 // OpenSpace implements the API.
@@ -631,9 +632,9 @@ func (h *Hub) OpenSpace(ctx context.Context, r *tuttiv1.OpenSpaceRequest) (*tutt
 	if locked[r.SpaceId] {
 		return nil, errSpaceLocked
 	}
-	err = h.q.SetOpenSpace(ctx, db.SetOpenSpaceParams{OwnerID: h.ownerID, SpaceID: optional(r.SpaceId), Stays: r.Stay})
-	h.spacesChanged()
-	return &tuttiv1.OpenSpaceResponse{}, err
+	return &tuttiv1.OpenSpaceResponse{}, h.changeProfile(ctx, func(q *db.Queries) error {
+		return q.SetOpenSpace(ctx, db.SetOpenSpaceParams{OwnerID: h.ownerID, SpaceID: optional(r.SpaceId), Stays: r.Stay})
+	})
 }
 
 // spacesChanged tells the clients to load everything again, because a space
