@@ -1302,6 +1302,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
 
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
+/** The line of a thread with a reply that did not leave. */
+export const threadFailed = "Not sent. Open to retry.";
+
 /** Opens the thread below its first message. */
 function ThreadLink(props: { message: Message; onPress: () => void }) {
   const t = useTheme();
@@ -1334,7 +1337,7 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
         {replies(s.replies)}
       </T>
       <T size={14} muted={!s.failed} danger={s.failed} lines={1} style={{ flex: 1, minWidth: 0 }}>
-        {s.failed ? "Not sent. Open to retry." : `Last ${phone ? "" : "reply at "}${time(s.lastAt)}`}
+        {s.failed ? threadFailed : `Last ${phone ? "" : "reply at "}${time(s.lastAt)}`}
       </T>
       <Badge value={s.unread} />
       <Next size={16} color={t.ink} />

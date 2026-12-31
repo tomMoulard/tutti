@@ -35,14 +35,14 @@ import {
   T,
   Tap,
 } from "./kit";
-import { Bubble } from "./Messages";
+import { Bubble, threadFailed } from "./Messages";
 import { PeopleAvatar, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
 import { names } from "./names";
 import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
-import { accountName, wayOfPlaces } from "./targets";
+import { accountName, networksOf, othersFor, wayOfPlaces } from "./targets";
 import { spaces, useTheme } from "./theme";
 import { whenShort } from "./time";
 
@@ -58,6 +58,16 @@ function people(messages: Message[]): string {
   return names(messages.some((m) => m.fromMe) ? [...others, "you"] : others);
 }
 
+/** The networks of the person of a thread, once a reply failed and the user needs a different one. */
+function usePersonNetworks({ chat, messages }: GetThreadResponse, networks: Network[]): Network[] {
+  const failed = messages.some((m) => m.deliveries.some((d) => d.status === DeliveryStatus.FAILED));
+  const personId = failed && chat.case === "personId" ? chat.value : "";
+  const { data: person } = useLive(`thread-person/${personId}`, [ChangeKind.DIRECTORY], async (hub) =>
+    personId ? (await hub.getPersonChat({ personId, limit: 1 })).person : undefined,
+  );
+  return networksOf(networks, person);
+}
+
 /** The messages of a thread. A click on "more" shows the hidden ones. */
 function ThreadMessages(props: {
   thread: GetThreadResponse;
@@ -67,6 +77,7 @@ function ThreadMessages(props: {
 }) {
   const { messages } = props.thread;
   const [forward, setForward] = useState<Message[]>();
+  const others = usePersonNetworks(props.thread, props.networks);
   const total = messages[0]?.thread?.replies ?? 0;
   const missing = total - (messages.length - 1);
   const team = props.thread.chat.case === "teamId";
@@ -88,6 +99,7 @@ function ThreadMessages(props: {
               showSender
               networks={props.networks}
               canReact={reacts}
+              others={(m) => othersFor(others, m)}
               onForward={(m) => setForward([m])}
               onUnread={props.onUnread}
             />
@@ -437,7 +449,10 @@ function ThreadRow(props: { thread: GetThreadResponse; onPress: () => void }) {
   if (!root || !last) return null;
   const title = thread.subject || firstLine(root) || "File";
   const count = `${thread.title}, ${(root.thread?.replies ?? 0) + 1} messages`;
-  const text = `${last.fromMe ? "You" : shortName(last.senderName)}: ${firstLine(last) || "File"}`;
+  const failed = root.thread?.failed;
+  const text = failed
+    ? threadFailed
+    : `${last.fromMe ? "You" : shortName(last.senderName)}: ${firstLine(last) || "File"}`;
   return (
     <Tap
       label={`${title}. ${count}. ${text}`}
@@ -464,7 +479,7 @@ function ThreadRow(props: { thread: GetThreadResponse; onPress: () => void }) {
         <T size={14} muted lines={1}>
           {count}
         </T>
-        <T size={14} muted lines={1}>
+        <T size={14} muted={!failed} danger={failed} lines={1}>
           {text}
         </T>
       </View>

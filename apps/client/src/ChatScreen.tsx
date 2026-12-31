@@ -42,7 +42,9 @@ import { TimerBar, TimerSheet, timerOf } from "./Timers";
 import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
 import {
   accountName,
+  networksOf,
   offered,
+  othersFor,
   readTarget,
   targetId,
   targetOf,
@@ -287,7 +289,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
-  const mine = props.networks.filter((n) => data?.person?.identities.some((i) => i.network === n.id));
+  const mine = networksOf(props.networks, data?.person);
   // The filter buttons stay on the screen while a filter loads.
   const [known, setKnown] = useState({ networks: mine, person: data?.person, topics: data?.topics ?? [] });
   if (data && data.person !== known.person)
@@ -620,9 +622,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             }}
             onUndo={(message) => setPut({ undo: { message, target: targetOf(props.networks, message) } })}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
-            others={(m) =>
-              mine.filter((n) => n.id !== m.network && (n.canSendFiles || !m.attachments.length))
-            }
+            others={(m) => othersFor(mine, m)}
           />
         )}
       </View>

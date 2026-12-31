@@ -1,5 +1,5 @@
 import type { Target } from "./Composer";
-import { type Identity, LiveWay, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
+import { type Identity, LiveWay, type Message, type Network, type Person } from "./gen/tutti/v1/tutti_pb";
 
 /** The address when a person can read it. Many networks have only a code, which tells nothing. */
 export const readable = (address: string) => (/^\+\d|^@|@.+\./.test(address) ? address : "");
@@ -36,6 +36,14 @@ export function readTarget(id: string): { network: string; accountId: string } {
   const [network = "", accountId = ""] = id.split("/");
   return { network, accountId };
 }
+
+/** The networks where this person has an address. */
+export const networksOf = (networks: Network[], person?: Person) =>
+  networks.filter((n) => person?.identities.some((i) => i.network === n.id));
+
+/** The ones of these networks that can send a failed message in place of its own. */
+export const othersFor = (networks: Network[], m: Message) =>
+  networks.filter((n) => n.id !== m.network && (n.canSendFiles || !m.attachments.length));
 
 /**
  * The networks that the composer shows. A hidden one stays when it is in keep,
