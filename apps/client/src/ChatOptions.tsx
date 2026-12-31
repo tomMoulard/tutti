@@ -31,15 +31,7 @@ import { noTranslation, ownName } from "./languages";
 import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
 import { type ChatValues, MoreOptionsSheet } from "./MoreOptions";
 import { firstName } from "./names";
-import {
-  type Change,
-  type Flag,
-  PrefsContext,
-  replaceChatOptions,
-  restoreFlags,
-  toggleFlag,
-  usePrefs,
-} from "./prefs";
+import { type Flag, PrefsContext, replaceChatOptions, restoreFlags, toggleFlag, usePrefs } from "./prefs";
 import { SectionRow } from "./Sections";
 import { hasRollChoice } from "./saving";
 import { useTheme } from "./theme";
@@ -63,6 +55,7 @@ export function ChatOptionsSheet(props: {
 }) {
   const { chat, rarePages } = props;
   const { run, error } = useAction();
+  const values = useChatValues(chat, props.networks, run);
   const [more, setMore] = useState(false);
   return (
     <Sheet title="Chat options" onClose={props.onClose}>
@@ -73,17 +66,7 @@ export function ChatOptionsSheet(props: {
       )}
       {chat && <FlagTiles chat={chat} run={run} />}
       <ErrorText text={error} />
-      {chat && (
-        <Options chat={chat} networks={props.networks} run={run}>
-          {(values) =>
-            more && (
-              <MoreOptionsSheet {...values} error={error} onClose={() => setMore(false)}>
-                {rarePages && <Card>{rarePages}</Card>}
-              </MoreOptionsSheet>
-            )
-          }
-        </Options>
-      )}
+      {values && <Options {...values} />}
       <Card>
         {props.about}
         {chat && <SectionRow chat={chat} run={run} />}
@@ -100,6 +83,11 @@ export function ChatOptionsSheet(props: {
         )}
       </Card>
       {props.children}
+      {values && more && (
+        <MoreOptionsSheet {...values} error={error} onClose={() => setMore(false)}>
+          {rarePages && <Card>{rarePages}</Card>}
+        </MoreOptionsSheet>
+      )}
     </Sheet>
   );
 }
@@ -121,43 +109,45 @@ const rollNote = (saves?: boolean) =>
       ? "Save: the Android app saves each new photo on the phone."
       : "Do not save: the photos stay in Tutti. You can still save one by hand.";
 
-function Options(props: {
-  chat: Chat;
-  networks: Network[];
-  run: Run;
-  /** What else changes the same values. */
-  children: (values: ChatValues) => ReactNode;
-}) {
-  const { chat, run } = props;
-  const app = useContext(PrefsContext);
-  const person = chat.target.case === "personId";
+function useChatValues(chat: Chat | undefined, networks: Network[], run: Run): ChatValues | undefined {
   // Show the choice immediately. The list loads again a moment later.
-  const [now, setNow] = useState<Values>(chat.options ?? create(ChatOptionsSchema));
+  const [chosen, setChosen] = useState<Values>();
+  if (!chat) return undefined;
+  const now = chosen ?? chat.options ?? create(ChatOptionsSchema);
   const save = (options: Values) => {
-    setNow(options);
+    setChosen(options);
     return replaceChatOptions(chat, options);
   };
-  const set = (change: Change<Values>) =>
-    void run(async () => {
-      await save({ ...now, ...change });
-      offerUndo({ text: `Changed for ${chat.title}`, always: true, run: () => save(now) });
-    });
-  const keepFor = (keepDays?: number) =>
-    void run(async () => {
-      offerUndo(undefined); // The way back of an older change also has the old time.
-      await save({ ...now, keepDays });
-    });
-  const mine = props.networks.filter((n) => chat.networks.includes(n.id));
+  return {
+    chat,
+    networks: networks.filter((n) => chat.networks.includes(n.id)),
+    now,
+    set: (change) =>
+      void run(async () => {
+        await save({ ...now, ...change });
+        offerUndo({ text: `Changed for ${chat.title}`, always: true, run: () => save(now) });
+      }),
+    keepFor: (keepDays) =>
+      void run(async () => {
+        offerUndo(undefined); // The way back of an older change also has the old time.
+        await save({ ...now, keepDays });
+      }),
+  };
+}
+
+function Options({ chat, networks, now, set }: ChatValues) {
+  const app = useContext(PrefsContext);
+  const person = chat.target.case === "personId";
   const { autoTranslate, translateInto, assistantReadsHidden } = usePrefs();
   const usual = autoTranslate ? ownName(translateInto) : "off";
   const into = now.translateInto;
   const translates = into === "" ? autoTranslate : into !== noTranslation;
   const isLeftOut = translates && chat.flags?.hidden && !assistantReadsHidden;
-  const by = mine.find((n) => n.id === now.replyBy);
+  const by = networks.find((n) => n.id === now.replyBy);
   return (
     <>
       {person && <VipCard on={now.vip} onChange={(vip) => set({ vip })} />}
-      {person && mine.length > 1 && (
+      {person && networks.length > 1 && (
         <Choice
           title="Reply by"
           note={by ? `A new message goes by ${by.label}.` : usualReply(app)}
@@ -165,7 +155,7 @@ function Options(props: {
           onChange={(replyBy) => set({ replyBy })}
           options={[
             { label: app.replyBy ? "As in settings" : "Last used", value: "" },
-            ...mine.map((n) => ({ label: n.label, value: n.id, network: n.id })),
+            ...networks.map((n) => ({ label: n.label, value: n.id, network: n.id })),
           ]}
         />
       )}
@@ -214,7 +204,7 @@ function Options(props: {
           onChange={(keepDeleted) => set({ keepDeleted })}
         />
       </Card>
-      {hasRollChoice(app, chat, mine) && (
+      {hasRollChoice(app, chat, networks) && (
         <Choice
           title="Photos in your camera roll"
           note={rollNote(now.cameraRoll)}
@@ -227,7 +217,6 @@ function Options(props: {
           ]}
         />
       )}
-      {props.children({ chat, networks: mine, now, set, keepFor })}
     </>
   );
 }
