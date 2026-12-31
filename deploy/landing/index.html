@@ -189,8 +189,16 @@
         width: 20px;
         height: 20px;
       }
+      .icon,
+      .net svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 1.6;
+      }
 
-      /* A network has its own mark and color, as in the app. */
+      /* A network is a white sign on a tile in its color, as in the app. */
       .net {
         flex: none;
         display: grid;
@@ -198,60 +206,72 @@
         width: 21px;
         height: 21px;
         border-radius: 29%;
-        background: var(--tile);
+        color: #ffffff;
       }
       .net svg {
         width: 76%;
         height: 76%;
+        stroke-width: 1.7;
       }
       .whatsapp {
-        color: #25d366;
+        background: light-dark(#128c4a, #1a9c55);
+      }
+      .sms {
+        background: light-dark(#5f6165, #74777d);
       }
       .telegram {
-        color: light-dark(#229ed9, #2aabee);
+        background: light-dark(#1c87bf, #2a97d0);
+      }
+      .email {
+        background: light-dark(#9a5b13, #b06e22);
       }
       .slack {
-        color: light-dark(#4a154b, #ce8ad1);
+        background: light-dark(#4a154b, #83458a);
       }
       .teams {
-        color: light-dark(#5b5fc7, #7b83eb);
+        background: light-dark(#5558c8, #6b6edb);
       }
       .linkedin {
-        color: light-dark(#0a66c2, #4c93db);
+        background: light-dark(#0a5cad, #2474c8);
       }
       .imessage {
-        color: #34c759;
+        background: light-dark(#0a74f0, #2b86f5);
       }
       .signal {
-        color: light-dark(#3a76f0, #5b8df5);
+        background: light-dark(#3b45fd, #5f67ff);
       }
       .instagram {
-        color: light-dark(#d62976, #e4588f);
+        background: light-dark(#c8256d, #d9487f);
       }
       .messenger {
-        color: light-dark(#a033ff, #b56cff);
+        background: light-dark(#8f2be8, #a855f0);
       }
       .zulip {
-        color: #6492fe;
+        background: light-dark(#4a6fdc, #6283ea);
       }
       .bluesky {
-        color: light-dark(#006aff, #4c96ff);
+        background: light-dark(#0a63e0, #3a82f0);
       }
       .gvoice {
-        color: light-dark(#0f9d58, #34b87a);
+        background: light-dark(#0b7a5c, #1e9273);
       }
       .x {
-        color: light-dark(#0f1419, #e7e9ea);
+        background: light-dark(#0f1419, #4a4d53);
       }
       .googlechat {
-        color: light-dark(#00ac47, #2bc46a);
+        background: light-dark(#1e7f37, #2f954a);
       }
       .discord {
-        color: light-dark(#5865f2, #7681f5);
+        background: light-dark(#5865f2, #7681f5);
       }
+      /* IRC belongs to no company. */
+      .irc {
+        background: var(--tile);
+        color: var(--ink);
+      }
+      /* The next message goes there. */
       .net.next {
-        background: var(--next);
-        color: #18191b;
+        box-shadow: 0 0 0 3px var(--next);
       }
 
       /* The bar */
@@ -519,7 +539,7 @@
       }
       .networks {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 26px 20px;
         padding: 0;
         font-size: 16px;
@@ -534,7 +554,6 @@
       .networks .net {
         width: 32px;
         height: 32px;
-        background: var(--page);
       }
 
       /* What Tutti never does */
@@ -611,6 +630,9 @@
       #assistant .field .small {
         flex: 1;
       }
+      #assistant .field .icon:not(.send *) {
+        margin: 0 7px;
+      }
 
       /* The server, and who can read what */
       .drawing {
@@ -625,6 +647,7 @@
         flex-wrap: wrap;
         justify-content: center;
         gap: 8px;
+        max-width: 340px; /* Two equal rows. */
       }
       .drawing .all .net {
         width: 30px;
@@ -712,6 +735,7 @@
       }
       .way > .button {
         align-self: start;
+        margin-top: auto;
       }
       .choice {
         display: flex;
@@ -721,7 +745,7 @@
         background: var(--soft);
       }
       .choice button {
-        flex: 1;
+        flex: auto;
         min-height: 38px;
         padding: 0 12px;
         border: 0;
@@ -740,8 +764,9 @@
         color: #ffffff;
       }
       pre {
-        overflow-x: auto;
+        overflow-wrap: anywhere;
         padding: 18px 18px 62px;
+        white-space: pre-wrap;
         font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace;
       }
       .code .button {
@@ -803,6 +828,10 @@
       .app.mine .button {
         background: var(--ink);
         color: var(--on-ink);
+      }
+      /* The place of the next step takes no space until a download starts. */
+      #got:empty {
+        position: absolute;
       }
 
       /* The end */
@@ -900,7 +929,7 @@
         }
         .networks {
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 18px 12px;
+          gap: 14px 12px;
         }
         .picture {
           height: auto;
@@ -950,6 +979,9 @@
         tbody td {
           padding: 0;
         }
+        tbody td {
+          font-size: 15px;
+        }
         tbody th {
           font-size: 17px;
           font-weight: 600;
@@ -997,32 +1029,32 @@
   <body>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
-        <symbol id="whatsapp" viewBox="40 36 219 219" fill="currentColor"><path fill-rule="evenodd" d="M223.777,70.979c-19.623-19.646-45.719-30.47-73.522-30.482 c-57.288,0-103.914,46.623-103.937,103.929c-0.007,18.318,4.778,36.198,13.874,51.961l-14.745,53.858l55.098-14.453 c15.181,8.28,32.273,12.645,49.668,12.651h0.043c57.282,0,103.912-46.629,103.936-103.936 C254.202,116.737,243.4,90.624,223.777,70.979z M150.256,230.89h-0.035c-15.501-0.006-30.705-4.171-43.968-12.042l-3.155-1.871 l-32.696,8.576l8.727-31.878l-2.054-3.27c-8.647-13.753-13.215-29.65-13.208-45.974c0.019-47.63,38.772-86.38,86.424-86.38 c23.073,0.008,44.764,9.005,61.074,25.335c16.31,16.329,25.286,38.033,25.277,61.116 C236.623,192.136,197.87,230.89,150.256,230.89z M197.641,166.189c-2.597-1.299-15.364-7.582-17.745-8.449 c-2.38-0.865-4.112-1.299-5.843,1.301c-1.731,2.6-6.709,8.449-8.224,10.183c-1.515,1.732-3.03,1.95-5.626,0.649 c-2.598-1.299-10.965-4.042-20.885-12.89c-7.72-6.886-12.932-15.39-14.447-17.991c-1.515-2.6-0.162-4.005,1.139-5.3 c1.168-1.164,2.597-3.034,3.896-4.55s1.731-2.6,2.597-4.333s0.433-3.25-0.217-4.549c-0.649-1.301-5.843-14.084-8.007-19.284 c-2.108-5.063-4.249-4.378-5.843-4.458c-1.513-0.075-3.246-0.092-4.978-0.092c-1.731,0-4.544,0.65-6.925,3.25 c-2.38,2.6-9.089,8.883-9.089,21.666c0,12.783,9.305,25.131,10.604,26.865c1.298,1.733,18.313,27.964,44.364,39.214 c6.195,2.676,11.033,4.273,14.805,5.471c6.222,1.977,11.883,1.697,16.357,1.029c4.99-0.746,15.365-6.283,17.529-12.349 c2.164-6.067,2.164-11.267,1.515-12.35C201.969,168.14,200.238,167.49,197.641,166.189z" /></symbol>
-        <symbol id="sms" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9.5H9L5.5 16.8V13.5H3z" /> <path d="M7 8.8h.01M10 8.8h.01M13 8.8h.01" stroke-width="2.2" /></symbol>
-        <symbol id="telegram" viewBox="0 0 20 20" fill="currentColor"><path d="M17.3 3.1 2.6 8.8c-.9.35-.88 1.05-.1 1.3l3.7 1.15 1.45 4.5c.18.5.33.68.68.68.33 0 .5-.15.72-.37l1.8-1.75 3.75 2.77c.7.38 1.2.18 1.37-.65l2.47-11.65c.25-1.02-.39-1.48-1.14-1.68zM7.1 11l7.5-4.7c.35-.22.68-.1.4.15L8.9 12l-.25 2.75z" /></symbol>
-        <symbol id="email" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="4.5" width="14.4" height="11" rx="1.8" /> <path d="M3.3 5.8L10 11l6.7-5.2" /></symbol>
-        <symbol id="slack" viewBox="0 0 20 20" fill="currentColor"><rect x="2" y="7.05" width="7.65" height="2.6" rx="1.3" /> <path d="M8.35 2a1.3 1.3 0 0 0 0 2.6h1.3V3.3A1.3 1.3 0 0 0 8.35 2z" /> <rect x="10.35" y="2" width="2.6" height="7.65" rx="1.3" /> <path d="M18 8.35a1.3 1.3 0 0 0-2.6 0v1.3h1.3A1.3 1.3 0 0 0 18 8.35z" /> <rect x="10.35" y="10.35" width="7.65" height="2.6" rx="1.3" /> <path d="M11.65 18a1.3 1.3 0 0 0 0-2.6h-1.3v1.3a1.3 1.3 0 0 0 1.3 1.3z" /> <rect x="7.05" y="10.35" width="2.6" height="7.65" rx="1.3" /> <path d="M2 11.65a1.3 1.3 0 0 0 2.6 0v-1.3H3.3A1.3 1.3 0 0 0 2 11.65z" /></symbol>
-        <symbol id="teams" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 5.2h8.2a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6.2a1 1 0 0 1 1-1zM4.5 7.6v1.5h1.85v4.6h1.5V9.1H9.7V7.6z" /> <circle cx="15.2" cy="5" r="2" /> <path d="M13.3 8h3.7a1 1 0 0 1 1 1v3.6a3 3 0 0 1-4.7 2.5z" /> <circle cx="10.2" cy="3.4" r="1.5" /></symbol>
-        <symbol id="linkedin" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.6 2.5h10.8a2.1 2.1 0 0 1 2.1 2.1v10.8a2.1 2.1 0 0 1-2.1 2.1H4.6a2.1 2.1 0 0 1-2.1-2.1V4.6a2.1 2.1 0 0 1 2.1-2.1zM5.2 6.3a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0zM5.4 8.4h1.9v6.2H5.4zM8.7 8.4h1.8v.85c.4-.65 1.1-1.05 2-1.05 1.6 0 2.3 1 2.3 2.75v3.65h-1.9v-3.3c0-.9-.3-1.45-1.05-1.45-.8 0-1.25.6-1.25 1.5v3.25H8.7z" /></symbol>
-        <symbol id="imessage" viewBox="0 0 20 20" fill="currentColor"><path d="M10 3c4.4 0 8 2.9 8 6.5S14.4 16 10 16c-.8 0-1.6-.1-2.3-.3-.9.8-2.2 1.3-3.6 1.4.7-.7 1.1-1.6 1.2-2.6C3.3 13.3 2 11.5 2 9.5 2 5.9 5.6 3 10 3z" /></symbol>
-        <symbol id="signal" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="10" r="7.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.4 1.38" stroke-dashoffset="1" /> <path d="M10 4.6a5.4 5.4 0 0 0-4.7 8.1l-.75 2.75 2.75-.75A5.4 5.4 0 1 0 10 4.6z" /></symbol>
-        <symbol id="instagram" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="4.2" /> <circle cx="10" cy="10" r="3.3" /> <path d="M13.9 6.1h.01" /></symbol>
-        <symbol id="messenger" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 2.2c-4.5 0-8 3.3-8 7.6 0 2.3.95 4.3 2.5 5.7.15.13.22.3.23.5l.05 1.4c.02.45.48.75.9.56l1.55-.7a.65.65 0 0 1 .43-.03c.73.2 1.52.32 2.34.32 4.5 0 8-3.3 8-7.75S14.5 2.2 10 2.2zM5.2 12l2.35-3.73a1.2 1.2 0 0 1 1.74-.32l1.87 1.4a.48.48 0 0 0 .58 0l2.52-1.92c.34-.25.78.15.55.5l-2.36 3.73a1.2 1.2 0 0 1-1.74.32l-1.87-1.4a.48.48 0 0 0-.58 0l-2.52 1.92c-.33.25-.77-.15-.54-.5z" /></symbol>
-        <symbol id="gvoice" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1.8a7.6 7.6 0 1 0 0 15.2h.4v2l3.2-2.9A7.6 7.6 0 0 0 10 1.8zM7.1 5.3h1.5a.6.6 0 0 1 .56.4l.62 1.8a.6.6 0 0 1-.2.66l-.78.6a6.2 6.2 0 0 0 2.6 2.6l.6-.78a.6.6 0 0 1 .66-.2l1.8.62a.6.6 0 0 1 .4.56v1.5a.6.6 0 0 1-.66.6A8 8 0 0 1 6.5 5.96a.6.6 0 0 1 .6-.66z" /></symbol>
-        <symbol id="x" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M15.2 1.88h2.76l-6.02 6.88 7.09 9.37H13.48l-4.34-5.68L4.16 18.12H1.4l6.44-7.36L1.04 1.88H6.73l3.93 5.19zM14.24 16.47h1.53L5.9 3.44H4.26z" /></symbol>
-        <symbol id="zulip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12" /></symbol>
-        <symbol id="irc" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2" /></symbol>
-        <symbol id="bluesky" viewBox="0 0 20 20" fill="currentColor"><path d="M5.3 3.66C7.2 5.09 9.25 7.99 10 9.54c.75-1.55 2.8-4.45 4.7-5.88C16.07 2.63 18.3 1.83 18.3 4.37c0 .51-.29 4.26-.46 4.87-.59 2.12-2.75 2.66-4.67 2.33C16.52 12.14 17.38 14.03 15.53 15.93c-3.5 3.59-5.03-.9-5.43-2.05-.07-.21-.11-.31-.11-.23 0-.08-.03 .01-.11 .23-.39 1.15-1.92 5.65-5.43 2.05-1.84-1.89-.99-3.79 2.37-4.36-1.92 .33-4.08-.21-4.67-2.33C1.99 8.63 1.7 4.88 1.7 4.37 1.7 1.83 3.93 2.63 5.3 3.66z" /></symbol>
-        <symbol id="googlechat" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.5 2.8h11A2.5 2.5 0 0 1 18 5.3v7.9a2.5 2.5 0 0 1-2.5 2.5H8.6l-3.4 2.5a.75.75 0 0 1-1.2-.6v-2A2.5 2.5 0 0 1 2 13.2V5.3a2.5 2.5 0 0 1 2.5-2.5zM5.6 8.2a.8.8 0 0 0-.3 1.1c1 1.8 2.7 2.8 4.7 2.8s3.7-1 4.7-2.8a.8.8 0 0 0-1.4-.8c-.7 1.3-1.9 2-3.3 2s-2.6-.7-3.3-2a.8.8 0 0 0-1.1-.3z" /></symbol>
-        <symbol id="discord" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v-2a6 6 0 0 1 12 0v2M4 11.5h2.2v4.2H5.2A1.2 1.2 0 0 1 4 14.5zM16 11.5h-2.2v4.2h1a1.2 1.2 0 0 0 1.2-1.2zM15.5 15.5c-.5 1.4-2 1.8-3.8 1.8" /></symbol>
-        <symbol id="send" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16V4.5M5 9.5l5-5 5 5" /></symbol>
-        <symbol id="again" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></symbol>
-        <symbol id="clear" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 10M15 5L5 15" /></symbol>
-        <symbol id="server" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h14v8.5H3zM7 16.5h6M10 13v3.5" /></symbol>
-        <symbol id="phone" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.5h6a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1M9 15h2" /></symbol>
-        <symbol id="iphone" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.5h6A1.5 1.5 0 0 1 14.5 4v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 16V4A1.5 1.5 0 0 1 7 2.5M9 4.8h2" /></symbol>
-        <symbol id="laptop" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5h11v7.5h-11zM2.5 15.5h15" /></symbol>
-        <symbol id="browser" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h14v11H3zM3 8h14" /></symbol>
+        <symbol id="whatsapp" viewBox="0 0 20 20"><path d="M10 3.2a6.6 6.6 0 1 1-3.3 12.3L3.4 16.6l1.1-3.2A6.6 6.6 0 0 1 10 3.2z" /></symbol>
+        <symbol id="sms" viewBox="0 0 20 20"><path d="M3 4h14v9.5H9L5.5 16.8V13.5H3z" /><path d="M7 8.8h.01M10 8.8h.01M13 8.8h.01" stroke-width="2.2" /></symbol>
+        <symbol id="telegram" viewBox="0 0 20 20"><path d="M3 4h9v6.5H7L4.5 12.8V10.5H3zM14.5 8H17v6.5h-1.5v2.3L13 14.5H9V13" /></symbol>
+        <symbol id="email" viewBox="0 0 20 20"><rect x="2.8" y="4.5" width="14.4" height="11" rx="1.8" /><path d="M3.3 5.8L10 11l6.7-5.2" /></symbol>
+        <symbol id="slack" viewBox="0 0 20 20"><path d="M8 3.5L6.5 16.5M13.5 3.5L12 16.5M4 7.5h13M3 12.5h13" /></symbol>
+        <symbol id="teams" viewBox="0 0 20 20"><circle cx="7.5" cy="7" r="2.7" /><path d="M2.5 16c0-3 2.2-4.6 5-4.6s5 1.6 5 4.6M13 4.6a2.5 2.5 0 0 1 0 4.8M14.5 11.8c1.9.5 3 2 3 4.2" /></symbol>
+        <symbol id="linkedin" viewBox="0 0 20 20"><rect x="2.8" y="6.5" width="14.4" height="10" rx="1.8" /><path d="M7 6.5V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 13 5v1.5M2.8 11h14.4M10 10.2v1.6" /></symbol>
+        <symbol id="imessage" viewBox="0 0 20 20"><path d="M10 3.5c4 0 7.2 2.6 7.2 5.9 0 1.7-.8 3.2-2.2 4.3l.8 2.8-3.3-1.5c-.8.2-1.6.3-2.5.3-4 0-7.2-2.6-7.2-5.9S6 3.5 10 3.5zM7 8h6M7 10.8h4" /></symbol>
+        <symbol id="signal" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" stroke-dasharray="2.6 2.4" /><path d="M7.8 9.3V8.2a2.2 2.2 0 0 1 4.4 0v1.1M7 9.3h6v4H7z" /></symbol>
+        <symbol id="instagram" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="4.2" /><circle cx="10" cy="10" r="3.3" /><path d="M13.9 6.1h.01" /></symbol>
+        <symbol id="messenger" viewBox="0 0 20 20"><path d="M10 3c-4.1 0-7.2 2.9-7.2 6.7 0 2 .9 3.7 2.3 4.9v2.6l2.5-1.3c.8.3 1.6.4 2.4.4 4.1 0 7.2-2.9 7.2-6.6S14.1 3 10 3zM6.3 11.2l2.6-2.8 2.2 1.9 2.6-2.3" /></symbol>
+        <symbol id="gvoice" viewBox="0 0 20 20"><path d="M10 2.8a6.8 6.8 0 1 0 0 13.6v2l3-2.7A6.8 6.8 0 0 0 10 2.8zM7.6 6.5c0 3.2 2.1 5.6 5 5.7l.3-1.6-1.7-.7-.8.8a4 4 0 0 1-1.5-1.6l.8-.8-.6-1.7z" /></symbol>
+        <symbol id="x" viewBox="0 0 20 20"><path d="M3.5 3.5h3.2l9.8 13h-3.2zM16 3.5l-5 5.6M9 11.2l-5 5.3" /></symbol>
+        <symbol id="zulip" viewBox="0 0 20 20"><path d="M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12" /></symbol>
+        <symbol id="irc" viewBox="0 0 20 20"><path d="M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2" /></symbol>
+        <symbol id="bluesky" viewBox="0 0 20 20"><path d="M10 9C8.8 6.5 6 3.8 3 3.8c0 3.2.5 6.7 3.8 6.9-2.5.6-2.9 2.6-1.5 4.2 2 2.3 3.9.3 4.7-2 .8 2.3 2.7 4.3 4.7 2 1.4-1.6 1-3.6-1.5-4.2C16.5 10.5 17 7 17 3.8c-3 0-5.8 2.7-7 5.2z" /></symbol>
+        <symbol id="googlechat" viewBox="0 0 20 20"><path d="M5 3.5h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-3.5 2.7v-2.7H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 8.8c.6 1.2 1.7 1.9 3 1.9s2.4-.7 3-1.9" /></symbol>
+        <symbol id="discord" viewBox="0 0 20 20"><path d="M4 12v-2a6 6 0 0 1 12 0v2M4 11.5h2.2v4.2H5.2A1.2 1.2 0 0 1 4 14.5zM16 11.5h-2.2v4.2h1a1.2 1.2 0 0 0 1.2-1.2zM15.5 15.5c-.5 1.4-2 1.8-3.8 1.8" /></symbol>
+        <symbol id="send" viewBox="0 0 20 20"><path d="M10 16V4.5M5 9.5l5-5 5 5" /></symbol>
+        <symbol id="again" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></symbol>
+        <symbol id="clear" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></symbol>
+        <symbol id="server" viewBox="0 0 20 20"><path d="M3 4.5h14v8.5H3zM7 16.5h6M10 13v3.5" /></symbol>
+        <symbol id="phone" viewBox="0 0 20 20"><path d="M7 2.5h6a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1M9 15h2" /></symbol>
+        <symbol id="iphone" viewBox="0 0 20 20"><path d="M7 2.5h6A1.5 1.5 0 0 1 14.5 4v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 16V4A1.5 1.5 0 0 1 7 2.5M9 4.8h2" /></symbol>
+        <symbol id="laptop" viewBox="0 0 20 20"><path d="M4.5 5h11v7.5h-11zM2.5 15.5h15" /></symbol>
+        <symbol id="browser" viewBox="0 0 20 20"><path d="M3 4.5h14v11H3zM3 8h14" /></symbol>
         <symbol id="person-ic" viewBox="0 0 80 80"><path fill="#C9D3CF" d="M0 0h80v80H0z"/><path fill="#5C7A74" d="M8 84c0-17 13-24 32-24s32 7 32 24z"/><path fill="#E3B793" d="M33 48h14v13c0 4-3 7-7 7s-7-3-7-7z"/><path fill="#000000" fill-opacity="0.12" d="M33 53c4 4 10 4 14 0v4c-4 3-10 3-14 0z"/><ellipse cx="40" cy="38" rx="14.500" ry="17.500" fill="#E3B793"/><path fill="#3B2A22" d="M22 40c-3-20 8-29 19-29s21 9 18 30c3 8 2 15 0 19H21c-3-5-2-13 1-20z"/><path fill="#E3B793" d="M27 37c0-6 13-6 18-13 2 5 6 7 9 9 1 14-5 22.500-14 22.500S26 48 27 37z"/></symbol>
         <symbol id="person-to" viewBox="0 0 80 80"><path fill="#BFC8D2" d="M0 0h80v80H0z"/><path fill="#2F3E50" d="M8 84c0-17 13-24 32-24s32 7 32 24z"/><path fill="#7A4E36" d="M33 48h14v13c0 4-3 7-7 7s-7-3-7-7z"/><path fill="#000000" fill-opacity="0.12" d="M33 53c4 4 10 4 14 0v4c-4 3-10 3-14 0z"/><ellipse cx="40" cy="38" rx="14.500" ry="17.500" fill="#7A4E36"/><path fill="#17130F" d="M25 32c-1-12 6-19 15-19s17 7 15 19c-3-6-6-8-15-8s-12 2-15 8z"/></symbol>
       </defs>
@@ -1206,7 +1238,10 @@
           </div>
           <div class="stack">
             <h2 id="assistant-title">The answer is already in the chat</h2>
-            <p class="text">The assistant writes a draft in the chats you allow. Change it, send it or clear it.</p>
+            <p class="text">
+              When a message arrives, the assistant can write a draft. It is ready when you open the chat. Change it,
+              send it or clear it. In any chat, one button asks for a draft.
+            </p>
             <p class="text">For the chats you choose, it can answer on its own and tell you what it sent.</p>
           </div>
         </div>
@@ -1315,13 +1350,15 @@
                 Docker runs the whole server: Tutti and its database. Only you hold your messages and your logins.
               </p>
               <div class="choice" role="group" aria-label="How to run it">
-                <button type="button" aria-pressed="true" data-way="home">On your computer</button>
+                <button type="button" aria-pressed="true" data-way="home">At home</button>
                 <button type="button" aria-pressed="false" data-way="domain">With a domain, updates itself</button>
               </div>
               <div class="code">
                 <pre data-for="home" tabindex="0">
 mkdir -p ~/tutti-home &amp;&amp; cd ~/tutti-home
-curl -fsSLO https://github.com/tomMoulard/tutti/releases/latest/download/compose.yaml
+curl -fsSLO https://github.com/\
+tomMoulard/tutti/releases/latest/\
+download/compose.yaml
 docker compose up -d</pre>
                 <pre data-for="domain" tabindex="0" hidden>
 mkdir -p ~/tutti-server &amp;&amp; cd ~/tutti-server
@@ -1349,7 +1386,7 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
             <div class="way">
               <h3>Use our hosting</h3>
               <p class="text">
-                Our server is <b>app.tutti.cyprin.eu</b>. It is free for now, and there is nothing to install. The people who run it could read your messages. You can start your
+                Free for now, and nothing to install. The people who run it could read your messages. You can start your
                 own server later, and connect your accounts there.
               </p>
               <a class="button large" href="https://app.tutti.cyprin.eu/" id="hosting">Use our hosting</a>
@@ -1363,8 +1400,8 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
           <div class="stack">
             <h2 id="apps-title">Get the app</h2>
             <p class="text" data-hosting hidden>
-              The Android app comes from GitHub, and the Mac app from this server. Both fit the version of this server,
-              and open only this server. With your own server, use the browser.
+              The apps always fit the version of this server. They open only this server, so use the browser with your
+              own.
             </p>
             <p class="text" data-own>
               The Android app and the Mac app open only our hosting, so this server does not offer them. Use the browser

@@ -33,6 +33,9 @@ const open = (page: Page) => page.getByRole("main").getByRole("link", { name: "O
 const card = (page: Page, name: string) =>
   page.getByRole("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
 
+const rgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+
 test("the page asks no other site, and has its own font", async ({ page }) => {
   const outside = await openPage(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("One chat for each person.");
@@ -64,6 +67,29 @@ test("the page names the networks that Tutti has", async ({ page }) => {
     "Eighteen",
   ];
   await expect(region.getByRole("heading")).toHaveText(`${words[names.length - 10]} networks, one list`);
+});
+
+test("a network has the color of the app, and a yellow line marks the next one", async ({ page }) => {
+  await openPage(page);
+  const theme = await readFile(new URL("apps/client/src/theme.ts", root), "utf8");
+  const colors = [...theme.matchAll(/^ {2}(\w+): \["(#\w{6})", "(#\w{6})"\],$/gm)];
+  expect(colors.length).toBeGreaterThan(10);
+  const region = page.getByRole("region", { name: "networks, one list" });
+  for (const [column, colorScheme] of [
+    [2, "light"],
+    [3, "dark"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const color of colors)
+      await expect(region.locator(`.net.${color[1]}`)).toHaveCSS(
+        "background-color",
+        rgb(color[column] ?? ""),
+      );
+  }
+  const next = page.locator("#composer .net.next");
+  await expect(next).toHaveCSS("box-shadow", "rgb(255, 221, 51) 0px 0px 0px 3px");
+  await next.click();
+  await expect(next).toHaveClass("net next sms");
 });
 
 test("the page tells when Tutti merges two people by itself", async ({ page }) => {
@@ -110,7 +136,9 @@ test("the commands for an own server can be copied", async ({ page, context }) =
   expect(await copied()).toBe(
     [
       "mkdir -p ~/tutti-home && cd ~/tutti-home",
-      "curl -fsSLO https://github.com/tomMoulard/tutti/releases/latest/download/compose.yaml",
+      "curl -fsSLO https://github.com/\\",
+      "tomMoulard/tutti/releases/latest/\\",
+      "download/compose.yaml",
       "docker compose up -d",
     ].join("\n"),
   );
@@ -211,12 +239,14 @@ for (const width of [320, 390, 768, 1000, 1360])
     await openPage(page);
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll("main *, header *, footer *")]
-        .filter(
-          (e) => !e.closest("pre, [aria-hidden] svg") && e.getBoundingClientRect().right > innerWidth + 1,
-        )
+        .filter((e) => !e.closest("[aria-hidden] svg") && e.getBoundingClientRect().right > innerWidth + 1)
         .map((e) => e.outerHTML.slice(0, 80)),
     );
     expect(wide).toEqual([]);
+    const cut = await page
+      .locator("pre")
+      .evaluateAll((all) => all.some((e) => e.scrollWidth > e.clientWidth));
+    expect(cut).toBe(false);
     // Who can read what is complete on each screen.
     await expect(page.getByText("The people who run Tutti could read them")).toBeVisible();
   });
