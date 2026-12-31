@@ -145,6 +145,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Assistant everywhere: level off draft ask",
     "Writes to someone new: person",
     "Sends more messages in a day than: limit",
+    "Sort messages by topic: assistant",
   ],
   privacy: [
     "Lock Tutti: time minutes",
