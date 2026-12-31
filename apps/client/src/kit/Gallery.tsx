@@ -1464,7 +1464,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
-      NextMark: () => <NextMark />,
+      NextMark: () => (
+        <Shown name="Rest">
+          <NextMark />
+        </Shown>
+      ),
       AssistantMark: () => (
         <>
           <Shown name="Rest">
