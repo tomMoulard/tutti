@@ -600,7 +600,7 @@ func TestMessages(t *testing.T) {
 		"the keys of a device": message(lid, lid, "H", &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_APP_STATE_SYNC_KEY_SHARE.Enum()}}),
 		"the status page":      message(types.StatusBroadcastJID, alice, "I", text("status")),
 		"an empty message":     message(alice, alice, "J", &waE2E.Message{}),
-		"a delivery":           &events.Receipt{MessageIDs: []string{"A"}},
+		"a played recording":   &events.Receipt{MessageIDs: []string{"A"}, Type: types.ReceiptTypePlayed},
 		"an unknown receipt":   &events.Receipt{MessageIDs: []string{"none"}, Type: types.ReceiptTypeRead},
 		"a different event":    &events.Presence{},
 	} {
