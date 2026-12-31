@@ -950,9 +950,17 @@ message ConnectAccountRequest {
     TelegramLogin telegram = 2;
     FormLogin form = 3;
     GoogleLogin google = 4;
+    PhoneSmsLogin phone_sms = 2620;
   }
   // The name of the account in Tutti. Each request of a login has it.
   string account_name = 210;
+}
+// The SMS of an Android phone, which the app of Tutti reads and sends.
+message PhoneSmsLogin {
+  // The proof of the app: 32 new random bytes in small hex letters.
+  string secret = 1;
+  // The name of the phone, for the list of the accounts.
+  string phone = 2;
 }
 // The login of a network that has a login_form.
 message FormLogin {

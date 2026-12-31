@@ -28,6 +28,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/connector/phonesms"
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/firebase"
@@ -82,6 +83,8 @@ type Env struct {
 	Apple *apple.Sender
 	// SignOfLife is the time between two signs of life to a phone, for the next start.
 	SignOfLife time.Duration
+	// PhoneSMS has the Android phones with their own SMS, for the next start.
+	PhoneSMS *phonesms.Phones
 	// World gets the map after the next start.
 	World *worldmap.Map
 	// Gifs is the GIF search after the next start.
@@ -274,7 +277,7 @@ func (e *Env) run() {
 		e.t.Fatal(err)
 	}
 	e.Logs = hub.NewLogBook(slog.NewTextHandler(io.Discard, nil))
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Fonts: fonts.Simulated(e.t.TempDir()), OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Gifs: e.Gifs, Install: e.Install, Logs: e.Logs})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Fonts: fonts.Simulated(e.t.TempDir()), OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, PhoneSMS: e.PhoneSMS, Site: e.Site, World: e.World, Gifs: e.Gifs, Install: e.Install, Logs: e.Logs})
 	if err != nil {
 		e.t.Fatal(err)
 	}

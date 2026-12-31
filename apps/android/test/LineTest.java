@@ -39,7 +39,7 @@ final class LineTest {
     try {
       boolean known =
           new Line(
-              server,
+              server + Line.NOTICES,
               address,
               last,
               new Line.Phone() {

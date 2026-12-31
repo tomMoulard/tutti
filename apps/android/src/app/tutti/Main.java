@@ -48,6 +48,7 @@ public final class Main extends Activity {
   static final int BATTERY = 5;
   private static final int LOCATION = 6;
   static final int NEW_CONTACT = 7;
+  static final int SMS = 8;
   private static final String[] WHERE = {
     Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
   };
@@ -109,6 +110,7 @@ public final class Main extends Activity {
   void change(String server) {
     closeLogin();
     Direct.stop(this);
+    Texts.stop(this);
     Push.stop(this);
     Buttons.forget(this);
     shell.clearNotifications();
@@ -291,6 +293,7 @@ public final class Main extends Activity {
     if (request == NOTIFY) permissionAnswered();
     if (request == CONTACTS) shell.contactsAnswered();
     if (request == NEW_CONTACT) shell.newContactAnswered();
+    if (request == SMS) smsAnswered();
     if (request == LOCATION && wantsLocation != null) {
       wantsLocation.run();
       wantsLocation = null;
@@ -312,6 +315,10 @@ public final class Main extends Activity {
 
   void batteryAnswered() {
     call("tuttiBattery");
+  }
+
+  void smsAnswered() {
+    run("tuttiSms?.(" + Texts.permitted(this) + ")");
   }
 
   void signed(JSONObject answer) {
@@ -462,6 +469,7 @@ public final class Main extends Activity {
     visible = true;
     if (page != null) page.onResume();
     shell.clearNotifications();
+    Texts.resume(this);
     Direct.resume(this); // Android can refuse it while the app is closed.
     if (failed) open();
   }

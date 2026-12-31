@@ -358,6 +358,9 @@ func (h *Hub) attachSaved(ctx context.Context) error {
 
 // openLogin makes the connector of a saved login.
 func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
+	if c, address, err := h.openPhone(row); c != nil || err != nil {
+		return c, address, err
+	}
 	if d := h.drivers[row.Network]; d != nil {
 		saved, err := h.savedForm(row)
 		if err != nil {
@@ -446,6 +449,8 @@ func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountReque
 		res, err = h.connectGoogle(ctx, name, r.GetGoogle())
 	case r.GetTelegram() != nil:
 		res.Next, err = h.connectTelegram(ctx, name, r.GetTelegram())
+	case r.GetPhoneSms() != nil:
+		err = h.connectPhone(ctx, name, r.GetPhoneSms())
 	case r.GetForm() != nil:
 		res, err = h.connectForm(ctx, name, r.GetForm())
 	default:

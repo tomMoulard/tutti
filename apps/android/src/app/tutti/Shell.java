@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.OperationApplicationException;
 import android.content.SharedPreferences;
@@ -89,8 +90,10 @@ final class Shell {
    */
   private static final long SHARE_WAIT = 10 * 60_000;
 
-  /** Tutti reads the contacts with its own permission, so a different app must not select them. */
-  private static final List<String> OWN_DATA = List.of(ContactsContract.AUTHORITY, "contacts");
+  /** Tutti reads these with its own permission, so a different app must not select them. */
+  private static final List<String> OWN_CONTACTS = List.of(ContactsContract.AUTHORITY, "contacts");
+
+  private static final List<String> OWN_SMS = List.of("sms", "mms", "mms-sms");
 
   /** AddressBook looks for the contact before it adds one. */
   private static final String[] ADD_CONTACTS = {
@@ -224,6 +227,40 @@ final class Shell {
   @JavascriptInterface
   public void directStop() {
     Direct.stop(main);
+  }
+
+  /** Asks for the permission to read and to send SMS. The answer arrives in tuttiSms. */
+  @JavascriptInterface
+  public void askForSms() {
+    main.runOnUiThread(
+        () -> {
+          if (Texts.permitted(main)) main.smsAnswered();
+          else main.requestPermissions(Texts.PERMISSIONS, Main.SMS);
+        });
+  }
+
+  /** Tells if the user permits it. It asks nothing. */
+  @JavascriptInterface
+  public boolean mayUseSms() {
+    return Texts.permitted(main);
+  }
+
+  /** The model of this phone, for the list of the accounts. */
+  @JavascriptInterface
+  public String phoneName() {
+    return Build.MODEL;
+  }
+
+  /** The server knows this secret now, so it gets the SMS of this phone. */
+  @JavascriptInterface
+  public void startSms(String secret) {
+    Texts.start(main, secret);
+  }
+
+  /** The server gets no SMS after this. */
+  @JavascriptInterface
+  public void stopSms() {
+    Texts.stop(main);
   }
 
   /** True when Android can hold the connection back while the phone sleeps, to save the battery. */
@@ -470,9 +507,8 @@ final class Shell {
     String owner = u.getAuthority();
     if (owner == null) return false;
     owner = owner.substring(owner.lastIndexOf('@') + 1); // The user of the phone can be in front.
-    return OWN_DATA.contains(owner)
-        && main.checkSelfPermission(Manifest.permission.READ_CONTACTS)
-            == PackageManager.PERMISSION_GRANTED;
+    return OWN_CONTACTS.contains(owner) && may(Manifest.permission.READ_CONTACTS)
+        || OWN_SMS.contains(owner) && may(Manifest.permission.READ_SMS);
   }
 
   /**
@@ -858,15 +894,15 @@ final class Shell {
       return new JSONObject().put("error", "The phone cannot read the contacts: " + e);
     }
     return new JSONObject()
-        .put("region", country().toUpperCase(Locale.ROOT))
+        .put("region", country(main))
         .put("contacts", new JSONArray(people.values()));
   }
 
   /** The country completes the numbers that have no country code. */
-  private String country() {
-    if (main.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
-      String country = main.getSystemService(TelephonyManager.class).getSimCountryIso();
-      if (country != null && !country.isEmpty()) return country;
+  static String country(Context c) {
+    if (c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+      String country = c.getSystemService(TelephonyManager.class).getSimCountryIso();
+      if (country != null && !country.isEmpty()) return country.toUpperCase(Locale.ROOT);
     }
     return Locale.getDefault().getCountry();
   }

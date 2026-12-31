@@ -8,6 +8,10 @@
   <uses-permission android:name="android.permission.READ_CONTACTS" />
   <!-- A contact that the user creates in Tutti also goes to the phone. -->
   <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+  <!-- The user can let this phone carry its SMS for Tutti. Google Play has rules for these two, see
+       docs/human-steps.md. -->
+  <uses-permission android:name="android.permission.READ_SMS" />
+  <uses-permission android:name="android.permission.SEND_SMS" />
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -20,6 +24,7 @@
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
+  <uses-feature android:name="android.hardware.telephony" android:required="false" />
   <uses-feature android:name="android.hardware.location" android:required="false" />
   <application
       android:label="Tutti"
@@ -70,6 +75,8 @@
     </receiver>
     <!-- The own connection to the server, for a phone without Firebase. -->
     <service android:name=".Direct" android:exported="false" android:foregroundServiceType="remoteMessaging" />
+    <!-- The connection to the server for the SMS of this phone. -->
+    <service android:name=".Texts" android:exported="false" android:foregroundServiceType="remoteMessaging" />
     <receiver android:name=".Wake" android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />

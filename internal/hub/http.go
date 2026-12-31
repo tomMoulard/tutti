@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/connector/phonesms"
 )
 
 const (
@@ -110,6 +111,8 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	}
 	// The Android app knows only the address of the page.
 	client.HandleFunc("GET "+directPath, s.serveDirect)
+	client.Handle("GET "+phonesms.Path, s.cfg.PhoneSMS)
+	client.Handle("POST "+phonesms.Path, within(requestTime, s.cfg.PhoneSMS))
 	client.HandleFunc("GET /tutti.apk", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(androidApp, "https://") {
 			http.Redirect(w, r, androidApp, http.StatusFound)

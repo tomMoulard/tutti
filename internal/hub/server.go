@@ -20,6 +20,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/connector/phonesms"
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -81,6 +82,9 @@ type ServerConfig struct {
 	// SignOfLife is the time between two signs of life to an Android app that
 	// keeps a connection. Zero is the normal time. A test makes it shorter.
 	SignOfLife time.Duration
+	// PhoneSMS has the Android phones that carry their own SMS. When it is nil,
+	// the server makes it.
+	PhoneSMS *phonesms.Phones
 	// World gets the map for all the users.
 	World *worldmap.Map
 	// Gifs searches for GIFs for all the users. It is nil without a key.
@@ -129,6 +133,9 @@ type userHub struct {
 // NewServer prepares the hubs of all the users. Call Run to start them.
 func NewServer(ctx context.Context, cfg ServerConfig) (*Server, error) {
 	cfg.Install.started = time.Now()
+	if cfg.PhoneSMS == nil {
+		cfg.PhoneSMS = phonesms.New(phonesms.Usual)
+	}
 	s := &Server{cfg: cfg, q: db.New(database{cfg.Pool}), users: map[string]*userHub{}}
 	if err := s.q.CreateFirstOwner(ctx, db.CreateFirstOwnerParams{ID: FirstUser, Name: "Me"}); err != nil {
 		return nil, err
@@ -198,7 +205,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Fonts: s.cfg.Fonts, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Gifs: s.cfg.Gifs, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, OnDevice: s.cfg.OnDevice, Fonts: s.cfg.Fonts, Voice: s.cfg.Voice, Google: s.cfg.Google, Telegram: s.cfg.Telegram, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, PhoneSMS: s.cfg.PhoneSMS, World: s.cfg.World, Gifs: s.cfg.Gifs, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
+	"github.com/tomMoulard/tutti/internal/connector/phonesms"
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -65,6 +66,8 @@ type Config struct {
 	Google *email.Google
 	// Telegram is the app of this server at Telegram, or empty.
 	Telegram telegram.App
+	// PhoneSMS has the Android phones of all the users that carry their own SMS.
+	PhoneSMS *phonesms.Phones
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
 	// Ollama downloads models to this computer, or nil when this user cannot.
@@ -171,6 +174,7 @@ type Hub struct {
 	downloads singleflight.Group
 
 	telegramApp telegram.App
+	phoneSMS    *phonesms.Phones
 	// telegram is a login that waits for its code.
 	telegramMu sync.Mutex
 	telegram   *telegram.Pending
@@ -191,7 +195,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, fonts: cfg.Fonts, voice: cfg.Voice, world: cfg.World, gifs: cfg.Gifs, liveURL: cfg.LiveURL, fileURL: cfg.FileURL, google: cfg.Google, telegramApp: cfg.Telegram, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, onDevice: cfg.OnDevice, fonts: cfg.Fonts, voice: cfg.Voice, world: cfg.World, gifs: cfg.Gifs, liveURL: cfg.LiveURL, fileURL: cfg.FileURL, google: cfg.Google, telegramApp: cfg.Telegram, phoneSMS: cfg.PhoneSMS, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install, logs: cfg.Logs,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), deletionWake: make(chan struct{}, 1), spaceWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {
