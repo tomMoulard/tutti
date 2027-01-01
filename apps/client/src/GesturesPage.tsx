@@ -458,7 +458,10 @@ const onFile: Choice<ViewerAction>[] = [
 function ViewerSection({ settings: s, set }: Common) {
   const { viewer } = gesturesOf(s);
   return (
-    <Section title="On a picture or video, full screen" note="They work with the buttons hidden too.">
+    <Section
+      title="On a picture or video, full screen"
+      note="They work with the buttons hidden too. A PDF has the gestures of a picture."
+    >
       <Card>
         <FileGesture
           title="Tap once"

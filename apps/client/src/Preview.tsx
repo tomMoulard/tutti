@@ -36,6 +36,12 @@ export function NoPreview(props: { file: Attachment; reason?: string }) {
 /** The widest page that a person reads from the left to the right. */
 const readable = 900;
 
+/** The element with the pages of a PDF, when they are longer than the screen. */
+export function longPages(pages: ComponentRef<typeof ScrollView> | null): HTMLElement | undefined {
+  const el = pages as unknown as HTMLElement | null;
+  return el && el.scrollHeight > el.clientHeight ? el : undefined;
+}
+
 /** All the pages of a PDF, one below the other. The browser draws them. */
 export function PdfPages(props: {
   ref?: Ref<ComponentRef<typeof ScrollView>>;

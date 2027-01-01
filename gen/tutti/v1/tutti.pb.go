@@ -9709,10 +9709,10 @@ type Settings struct {
 	EmptySections []string `protobuf:"bytes,2223,rep,name=empty_sections,json=emptySections,proto3" json:"empty_sections,omitempty"`
 	// Tutti does not ask if two chats are of the same person.
 	NoMergeSuggestions bool `protobuf:"varint,2224,opt,name=no_merge_suggestions,json=noMergeSuggestions,proto3" json:"no_merge_suggestions,omitempty"`
-	// The gestures on a picture or a video on the complete screen. Default: the
-	// buttons come or go.
+	// The gestures on a picture, a PDF, or a video on the complete screen.
+	// Default: the buttons come or go.
 	ViewerTap ViewerAction `protobuf:"varint,2600,opt,name=viewer_tap,json=viewerTap,proto3,enum=tutti.v1.ViewerAction" json:"viewer_tap,omitempty"`
-	// Two taps on a picture. Default: zoom.
+	// Two taps on a picture or a PDF. Default: zoom.
 	ViewerDoubleTap ViewerAction `protobuf:"varint,2601,opt,name=viewer_double_tap,json=viewerDoubleTap,proto3,enum=tutti.v1.ViewerAction" json:"viewer_double_tap,omitempty"`
 	// Two taps on a video. Default: 10 seconds back or on.
 	ViewerDoubleTapVideo ViewerAction `protobuf:"varint,2602,opt,name=viewer_double_tap_video,json=viewerDoubleTapVideo,proto3,enum=tutti.v1.ViewerAction" json:"viewer_double_tap_video,omitempty"`

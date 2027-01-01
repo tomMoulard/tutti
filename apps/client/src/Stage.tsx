@@ -2,6 +2,7 @@ import {
   type ComponentRef,
   type CSSProperties,
   createElement,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -20,7 +21,7 @@ import { ignoreLift } from "./device";
 import { isPdf, isPhoto, isVideo, useFileUrl, useOutline } from "./files";
 import { type Attachment, Clear, ViewerAction } from "./gen/tutti/v1/tutti_pb";
 import { ErrorText, T } from "./kit";
-import { NoPreview, PdfPages } from "./Preview";
+import { longPages, NoPreview, PdfPages } from "./Preview";
 import { usePrefs } from "./prefs";
 import { takeMoves } from "./Swipe";
 import { useTheme } from "./theme";
@@ -72,16 +73,17 @@ export function Stage(
     video: HTMLVideoElement | null;
     /** Gets the player of the open file. */
     onVideo: (video: HTMLVideoElement | null) => void;
+    /** Gets the pages of the open file, when it is a PDF. */
+    pages: RefObject<ComponentRef<typeof ScrollView> | null>;
   },
 ) {
   const t = useTheme();
-  const { files, at, bare, size, zoom } = props;
+  const { files, at, bare, size, zoom, pages } = props;
   const { onViewer, swipeDistance, times } = usePrefs();
   const { width } = size;
   const x = useRef(new Animated.Value(0)).current;
   const y = useRef(new Animated.Value(0)).current;
   const element = useRef<ComponentRef<typeof View>>(null);
-  const pages = useRef<ComponentRef<typeof ScrollView>>(null);
   const shown = useRef({ at, width: 0 });
   const [skipped, setSkipped] = useState<{ by: number }>();
   const open = files[at];
@@ -139,10 +141,7 @@ export function Stage(
   /** The element with the pages of a PDF, when the open file is one. */
   const scroller = () => pages.current as unknown as HTMLElement | null;
   /** True while a move up or down is for the pages of a PDF. */
-  const scrolls = () => {
-    const el = scroller();
-    return zoom.scale === 1 && el !== null && el.scrollHeight > el.clientHeight;
-  };
+  const scrolls = () => zoom.scale === 1 && longPages(pages.current) !== undefined;
   /** Moves a large file. At its edge, the pages of a PDF scroll from `top`. */
   const pan = (from: Zoom, top: number, by: Point) => {
     const next = moved(from, by, size);

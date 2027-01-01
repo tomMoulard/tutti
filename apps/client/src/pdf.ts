@@ -71,27 +71,35 @@ export async function drawPhoto(file: Blob, size: number): Promise<Blob> {
   }
 }
 
+/** The time that a video has for its next picture, in milliseconds. */
+const patience = 10_000;
+
 /** Draws pictures of a video, from its start to its end, with the same time between them. */
 export async function drawVideo(file: Blob, count: number, size: number): Promise<Blob[]> {
   const video = document.createElement("video");
   const next = (event: string) =>
     new Promise<void>((done, fail) => {
+      const failed = () => fail(new Error("The browser cannot play this video."));
       video.addEventListener(event, () => done(), { once: true });
-      video.onerror = () => fail(new Error("The browser cannot play this video."));
+      video.onerror = failed;
+      setTimeout(failed, patience); // A phone can give no picture and no error.
     });
+  const goTo = async (time: number) => {
+    video.currentTime = time;
+    while (video.seeking) await next("seeked");
+  };
   const url = URL.createObjectURL(file);
   try {
     video.muted = true;
+    video.playsInline = true;
     video.preload = "auto";
-    video.src = url;
+    video.src = `${url}#t=0.001`; // An iPhone shows no picture without a time.
     await next("loadeddata");
     // Some videos do not tell their length. The model then gets the first picture.
     const length = Number.isFinite(video.duration) ? video.duration : 0;
     const pictures: Blob[] = [];
     for (let i = 0; i < (length > 0 ? count : 1); i++) {
-      const found = next("seeked");
-      video.currentTime = (length * (i + 0.5)) / count;
-      await found;
+      await goTo((length * (i + 0.5)) / count);
       pictures.push(await draw(video, video.videoWidth, video.videoHeight, size));
     }
     return pictures;

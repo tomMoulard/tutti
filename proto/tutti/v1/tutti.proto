@@ -1783,10 +1783,10 @@ message Settings {
   repeated string empty_sections = 2223;
   // Tutti does not ask if two chats are of the same person.
   bool no_merge_suggestions = 2224;
-  // The gestures on a picture or a video on the complete screen. Default: the
-  // buttons come or go.
+  // The gestures on a picture, a PDF, or a video on the complete screen.
+  // Default: the buttons come or go.
   ViewerAction viewer_tap = 2600;
-  // Two taps on a picture. Default: zoom.
+  // Two taps on a picture or a PDF. Default: zoom.
   ViewerAction viewer_double_tap = 2601;
   // Two taps on a video. Default: 10 seconds back or on.
   ViewerAction viewer_double_tap_video = 2602;

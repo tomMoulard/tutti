@@ -48,6 +48,9 @@ const text = {
   data: Buffer.from("Four rooms").toString("base64"),
 };
 
+/** A video of two seconds. */
+const clip = () => readFileSync(new URL("files/clip.webm", import.meta.url)).toString("base64");
+
 const receive = (hub: Hub, body: string, ...files: Json[]) =>
   hub.call("Receive", {
     network: "whatsapp",
@@ -320,6 +323,34 @@ test("a long PDF scrolls, also when it is large", async ({ page, hub }) => {
   await expect(viewer(page, "Plan A.pdf")).toBeVisible();
 });
 
+test("the keys scroll a long PDF after a press on it", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "The contract", { ...planA, data: pdf("One", "Two", "Three") }, planB);
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open Plan A.pdf").click();
+  const first = page1(page, "Plan A.pdf");
+  const top = async () => (await first.boundingBox())?.y ?? 0;
+  await expect(first).toBeVisible();
+  const start = await top();
+  const reply = viewer(page, "Plan A.pdf").getByRole("button", { name: "Reply with this" });
+  await page.mouse.click(680, 480);
+  await expect(reply).toBeHidden();
+  await page.keyboard.press("h");
+  await expect(reply).toBeVisible();
+  await expect.poll(top).toBe(start);
+  for (const [down, up] of [
+    ["ArrowDown", "ArrowUp"],
+    ["PageDown", "PageUp"],
+    ["Space", "PageUp"],
+  ] as const) {
+    await page.keyboard.press(down);
+    await expect.poll(top).toBeLessThan(start - 50);
+    await page.keyboard.press(up);
+    await expect.poll(top).toBe(start);
+  }
+  await expect(reply).toBeVisible();
+});
+
 test("Escape in a question keeps the file and the question", async ({ page, hub }) => {
   await turnOn(hub);
   await receive(hub, "The plan", planA);
@@ -339,8 +370,7 @@ test("Escape in a question keeps the file and the question", async ({ page, hub 
 test("the user asks about a video, and the model gets moments of it", async ({ page, hub }, info) => {
   await turnOn(hub);
   await page.setViewportSize({ width: 1360, height: 960 });
-  const clip = readFileSync(new URL("files/clip.webm", import.meta.url)).toString("base64");
-  await receive(hub, "Look", { name: "walk.webm", mediaType: "video/webm", data: clip });
+  await receive(hub, "Look", { name: "walk.webm", mediaType: "video/webm", data: clip() });
   await openMerged(page, "Sam Rivera");
   await button(page, "Open walk.webm").click();
   const ask = button(page, "Ask about this file");
@@ -350,8 +380,29 @@ test("the user asks about a video, and the model gets moments of it", async ({ p
   await page.getByLabel("Question about walk.webm").fill("What is in the kitchen?");
   await button(page, "Ask the assistant").click();
   const panel = page.getByRole("region", { name: "Ask about this file" });
-  await expect(panel).toContainText(/Fake answer from 1 files and [18] pictures, after 0 questions\./);
+  await expect(panel).toContainText("Fake answer from 1 files and 8 pictures, after 0 questions.");
   await page.screenshot({ path: info.outputPath("video.png") });
+});
+
+test("a video that gives no picture tells it, and the question comes back", async ({ page, hub }) => {
+  await turnOn(hub);
+  await receive(hub, "Look", { name: "walk.webm", mediaType: "video/webm", data: clip() });
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open walk.webm").click();
+  await button(page, "Ask about this file").click();
+  // As on a phone that does not load the video: no picture comes, and no error.
+  await page.evaluate(() =>
+    Object.defineProperty(HTMLMediaElement.prototype, "src", { set: () => undefined }),
+  );
+  const question = page.getByLabel("Question about walk.webm");
+  await question.fill("What is in the kitchen?");
+  await button(page, "Ask the assistant").click();
+  const panel = page.getByRole("region", { name: "Ask about this file" });
+  await expect(panel.getByRole("alert")).toContainText("The browser cannot play this video.", {
+    timeout: 15_000,
+  });
+  await expect(question).toHaveValue("What is in the kitchen?");
+  await expect(button(page, "Ask the assistant")).toBeEnabled();
 });
 
 test("a usual word in a question sends no other file to the model", async ({ page, hub }) => {

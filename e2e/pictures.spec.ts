@@ -547,6 +547,7 @@ test("the page Gestures lists what the viewer does", async ({ page }, info) => {
   const row = page.getByRole("group", { name: "Double tap a video" });
   await row.scrollIntoViewIfNeeded();
   await expect(row).toContainText("10 seconds back or on");
+  await expect(page.getByText("A PDF has the gestures of a picture.")).toBeVisible();
   await page.screenshot({ path: info.outputPath("gestures.png") });
 });
 

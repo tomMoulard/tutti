@@ -53,8 +53,8 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | Swipe left on a message, short and long | Remind me, copy |
 | Two fingers up on a message | Select many |
 | Double tap and hold on a message. The mouse selects a word with two clicks, so the reaction is for a finger only | The emoji that you use most, all actions |
-| Tap once on an open picture or video, and press and hold it | Shows or hides the buttons, opens the menu |
-| Double tap an open picture, and an open video | Zooms, skips 10 seconds |
+| Tap once on an open picture, PDF, or video, and press and hold it | Shows or hides the buttons, opens the menu |
+| Double tap an open picture or PDF, and an open video | Zooms, skips 10 seconds |
 | Swipe left or right on an open file, swipe down, and two fingers | Next or previous file, closes it, zooms |
 | Distance of a short and of a long swipe | 30%, 60% |
 | Swipe right on a page, or left in an open chat, where no chat or message takes it. Back is also a choice for each gesture on a message | Back |

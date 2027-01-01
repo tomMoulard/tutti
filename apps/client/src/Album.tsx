@@ -6,11 +6,21 @@ import { AlbumContext, aboutMessage, Cover, isSound, isVideo, save, type ViewerA
 import { type Attachment, type Message, ViewerAction } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Chats, Download, Forward, More, PlayFull, Reply } from "./icons";
 import { ActionSheet, Button, ErrorText, FullScreen, Header, IconButton, Net, Row, T, Thumb } from "./kit";
+import { longPages } from "./Preview";
 import { usePrefs } from "./prefs";
 import { Stage } from "./Stage";
 import { useTheme } from "./theme";
 import { playOrPause, skip, VideoBar } from "./VideoBar";
 import { atRest, type Size, type Zoom, zoomed } from "./zoom";
+
+/** How far a key moves the pages of a PDF, in heights of the screen. */
+const pageKeys: Record<string, number> = {
+  ArrowDown: 0.1,
+  ArrowUp: -0.1,
+  PageDown: 0.9,
+  PageUp: -0.9,
+  " ": 0.9,
+};
 
 type Picture = { file: Attachment; message: Message };
 
@@ -80,6 +90,7 @@ function Viewer(
   const [menu, setMenu] = useState(false);
   const [sized, setSized] = useState<{ id: string; zoom: Zoom }>();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const pages = useRef<ComponentRef<typeof ScrollView>>(null);
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   // The same space above and below keeps the file in the middle, so it stays there without the buttons.
   const [top, setTop] = useState(0);
@@ -101,6 +112,14 @@ function Viewer(
     if (next) props.setOpen(next.file.id);
   };
   const flip = () => setBare(!bare);
+  /** Tells if the pages took the key. */
+  const scrolled = (key: string) => {
+    const by = pageKeys[key];
+    const el = longPages(pages.current);
+    if (!by || !el) return false;
+    el.scrollBy(0, by * el.clientHeight);
+    return true;
+  };
   const keys: Record<string, () => void> = {
     Enter: flip,
     h: flip,
@@ -122,6 +141,7 @@ function Viewer(
       if (e.key === "ArrowRight") return go(1);
       if (e.key === "ArrowLeft") return go(-1);
       if (onButton && (e.key === "Enter" || e.key === " ")) return;
+      if (scrolled(e.key)) return e.preventDefault();
       const does = keys[e.key];
       if (!does) return;
       e.preventDefault();
@@ -212,6 +232,7 @@ function Viewer(
             onZoom={setZoom}
             video={video}
             onVideo={setVideo}
+            pages={pages}
             go={go}
             onAction={(action) => gestures[action]?.()}
           />

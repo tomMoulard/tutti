@@ -4652,15 +4652,15 @@ export type Settings = Message$1<"tutti.v1.Settings"> & {
   noMergeSuggestions: boolean;
 
   /**
-   * The gestures on a picture or a video on the complete screen. Default: the
-   * buttons come or go.
+   * The gestures on a picture, a PDF, or a video on the complete screen.
+   * Default: the buttons come or go.
    *
    * @generated from field: tutti.v1.ViewerAction viewer_tap = 2600;
    */
   viewerTap: ViewerAction;
 
   /**
-   * Two taps on a picture. Default: zoom.
+   * Two taps on a picture or a PDF. Default: zoom.
    *
    * @generated from field: tutti.v1.ViewerAction viewer_double_tap = 2601;
    */
