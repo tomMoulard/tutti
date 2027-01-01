@@ -172,17 +172,18 @@ function FormPage(props: { title: string; text: string; children: ReactNode }) {
 }
 
 /** What the page tells below its title. */
-function loginText(isNew: boolean, first: boolean) {
+function loginText(isNew: boolean, first: boolean, phone: boolean) {
   if (isNew && first)
     return "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people.";
   if (isNew) return "One Tutti server can have several people. Each one sees only their own chats.";
-  return `On ${serverName()}`;
+  return phone ? "With your Tutti account." : `On ${serverName()}`;
 }
 
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
   const [{ needsSetUp: first, signUpClosed, ...hub }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);
+  const phone = useWindowDimensions().width < 600;
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
@@ -215,7 +216,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
     clear();
   };
   return (
-    <FormPage title={isNew ? "Create your account" : "Log in"} text={loginText(isNew, first)}>
+    <FormPage title={isNew ? "Create your account" : "Log in"} text={loginText(isNew, first, phone)}>
       <ServerChoice isNew={isNew}>
         <View style={{ gap: 14 }}>
           {services.length > 0 && (

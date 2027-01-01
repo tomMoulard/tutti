@@ -729,7 +729,14 @@ export function NetworkTable(
                 left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={40} />}
                 title={c.people.length > 1 ? `${c.title}, ${c.people.length} people` : c.title}
                 subtitle={personText(c, networks)}
-                right={<Button label="Edit" hint={`Edit ${c.title}`} onPress={() => props.onChat(c)} />}
+                right={
+                  <Button
+                    space="roomy"
+                    label="Edit"
+                    hint={`Edit ${c.title}`}
+                    onPress={() => props.onChat(c)}
+                  />
+                }
               />
             ))}
           </Card>

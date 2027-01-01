@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ActivityIndicator, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
 import { useBack } from "../back";
 import { Back, Close, Down, ErrorMark, type Icon } from "../icons";
 import { spaced } from "../phone";
@@ -117,7 +118,7 @@ export function Header(props: {
           >
             <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%" }}>{title}</View>
             {/* On the line below, the text of the button starts where the title starts. */}
-            <View style={{ marginLeft: -16 }}>{props.reset}</View>
+            <View style={{ marginLeft: -17 }}>{props.reset}</View>
           </View>
         ) : props.onTitle ? (
           <Touch
@@ -238,9 +239,25 @@ export function Progress(props: {
   );
 }
 
+const rings = {
+  /** In a card or a row. */
+  card: { size: 22, track: "line", radius: 7, width: 1.8, cap: "round", part: "M10 3a7 7 0 0 1 7 7" },
+  /** In a bar below the top of a page. */
+  bar: { size: 20, track: "edge", radius: 9, width: 2, cap: "butt", part: "M3.64 3.64a9 9 0 0 1 12.72 0" },
+} as const;
+
 /** Something takes time. */
-export function Spinner() {
-  return <ActivityIndicator size="small" color={useTheme().ink} />;
+export function Spinner(props: { look?: keyof typeof rings }) {
+  const t = useTheme();
+  const ring = rings[props.look ?? "card"];
+  return (
+    <View aria-hidden {...{ dataSet: { turns: "" } }} style={{ flexShrink: 0 }}>
+      <Svg width={ring.size} height={ring.size} viewBox="0 0 20 20" fill="none" strokeWidth={ring.width}>
+        <Circle cx={10} cy={10} r={ring.radius} stroke={t[ring.track]} />
+        <Path d={ring.part} stroke={t.ink} strokeLinecap={ring.cap} />
+      </Svg>
+    </View>
+  );
 }
 
 /** Tells the state of something that is not in the hands of Tutti: the device, the server, or a network. */
@@ -273,12 +290,12 @@ export function Notice(props: {
         paddingLeft: bar ? 20 : spaces.side,
         paddingRight: bar ? 12 : spaces.side,
         borderRadius: bar ? 0 : t.radius,
-        borderWidth: bar ? 0 : 1.5,
-        borderColor: danger ? t.danger : "transparent",
-        backgroundColor: danger ? t.surface : t.soft,
+        borderWidth: danger && !bar ? 1.5 : 0,
+        borderColor: t.danger,
+        backgroundColor: danger ? t.surface : bar ? t.soft : t.panel,
       }}
     >
-      {state === "busy" && <Spinner />}
+      {state === "busy" && <Spinner look={bar ? "bar" : "card"} />}
       {danger && <ErrorMark color={t.danger} />}
       {Mark && <Mark color={t.ink} />}
       {props.network && <Net network={props.network} />}

@@ -56,11 +56,9 @@ export function Destination(props: {
 
 /** The text in a `SendBox`. It grows with its lines. */
 export function SendField({ style, ...rest }: ComponentProps<typeof Input>) {
-  const t = useTheme();
   return (
     <Input
       multiline
-      placeholderTextColor={t.hint}
       style={[{ paddingTop: 12, paddingHorizontal: 16, paddingBottom: 2, maxHeight: 180 }, style]}
       {...rest}
     />

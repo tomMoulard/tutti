@@ -44,7 +44,12 @@ export function KeyControls(props: {
         onChange={(keySet) => props.set({ keySet })}
         options={keySets}
       />
-      <Button label={`All ${props.count}`} open={props.all} onPress={() => props.onAll(!props.all)} />
+      <Button
+        space="roomy"
+        label={`All ${props.count}`}
+        open={props.all}
+        onPress={() => props.onAll(!props.all)}
+      />
     </Row>
   );
 }

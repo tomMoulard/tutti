@@ -169,6 +169,7 @@ export function ChatsPage(props: {
                     {count(v.query)}
                   </T>
                   <Button
+                    space="roomy"
                     kind="quiet"
                     label="Edit"
                     hint={`Edit ${v.name}`}
@@ -181,7 +182,13 @@ export function ChatsPage(props: {
         </Card>
       )}
       <Row>
-        <Button icon={Plus} label="New filter" disabled={s.views.length >= 20} onPress={() => setSheet({})} />
+        <Button
+          space="roomy"
+          icon={Plus}
+          label="New filter"
+          disabled={s.views.length >= 20}
+          onPress={() => setSheet({})}
+        />
       </Row>
     </Section>
   );
@@ -346,7 +353,12 @@ export function ChatsPage(props: {
               onChange={(keepOrder) => set({ keepOrder })}
             />
             <OptionRow title="Sections" subtitle={names}>
-              <Button label="Organise" hint="Organise the sections" onPress={() => setSheet("sections")} />
+              <Button
+                space="roomy"
+                label="Organise"
+                hint="Organise the sections"
+                onPress={() => setSheet("sections")}
+              />
             </OptionRow>
             {phone && <QuoteThreadsRow settings={s} set={set} />}
             <OptionRow title="Show threads" subtitle={phone ? "Email and Slack" : "Slack, Teams and email"}>

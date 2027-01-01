@@ -248,11 +248,14 @@ func protoStep(step connector.Step) (*tuttiv1.ConnectAccountResponse, error) {
 	return res, nil
 }
 
+// codeInk is the color of the text on the page.
+var codeInk = color.NRGBA{0x18, 0x19, 0x1B, 0xFF}
+
 // picture draws a QR code up to its edges. The page puts the white around it.
 func picture(code *qr.Code) ([]byte, error) {
 	const scale = 6
 	side := code.Size * scale
-	img := image.NewPaletted(image.Rect(0, 0, side, side), color.Palette{color.White, color.Black})
+	img := image.NewPaletted(image.Rect(0, 0, side, side), color.Palette{color.White, codeInk})
 	for i := range img.Pix {
 		if code.Black(i%side/scale, i/side/scale) {
 			img.Pix[i] = 1

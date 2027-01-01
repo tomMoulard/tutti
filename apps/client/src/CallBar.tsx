@@ -85,6 +85,7 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
           />
         )}
         <Button
+          space="roomy"
           kind={incoming ? "soft" : "danger"}
           label={incoming ? "Decline" : "End"}
           hint={incoming ? "Decline" : "End call"}
@@ -93,6 +94,7 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
         />
         {incoming && (
           <Button
+            space="roomy"
             kind="solid"
             label="Answer"
             disabled={busy}

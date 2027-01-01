@@ -202,6 +202,7 @@ export function OwnCSS(props: { css: string; onClose: () => void }) {
         onChangeText={setCss}
         buttons={
           <Button
+            space="roomy"
             kind="solid"
             small
             label="Save"

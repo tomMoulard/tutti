@@ -1076,6 +1076,7 @@ export function Composer(props: {
               onSubmitEditing={() => change.trim() && draft(change.trim())}
             />
             <Button
+              space="roomy"
               label="Rewrite"
               disabled={drafting.busy || !change.trim()}
               onPress={() => draft(change.trim())}
@@ -1581,7 +1582,7 @@ function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void })
       <T size={13} muted>
         Sending, {percent(props.list)}%
       </T>
-      {props.onStop && <Button label="Stop" onPress={props.onStop} />}
+      {props.onStop && <Button space="roomy" label="Stop" onPress={props.onStop} />}
     </View>
   );
 }

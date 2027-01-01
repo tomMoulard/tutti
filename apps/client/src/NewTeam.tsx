@@ -88,6 +88,7 @@ export function NewTeamPage(props: {
     <View style={{ flex: 1 }}>
       <Header title="New team" onBack={props.onBack}>
         <Button
+          space="roomy"
           kind="solid"
           label="Create team"
           disabled={busy || !preview}
@@ -140,7 +141,7 @@ export function NewTeamPage(props: {
               </Card>
             )}
             <Row>
-              <Button icon={Plus} label="Add a person" onPress={() => setSheet("people")} />
+              <Button space="roomy" icon={Plus} label="Add a person" onPress={() => setSheet("people")} />
             </Row>
           </Section>
         </Column>

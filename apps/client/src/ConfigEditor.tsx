@@ -118,6 +118,7 @@ export function ConfigEditor(props: { settings: Settings; chats: Chat[] }) {
           )}
           <Button
             strong
+            space="roomy"
             kind="solid"
             small
             label="Save"

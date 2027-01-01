@@ -22,6 +22,7 @@ import {
   Field,
   ListRow,
   Net,
+  Notice,
   Row,
   Section,
   Sheet,
@@ -243,28 +244,12 @@ const startsAlone = (network: string, form: LoginForm) =>
   network !== "imessage" && !form.window && form.fields.every((f) => f.optional);
 
 function Connecting(props: { to: string }) {
-  const t = useTheme();
   return (
-    <View
-      role="status"
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        borderRadius: t.radius,
-        backgroundColor: t.panel,
-      }}
-    >
-      <Spinner />
-      <View style={{ flex: 1 }}>
-        <T weight="medium">Connecting to {props.to}</T>
-        <T size={14} muted>
-          Old messages come next. You can close this window.
-        </T>
-      </View>
-    </View>
+    <Notice
+      state="busy"
+      title={`Connecting to ${props.to}`}
+      text="Old messages come next. You can close this window."
+    />
   );
 }
 

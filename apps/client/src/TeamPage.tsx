@@ -178,7 +178,9 @@ function Members(props: { team: Team; networks: Network[]; onChat?: (target: Cha
         )}
         {(team.canAdd || team.canLeave) && (
           <Row>
-            {team.canAdd && <Button icon={Plus} label="Add a person" onPress={() => setAdds(true)} />}
+            {team.canAdd && (
+              <Button space="roomy" icon={Plus} label="Add a person" onPress={() => setAdds(true)} />
+            )}
             {team.canLeave && (
               <Button
                 danger

@@ -75,7 +75,7 @@ export function Button(props: {
     tight: 9,
     near: 10,
     narrow: 12,
-    usual: props.small && props.wide ? 8 : look.edge === "transparent" ? 15 : 16,
+    usual: props.small && props.wide ? 8 : kind === "light" || red ? 16 : 14,
     roomy: 16,
     wide: 17,
   }[props.space ?? "usual"];
@@ -98,7 +98,7 @@ export function Button(props: {
         paddingRight: props.flush ? 11 : side,
         // A deletion stays red until it can start.
         opacity: disabled && red ? 0.4 : 1,
-        borderRadius: height > sizes.touch ? corners.bar : corners.control,
+        borderRadius: height >= 48 ? corners.bar : corners.control,
         borderWidth: kind === "inside" ? 0 : 1,
         borderColor: props.open
           ? t.ink

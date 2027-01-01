@@ -1523,6 +1523,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           )}
           {m.held && (
             <Button
+              space="roomy"
               label="Undo"
               hint="Undo the message"
               onPress={() =>
@@ -1758,6 +1759,7 @@ function Scheduled(props: Common & { message: Message }) {
             onPress={() => void run(() => api.updateScheduled({ messageId: m.id, sendNow: true }))}
           />
           <Button
+            space="roomy"
             kind="quiet"
             label="Cancel"
             hint="Cancel the message"

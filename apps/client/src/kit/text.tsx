@@ -65,22 +65,26 @@ export function T(props: {
 export const fullSentence = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
+const sentences = (text: string) =>
+  fullSentence(text)
+    .replace(/([.!?]) /g, "$1\n")
+    .split("\n");
+
 export function ErrorText(props: {
   text?: string;
-  /** For a page with one form: an icon, a larger text, and a complete sentence. */
+  /** For a page with one form: an icon, a larger text, and complete sentences beside each other. */
   marked?: boolean;
 }) {
   const t = useTheme();
   if (props.text && props.marked)
     return (
-      <View role="alert" style={{ flexDirection: "row", gap: 8 }}>
-        {/* The icon stays beside the first line of a long error. */}
-        <View style={{ height: Math.round(14 * t.scale * 1.45), justifyContent: "center" }}>
-          <ErrorMark size={18} color={t.danger} />
-        </View>
-        <T danger size={sizes.text.second} style={{ flex: 1 }}>
-          {fullSentence(props.text)}
-        </T>
+      <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <ErrorMark size={18} color={t.danger} />
+        {sentences(props.text).map((sentence) => (
+          <T key={sentence} danger size={sizes.text.second} style={{ flexShrink: 1 }}>
+            {sentence}
+          </T>
+        ))}
       </View>
     );
   return props.text ? (

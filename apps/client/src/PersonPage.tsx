@@ -109,7 +109,7 @@ export function PersonPage(
       )}
       <Addresses person={person} data={data} networks={networks} />
       <Row>
-        <Button label="Merge a chat" onPress={onMerge} />
+        <Button space="roomy" label="Merge a chat" onPress={onMerge} />
       </Row>
     </AboutPage>
   );

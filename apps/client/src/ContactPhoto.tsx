@@ -246,7 +246,14 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
         </Card>
       )}
       <ErrorText text={error || missing || ""} />
-      <Button kind="solid" height={48} label="Use this photo" disabled={busy || !data} onPress={save} />
+      <Button
+        space="roomy"
+        kind="solid"
+        height={48}
+        label="Use this photo"
+        disabled={busy || !data}
+        onPress={save}
+      />
     </Sheet>
   );
 }

@@ -44,6 +44,7 @@ export function SelectionBar(props: { count: number; onForward: () => void; onCl
       <IconButton label="Stop the selection" icon={Close} onPress={props.onClose} />
       <T style={{ flex: 1 }}>{props.count} selected</T>
       <Button
+        space="roomy"
         kind="solid"
         icon={Forward}
         label="Forward"

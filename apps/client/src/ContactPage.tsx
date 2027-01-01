@@ -180,14 +180,20 @@ export function ContactPage(props: {
   return (
     <View style={{ flex: 1 }}>
       <Header title={contact || person ? "Edit contact" : "New contact"} closes onBack={props.onBack}>
-        <Button kind="solid" label="Save" disabled={busy || !(first + last).trim()} onPress={save} />
+        <Button
+          space="roomy"
+          kind="solid"
+          label="Save"
+          disabled={busy || !(first + last).trim()}
+          onPress={save}
+        />
       </Header>
       <Page max={560}>
         <Column gap={20}>
           {person ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
               <PhotoButton name={shown} personId={person.id} onPress={() => setPhoto(true)} />
-              <Button label="Change photo" onPress={() => setPhoto(true)} />
+              <Button space="roomy" label="Change photo" onPress={() => setPhoto(true)} />
               {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
             </View>
           ) : (
@@ -255,7 +261,12 @@ export function ContactPage(props: {
               />
             ))}
             <Row>
-              <Button icon={Plus} label="Add an address" onPress={() => setAdded([...added, ""])} />
+              <Button
+                space="roomy"
+                icon={Plus}
+                label="Add an address"
+                onPress={() => setAdded([...added, ""])}
+              />
             </Row>
           </Section>
           <Field label="Note, only for you" placeholder="Add a note" value={note} onChangeText={setNote} />
@@ -271,6 +282,7 @@ export function ContactPage(props: {
             // The text is in line with the form, and not the edge of the button.
             <View style={{ flexDirection: "row", marginLeft: -16 }}>
               <Button
+                space="roomy"
                 kind="quiet"
                 danger
                 label="Delete in Tutti"

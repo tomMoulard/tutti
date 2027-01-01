@@ -49,8 +49,12 @@ export function useImports() {
   return { imports, bytes: data?.bytesAbout ?? 0n };
 }
 
+/** The bar is full only when the network is done, because it can still find more chats. */
+const almost = 0.95;
+
 /** From 0 to 1. A network does not tell how many first messages it has. */
-const partOf = (n: NetworkImport) => (isDone(n) ? 1 : n.chats > 0 ? n.chatsDone / n.chats : 0);
+const partOf = (n: NetworkImport) =>
+  isDone(n) ? 1 : n.chats > 0 ? Math.min(n.chatsDone / n.chats, almost) : 0;
 
 /** For example "8 minutes left", or "About 2 hours". */
 function timeLeft(minutes: number): string {

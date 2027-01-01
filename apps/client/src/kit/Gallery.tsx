@@ -1641,9 +1641,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       Spinner: () => (
-        <Shown name="Busy">
-          <Spinner />
-        </Shown>
+        <>
+          <Shown name="In a card">
+            <Spinner />
+          </Shown>
+          <Shown name="In a bar">
+            <Spinner look="bar" />
+          </Shown>
+        </>
       ),
     },
   },

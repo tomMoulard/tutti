@@ -66,6 +66,7 @@ export function People(props: Common & { chats: Chat[] }) {
                 title={m.mergedName}
                 right={
                   <Button
+                    space="roomy"
                     label="Split"
                     hint={`Undo the merge of ${m.mergedName}`}
                     onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}

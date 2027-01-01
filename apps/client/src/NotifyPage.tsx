@@ -94,9 +94,9 @@ export function PauseButton(
       <IconButton icon={MicOff} label="Pause for 1 hour" onPress={pause} />
     );
   return paused ? (
-    <Button label={`Paused until ${time(until)}. Start again`} onPress={() => set(undefined)} />
+    <Button space="roomy" label={`Paused until ${time(until)}. Start again`} onPress={() => set(undefined)} />
   ) : (
-    <Button icon={MicOff} label="Pause for 1 hour" onPress={pause} />
+    <Button space="roomy" icon={MicOff} label="Pause for 1 hour" onPress={pause} />
   );
 }
 
@@ -216,6 +216,7 @@ function WordSheet(props: {
           <Button kind="solid" label="Save" disabled={words.length === 0} onPress={save} />
           {rule && (
             <Button
+              space="roomy"
               kind="danger"
               label="Remove"
               hint={`Remove ${wordTitle(rule)}`}
@@ -391,6 +392,7 @@ export function NotifyPage(
             {permission === "default" && (
               <Row>
                 <Button
+                  space="roomy"
                   kind="solid"
                   label="Permit notifications"
                   onPress={() => void askToNotify().then(setPermission)}
@@ -460,6 +462,8 @@ export function NotifyPage(
             ) : (
               <OptionRow title="Who can still reach you" subtitle={reach.names}>
                 <Button
+                  space="roomy"
+                  space="roomy"
                   kind="quiet"
                   label="Change"
                   hint="Change who can still reach you"
@@ -501,6 +505,7 @@ export function NotifyPage(
               <Card>
                 <OptionRow title="What it shows" subtitle={shown || "Nothing"}>
                   <Button
+                    space="roomy"
                     kind="quiet"
                     label="Change"
                     hint="Change what the activity shows"
@@ -538,6 +543,7 @@ export function NotifyPage(
                   subtitle={wordText(r, networks)}
                 >
                   <Button
+                    space="roomy"
                     kind="quiet"
                     label="Edit"
                     hint={`Edit ${wordTitle(r)}`}
