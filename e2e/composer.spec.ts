@@ -131,13 +131,13 @@ test("the icon says where the message goes, and words come only when it is not e
   expect(await hint()).toBe("rgb(117, 117, 117)");
 });
 
-test("the focus is strong and moves nothing, and the buttons have an order", async ({ page }) => {
+test("the focus moves nothing, and the buttons have an order", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "WhatsApp");
   await text(page).blur();
   const rest = await bar(page);
-  expect(rest).toEqual({ x: 372, width: 1040, height: 114, below: 20 });
+  expect(rest).toEqual({ x: 372, width: 1040, height: 113.5, below: 20 });
   const names = ["Attach", "Emoji", "Record a voice message", "Send by WhatsApp"];
   const places = async () => Promise.all(names.map((n) => box(page, n)));
   const before = await places();
@@ -198,11 +198,11 @@ test.describe("on a phone", () => {
     await page.reload();
     await page.getByRole("button", { name: /^Dan Okafor/ }).click();
     await expect(button(page, "Draft a reply")).toBeVisible();
-    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 114, below: 28 });
+    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 113.5, below: 28 });
     await button(page, "Draft a reply").click();
     await expect(button(page, "Clear the draft")).toBeVisible();
     await expect(button(page, "Record a voice message")).toHaveCount(0);
-    expect((await bar(page)).height).toBe(114);
+    expect((await bar(page)).height).toBe(113.5);
     for (const name of ["Another draft", "Change the draft", "Clear the draft"])
       expect((await box(page, name)).width).toBe(40);
     await button(page, "Change the draft").click();

@@ -74,6 +74,31 @@ test("a click shows everybody, and the card changes the one reaction of the user
   await expect(button(page, party)).toBeVisible();
 });
 
+test("the card opens below the reaction when it has the space there, and else above", async ({
+  page,
+  hub,
+}) => {
+  await van(page, hub);
+  const placeOf = async (of: Locator) => (await of.boundingBox()) ?? { y: 0, height: 0 };
+  /** Opens the card of a reaction that is in the lower half of a window with this height. */
+  const openIn = async (height: number) => {
+    await page.setViewportSize({ width: 1280, height });
+    const reaction = button(page, party);
+    const list = messages(page);
+    await list.evaluate((e) => e.style.removeProperty("transform"));
+    const { y } = await placeOf(reaction);
+    await list.evaluate((e, move) => e.style.setProperty("transform", `translateY(${move}px)`), 600 - y);
+    await reaction.click();
+    await expect(card(page)).toHaveCSS("opacity", "1");
+    return { reaction: await placeOf(reaction), card: await placeOf(card(page)) };
+  };
+  const below = await openIn(1100);
+  expect(below.card.y).toBeCloseTo(below.reaction.y + below.reaction.height + 6, 0);
+  await page.keyboard.press("Escape");
+  const above = await openIn(760);
+  expect(above.card.y + above.card.height).toBeCloseTo(above.reaction.y - 6, 0);
+});
+
 test("Escape, a click outside, and a scroll close the card", async ({ page, hub }) => {
   await van(page, hub);
   const open = async () => {

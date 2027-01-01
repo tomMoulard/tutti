@@ -229,6 +229,65 @@ test("an email with many people shows who gets the reply, and its title opens th
   await expect(page.getByRole("heading", { name: "Inès Carrel, Camille Roy" })).toBeVisible();
 });
 
+test("a card with a draft keeps its field open when a different thread is newer", async ({ page, hub }) => {
+  await askAndQuote(hub);
+  await button(page, "Threads").click();
+  const draft = page
+    .getByRole("region", { name: "Thread in Inès Carrel" })
+    .getByLabel("Reply in this thread");
+  await draft.fill("Thank you");
+  const lamp = await receive(hub, "telegram", { ...noor, body: "Is the lamp yours?" });
+  await receive(hub, "telegram", { ...noor, body: "Yes, keep it.", replyTo: lamp });
+  await button(page, "Chats").click();
+  await button(page, "Threads").click();
+  await expect(page.getByRole("region", { name: /^Thread in / }).first()).toHaveAccessibleName(
+    "Thread in Noor Haddad",
+  );
+  await expect(draft).toHaveValue("Thank you");
+});
+
+test("the row of the replies has the focus again after its thread closes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
+  const row = messages(page).getByRole("button", { name: /^2 replies/ });
+  await row.click();
+  await button(page, "Close the thread").click();
+  await expect(thread(page)).toHaveCount(0);
+  await expect(row).toBeFocused();
+});
+
+test("the field of a thread looks as in the mockups", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
+  await messages(page)
+    .getByRole("button", { name: /^2 replies/ })
+    .click();
+  const also = thread(page).getByRole("checkbox", { name: "Also show in Carol Diaz" });
+  const box = also.locator("> *").first();
+  await expect(box).toHaveCSS("width", "20px");
+  await expect(box).toHaveCSS("height", "20px");
+  await expect(box).toHaveCSS("border-radius", "2.5px");
+  const left = async (of: Locator) => (await of.boundingBox())?.x ?? 0;
+  expect((await left(also.getByText("Also show in"))) - (await left(box))).toBe(30);
+
+  // The frame stays the same while the user writes.
+  await field(page).fill("Hello");
+  await expect(field(page)).toBeFocused();
+  const frame = thread(page).locator("[data-composer] > *", { has: page.getByLabel("Reply in this thread") });
+  await expect(frame).toHaveCSS("border-color", "rgb(196, 197, 194)");
+  await expect(frame).toHaveCSS("box-shadow", "none");
+
+  const line = thread(page).getByRole("button", { name: /^Reply by Slack\..* Change$/ });
+  await expect(line.getByText("Slack", { exact: true })).toHaveCSS("line-height", "20.25px");
+  await expect(line.getByText("To Carol", { exact: true })).toHaveCSS("line-height", "17.55px");
+  await line.click();
+  await expect(page.getByRole("menu", { name: "Send with" })).toBeVisible();
+  await page.mouse.move(5, 5);
+  await expect(line).toHaveCSS("background-color", "rgb(239, 239, 237)");
+  await page.keyboard.press("Escape");
+  await expect(line).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
 test("a thread where other people talk is a row with its number", async ({ page, hub }) => {
   const { groupId } = await hub.call("CreateGroup", {
     network: "telegram",
