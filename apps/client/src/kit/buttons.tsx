@@ -248,8 +248,8 @@ export function IconButton(props: {
   const { raised, disabled, strong } = props;
   const solid = props.solid || raised;
   const rest = solid ? t.onMain : props.quiet || props.muted ? t.muted : t.ink;
-  const pale = props.second ? t.ink : t.strong;
-  const iconColor = disabled && !strong && !props.waits ? pale : rest;
+  const pale = props.second ? t.ink : solid ? t.onMain : t.strong;
+  const iconColor = disabled && !strong ? pale : rest;
   return (
     <Touch
       role="button"
@@ -269,7 +269,9 @@ export function IconButton(props: {
           ? disabled && !strong
             ? props.waits
               ? t.strong
-              : t.soft
+              : props.second
+                ? t.soft
+                : t.edge
             : strong && pressed
               ? t.mainPressed
               : ((hovered || pressed) && !disabled) !== Boolean(raised)

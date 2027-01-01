@@ -527,6 +527,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Solid and round">
             <IconButton icon={Forward} label="Send" solid round onPress={nothing} />
           </Shown>
+          <Shown name="Solid, disabled">
+            <IconButton icon={Forward} label="Send" solid round disabled onPress={nothing} />
+          </Shown>
           <Shown name="Strong, disabled">
             <IconButton icon={Forward} label="Send" solid strong round disabled onPress={nothing} />
           </Shown>

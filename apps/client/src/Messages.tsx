@@ -107,7 +107,7 @@ import { MentionCard } from "./MentionCard";
 import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
 import { NamePress, type PressedName, ShowNames, takeNames } from "./mentions";
-import { firstName, names, senderOf, writerOf } from "./names";
+import { firstName, senderOf, writerOf } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { numberText } from "./numbers";
 import { MissingLanguage } from "./onDevice";
@@ -560,7 +560,13 @@ export function MessageList(
             scroll.current?.scrollToEnd({ animated: false });
           look.current();
         }}
-        contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "flex-end",
+          padding: phone ? 16 : 28,
+          // The send bar of an email is wider, and nearer.
+          paddingBottom: phone || props.mail ? 16 : 28,
+        }}
       >
         {canAsk && (
           <View style={{ alignItems: "center", paddingBottom: 12 }}>
@@ -1214,11 +1220,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             </T>
           )}
           {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, places[0] ?? "")}.`}
-          {m.onlyPersonId !== "" && !m.deleted && !(props.mail && m.onlySome) && (
+          {m.onlyPersonId !== "" && !m.deleted && !moves(m) && !(props.mail && m.onlySome) && (
             <>
               .{" "}
               {props.mail
-                ? `${unseen.length > 3 ? `The other ${unseen.length}` : names(unseen)} ${unseen.length === 1 ? "does" : "do"} not see it. `
+                ? `${unseen.length === 1 ? `${unseen[0]} does` : "The others do"} not see it. `
                 : "From "}
               <T
                 size={13}

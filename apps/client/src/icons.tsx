@@ -195,7 +195,7 @@ export const Copy = icon(
 );
 export const ArrowDown = path("M10 4v11.5M5 10.5l5 5 5-5");
 export const Down = path("M5 8l5 5 5-5");
-export const Download = path("M10 3.5v9M6 9l4 4 4-4M4 16.5h12");
+export const Download = path("M10 3.5v9M6.5 9.2l3.5 3.5 3.5-3.5M4 16.5h12");
 export const Draft = path("M4 5h12M4 9h7M4 13h4M11 16.5l.6-2.6 4-4 2 2-4 4z");
 export const Emoji = icon(
   <>

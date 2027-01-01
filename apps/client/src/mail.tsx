@@ -231,7 +231,7 @@ export function useMailReply(
         ? undefined
         : list.length > limit
           ? ("many" as const)
-          : strangers.length > 0
+          : strangers.length > 0 && list.length > 1
             ? ("outside" as const)
             : undefined,
     choose: (next: Receiver[]) => setChosen({ team: team.id, list: next }),
@@ -254,16 +254,25 @@ export function ReplyLine(props: {
   const t = useTheme();
   const { reply: r } = props;
   const { only } = r;
+  // The two buttons of the question share the line.
+  const side = r.list ? undefined : "narrow";
   const toOnly = only && (
     <Button
       small
+      space={side}
       label={`Only ${firsts(only)[0]}`}
       hint={`Reply to only ${firsts(only)[0]}`}
       onPress={() => r.choose(only)}
     />
   );
   const toAll = (
-    <Button small label="Everyone" hint="Reply to everyone" onPress={() => r.choose(r.everyone)} />
+    <Button
+      small
+      space={side}
+      label="Everyone"
+      hint="Reply to everyone"
+      onPress={() => r.choose(r.everyone)}
+    />
   );
   return (
     <View
@@ -283,7 +292,6 @@ export function ReplyLine(props: {
       <Tap
         ref={props.anchor}
         corner="bar"
-        kind={props.expanded ? "tile" : "plain"}
         aria-haspopup="dialog"
         aria-expanded={props.expanded}
         label={`${r.list ? `This reply goes to ${r.who}. ${r.why}.` : r.who} Change people`}

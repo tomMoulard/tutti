@@ -73,7 +73,7 @@ import {
 } from "./kit";
 import { LiveRow } from "./live";
 import { MergeSheet, SamePerson } from "./Merge";
-import { ChatAvatar } from "./mail";
+import { ChatAvatar, peopleTitle } from "./mail";
 import { folded } from "./match";
 import { isNumber } from "./NewChat";
 import { firstName } from "./names";
@@ -223,6 +223,38 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
   return props.lock && <IconButton label="Show hidden chats" icon={Lock} onPress={props.onUnlock} />;
 }
 
+/** For example "Priya Raman, Theo Okafor and 4 more: Moving day on Friday". */
+const railName = (c: Chat) =>
+  [c.people.length > 0 ? peopleTitle(c.people) : spaced(c.title), c.subject].filter(Boolean).join(": ");
+
+/** One place of the folded list. It has no text, so the mouse shows its label. */
+function RailItem(props: {
+  label: string;
+  on: boolean;
+  height?: number;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tap
+      kind="list"
+      corner="bar"
+      label={props.label}
+      tip={props.label}
+      aria-current={props.on ? "true" : undefined}
+      onPress={props.onPress}
+      style={{
+        minWidth: 52,
+        height: props.height ?? 52,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {props.children}
+    </Tap>
+  );
+}
+
 /** The folded list: one column of people. */
 export function ChatRail(props: ListProps) {
   const t = useTheme();
@@ -230,38 +262,23 @@ export function ChatRail(props: ListProps) {
   const { notSent } = useSpaces();
   const groups = props.groups.filter((g) => g.chats.length > 0 && g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
-  const item = (name: string, on: boolean, onPress: () => void, content: ReactNode, height = 52) => (
-    <Tap
-      key={name}
-      kind="list"
-      corner="bar"
-      label={name}
-      tip={name}
-      aria-current={on ? "true" : undefined}
-      onPress={onPress}
-      style={{ minWidth: 52, height, alignItems: "center", justifyContent: "center" }}
-    >
-      {content}
-    </Tap>
-  );
   const more = (value: number) => (value > 0 ? `, ${value} new` : "");
   const row = (c: Chat) => (
     <View key={chatKey(c)} role="listitem">
-      {item(
-        `${spaced(c.title)}${c.failed ? ", not sent" : isMuted(c) ? "" : more(c.unread)}`,
-        props.selected === chatKey(c),
-        () => props.onSelect(c),
-        <>
-          <ChatAvatar chat={c} size={40} selected={props.selected === chatKey(c)} />
-          {foldedNames && (
-            <T size={12} lines={1} style={{ maxWidth: 66 }}>
-              {firstName(c.title)}
-            </T>
-          )}
-          <RailBadge value={isMuted(c) ? 0 : c.unread} failed={c.failed} />
-        </>,
-        foldedNames ? 64 : undefined,
-      )}
+      <RailItem
+        label={`${railName(c)}${c.failed ? ", not sent" : isMuted(c) ? "" : more(c.unread)}`}
+        on={props.selected === chatKey(c)}
+        height={foldedNames ? 64 : undefined}
+        onPress={() => props.onSelect(c)}
+      >
+        <ChatAvatar chat={c} size={40} selected={props.selected === chatKey(c)} />
+        {foldedNames && (
+          <T size={12} lines={1} style={{ maxWidth: 66 }}>
+            {firstName(c.title)}
+          </T>
+        )}
+        <RailBadge value={isMuted(c) ? 0 : c.unread} failed={c.failed} />
+      </RailItem>
     </View>
   );
   return (
@@ -278,45 +295,41 @@ export function ChatRail(props: ListProps) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ alignItems: "center", gap: 2 }}
       >
-        {item(
-          props.waiting > 0 ? `Assistant, ${label}` : "Assistant",
-          props.place === "assistant",
-          () => props.onPlace("assistant"),
-          <>
-            <Avatar name="Assistant" short="Ai" group size={40} selected={props.place === "assistant"} />
-            <RailBadge value={props.waiting} />
-          </>,
-        )}
-        {item(
-          `Threads${more(props.newThreads)}`,
-          props.place === "threads",
-          () => props.onPlace("threads"),
-          <>
-            <Thread color={t.ink} />
-            <RailBadge value={props.newThreads} />
-          </>,
-          44,
-        )}
-        {item(
-          `Activity${more(props.newLines)}`,
-          props.place === "activity",
-          () => props.onPlace("activity"),
-          <>
-            <Bell color={t.ink} />
-            <RailBadge value={props.newLines} />
-          </>,
-          44,
-        )}
-        {item(
-          props.newCalls > 0 ? `Calls, ${props.newCalls} missed` : "Calls",
-          props.place === "calls",
-          () => props.onPlace("calls"),
-          <>
-            <Calls color={t.ink} />
-            <RailBadge value={props.newCalls} />
-          </>,
-          44,
-        )}
+        <RailItem
+          label={props.waiting > 0 ? `Assistant, ${label}` : "Assistant"}
+          on={props.place === "assistant"}
+          onPress={() => props.onPlace("assistant")}
+        >
+          <Avatar name="Assistant" short="Ai" group size={40} selected={props.place === "assistant"} />
+          <RailBadge value={props.waiting} />
+        </RailItem>
+        <RailItem
+          label={`Threads${more(props.newThreads)}`}
+          on={props.place === "threads"}
+          height={44}
+          onPress={() => props.onPlace("threads")}
+        >
+          <Thread color={t.ink} />
+          <RailBadge value={props.newThreads} />
+        </RailItem>
+        <RailItem
+          label={`Activity${more(props.newLines)}`}
+          on={props.place === "activity"}
+          height={44}
+          onPress={() => props.onPlace("activity")}
+        >
+          <Bell color={t.ink} />
+          <RailBadge value={props.newLines} />
+        </RailItem>
+        <RailItem
+          label={props.newCalls > 0 ? `Calls, ${props.newCalls} missed` : "Calls"}
+          on={props.place === "calls"}
+          height={44}
+          onPress={() => props.onPlace("calls")}
+        >
+          <Calls color={t.ink} />
+          <RailBadge value={props.newCalls} />
+        </RailItem>
         <View role="list" aria-label="Chats" style={{ gap: 2, alignItems: "center" }}>
           {groups.map((g) => (
             <View key={g.id} style={{ gap: 2, alignItems: "center" }}>
