@@ -283,12 +283,13 @@ WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[])
   AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed));
 
 -- name: ListThreadSummaries :many
+-- The names have the order of the first replies.
 SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unread))::integer AS unread,
        max(m.sent_at)::timestamptz AS last_at,
        ARRAY(SELECT i.display_name FROM message r JOIN identity i ON i.id = r.sender_identity_id
-             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS names,
+             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY min(r.sent_at), i.display_name)::text[] AS names,
        ARRAY(SELECT min(i.person_id) FROM message r JOIN identity i ON i.id = r.sender_identity_id
-             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids,
+             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY min(r.sent_at), i.display_name)::text[] AS person_ids,
        bool_and(m.from_quote)::boolean AS from_quotes, bool_or(m.sender_identity_id IS NULL)::boolean AS mine,
        bool_or(m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status = 'failed'))::boolean AS failed,
        t.followed

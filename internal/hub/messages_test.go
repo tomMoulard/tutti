@@ -164,6 +164,23 @@ func TestThreadOnSlack(t *testing.T) {
 	}
 }
 
+func TestThreadNamesHaveTheOrderOfTheFirstReplies(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	group := Must(e.Fake.CreateGroup(t.Context(), &v1.CreateGroupRequest{Network: "slack", Title: "Studio", Members: []*v1.FakeContact{{Address: "U0NOOR", Name: "Noor"}, {Address: "U0THEO", Name: "Theo"}}}))(t).GroupId
+	say := func(address, name, body, replyTo string) (string, string) {
+		id, at := receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: address, FromName: name, GroupId: group, Body: body, ReplyTo: replyTo})
+		return id, at.ExternalId
+	}
+	root, question := say("U0NOOR", "Noor", "Who can help?", "")
+	say("U0THEO", "Theo", "I can", question)
+	say("U0NOOR", "Noor", "Thank you", question)
+	say("U0THEO", "Theo", "At 9", question)
+	if thread := byID(t, e, root).Thread; strings.Join(thread.Names, ", ") != "Theo, Noor" {
+		t.Errorf("names = %v", thread.Names)
+	}
+}
+
 func TestQuoteOnWhatsApp(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

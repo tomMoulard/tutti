@@ -10,7 +10,7 @@ import {
   type Network,
   type Receipt,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, type Icon, More, ReadMark, Ticks } from "./icons";
+import { type Icon, More, ReadMark, Tick, Ticks } from "./icons";
 import { Button, Card, ErrorText, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
 import { useTheme } from "./theme";
 import { dayTime, time } from "./time";
@@ -104,10 +104,15 @@ const FullMark: Icon = (props) => {
   return <ReadMark {...props} color={t.ink} on={t.surface} />;
 };
 
+/** A mark is as small as the time beside it, and its line is stronger. */
+const beside =
+  (Mark: Icon): Icon =>
+  (props) => <Mark {...props} size={16} strokeWidth={1.8} />;
+
 const marks: Record<Step, { label: string; icon: Icon }> = {
-  sent: { label: "Sent", icon: Check },
-  received: { label: "Received", icon: Ticks },
-  read: { label: "Read", icon: FullMark },
+  sent: { label: "Sent", icon: beside(Tick) },
+  received: { label: "Received", icon: beside(Ticks) },
+  read: { label: "Read", icon: beside(FullMark) },
 };
 
 /**

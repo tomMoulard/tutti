@@ -254,6 +254,8 @@ export function ReplyLine(props: {
   above?: boolean;
   /** The same line is in a panel in front of this one. */
   behind?: boolean;
+  /** The list of the people is open. */
+  expanded?: boolean;
 }) {
   const t = useTheme();
   const { reply: r } = props;
@@ -287,7 +289,9 @@ export function ReplyLine(props: {
       <Tap
         ref={props.anchor}
         corner="bar"
+        kind={props.expanded ? "tile" : "plain"}
         aria-haspopup="dialog"
+        aria-expanded={props.expanded}
         label={`${r.list ? `This reply goes to ${r.who}. ${r.why}.` : r.who} Change people`}
         onPress={props.open}
         style={{
@@ -486,8 +490,8 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
         <T size={13} muted style={{ flex: 1 }}>
           Only for this reply. The next one goes to everyone again.
         </T>
-        <Button small label="Everyone" hint="Select everyone" onPress={() => r.choose(r.everyone)} />
-        <Button small kind="solid" label="Done" onPress={props.onClose} />
+        <Button label="Everyone" hint="Select everyone" onPress={() => r.choose(r.everyone)} />
+        <Button kind="solid" label="Done" onPress={props.onClose} />
       </View>
     </View>
   );

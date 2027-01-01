@@ -93,16 +93,15 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 		m.LiveUntil = m.At.Add(time.Duration(r.LiveMinutes) * time.Minute)
 	}
 	from := connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}
-	if !core.IsMail(r.Network) {
-		m.Subject = r.Subject // The topic of a stream.
+	m.Subject = r.Subject // Of an email, or the topic of a stream.
+	network, _, _ := strings.Cut(r.Network, ":")
+	if core.IsMail(network) && r.Subject != "" && r.ReplyTo == "" {
+		m.Body = r.Subject + "\n\n" + r.Body
 	}
 	var e connector.MessageReceived
 	switch {
 	case len(r.To)+len(r.Copy) > 0:
 		m.InChat = true
-		if m.Subject = r.Subject; r.ReplyTo == "" {
-			m.Body = r.Subject + "\n\n" + r.Body
-		}
 		if !r.HiddenCopy {
 			m.Receivers = []connector.Receiver{{}}
 		}

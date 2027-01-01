@@ -466,7 +466,7 @@ function FileCard(props: { file: Attachment; kept: boolean; onPress: () => void 
   const { askPlace } = usePrefs();
   const [error, setError] = useState("");
   return (
-    <View style={{ gap: 4 }}>
+    <View style={{ gap: 4, maxWidth: "100%" }}>
       <MediaCard
         label={`Open ${a.name}`}
         kept={props.kept}
@@ -538,7 +538,7 @@ function NoCover(props: { file: Attachment }) {
   const Icon = isSound(props.file) ? Mic : isVideo(props.file) ? Play : FileIcon;
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-      <Icon color={t.ink} />
+      <Icon size={24} color={t.ink} />
     </View>
   );
 }

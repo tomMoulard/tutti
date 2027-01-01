@@ -2956,8 +2956,7 @@ message Activity {
   string sender_id = 220;
   // How long a missed call rang.
   int32 rang_seconds = 260;
-  // The names of the people of an email with many people. The title is its subject.
-  repeated string people = 2560;
+  reserved 2560; // The people of an email. Its subject is the title.
 }
 message ListActivityRequest {
   // Empty means all.

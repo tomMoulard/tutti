@@ -53,6 +53,7 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
+import { firstName } from "./names";
 import { sizes, useTheme } from "./theme";
 import { howLong, whenShort } from "./time";
 
@@ -93,12 +94,10 @@ function text(a: Activity): string {
   return a.body;
 }
 
-/** Where it happened. The title of an email is only its subject, so its people are before it. */
+/** Where it happened. */
 function placeOf(a: Activity): string {
   if (a.kind === ActivityKind.FAILED) return "Open to retry";
-  if (a.people.length > 0) return `In ${a.people.join(", ")}: ${a.title}`;
-  if (a.kind === ActivityKind.REMINDER || a.title === a.name) return "Direct chat";
-  return a.title;
+  return a.chat.case === "personId" ? `Chat with ${firstName(a.title)}` : a.title;
 }
 
 /** Adds the value to the list, or removes it. */

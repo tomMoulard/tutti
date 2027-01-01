@@ -226,6 +226,10 @@ function whereOf(x: Target, to: string): string {
   return x.discussion ? `In ${x.discussion}, to ${to}${from}` : `New email to ${to}${from}`;
 }
 
+/** How a message reaches the people of a team with many networks. */
+export const eachOnTheirs = (phone: boolean) =>
+  phone ? "Each on their network" : "Each on their own network";
+
 type Line = { title: string; whole?: boolean; note?: string; danger?: boolean };
 /** What the icon of a network does not say. Undefined when the icon is enough. */
 function lineOf(x: Target, all: Target[], to: string, phone: boolean): Line | undefined {
@@ -235,7 +239,7 @@ function lineOf(x: Target, all: Target[], to: string, phone: boolean): Line | un
     const place = x.name && sameNetwork.length > 1 ? ` in ${x.name}` : "";
     return {
       title: `To ${x.people} people${place}`,
-      note: phone ? "Each on their network" : "Each on their own network",
+      note: eachOnTheirs(phone),
     };
   }
   if (x.discussion) return { title: x.discussion, note: `To ${to}${from}` };
@@ -781,6 +785,8 @@ export function Composer(props: {
   const { onDraft } = props;
   const latestText = useRef(text);
   latestText.current = text;
+  // In a thread, each press writes another draft, and the field is enough to change it.
+  const drafted = written && !props.thread;
   const draft = (what: string, messageId?: string) => {
     if (!onDraft || !target) return;
     void drafting.run(async () => {
@@ -965,7 +971,13 @@ export function Composer(props: {
   const replyLine = (place: { above?: boolean; behind?: boolean }) =>
     mail &&
     target && (
-      <ReplyLine reply={mail} anchor={place.behind ? undefined : people.ref} open={people.open} {...place} />
+      <ReplyLine
+        reply={mail}
+        anchor={place.behind ? undefined : people.ref}
+        open={people.open}
+        expanded={people.anchor !== undefined}
+        {...place}
+      />
     );
   const sendText = noNetwork
     ? selectPlace
@@ -982,6 +994,7 @@ export function Composer(props: {
       label={label}
       icon={SendIcon}
       disabled={!ready}
+      second={props.besideThread}
       onPress={() => void send()}
       onHold={
         holdSend && target
@@ -1012,7 +1025,6 @@ export function Composer(props: {
         display: props.hidden ? "none" : "flex",
         paddingHorizontal: props.inCard ? 0 : side,
         paddingBottom: props.inCard ? 0 : phone ? 28 : 20,
-        paddingTop: props.inCard ? 0 : 4,
         gap: 6,
       }}
     >
@@ -1210,7 +1222,7 @@ export function Composer(props: {
           </View>
         )}
         {props.thread?.alsoIn && (
-          <View style={{ paddingHorizontal: 14 }}>
+          <View style={{ paddingHorizontal: 16 }}>
             <CheckLine label={`Also show in ${props.thread.alsoIn}`} on={also} onChange={setAlso} />
           </View>
         )}
@@ -1249,7 +1261,7 @@ export function Composer(props: {
                 marginLeft: "auto",
               }}
             >
-              {(onDraft || written) && target && !voice && (
+              {(onDraft || drafted) && target && !voice && (
                 <View
                   role="group"
                   aria-label={written ? "Draft by the assistant" : "The assistant"}
@@ -1260,17 +1272,17 @@ export function Composer(props: {
                       label={
                         offline
                           ? "Draft a reply. Needs your Tutti server"
-                          : written
+                          : drafted
                             ? "Another draft"
                             : "Draft a reply"
                       }
-                      icon={written ? Redo : Draft}
+                      icon={drafted ? Redo : Draft}
                       width={width}
                       disabled={drafting.busy || offline}
                       onPress={() => draft("")}
                     />
                   )}
-                  {onDraft && written && (
+                  {onDraft && drafted && (
                     <IconButton
                       label="Change the draft"
                       icon={Pencil}
@@ -1280,7 +1292,7 @@ export function Composer(props: {
                       onPress={() => setChange(change === undefined ? "" : undefined)}
                     />
                   )}
-                  {written && (
+                  {drafted && (
                     <IconButton label="Clear the draft" icon={Close} width={width} onPress={removeDraft} />
                   )}
                   <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
@@ -1295,7 +1307,7 @@ export function Composer(props: {
               {!phone && !voice && (
                 <EmojiMenu action="emoji" width={width} around={box} onPick={addEmoji} onGif={onGif} />
               )}
-              {canRecord() && !voice && !(phone && written) && target && (target.files || voiceText) && (
+              {canRecord() && !voice && !(phone && drafted) && target && (target.files || voiceText) && (
                 <IconButton
                   label="Record a voice message"
                   icon={Mic}

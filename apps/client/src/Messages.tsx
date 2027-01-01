@@ -240,6 +240,8 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     !a.noMark === !b.noMark &&
     !a.found === !b.found &&
     !a.fullName === !b.fullName &&
+    !a.root === !b.root &&
+    !a.textOnly === !b.textOnly &&
     a.toldBelow?.join() === b.toldBelow?.join() &&
     a.today === b.today &&
     samePosition(a.ownLive, b.ownLive) &&
@@ -313,7 +315,7 @@ export function MessageList(
     /** Asks for older messages. With `far`, for many, because a message far away must show. */
     onMore: (far?: boolean) => void;
     /** The messages that only the networks have. */
-    older: { has: boolean; busy: boolean; load: () => void };
+    older: { has: boolean; busy: boolean; load: () => void; fill: () => void };
     /** Shows this message in place of the last one. A new object shows it again. */
     jump?: { id: string };
     /** The messages that wait on this device, and what gets one that the user stops. */
@@ -478,6 +480,22 @@ export function MessageList(
       view.scrollTop += now - old.at;
     keepTop.current();
   }, [first, jumpTo]);
+  // A chat that leaves a part of the view empty gets older messages by itself, one time for each
+  // first message. The button is for a longer chat, and for a network that gives nothing.
+  const [fills, setFills] = useState<boolean>();
+  const measure = () => {
+    const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+    if (view) setFills(view.scrollHeight > view.clientHeight);
+  };
+  const [filledFrom, setFilledFrom] = useState<string>();
+  const { has: networkHasMore, fill } = props.older;
+  const mustFill = fills === false && networkHasMore && !hasMore && filledFrom !== first;
+  useEffect(() => {
+    if (!mustFill || !first) return;
+    setFilledFrom(first);
+    fill();
+  }, [mustFill, first, fill]);
+  const canAsk = hasMore || (networkHasMore && (fills || filledFrom === first));
   const held = props.scheduled.filter((m) => m.held);
   const ownLive = messages.findLast((m) => m.fromMe && runs(m));
   // The view opens at the last message, at the first new one, or at the one of a jump.
@@ -492,7 +510,10 @@ export function MessageList(
         style={{ flex: 1 }}
         scrollEventThrottle={50}
         // The view gets smaller when a bar opens above it. The last message must stay visible.
-        onLayout={() => started.current && atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
+        onLayout={() => {
+          measure();
+          if (started.current && atEnd.current) scroll.current?.scrollToEnd({ animated: false });
+        }}
         onScroll={({ nativeEvent: e }) => {
           // The list can grow before this event, and onContentSizeChange moves the view only after it.
           const bottom = e.contentOffset.y + e.layoutMeasurement.height;
@@ -503,6 +524,7 @@ export function MessageList(
         }}
         onContentSizeChange={(_, now) => {
           height.current = now;
+          measure();
           keepTop.current();
           // A link preview makes the list longer. The last message must stay visible.
           if (atEnd.current && !jumpTo && (started.current || !firstNew))
@@ -511,7 +533,7 @@ export function MessageList(
         }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
       >
-        {(props.hasMore || props.older.has) && (
+        {canAsk && (
           <View style={{ alignItems: "center", paddingBottom: 12 }}>
             {messages.length < maxMessages ? (
               <Button
@@ -559,14 +581,9 @@ export function MessageList(
                 );
                 return (
                   <Near key={m.id} id={`message-${m.id}`} now={atStart(i)} height={heightOf(m)}>
-                    {i === newAt && news.length > 0 ? (
-                      <NewMessages
-                        count={news.length}
-                        day={newDay ? day(m.sentAt) : undefined}
-                        below={first ? undefined : 9}
-                      />
-                    ) : (
-                      newDay && <Separator text={day(m.sentAt)} />
+                    {newDay && <Separator text={day(m.sentAt)} />}
+                    {i === newAt && news.length > 0 && (
+                      <NewMessages count={news.length} below={first ? undefined : 9} />
                     )}
                     {props.selection && picks ? (
                       <Selectable message={m} first={first} selection={props.selection}>
@@ -731,6 +748,10 @@ type BubbleProps = Common & {
   fullName?: boolean;
   /** The deliveries that failed, and that the end of the chat tells, see Missed. */
   toldBelow?: string[];
+  /** The first message of a thread. Its chat has its reactions, and tells who did not get it. */
+  root?: boolean;
+  /** Without its files, in a list that shows only the text. */
+  textOnly?: boolean;
   /** The next text of the user. Some networks get the words of a recording as a second message. */
   after?: string;
   /** Your live location in the same chat, when this is the one of the other person. */
@@ -1139,7 +1160,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             </View>
           )}
           <View style={{ maxWidth: "100%", gap, alignItems: right ? "flex-end" : "flex-start" }}>
-            {!m.deleted && m.attachments.length > 0 && (
+            {!m.deleted && !props.textOnly && m.attachments.length > 0 && (
               <Attachments
                 messageId={m.id}
                 list={m.attachments}
@@ -1253,7 +1274,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               No translation: {automatic.error}
             </T>
           )}
-          {m.reactions.length > 0 && !m.deleted && (
+          {m.reactions.length > 0 && !m.deleted && !props.root && (
             <View
               style={{
                 flexDirection: "row",
@@ -1392,7 +1413,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           )}
           {refused && <Refused message={m} right={right} />}
           {failed
-            .filter((d) => !props.toldBelow?.includes(d.id))
+            .filter((d) => !props.toldBelow?.includes(d.id) && (!props.root || nobody(m)))
             .map((d) => (
               <Failed key={d.id} {...ways} delivery={d} right={right} />
             ))}

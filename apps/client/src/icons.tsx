@@ -153,7 +153,9 @@ export const Globe = icon(
   </>,
 );
 export const Close = path("M5 5l10 10M15 5L5 15");
-/** One more tick than `Check`, on the same line. */
+/** The mark of a message that left. */
+export const Tick = path("M4.5 10.5L8 14l7.5-8.5");
+/** One more tick than `Tick`, on the same line. */
 export const Ticks = path("M1.5 10.5L5 14l7-8.5M9 13l1 1 7.5-8.5");
 /** A full mark. `on` is the color of its tick. */
 export const ReadMark = ({ size = 20, color, on }: { size?: number; color: string; on: string }) => (
@@ -186,7 +188,7 @@ export const Emoji = icon(
   </>,
 );
 export const Enter = path("M16 4.5v5H4.5M8 6L4.5 9.5 8 13");
-export const File = path("M5.5 3h6L15 6.5V17h-9.5zM11.5 3v3.5H15");
+export const File = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
 export const Forward = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
 export const Fold = icon(
   <>
@@ -234,6 +236,8 @@ export const Look = icon(
     <Path d="M4 14.5l4-3.5 3 2.5 2.5-2 3 2.5" />
   </>,
 );
+/** Larger than `More`, for the head of an email. */
+export const Dots = icon(<Path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth={2.4} />);
 export const More = icon(
   <>
     <Circle cx={4} cy={10} r={0.8} />

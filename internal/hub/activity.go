@@ -316,10 +316,6 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	if err != nil {
 		return nil, err
 	}
-	dir, err := h.loadTeams(ctx)
-	if err != nil {
-		return nil, err
-	}
 	res := &tuttiv1.ListActivityResponse{}
 	for _, a := range rows {
 		item := &tuttiv1.Activity{
@@ -329,7 +325,6 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 		}
 		if a.TeamID != nil {
 			item.Chat = &tuttiv1.Activity_TeamId{TeamId: *a.TeamID}
-			item.People, _ = dir.mailPeople([]string{*a.TeamID})
 		} else {
 			item.Chat = &tuttiv1.Activity_PersonId{PersonId: a.PersonID}
 		}

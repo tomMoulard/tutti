@@ -65,6 +65,8 @@ export function Header(props: {
   );
   // On a phone, the arrow and the buttons are near the edges.
   const tight = phone && props.onBack !== undefined;
+  // A photo there is nearer to the arrow than to the title.
+  const photo = tight && Boolean(props.left);
   // Above the tabs of a page, a large title is less high.
   const low = tight && props.large;
   // The line below the title needs the title nearer.
@@ -80,10 +82,11 @@ export function Header(props: {
     >
       <View
         style={{
-          minHeight: low ? 52 : 68,
+          // The line below the title is a part of the height.
+          minHeight: low ? 52 : props.large || near ? 68 : 67,
           flexDirection: "row",
           alignItems: "center",
-          gap: low ? 0 : tight ? 4 : near ? 12 : 10,
+          gap: low ? 0 : photo ? 6 : tight ? 4 : near ? 12 : 10,
           paddingLeft: start,
           paddingRight: tight ? 8 : props.large || props.narrow ? 12 : 20,
           paddingTop: low ? 4 : 10,
@@ -94,10 +97,11 @@ export function Header(props: {
           <IconButton
             label={props.closes ? "Close without saving" : "Back"}
             icon={props.closes ? Close : Back}
+            width={photo ? 40 : undefined}
             onPress={props.onBack}
           />
         )}
-        {tight && props.left ? <View style={{ marginHorizontal: 3 }}>{props.left}</View> : props.left}
+        {photo ? <View style={{ marginRight: 4 }}>{props.left}</View> : props.left}
         {phone && props.reset ? (
           <View
             style={{
@@ -109,7 +113,7 @@ export function Header(props: {
               columnGap: 20,
             }}
           >
-            <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%", gap: 2 }}>{title}</View>
+            <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%" }}>{title}</View>
             {/* On the line below, the text of the button starts where the title starts. */}
             <View style={{ marginLeft: -15 }}>{props.reset}</View>
           </View>
@@ -121,7 +125,6 @@ export function Header(props: {
             style={({ hovered }) => ({
               flex: 1,
               minWidth: 0,
-              gap: near ? 0 : 2,
               borderRadius: corners.inner,
               backgroundColor: hovered ? t.soft : "transparent",
             })}
@@ -129,7 +132,7 @@ export function Header(props: {
             {title}
           </Touch>
         ) : (
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{title}</View>
+          <View style={{ flex: 1, minWidth: 0 }}>{title}</View>
         )}
         {props.children}
         {!phone && props.reset}

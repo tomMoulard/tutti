@@ -23,7 +23,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { messageActions } from "./gestures";
 import { FixedNetwork, useThreadBeside } from "./InPlace";
-import { More, Phone } from "./icons";
+import { Dots, More, Phone } from "./icons";
 import {
   Avatar,
   Button,
@@ -227,7 +227,9 @@ function useOlder(
 ) {
   const { run, error, busy } = useAction();
   const load = () => void run(() => api.loadOlderMessages(chat)).then((ok) => ok && onDone());
-  return { has: has ?? false, busy, error, load };
+  /** The user did not ask for these, so a problem shows only the button. */
+  const fill = () => void api.loadOlderMessages(chat).then(onDone, () => undefined);
+  return { has: has ?? false, busy, error, load, fill };
 }
 
 /** Where the user is in a chat: at a message, in a thread, or on a page in the place of the messages. */
@@ -1033,7 +1035,7 @@ function TeamView(props: Common & { teamId: string }) {
         onBack={props.onBack}
       >
         {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}
-        <IconButton label="Chat options" icon={More} onPress={() => setSheet("more")} />
+        <IconButton label="Chat options" icon={mail ? Dots : More} onPress={() => setSheet("more")} />
       </Header>
       <OfflineBar networks={nets} />
       <LiveBar />

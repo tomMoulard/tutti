@@ -4,7 +4,7 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, type ChatId, idOf, useAction, useLive } from "./api";
 import { useBack } from "./back";
-import { Composer, type Put, route, sendLabel, type Target, targetMark } from "./Composer";
+import { Composer, eachOnTheirs, type Put, route, sendLabel, type Target, targetMark } from "./Composer";
 import { wordsWithoutText } from "./cards";
 import { hasDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
@@ -49,7 +49,7 @@ import { PlaceContext, usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { sharedFirstNames } from "./Sender";
 import { accountName, lastNetworkOf, networksOf, othersFor, wayOf } from "./targets";
-import { spaces, useTheme } from "./theme";
+import { useTheme } from "./theme";
 import { whenShort } from "./time";
 import { Outbox, type Stopped } from "./Waiting";
 
@@ -68,6 +68,10 @@ function people(messages: Message[]): string {
   const others = firstNames(messages.filter((m) => !m.fromMe).map((m) => m.senderName));
   return names(messages.some((m) => m.fromMe) ? [...others, "you"] : others);
 }
+
+/** The subject of an email, which is the name of its chat when it has many people. */
+const subjectOf = ({ subject, messages: [root] }: GetThreadResponse) =>
+  subject || (root?.network === "email" ? root.subject : "");
 
 /** The chat of a thread in a sentence: the first name of the person, or the name of the team. */
 const chatName = ({ chat, title }: GetThreadResponse) =>
@@ -123,6 +127,8 @@ function ThreadMessages(props: {
                 last
                 flat={i === 0 && props.onMore !== undefined}
                 inThread
+                root={i === 0}
+                textOnly={i === 0 && props.onMore !== undefined && m.body !== ""}
                 showSender
                 fullName={shared.has(firstName(m.senderName))}
                 networks={props.networks}
@@ -163,15 +169,19 @@ function ThreadMessages(props: {
   );
 }
 
-/** For example "Jonas and Priya get it with a quote". A phone has less space. */
-function quoteNote(people: string[], phone: boolean): string {
-  if (people.length === 0) return "";
+const counts = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+
+/** For example "Jonas and Priya get it with a quote". A phone has less space, and a card on it even less. */
+function quoteNote(people: string[], phone: boolean, inCard: boolean): string {
+  const n = people.length;
+  if (n === 0) return eachOnTheirs(phone);
+  if (phone && inCard) return `${counts[n - 1] ?? n} with a quote`;
   if (phone) return `${people.join(", ")}: as a quote`;
-  return `${names(people)} ${people.length === 1 ? "gets" : "get"} it with a quote`;
+  return `${names(people)} ${n === 1 ? "gets" : "get"} it with a quote`;
 }
 
 /** Where a reply in a thread goes, and the message that it answers. */
-function useReply(thread: GetThreadResponse, networks: Network[]) {
+function useReply(thread: GetThreadResponse, networks: Network[], inCard = false) {
   const root = thread.messages[0];
   const teamId = root?.teamId ?? "";
   const { data: teams } = useLive(`thread-team/${teamId}`, [ChangeKind.DIRECTORY], async (hub) =>
@@ -191,7 +201,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
         id: teamId,
         label: "All networks",
         network: "",
-        detail: quoteNote(quoted, phone),
+        detail: quoteNote(quoted, phone, inCard),
         people: team.members.length,
         files: true,
         ...wayOf(
@@ -257,9 +267,11 @@ function ThreadComposer(props: {
   if (!root) return null;
   return (
     <>
-      <View style={{ paddingHorizontal: props.inCard ? 0 : 28 }}>
-        <Outbox list={outbox} onStop={props.onStop} />
-      </View>
+      {outbox.length > 0 && (
+        <View style={{ paddingHorizontal: props.inCard ? 0 : 28 }}>
+          <Outbox list={outbox} onStop={props.onStop} />
+        </View>
+      )}
       <Composer
         inCard={props.inCard}
         draftKey={key}
@@ -477,7 +489,7 @@ export function ThreadsPage(props: {
           <ErrorText text={error ?? readError} />
           {counts && counts.total > 0 && (
             <View role="group" aria-label="Which threads">
-              <ChipRow side={spaces.side} gap={6}>
+              <ChipRow side={0} gap={6}>
                 {filtersOf(counts, props.networks).map((f) => (
                   <Chip
                     key={f.label}
@@ -547,7 +559,7 @@ function ThreadRow(props: { thread: GetThreadResponse; onPress: () => void }) {
   const root = thread.messages[0];
   const last = thread.messages.at(-1);
   if (!root || !last) return null;
-  const title = thread.subject || firstLine(root) || "File";
+  const title = subjectOf(thread) || firstLine(root) || "File";
   const count = `${spaced(thread.title)}, ${(root.thread?.replies ?? 0) + 1} messages`;
   const failed = root.thread?.failed;
   const text = failed
@@ -601,7 +613,7 @@ function ThreadCard(props: {
   const root = thread.messages[0];
   const mail = thread.people.length > 0;
   const openChat = () => props.onChat(thread.chat);
-  const reply = useReply(thread, props.networks);
+  const reply = useReply(thread, props.networks, true);
   // It stays open when a different thread becomes the newest one.
   const [writes, setWrites] = useState(props.ready || (root && hasDraft(draftKey(root))));
   const [put, putBack] = usePut();
@@ -634,7 +646,7 @@ function ThreadCard(props: {
             {thread.title}
           </T>
           <T size={13} muted lines={1}>
-            {thread.subject || people(thread.messages)}
+            {subjectOf(thread) || people(thread.messages)}
           </T>
         </View>
         <Badge value={unreadOf(thread)} />
@@ -650,16 +662,13 @@ function ThreadCard(props: {
           backgroundColor: t.surface,
         }}
       >
-        {/* The name of the first sender has a little more space above it. */}
-        <View style={{ marginTop: 8 }}>
-          <ThreadMessages
-            thread={thread}
-            networks={props.networks}
-            onMore={mail ? openChat : props.onOpen}
-            onStop={onStop}
-            onChat={props.onChat}
-          />
-        </View>
+        <ThreadMessages
+          thread={thread}
+          networks={props.networks}
+          onMore={mail ? openChat : props.onOpen}
+          onStop={onStop}
+          onChat={props.onChat}
+        />
         {writes ? (
           <ThreadComposer inCard thread={thread} reply={reply} put={put} onStop={onStop} />
         ) : (

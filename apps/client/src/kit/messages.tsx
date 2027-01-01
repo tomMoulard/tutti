@@ -335,21 +335,19 @@ export function Separator(props: { text: string; below?: number }) {
   );
 }
 
-/** The line above the first new message. It also names the day, when the message is the first one of it. */
+/** The line above the first new message. */
 export function NewLine(props: {
   count: number;
-  day?: string;
   below?: number;
   /** The options of the line open beside its text. */
   menu: Pick<ReturnType<typeof useAnchor>, "ref" | "open">;
 }) {
   const t = useTheme();
   const { compact } = usePrefs();
-  const line = <View style={{ flex: 1, height: 1.5, backgroundColor: t.ink }} />;
   return (
     <View
       role="separator"
-      aria-label={["New messages start here", props.day].filter(Boolean).join(", ")}
+      aria-label="New messages start here"
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -358,22 +356,9 @@ export function NewLine(props: {
         paddingBottom: props.below,
       }}
     >
-      {line}
-      {props.day && (
-        <>
-          <T size={13} muted>
-            {props.day}
-          </T>
-          {line}
-        </>
-      )}
+      <View style={{ flex: 1, height: 1.5, backgroundColor: t.ink }} />
       <View ref={props.menu.ref}>
-        <LineLink
-          plain
-          label={props.day ? "New" : `${props.count} new`}
-          hint="Options of this line"
-          onPress={props.menu.open}
-        />
+        <LineLink plain label={`${props.count} new`} hint="Options of this line" onPress={props.menu.open} />
       </View>
     </View>
   );

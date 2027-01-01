@@ -181,6 +181,7 @@ export function Missed(props: { missed: MissedMessage[]; networks: Network[] }) 
               </T>
             </View>
             <Button
+              space="narrow"
               label="Retry"
               hint={`Retry for ${d.recipient} by ${networkLabel(props.networks, d.network)}: ${summary(m)}`}
               disabled={busy}

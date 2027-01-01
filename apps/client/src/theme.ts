@@ -60,6 +60,8 @@ const light = {
   mainPressed: "#000000",
   onMain: "#FFFFFF",
   muted: "#5F6165",
+  /** What an empty message field says. */
+  hint: "#757575",
   signal: "#FFDD33",
   danger: "#A8231B",
   dangerHover: "#8C1B14",
@@ -89,6 +91,7 @@ const dark: typeof light = {
   mainPressed: "#BDBDB8",
   onMain: "#18191B",
   muted: "#B4B6BA",
+  hint: "#757575",
   signal: "#FFDD33",
   danger: "#FF9C91",
   dangerHover: "#FFB8B0",
@@ -204,6 +207,7 @@ const grays = {
   edge: [0.28, 0.4],
   strong: [0.55, 0.6],
   muted: [0.76, 0.68],
+  hint: [0.6, 0.42],
 } as const;
 
 /** A complete theme from its page, its text, and the color of its buttons. */
@@ -234,6 +238,7 @@ function withContrast(t: typeof light, ownInk?: string): typeof light {
     onInk: readable(ink),
     ...solid(t.surface, t.main === t.ink ? ink : darken(t.main, t.onMain, 7)),
     muted: at(0.85),
+    hint: at(0.85),
     line: at(0.4),
     edge: at(0.6),
     strong: at(0.75),

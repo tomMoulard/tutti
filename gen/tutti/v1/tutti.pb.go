@@ -20557,9 +20557,7 @@ type Activity struct {
 	// The person of name, or empty when you did it.
 	SenderId string `protobuf:"bytes,220,opt,name=sender_id,json=senderId,proto3" json:"sender_id,omitempty"`
 	// How long a missed call rang.
-	RangSeconds int32 `protobuf:"varint,260,opt,name=rang_seconds,json=rangSeconds,proto3" json:"rang_seconds,omitempty"`
-	// The names of the people of an email with many people. The title is its subject.
-	People        []string `protobuf:"bytes,2560,rep,name=people,proto3" json:"people,omitempty"`
+	RangSeconds   int32 `protobuf:"varint,260,opt,name=rang_seconds,json=rangSeconds,proto3" json:"rang_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20701,13 +20699,6 @@ func (x *Activity) GetRangSeconds() int32 {
 		return x.RangSeconds
 	}
 	return 0
-}
-
-func (x *Activity) GetPeople() []string {
-	if x != nil {
-		return x.People
-	}
-	return nil
 }
 
 type isActivity_Chat interface {
@@ -34682,7 +34673,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"filesTotal\x12\x15\n" +
 	"\x05words\x18\xe3\x03 \x03(\tR\x05words\x123\n" +
 	"\x06oldest\x18\xe4\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x06oldest\x12\x1d\n" +
-	"\timporting\x18\xe5\x03 \x03(\tR\timporting\"\xb2\x03\n" +
+	"\timporting\x18\xe5\x03 \x03(\tR\timporting\"\xa1\x03\n" +
 	"\bActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.tutti.v1.ActivityKindR\x04kind\x12\x12\n" +
@@ -34698,9 +34689,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05title\x18\v \x01(\tR\x05title\x12\x1b\n" +
 	"\tthread_id\x18\f \x01(\tR\bthreadId\x12\x1c\n" +
 	"\tsender_id\x18\xdc\x01 \x01(\tR\bsenderId\x12\"\n" +
-	"\frang_seconds\x18\x84\x02 \x01(\x05R\vrangSeconds\x12\x17\n" +
-	"\x06people\x18\x80\x14 \x03(\tR\x06peopleB\x06\n" +
-	"\x04chat\"\x94\x01\n" +
+	"\frang_seconds\x18\x84\x02 \x01(\x05R\vrangSecondsB\x06\n" +
+	"\x04chatJ\x06\b\x80\x14\x10\x81\x14\"\x94\x01\n" +
 	"\x13ListActivityRequest\x12,\n" +
 	"\x05kinds\x18\x01 \x03(\x0e2\x16.tutti.v1.ActivityKindR\x05kinds\x12\x1f\n" +
 	"\vonly_unread\x18\x02 \x01(\bR\n" +

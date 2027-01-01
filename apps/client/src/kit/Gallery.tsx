@@ -465,6 +465,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Stops something">
             <Button kind="light" danger label="Stop sharing" onPress={nothing} />
           </Shown>
+          <Shown name="Narrow">
+            <Button space="narrow" label="Retry" onPress={nothing} />
+          </Shown>
           <Shown name="Small">
             <Button small label="Add" onPress={nothing} />
           </Shown>
@@ -498,6 +501,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Strong, disabled">
             <IconButton icon={Forward} label="Send" solid strong round disabled onPress={nothing} />
+          </Shown>
+          <Shown name="Second, disabled">
+            <IconButton icon={Forward} label="Send" solid second round disabled onPress={nothing} />
           </Shown>
           <Shown name="Raised">
             <IconButton icon={Phone} label="Mute" raised onPress={nothing} />
@@ -1743,14 +1749,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       NewLine: () => (
-        <>
-          <Shown name="Above the first new message" wide>
-            <NewLine count={3} menu={noMenu} />
-          </Shown>
-          <Shown name="The first message of a day" wide>
-            <NewLine count={3} day="Today" menu={noMenu} />
-          </Shown>
-        </>
+        <Shown name="Above the first new message" wide>
+          <NewLine count={3} menu={noMenu} />
+        </Shown>
       ),
       Separator: () => (
         <Shown name="A day" wide>

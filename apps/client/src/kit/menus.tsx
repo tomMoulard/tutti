@@ -100,6 +100,7 @@ export function Popover(props: {
 export function MenuRow(props: {
   label: string;
   hint?: string;
+  /** It is never cut, because it can have an address. */
   detail?: string;
   /** For a label that shows its own font. It is larger. */
   labelStyle?: TextStyle;
@@ -148,7 +149,7 @@ export function MenuRow(props: {
           {props.label}
         </T>
         {props.detail && (
-          <T size={sizes.text.second} muted lines={1}>
+          <T size={sizes.text.second} muted>
             {props.detail}
           </T>
         )}

@@ -251,7 +251,7 @@ func TestDraftReplyReadsOneThread(t *testing.T) {
 	if p := prompt(); !strings.Contains(p, "Here they are.") || !strings.Contains(p, "Which one?") || strings.Contains(p, "Friday?") {
 		t.Errorf("prompt = %s", p)
 	}
-	Must(e.Pool.Exec(ctx, "UPDATE message SET author_deleted_at = now() WHERE body = 'Here they are.'"))(t)
+	Must(e.Pool.Exec(ctx, "UPDATE message SET author_deleted_at = now() WHERE body LIKE '%Here they are.'"))(t)
 	Must(e.DraftReply(ctx, r))(t)
 	if p := prompt(); strings.Contains(p, "Here they are.") {
 		t.Errorf("a model got a message that its author deleted: %s", p)

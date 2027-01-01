@@ -31,7 +31,7 @@ export function Button(props: {
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
   /** Less or more space at its sides than the usual 14. */
-  space?: "tight" | "roomy";
+  space?: "tight" | "narrow" | "roomy";
   height?: number;
 }) {
   const t = useTheme();
@@ -62,7 +62,9 @@ export function Button(props: {
   const color = pale ? t.muted : props.danger ? t.danger : look.color;
   const Mark = props.icon;
   const height = props.height ?? sizes.touch;
-  const side = { tight: 9, usual: props.small && props.wide ? 8 : 14, roomy: 16 }[props.space ?? "usual"];
+  const side = { tight: 9, narrow: 12, usual: props.small && props.wide ? 8 : 14, roomy: 16 }[
+    props.space ?? "usual"
+  ];
   return (
     <Touch
       role="button"
@@ -186,6 +188,8 @@ export function IconButton(props: {
   solid?: boolean;
   /** A solid button that is always easy to see, also while it is disabled. */
   strong?: boolean;
+  /** A solid button beside the main one. While it is disabled, its icon is as clear as before. */
+  second?: boolean;
   /** Stays visible on a surface with the color of a solid button. */
   raised?: boolean;
   round?: boolean;
@@ -204,6 +208,9 @@ export function IconButton(props: {
   const Mark = props.icon;
   const { raised, disabled, strong } = props;
   const solid = props.solid || raised;
+  const rest = solid ? t.onMain : props.quiet || props.muted ? t.muted : t.ink;
+  const pale = props.second ? t.ink : t.strong;
+  const iconColor = disabled && !strong ? pale : rest;
   return (
     <Touch
       role="button"
@@ -233,12 +240,7 @@ export function IconButton(props: {
               : "transparent",
       })}
     >
-      <Mark
-        size={props.quiet ? 18 : undefined}
-        color={
-          disabled && !strong ? t.strong : solid ? t.onMain : props.quiet || props.muted ? t.muted : t.ink
-        }
-      />
+      <Mark size={props.quiet ? 18 : undefined} color={iconColor} />
     </Touch>
   );
 }
