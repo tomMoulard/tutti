@@ -1024,7 +1024,7 @@ function TeamView(props: Common & { teamId: string }) {
         left={mail && people.length > 1 && avatar(sizes.avatar.list)}
         titleHint="About this chat"
         onTitle={teams.length > 0 ? () => openPage("about") : undefined}
-        foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
+        foot={mail?.mail && mailLine(mail.mail)}
         onBack={props.onBack}
       >
         {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}

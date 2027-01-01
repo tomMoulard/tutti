@@ -25157,13 +25157,20 @@ func (x *ChangeTeamResponse) GetNotices() []*TeamNotice {
 
 type MailTeam struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The people of the last email, first its sender. An answer goes to them when
+	// The people of the last email: first its sender, then the other ones in the
+	// order of the email that started the discussion. An answer goes to them when
 	// you do not select others.
 	Everyone []*Receiver `protobuf:"bytes,1,rep,name=everyone,proto3" json:"everyone,omitempty"`
-	// The address of the sender of the last email. Empty when it was you.
+	// The address of the person who started the discussion, or of a new person who
+	// wrote the last email. Empty when it was you.
 	SenderAddress string `protobuf:"bytes,2,opt,name=sender_address,json=senderAddress,proto3" json:"sender_address,omitempty"`
 	// The name of your company, from your address. Empty for a private address.
-	Company       string `protobuf:"bytes,3,opt,name=company,proto3" json:"company,omitempty"`
+	Company string `protobuf:"bytes,3,opt,name=company,proto3" json:"company,omitempty"`
+	// The person who gets an answer to the sender only. When you started the
+	// discussion, it is the person who wrote the last email.
+	OnlyAddress string `protobuf:"bytes,2440,opt,name=only_address,json=onlyAddress,proto3" json:"only_address,omitempty"`
+	// You get only a copy.
+	CopyToYou     bool `protobuf:"varint,2441,opt,name=copy_to_you,json=copyToYou,proto3" json:"copy_to_you,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -25217,6 +25224,20 @@ func (x *MailTeam) GetCompany() string {
 		return x.Company
 	}
 	return ""
+}
+
+func (x *MailTeam) GetOnlyAddress() string {
+	if x != nil {
+		return x.OnlyAddress
+	}
+	return ""
+}
+
+func (x *MailTeam) GetCopyToYou() bool {
+	if x != nil {
+		return x.CopyToYou
+	}
+	return false
 }
 
 // All groups and teams with the same people are one chat, on any network.
@@ -34952,11 +34973,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06change\"h\n" +
 	"\x12ChangeTeamResponse\x12\"\n" +
 	"\x04team\x18\x01 \x01(\v2\x0e.tutti.v1.TeamR\x04team\x12.\n" +
-	"\anotices\x18\x02 \x03(\v2\x14.tutti.v1.TeamNoticeR\anotices\"{\n" +
+	"\anotices\x18\x02 \x03(\v2\x14.tutti.v1.TeamNoticeR\anotices\"\xc0\x01\n" +
 	"\bMailTeam\x12.\n" +
 	"\beveryone\x18\x01 \x03(\v2\x12.tutti.v1.ReceiverR\beveryone\x12%\n" +
 	"\x0esender_address\x18\x02 \x01(\tR\rsenderAddress\x12\x18\n" +
-	"\acompany\x18\x03 \x01(\tR\acompany\"g\n" +
+	"\acompany\x18\x03 \x01(\tR\acompany\x12\"\n" +
+	"\fonly_address\x18\x88\x13 \x01(\tR\vonlyAddress\x12\x1f\n" +
+	"\vcopy_to_you\x18\x89\x13 \x01(\bR\tcopyToYou\"g\n" +
 	"\x12GetTeamChatRequest\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\"\n" +

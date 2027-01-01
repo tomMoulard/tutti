@@ -136,6 +136,53 @@ func TestMailWithManyPeople(t *testing.T) {
 	}
 }
 
+// The people of an email have the order of its first email, also when Tutti met
+// them in a different order, and the person who started it stays its sender.
+func TestPeopleOfAMailHaveItsOrder(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	priya := &v1.FakeContact{Address: "priya@northlight.example", Name: "Priya Raman"}
+	theo := &v1.FakeContact{Address: "theo@northlight.example", Name: "Theo Okafor"}
+	for _, known := range []*v1.FakeContact{camille, ines, theo} {
+		mail(t, e, &v1.ReceiveRequest{Subject: "Hello", Body: "Hi"}, known)
+	}
+	start := mail(t, e, &v1.ReceiveRequest{Subject: "Moving day", Body: "Friday?", To: []*v1.FakeContact{theo}, Copy: []*v1.FakeContact{ines, camille}}, priya)
+	check := func(step, title, from, only, everyone string) string {
+		t.Helper()
+		c := mailChats(t, e)[0]
+		m := Must(e.GetTeamChat(t.Context(), &v1.GetTeamChatRequest{TeamId: c.GetTeamId()}))(t).Teams[0].Mail
+		if c.Title != title || m.SenderAddress != from || m.OnlyAddress != only || people(m.Everyone) != everyone || m.CopyToYou {
+			t.Errorf("%s: %s, %v", step, c.Title, m)
+		}
+		return c.GetTeamId()
+	}
+	everyone := "Priya Raman, Theo Okafor, Inès Carrel (copy), Camille Roy (copy)"
+	check("the first email", "Priya Raman, Theo Okafor +2", priya.Address, priya.Address, everyone)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Moving day", ReplyTo: start, Body: "I come.", To: []*v1.FakeContact{priya}, Copy: []*v1.FakeContact{camille, theo}}, ines)
+	id := check("an answer", "Priya Raman, Theo Okafor +2", priya.Address, priya.Address, everyone)
+
+	mail(t, e, &v1.ReceiveRequest{Subject: "Moving day", ReplyTo: start, Body: "I have a van.", To: []*v1.FakeContact{priya, theo, ines, camille}}, paul)
+	check("a new person", "Priya Raman, Theo Okafor +3", paul.Address, paul.Address, "Paul Girard, "+everyone)
+	Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: id, Body: "Thank you all"}))(t)
+	lastSent(t, e, 1)
+	check("after an answer to the new person", "Priya Raman, Theo Okafor +3", priya.Address, priya.Address, everyone+", Paul Girard")
+}
+
+func TestOwnerStartsAMail(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille}}, ines)
+	id := mailChats(t, e)[0].GetTeamId()
+	changeSettings(t, e, func(s *v1.Settings) { s.NewEmail = true })
+	Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: id, Body: "The keys"}))(t)
+	keys := lastSent(t, e, 1).ExternalId
+	mail(t, e, &v1.ReceiveRequest{Subject: "The keys", ReplyTo: keys, Body: "I have them.", To: []*v1.FakeContact{ines}}, camille)
+	m := Must(e.GetTeamChat(t.Context(), &v1.GetTeamChatRequest{TeamId: id}))(t).Teams[0].Mail
+	if m.SenderAddress != "" || m.OnlyAddress != camille.Address || people(m.Everyone) != "Inès Carrel, Camille Roy (copy)" {
+		t.Errorf("mail = %v", m)
+	}
+}
+
 func TestAnswersOfAMailAreInItsChat(t *testing.T) {
 	t.Parallel()
 	e := startMail(t)

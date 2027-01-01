@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/mail"
@@ -148,42 +149,68 @@ func (h *Hub) addReceivers(ctx context.Context, ids []string, byID map[string]*t
 	return err
 }
 
-// readMailTeams adds the people of the last email to each team that is an
-// email. It returns the address of the owner for each of these teams.
-func (h *Hub) readMailTeams(ctx context.Context, d teamDirectory) (map[string]string, error) {
-	own := map[string]string{}
-	rows, err := h.q.ListMailTeams(ctx, h.ownerID)
-	if err != nil || len(rows) == 0 {
-		return own, err
+// addMailPeople adds the people of its discussion to each team that is an
+// email. The members of the team get the same order.
+func (h *Hub) addMailPeople(ctx context.Context, d teamDirectory, mails []db.ListMailTeamsRow) error {
+	if len(mails) == 0 {
+		return nil
 	}
-	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i], own[r.TeamID] = r.LastID, r.OwnAddress
+	var ids []string
+	for _, x := range mails {
+		ids = append(ids, x.FirstID, x.LastID)
 	}
 	receivers, err := h.receivers(ctx, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for _, r := range rows {
-		team, ok := d.teams[r.TeamID]
-		if !ok {
-			continue // It is newer than the list of the teams.
-		}
-		m := &tuttiv1.MailTeam{Company: core.Company(r.OwnAddress), SenderAddress: r.SenderAddress}
-		team.Mail = m
-		if len(receivers[r.LastID]) == 0 {
-			continue // readTeams uses the members.
-		}
-		if r.SenderAddress != "" {
-			m.Everyone = append(m.Everyone, &tuttiv1.Receiver{PersonId: r.SenderPersonID, Name: r.SenderName, Address: r.SenderAddress})
-		}
-		for _, x := range receivers[r.LastID] {
-			if x.Address != "" && x.Address != r.SenderAddress {
-				m.Everyone = append(m.Everyone, x)
-			}
+	for _, x := range mails {
+		if team := d.teams[x.TeamID]; team != nil { // Or it is newer than the list of the teams.
+			arrangeMail(team, x, receivers[x.FirstID], receivers[x.LastID])
 		}
 	}
-	return own, nil
+	return nil
+}
+
+// arrangeMail adds the people who get an answer, and puts the members in the
+// order of the discussion. A member who left is after the other ones.
+func arrangeMail(team *tuttiv1.Team, x db.ListMailTeamsRow, first, last []*tuttiv1.Receiver) {
+	members := membersOf(team)
+	if len(last) == 0 { // An email from before Tutti kept the receivers.
+		last = members
+	}
+	known := map[string]*tuttiv1.Receiver{}
+	for _, r := range slices.Concat(members, last) {
+		known[r.Address] = r
+	}
+	isNew := slices.ContainsFunc(team.Members, func(m *tuttiv1.TeamMember) bool { return m.New && m.Address == x.LastSender })
+	sender, people := core.MailPeople(mailOf(x.FirstSender, first), mailOf(x.LastSender, last), isNew)
+	team.Mail.SenderAddress, team.Mail.OnlyAddress = sender, cmp.Or(sender, x.LastSender)
+	for _, p := range core.SenderFirst(sender, people) {
+		if p.Address == "" {
+			team.Mail.CopyToYou = p.Copy
+		} else if r := known[p.Address]; r != nil {
+			team.Mail.Everyone = append(team.Mail.Everyone, &tuttiv1.Receiver{PersonId: r.PersonId, Name: r.Name, Address: r.Address, Copy: p.Copy})
+		}
+	}
+	slices.SortStableFunc(team.Members, func(a, b *tuttiv1.TeamMember) int {
+		return cmp.Compare(core.PlaceInMail(people, a.Address), core.PlaceInMail(people, b.Address))
+	})
+}
+
+func membersOf(team *tuttiv1.Team) []*tuttiv1.Receiver {
+	var out []*tuttiv1.Receiver
+	for _, m := range team.Members {
+		out = append(out, &tuttiv1.Receiver{PersonId: m.PersonId, Name: m.Name, Address: m.Address})
+	}
+	return out
+}
+
+func mailOf(from string, to []*tuttiv1.Receiver) core.Mail {
+	m := core.Mail{From: from}
+	for _, r := range to {
+		m.To = append(m.To, core.MailPerson{Address: r.Address, Copy: r.Copy})
+	}
+	return m
 }
 
 // addMailReceivers selects who gets an email.

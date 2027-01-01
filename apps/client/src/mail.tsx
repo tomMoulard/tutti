@@ -5,6 +5,7 @@ import {
   ChangeKind,
   type Chat,
   MailReply,
+  type MailTeam,
   type Message,
   type Receiver,
   type Team,
@@ -41,18 +42,15 @@ export function whoGot(m: Message): string {
 }
 
 /** For example "From Inès. To you and Theo. Copy Camille." */
-export function mailLine(m?: Message): string {
-  if (!m || m.receivers.length === 0) return "";
+export function mailLine(mail: MailTeam): string {
+  const sender = mail.everyone.find((r) => r.address === mail.senderAddress);
   const list = (copy: boolean) => {
-    const some = m.receivers.filter((r) => r.copy === copy);
-    if (some.length > 5) return `${some.length} people`;
-    return names([
-      ...some.filter((r) => !r.address).map(() => "you"),
-      ...firsts(some.filter((r) => r.address)),
-    ]);
+    const some = firsts(mail.everyone.filter((r) => r !== sender && r.copy === copy));
+    const all = sender && mail.copyToYou === copy ? ["you", ...some] : some;
+    return all.length > 5 ? `${all.length} people` : names(all);
   };
   const [to, copy] = [list(false), list(true)];
-  return [`From ${m.fromMe ? "you" : firstName(m.senderName)}.`, to && `To ${to}.`, copy && `Copy ${copy}.`]
+  return [`From ${sender ? firstName(sender.name) : "you"}.`, to && `To ${to}.`, copy && `Copy ${copy}.`]
     .filter(Boolean)
     .join(" ");
 }
@@ -96,7 +94,7 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
             short={i === 2 ? `+${more}` : undefined}
             size={small}
             selected={props.selected}
-            letters={more ? (i === 2 ? 9 : 8) : undefined}
+            letters={more ? (i === 2 ? 9 : 8) : Math.max(9, small * 0.3)}
           />
         </View>
       ))}
@@ -131,7 +129,7 @@ export function AddedLine(props: { by: string; who: string }) {
       <Avatar name={props.who} size={26} />
       <T size={14} muted style={{ flexShrink: 1 }}>
         <T size={14} bold>
-          {props.by}
+          {firstName(props.by)}
         </T>{" "}
         added{" "}
         <T size={14} bold>
@@ -155,8 +153,9 @@ export type Chosen = { team: string; list: Receiver[] };
 
 /**
  * Who gets the next answer to an email. sender is the person of the message
- * that it answers. The choice of the user lives with the draft, so that a
- * private answer does not go to everyone after the screen starts again.
+ * that it answers, when the user selected one. The choice of the user lives with
+ * the draft, so that a private answer does not go to everyone after the screen
+ * starts again.
  */
 export function useMailReply(
   team: Team | undefined,
@@ -168,7 +167,7 @@ export function useMailReply(
   const mail = team?.mail;
   if (!team || !mail) return undefined;
   const everyone = mail.everyone;
-  const one = everyone.find((r) => r.address === (sender || mail.senderAddress));
+  const one = everyone.find((r) => r.address === (sender || mail.onlyAddress));
   const only = everyone.length > 1 && one ? [{ ...one, copy: false }] : undefined;
   const start =
     mailReply === MailReply.UNSPECIFIED || !only
@@ -263,7 +262,7 @@ export function ReplyLine(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 4,
+        gap: 8,
         ...(props.above && {
           padding: 4,
           paddingRight: 6,
@@ -380,12 +379,12 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
   const known = (data?.chats ?? [])
     .filter(
       (c) =>
-        words &&
         c.email &&
         (c.title.toLowerCase().includes(words) || c.email.includes(words)) &&
         !people.some((p) => p.address === c.email),
     )
-    .slice(0, 4)
+    // Before the user types, the last person who wrote is an example.
+    .slice(0, words ? 4 : 1)
     .map((c) => ({ name: c.title, address: c.email, personId: c.target.value ?? "" }));
   const typed =
     isAddress(words) && !people.some((p) => p.address === words) && !known.some((k) => k.address === words)
@@ -407,6 +406,7 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
             <PersonLine key={p.address} name={p.name} address={p.address} personId={p.personId}>
               <View role="group" aria-label={p.name}>
                 <Segments<"to" | "copy" | "out">
+                  side={10}
                   value={now ? (now.copy ? "copy" : "to") : "out"}
                   onChange={(to) => change(p, to)}
                   options={[
@@ -444,7 +444,7 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
           onChangeText={setText}
           onSubmitEditing={() => {
             const first = [...typed, ...known][0];
-            if (first) add(first);
+            if (words && first) add(first);
           }}
         />
         {[...known, ...typed].map((x) => (

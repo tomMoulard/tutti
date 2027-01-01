@@ -79,20 +79,22 @@ WHERE m.owner_id = @owner_id AND m.team_id = @team_id::text AND NOT m.notice AND
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 1;
 
 -- name: ListMailTeams :many
--- The teams that are emails, with the last email that arrived from the network.
-SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id,
-       coalesce(p.id, '')::text AS sender_person_id, coalesce(p.name, '')::text AS sender_name, coalesce(i.address, '')::text AS sender_address
+-- The teams that are emails, with the last email that arrived from the network,
+-- and the email that started its discussion.
+SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id, coalesce(i.address, '')::text AS last_sender,
+       coalesce(first.id, last.id, '')::text AS first_id, coalesce(CASE WHEN first.id IS NULL THEN i.address ELSE fi.address END, '')::text AS first_sender
 FROM team_leg l
 JOIN team t ON t.id = l.team_id
 JOIN conversation c ON c.id = l.conversation_id
 JOIN account a ON a.id = c.account_id
 LEFT JOIN LATERAL (
-    SELECT m.id, m.sender_identity_id FROM message m
+    SELECT m.id, m.sender_identity_id, m.thread_id FROM message m
     WHERE m.team_id = l.team_id AND m.conversation_id IS NOT NULL
     ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
 ) last ON true
+LEFT JOIN message first ON first.id = last.thread_id AND first.team_id = l.team_id
 LEFT JOIN identity i ON i.id = last.sender_identity_id
-LEFT JOIN person p ON p.id = i.person_id
+LEFT JOIN identity fi ON fi.id = first.sender_identity_id
 WHERE l.owner_id = $1 AND t.mode = 'native' AND c.network = 'email';
 
 -- name: JoinTeam :exec

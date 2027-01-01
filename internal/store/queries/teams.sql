@@ -34,7 +34,7 @@ JOIN person p ON p.id = i.person_id
 LEFT JOIN identity bi ON bi.id = tm.added_by
 LEFT JOIN person b ON b.id = bi.person_id
 WHERE tm.owner_id = $1
-ORDER BY tm.identity_id;
+ORDER BY tm.added_at NULLS FIRST, tm.identity_id;
 
 -- name: ListTeamIdentities :many
 -- The members of one team, for a mention.

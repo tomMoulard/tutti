@@ -3392,13 +3392,20 @@ message ChangeTeamResponse {
   repeated TeamNotice notices = 2;
 }
 message MailTeam {
-  // The people of the last email, first its sender. An answer goes to them when
+  // The people of the last email: first its sender, then the other ones in the
+  // order of the email that started the discussion. An answer goes to them when
   // you do not select others.
   repeated Receiver everyone = 1;
-  // The address of the sender of the last email. Empty when it was you.
+  // The address of the person who started the discussion, or of a new person who
+  // wrote the last email. Empty when it was you.
   string sender_address = 2;
   // The name of your company, from your address. Empty for a private address.
   string company = 3;
+  // The person who gets an answer to the sender only. When you started the
+  // discussion, it is the person who wrote the last email.
+  string only_address = 2440;
+  // You get only a copy.
+  bool copy_to_you = 2441;
 }
 // All groups and teams with the same people are one chat, on any network.
 message GetTeamChatRequest {

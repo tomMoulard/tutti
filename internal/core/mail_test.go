@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestSameDiscussion(t *testing.T) {
 	for _, c := range []struct {
@@ -16,6 +20,71 @@ func TestSameDiscussion(t *testing.T) {
 	} {
 		if got := SameDiscussion(c.chat, c.answer); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}
+
+func TestMailPeople(t *testing.T) {
+	t.Parallel()
+	to := func(all ...string) (out []MailPerson) {
+		for _, x := range all {
+			address, isCopy := strings.CutSuffix(x, " copy")
+			out = append(out, MailPerson{Address: address, Copy: isCopy})
+		}
+		return out
+	}
+	const owner = ""
+	first := Mail{From: "priya", To: to(owner, "theo", "jonas copy", "noor copy")}
+	for name, c := range map[string]struct {
+		first, last Mail
+		isNew       bool
+		sender      string
+		want        []MailPerson
+	}{
+		"the first email": {first, first, false, "priya", to("priya", owner, "theo", "jonas copy", "noor copy")},
+		"an answer": {
+			first,
+			Mail{"jonas", to("priya", owner, "noor copy", "theo copy")},
+			false,
+			"priya", to("priya", owner, "theo", "jonas copy", "noor copy"),
+		},
+		"a person joins": {
+			first,
+			Mail{"theo", to("priya", owner, "jonas", "noor", "paul copy")},
+			false,
+			"priya", to("priya", owner, "theo", "jonas copy", "noor copy", "paul copy"),
+		},
+		"a new person answers": {
+			first,
+			Mail{"paul", to("priya", owner, "theo")},
+			true,
+			"paul", to("priya", owner, "theo", "paul"),
+		},
+		"the first sender left": {first, Mail{"theo", to(owner, "noor")}, false, "theo", to(owner, "theo", "noor copy")},
+		"the owner started it": {
+			Mail{owner, to("theo", "noor copy")},
+			Mail{"noor", to(owner, "theo")},
+			false,
+			owner, to(owner, "theo", "noor copy"),
+		},
+	} {
+		sender, people := MailPeople(c.first, c.last, c.isNew)
+		if sender != c.sender || !slices.Equal(people, c.want) {
+			t.Errorf("%s: from %q, %v", name, sender, people)
+		}
+	}
+}
+
+func TestSenderFirst(t *testing.T) {
+	t.Parallel()
+	people := []MailPerson{{Address: "priya"}, {Address: "theo"}, {Address: "paul"}}
+	for sender, want := range map[string]string{"paul": "paul priya theo", "priya": "priya theo paul", "": "priya theo paul"} {
+		var got []string
+		for _, p := range SenderFirst(sender, people) {
+			got = append(got, p.Address)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("from %q: %v", sender, got)
 		}
 	}
 }

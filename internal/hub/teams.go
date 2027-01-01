@@ -76,9 +76,16 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag, MembersKnown: t.MembersKnown, CreatedAt: timestamppb.New(t.CreatedAt)}
 		people[t.ID] = nil
 	}
-	own, err := h.readMailTeams(ctx, d)
+	mails, err := h.q.ListMailTeams(ctx, h.ownerID)
 	if err != nil {
 		return d, err
+	}
+	own := map[string]string{}
+	for _, x := range mails {
+		own[x.TeamID] = x.OwnAddress
+		if t := d.teams[x.TeamID]; t != nil { // Or it is newer than the list of the teams.
+			t.Mail = &tuttiv1.MailTeam{Company: core.Company(x.OwnAddress)}
+		}
 	}
 	members, err := h.q.ListTeamMembers(ctx, h.ownerID)
 	if err != nil {
@@ -95,12 +102,8 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		})
 		people[m.TeamID] = append(people[m.TeamID], m.PersonID)
 	}
-	for _, t := range d.teams {
-		if t.Mail != nil && len(t.Mail.Everyone) == 0 { // An email from before Tutti kept the receivers.
-			for _, m := range t.Members {
-				t.Mail.Everyone = append(t.Mail.Everyone, &tuttiv1.Receiver{PersonId: m.PersonId, Name: m.Name, Address: m.Address})
-			}
-		}
+	if err := h.addMailPeople(ctx, d, mails); err != nil {
+		return d, err
 	}
 	d.chats = core.SamePeople(people)
 	return d, h.readChanges(ctx, d)

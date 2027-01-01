@@ -185,32 +185,34 @@ func (q *Queries) LastMailThread(ctx context.Context, arg LastMailThreadParams) 
 }
 
 const listMailTeams = `-- name: ListMailTeams :many
-SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id,
-       coalesce(p.id, '')::text AS sender_person_id, coalesce(p.name, '')::text AS sender_name, coalesce(i.address, '')::text AS sender_address
+SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id, coalesce(i.address, '')::text AS last_sender,
+       coalesce(first.id, last.id, '')::text AS first_id, coalesce(CASE WHEN first.id IS NULL THEN i.address ELSE fi.address END, '')::text AS first_sender
 FROM team_leg l
 JOIN team t ON t.id = l.team_id
 JOIN conversation c ON c.id = l.conversation_id
 JOIN account a ON a.id = c.account_id
 LEFT JOIN LATERAL (
-    SELECT m.id, m.sender_identity_id FROM message m
+    SELECT m.id, m.sender_identity_id, m.thread_id FROM message m
     WHERE m.team_id = l.team_id AND m.conversation_id IS NOT NULL
     ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
 ) last ON true
+LEFT JOIN message first ON first.id = last.thread_id AND first.team_id = l.team_id
 LEFT JOIN identity i ON i.id = last.sender_identity_id
-LEFT JOIN person p ON p.id = i.person_id
+LEFT JOIN identity fi ON fi.id = first.sender_identity_id
 WHERE l.owner_id = $1 AND t.mode = 'native' AND c.network = 'email'
 `
 
 type ListMailTeamsRow struct {
-	TeamID         string
-	OwnAddress     string
-	LastID         string
-	SenderPersonID string
-	SenderName     string
-	SenderAddress  string
+	TeamID      string
+	OwnAddress  string
+	LastID      string
+	LastSender  string
+	FirstID     string
+	FirstSender string
 }
 
-// The teams that are emails, with the last email that arrived from the network.
+// The teams that are emails, with the last email that arrived from the network,
+// and the email that started its discussion.
 func (q *Queries) ListMailTeams(ctx context.Context, ownerID string) ([]ListMailTeamsRow, error) {
 	rows, err := q.db.Query(ctx, listMailTeams, ownerID)
 	if err != nil {
@@ -224,9 +226,9 @@ func (q *Queries) ListMailTeams(ctx context.Context, ownerID string) ([]ListMail
 			&i.TeamID,
 			&i.OwnAddress,
 			&i.LastID,
-			&i.SenderPersonID,
-			&i.SenderName,
-			&i.SenderAddress,
+			&i.LastSender,
+			&i.FirstID,
+			&i.FirstSender,
 		); err != nil {
 			return nil, err
 		}
