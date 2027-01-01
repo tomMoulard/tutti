@@ -10,8 +10,8 @@ import (
 )
 
 var (
-	// notLogin are the other things that have the name "code".
-	notLogin = regexp.MustCompile(`(?i)\b(?:zip|post(?:al)?|promo(?:tion)?|discount|coupon|voucher|gift|reduction|rabatt|area|country|bar|qr|source|dress|error|tracking)[ -]?codes?\b|\bcodes?[ -](?:promo|postal|barre|source)\b`)
+	// notLogin are the other things that have the name "code", such as the one of a door.
+	notLogin = regexp.MustCompile(`(?i)\b(?:gate|door|building|zip|post(?:al)?|promo(?:tion)?|discount|coupon|voucher|gift|reduction|rabatt|area|country|bar|qr|source|dress|error|tracking)[ -]?codes?\b|\bdigicodes?\b|\bcodes?[ -](?:promo|postal|barre|source)\b`)
 	codeWord = regexp.MustCompile(`(?i)\b(?:\p{L}*codes?|c[oó]digo|codice|otp|pin|tan|verification)\b`)
 	// aNumber is 4 to 8 digits, maybe in two or three groups.
 	aNumber  = regexp.MustCompile(`\b(?:\d{3}[ -]\d{3,4}|\d{2}[ -]\d{2}[ -]\d{2}|\d{4,8})\b`)
