@@ -538,8 +538,9 @@ export async function saveFileIn(data: () => Promise<Blob>, name: string) {
     throw e;
   });
   if (!place) return;
+  const content = await data();
   const file = await place.createWritable();
-  await file.write(await data());
+  await file.write(content);
   await file.close();
 }
 

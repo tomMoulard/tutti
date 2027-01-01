@@ -179,9 +179,9 @@ service TuttiService {
   // GetPhotos returns the content of 20 photos at most. A photo never changes,
   // so a client can keep it.
   rpc GetPhotos(GetPhotosRequest) returns (GetPhotosResponse);
-  // ListCameraRoll returns the photos that people sent in the last 7 days, and
-  // tells which ones go to the photos of a phone. Each phone remembers what it
-  // saved. A photo of a hidden chat is here only while the chats are open.
+  // ListCameraRoll returns the photos that people sent in the last 7 days, or
+  // 37 days with long_memory, and tells which ones go to the photos of a phone.
+  // Each phone remembers what it saved. A photo of a hidden chat is here only while the chats are open.
   rpc ListCameraRoll(ListCameraRollRequest) returns (ListCameraRollResponse);
   // ListPhotoChoices tells which photos of a person the user can select.
   rpc ListPhotoChoices(ListPhotoChoicesRequest) returns (ListPhotoChoicesResponse);
@@ -3220,7 +3220,12 @@ message ChatPhoto {
   }
   string photo_id = 3;
 }
-message ListCameraRollRequest {}
+message ListCameraRollRequest {
+  // The phone remembers its photos for more than 37 days, so the list can also
+  // have the ones that waited. An older phone app forgets them after 8 days, and
+  // saves them again.
+  bool long_memory = 2611;
+}
 message CameraRollPhoto {
   string attachment_id = 1;
   string name = 2;

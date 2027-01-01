@@ -67,11 +67,11 @@ func TestFilesArriveByThemselves(t *testing.T) {
 	}
 }
 
-// roll returns the photos of the last days, with a "+" for each one that goes to
+// roll returns the photos for a phone of today, with a "+" for each one that goes to
 // the phone.
 func roll(ctx context.Context, t *testing.T, e *Env) (out string) {
 	t.Helper()
-	for _, p := range Must(e.ListCameraRoll(ctx, &v1.ListCameraRollRequest{}))(t).Photos {
+	for _, p := range Must(e.ListCameraRoll(ctx, &v1.ListCameraRollRequest{LongMemory: true}))(t).Photos {
 		if p.MediaType == "" || p.ReceivedAt == nil || p.AttachmentId == "" {
 			t.Errorf("photo = %v", p)
 		}
@@ -138,12 +138,13 @@ func TestCameraRoll(t *testing.T) {
 	want(open, "unlocked, with the option", "a c+ logo ")
 }
 
-// A photo can wait some days in Tutti before it goes to the phone.
+// A photo can wait some days in Tutti before it goes to the phone. A shorter delay
+// also gives the ones that wait.
 func TestCameraRollWaits(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll, s.CameraRollAfterDays = true, 7 })
-	for _, days := range []int{6, 8, 13, 15} {
+	for _, days := range []int{6, 8, 13, 36, 38} {
 		id, _ := receive(t, e, withFile(carol(fmt.Sprint(days)), fmt.Sprint(days), "image/png", 9))
 		for _, age := range []string{
 			"UPDATE message SET sent_at = now() - make_interval(days => $2) WHERE id = $1",
@@ -154,9 +155,38 @@ func TestCameraRollWaits(t *testing.T) {
 			}
 		}
 	}
-	if got := roll(ctx, t, e); got != "8+ 13+ " {
-		t.Errorf("after a week: %q", got)
+	for _, x := range []struct {
+		delay int32
+		want  string
+	}{{7, "8+ 13+ 36+ "}, {30, "36+ "}, {0, "6+ 8+ 13+ 36+ "}} {
+		changeSettings(t, e, func(s *v1.Settings) { s.CameraRollAfterDays = x.delay })
+		if got := roll(ctx, t, e); got != x.want {
+			t.Errorf("after %d days: %q, want %q", x.delay, got, x.want)
+		}
 	}
+	// An older phone app forgets its photos after 8 days, and then saves them again.
+	photos := Must(e.ListCameraRoll(ctx, &v1.ListCameraRollRequest{}))(t).Photos
+	if len(photos) != 1 || photos[0].Name != "6" {
+		t.Errorf("for an older app: %v", photos)
+	}
+}
+
+// A network can remove a photo before the end of the delay, so the hub gets it
+// when it arrives.
+func TestPhotoThatWaitsForThePhoneArrivesAtOnce(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	no := false
+	changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll = true })
+	receive(t, e, withFile(alice("1"), "now.png", "image/png", 9))
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.CameraRollAfterDays = 30
+		s.NetworkRules = map[string]*v1.NetworkRules{"slack": {CameraRoll: &no}}
+	})
+	receive(t, e, withFile(carol("2"), "stays.png", "image/png", 9))
+	receive(t, e, withFile(alice("3"), "plan.pdf", "application/pdf", 9))
+	receive(t, e, withFile(alice("4"), "later.png", "image/png", 9))
+	e.Eventually("the photo that waits", func() bool { return keptFiles(t, e) == "later.png" })
 }
 
 // An option is for the photos that arrive after it, also when the phone did not

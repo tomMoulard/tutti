@@ -4,11 +4,11 @@ import { View } from "react-native";
 import { useLive } from "./api";
 import { hasUnkept } from "./drafts";
 import { Refresh } from "./icons";
-import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./kit";
+import { Button, Card, ErrorText, OptionRow, Section, T } from "./kit";
 import { hasUnkeptMessage } from "./outbox";
 import { useTheme } from "./theme";
 import { day, onDay, time } from "./time";
-import { AutomaticUpdates, ByHand, Commands, StopNote } from "./Updates";
+import { AutomaticUpdates, ByHand } from "./Updates";
 import { loadedAt, look, thisVersion, useLastLook } from "./update";
 
 const titleOf = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -101,29 +101,12 @@ export function VersionPage() {
                 You have a message in a hidden chat, or a file that is not ready. The new version removes it.
               </T>
             )}
-            {commands && (
-              <>
-                <T size={14} muted>
-                  The update script is not running, so load it by hand on the server:
-                </T>
-                <Commands text={commands} />
-              </>
-            )}
-            <Row>
-              <Button
-                kind={commands ? "light" : "solid"}
-                label={
-                  state === "loads"
-                    ? `Loading version ${next.name}`
-                    : commands
-                      ? "Load the page again on this device"
-                      : `Load version ${next.name}`
-                }
-                disabled={state === "loads"}
-                onPress={load}
-              />
-            </Row>
-            {!commands && <StopNote />}
+            <Button
+              kind="solid"
+              label={state === "loads" ? `Loading version ${next.name}` : `Load version ${next.name}`}
+              disabled={state === "loads"}
+              onPress={load}
+            />
           </Card>
         </Section>
       ) : (
@@ -139,7 +122,7 @@ export function VersionPage() {
         )
       )}
       {server?.updates && <AutomaticUpdates updates={server.updates} canSetUp={!!server.commands} />}
-      {commands && !next && <ByHand commands={commands} />}
+      {commands && <ByHand commands={commands} />}
     </>
   );
 }

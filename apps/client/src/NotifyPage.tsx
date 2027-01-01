@@ -109,7 +109,15 @@ function Ways(props: {
   const phone = useWindowDimensions().width < 600;
   const { value: n } = props;
   const columns = phone ? phoneColumns : parts.map((part) => ({ part, name: part }));
-  const cell = { width: phone ? 54 : 124, alignItems: "center", justifyContent: "center" } as const;
+  // Beside the list of the settings, the columns get smaller before the names do.
+  const named = phone ? { flex: 1 } : { flexGrow: 1, flexShrink: 0, flexBasis: 180 };
+  const cell = {
+    flexShrink: phone ? 0 : 1,
+    flexBasis: phone ? 54 : 124,
+    minWidth: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  } as const;
   const end = phone ? 11 : 0;
   const change = (id: string, part: Part) => {
     const now = Object.fromEntries(parts.map((p) => [p, uses(n, id, p)]));
@@ -120,7 +128,7 @@ function Ways(props: {
       <View
         style={{ flexDirection: "row", paddingVertical: 10, paddingRight: end, backgroundColor: t.panel }}
       >
-        <T size={13} muted style={{ flex: 1, paddingLeft: 16 }}>
+        <T size={13} muted style={{ ...named, paddingLeft: 16 }}>
           When
         </T>
         {columns.map(({ name }) => (
@@ -141,7 +149,7 @@ function Ways(props: {
             paddingRight: end,
           }}
         >
-          <View style={{ flex: 1, paddingLeft: 16, paddingVertical: 6 }}>
+          <View style={{ ...named, paddingLeft: 16, paddingVertical: 6 }}>
             <T weight="medium">{e.title}</T>
             {e.note && (
               <T size={13} muted>

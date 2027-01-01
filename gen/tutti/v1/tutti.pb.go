@@ -23626,7 +23626,11 @@ func (*ChatPhoto_PersonId) isChatPhoto_Target() {}
 func (*ChatPhoto_TeamId) isChatPhoto_Target() {}
 
 type ListCameraRollRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The phone remembers its photos for more than 37 days, so the list can also
+	// have the ones that waited. An older phone app forgets them after 8 days, and
+	// saves them again.
+	LongMemory    bool `protobuf:"varint,2611,opt,name=long_memory,json=longMemory,proto3" json:"long_memory,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -23659,6 +23663,13 @@ func (x *ListCameraRollRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListCameraRollRequest.ProtoReflect.Descriptor instead.
 func (*ListCameraRollRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{314}
+}
+
+func (x *ListCameraRollRequest) GetLongMemory() bool {
+	if x != nil {
+		return x.LongMemory
+	}
+	return false
 }
 
 type CameraRollPhoto struct {
@@ -34805,8 +34816,10 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12\x19\n" +
 	"\bphoto_id\x18\x03 \x01(\tR\aphotoIdB\b\n" +
-	"\x06target\"\x17\n" +
-	"\x15ListCameraRollRequest\"\xba\x01\n" +
+	"\x06target\"9\n" +
+	"\x15ListCameraRollRequest\x12 \n" +
+	"\vlong_memory\x18\xb3\x14 \x01(\bR\n" +
+	"longMemory\"\xba\x01\n" +
 	"\x0fCameraRollPhoto\x12#\n" +
 	"\rattachment_id\x18\x01 \x01(\tR\fattachmentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12;\n" +

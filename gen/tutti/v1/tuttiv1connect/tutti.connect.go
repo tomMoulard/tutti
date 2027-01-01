@@ -665,9 +665,9 @@ type TuttiServiceClient interface {
 	// GetPhotos returns the content of 20 photos at most. A photo never changes,
 	// so a client can keep it.
 	GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error)
-	// ListCameraRoll returns the photos that people sent in the last 7 days, and
-	// tells which ones go to the photos of a phone. Each phone remembers what it
-	// saved. A photo of a hidden chat is here only while the chats are open.
+	// ListCameraRoll returns the photos that people sent in the last 7 days, or
+	// 37 days with long_memory, and tells which ones go to the photos of a phone.
+	// Each phone remembers what it saved. A photo of a hidden chat is here only while the chats are open.
 	ListCameraRoll(context.Context, *v1.ListCameraRollRequest) (*v1.ListCameraRollResponse, error)
 	// ListPhotoChoices tells which photos of a person the user can select.
 	ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error)
@@ -3892,9 +3892,9 @@ type TuttiServiceHandler interface {
 	// GetPhotos returns the content of 20 photos at most. A photo never changes,
 	// so a client can keep it.
 	GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error)
-	// ListCameraRoll returns the photos that people sent in the last 7 days, and
-	// tells which ones go to the photos of a phone. Each phone remembers what it
-	// saved. A photo of a hidden chat is here only while the chats are open.
+	// ListCameraRoll returns the photos that people sent in the last 7 days, or
+	// 37 days with long_memory, and tells which ones go to the photos of a phone.
+	// Each phone remembers what it saved. A photo of a hidden chat is here only while the chats are open.
 	ListCameraRoll(context.Context, *v1.ListCameraRollRequest) (*v1.ListCameraRollResponse, error)
 	// ListPhotoChoices tells which photos of a person the user can select.
 	ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error)

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { receiptsNote } from "./delivery";
-import { thisDevice } from "./device";
+import { tellsWifi, thisDevice } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import {
@@ -509,7 +509,7 @@ export function ChatsPage(props: {
               on={!s.hideLinkPreviews}
               onChange={(on) => set({ hideLinkPreviews: !on })}
             />
-            <OptionRow title="Play videos and GIFs" subtitle={s.autoplay ? "Without sound" : undefined}>
+            <OptionRow title="Play videos and GIFs" subtitle={autoplayNote(s)}>
               <Select
                 label="Play videos and GIFs"
                 value={s.autoplay ? (s.autoplayOnWifi ? "wifi" : "yes") : "no"}
@@ -611,6 +611,11 @@ export function ChatsPage(props: {
 }
 
 /** Selects who writes the voice messages as text. The device needs a download first. */
+const autoplayNote = (s: Settings) => {
+  if (!s.autoplay) return undefined;
+  return s.autoplayOnWifi && !tellsWifi() ? "This phone does not tell if it uses Wi-Fi" : "Without sound";
+};
+
 function VoicePlace(props: { settings: Settings; hubCan: boolean; onChange: (onDevice: boolean) => void }) {
   const { settings, hubCan, onChange } = props;
   const [asks, setAsks] = useState(false);

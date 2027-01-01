@@ -1,4 +1,3 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { type ReactNode, useEffect, useState } from "react";
 import { Linking, View } from "react-native";
 import { useActions } from "./actions";
@@ -48,17 +47,18 @@ export function waitingRuns(data: ListWorkflowsResponse | undefined): Waits[] {
   ];
 }
 
-/** The number of runs that failed since this device showed the workflows. `looks` is true while it does. */
+/** The number of failed runs that this device did not show. `looks` is true while it shows the workflows. */
 export function useNewFailures(data: ListWorkflowsResponse | undefined, looks: boolean): number {
-  const [seen, setSeen] = useKept("workflows-seen", 0);
-  const failures = (data?.workflows ?? [])
+  const [seen, setSeen] = useKept<string[]>("workflows-seen", []);
+  const failed = (data?.workflows ?? [])
     .flatMap((w) => w.recentRuns)
-    .flatMap((r) => (r.status === RunStatus.FAILED && r.createdAt ? timestampMs(r.createdAt) : []));
-  const newest = Math.max(0, ...failures);
+    .filter((r) => r.status === RunStatus.FAILED)
+    .map((r) => r.id);
   useEffect(() => {
-    if (looks && newest > seen) setSeen(newest);
-  }, [looks, newest, seen, setSeen]);
-  return failures.filter((at) => at > seen).length;
+    // A run that the user tries again leaves the list, so its next failure is new.
+    if (looks && data && failed.join() !== seen.join()) setSeen(failed);
+  }, [looks, data, failed, seen, setSeen]);
+  return failed.filter((id) => !seen.includes(id)).length;
 }
 
 /** Shows a message of the LLM. You can change it before it leaves. */

@@ -18,11 +18,13 @@ export const useHighContrast = () =>
 
 export const onlyTouch = () => Platform.OS !== "web" || matchMedia("(hover: none)").matches;
 
-/** False on mobile data, and where the browser of a phone does not tell the kind of its connection. */
-export function onWifi(): boolean {
-  const { connection } = navigator as { connection?: { type?: string } };
-  return connection?.type ? connection.type !== "cellular" : !onlyTouch();
-}
+const connectionType = () => (navigator as { connection?: { type?: string } }).connection?.type;
+
+/** False on a phone whose browser does not tell the kind of its connection, as on each iPhone. */
+export const tellsWifi = () => !onlyTouch() || connectionType() !== undefined;
+
+/** False on mobile data, and where the device does not tell it. */
+export const onWifi = () => tellsWifi() && connectionType() !== "cellular";
 
 /** The word for this device in a sentence. */
 export const thisDevice = () => (onlyTouch() ? "phone" : "computer");

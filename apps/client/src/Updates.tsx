@@ -64,27 +64,14 @@ export function AutomaticUpdates(props: { updates: Updates; canSetUp: boolean })
 }
 
 /** The commands that get a new version. Tutti never starts them. */
-export function Commands(props: { text: string }) {
-  return (
-    <>
-      <CopyBox name="Commands for a new version" text={props.text} />
-      <StopNote />
-    </>
-  );
-}
-
-export const StopNote = () => (
-  <T size={14} muted>
-    Tutti stops for about 1 minute. Messages wait on the networks, and nothing is lost.
-  </T>
-);
-
-/** The commands while no new version is ready. */
 export function ByHand(props: { commands: string }) {
   return (
     <Section title="Load a new version by hand" note="Run this in the folder of Tutti on the server:">
       <Card padded>
-        <Commands text={props.commands} />
+        <CopyBox name="Commands for a new version" text={props.commands} />
+        <T size={14} muted>
+          Tutti stops for about 1 minute. Messages wait on the networks, and nothing is lost.
+        </T>
       </Card>
     </Section>
   );

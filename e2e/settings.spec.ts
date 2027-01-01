@@ -1,12 +1,14 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Hub, type Json, openSettings, select, test } from "./hub.ts";
 
 const settingsOf = async (hub: Hub): Promise<Json> => (await hub.call("GetSettings")).settings;
 const change = async (hub: Hub, values: Json) =>
   hub.call("UpdateSettings", { settings: { ...(await settingsOf(hub)), ...values } });
 const row = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
-const lefts = async (page: Page, names: string[]) =>
-  Promise.all(names.map(async (name) => (await button(page, name).boundingBox())?.x));
+const rightEnd = async (part: Locator) => {
+  const box = await part.boundingBox();
+  return (box?.x ?? 0) + (box?.width ?? 0);
+};
 
 /** Saves a picture on the computer of the test, and gives its name in the chat. */
 const receivePicture = (hub: Hub) =>
@@ -86,6 +88,35 @@ test.describe("on a phone", () => {
   });
 });
 
+test.describe("on a phone with a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("a phone that does not tell its Wi-Fi says so", async ({ page }) => {
+    await openSettings(page, "Chats and messages");
+    const videos = row(page, "Play videos and GIFs");
+    await select(page, "Play videos and GIFs", "By themselves");
+    await expect(videos).toContainText("Without sound");
+    await select(page, "Play videos and GIFs", "On Wi-Fi only");
+    await expect(videos).toContainText("This phone does not tell if it uses Wi-Fi");
+  });
+});
+
+for (const width of [600, 820, 1024])
+  test(`the table of the notifications shows all its names and columns at ${width} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openSettings(page, "Notifications");
+    const name = await page.getByText("Someone mentions you", { exact: true }).boundingBox();
+    expect(name?.width).toBeGreaterThan(150);
+    const watch = page.getByRole("checkbox", { name: "Someone mentions you: watch" });
+    expect(await rightEnd(watch)).toBeLessThanOrEqual(width - 16);
+    const head = await page.getByText("Watch", { exact: true }).boundingBox();
+    const box = await watch.boundingBox();
+    const middle = (b: typeof box) => (b?.x ?? 0) + (b?.width ?? 0) / 2;
+    expect(Math.abs(middle(head) - middle(box))).toBeLessThan(1);
+  });
+
 test("the languages that you read are chips, and one always stays", async ({ page, hub }) => {
   await openSettings(page, "Appearance");
   const languages = row(page, "Languages you read");
@@ -159,6 +190,26 @@ test("a download can ask for its place each time", async ({ page, hub }) => {
   await expect.poll(() => page.evaluate(() => (window as Json).asked)).toBe("dot.png");
 });
 
+test("a download that fails makes no file in the selected place", async ({ page, hub }) => {
+  await receivePicture(hub);
+  await change(hub, { askSavePlace: true });
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showSaveFilePicker: async () => {
+        Object.assign(window, { asked: true });
+        return { createWritable: async () => Object.assign(window, { opened: true }) };
+      },
+    });
+  });
+  await page.route("**/files/*", (r) => r.fulfill({ status: 502, body: "the phone is offline" }));
+  await page.reload();
+  const viewer = await openPicture(page);
+  await viewer.getByRole("button", { name: "Download" }).first().click();
+  await expect(viewer.getByText("the phone is offline").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as Json).asked)).toBe(true);
+  expect(await page.evaluate(() => (window as Json).opened)).toBeUndefined();
+});
+
 test("the badge counts a workflow that failed, until the user looks", async ({ page, hub }) => {
   const off = { badge: false };
   const ways = Object.fromEntries(
@@ -168,12 +219,12 @@ test("the badge counts a workflow that failed, until the user looks", async ({ p
     ]),
   );
   await change(hub, { notifications: { ways } });
+  const runs = [{ id: "r2", status: "RUN_STATUS_FAILED", createdAt: "2027-01-05T10:05:00Z" }];
   await page.route("**/ListWorkflows", async (r) => {
     const answer = await r.fetch();
-    const run = { id: "r1", status: "RUN_STATUS_FAILED", createdAt: new Date().toISOString() };
     await r.fulfill({
       response: answer,
-      json: { workflows: [{ id: "w1", name: "Bins", recentRuns: [run] }] },
+      json: { workflows: [{ id: "w1", name: "Bins", recentRuns: runs }] },
     });
   });
   await page.reload();
@@ -183,6 +234,11 @@ test("the badge counts a workflow that failed, until the user looks", async ({ p
   await expect(page).toHaveTitle("(1) Tutti");
   await button(page, "Workflows").click();
   await expect(page).toHaveTitle("Tutti");
+  // A run that waited for the user can fail after a run that started later.
+  runs.push({ id: "r1", status: "RUN_STATUS_FAILED", createdAt: "2027-01-05T10:00:00Z" });
+  await button(page, "Chats").click();
+  await page.reload();
+  await expect(page).toHaveTitle("(1) Tutti");
 });
 
 test("the rules have their order, and short values", async ({ page, hub }) => {
@@ -218,8 +274,8 @@ test("the menu gives each page 50 pixels, and the stop of the assistant is below
   await openSettings(page, "Assistant");
   const y = async (name: string) => (await button(page, name).first().boundingBox())?.y ?? 0;
   expect((await y("Chats and messages")) - (await y("Appearance"))).toBe(50);
-  const [changed] = await lefts(page, ["Changed by you, 1"]);
-  expect(changed).toBeGreaterThan(150);
+  const changed = await rightEnd(page.getByText("Changed by you, 1", { exact: true }));
+  expect(Math.abs(changed - 320)).toBeLessThan(3);
   const top = async (text: string) =>
     (await page.getByText(text, { exact: true }).last().boundingBox())?.y ?? 0;
   expect(await y("Stop the assistant")).toBeLessThan(await top("Calendar"));

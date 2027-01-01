@@ -479,6 +479,24 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
   await start();
   await expect.poll(async () => (await known()).length).toBe((await listed()).length);
   expect(await saved()).toEqual([]);
+
+  // An older version forgot its photos after 8 days, and also its first start.
+  // The phone has these photos.
+  await page.evaluate(() => {
+    localStorage["tutti-camera-roll"] = "{}";
+  });
+  let age = 20;
+  await page.route("**/ListCameraRoll", async (r) => {
+    const { photos } = await (await r.fetch()).json();
+    const receivedAt = new Date(Date.now() - age * 24 * 3600_000).toISOString();
+    await r.fulfill({ json: { photos: photos.map((p: object) => ({ ...p, save: true, receivedAt })) } });
+  });
+  await start();
+  await expect.poll(async () => (await known()).length).toBe((await listed()).length);
+  expect(await saved()).toEqual([]);
+  age = 5;
+  await photo("waits.png");
+  await expect.poll(saved).toEqual(["waits.png"]);
 });
 
 test("a new version of the web app opens without a click, but not while the user writes", async ({
@@ -543,18 +561,14 @@ test("the settings show the version, and load the latest one", async ({ page, hu
     ", a newer one is ready",
   );
   await page.screenshot({ path: info.outputPath("version.png") });
-  // A server without its script needs the commands, and this device needs only the page.
+  // The server has the new version, so this device needs only the page.
   const manual = { commands: "./update.sh", updates: { running: false } };
   await page.route("**/GetServer", (r) => r.fulfill({ json: manual }));
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await button(page, "Networks").click();
   await button(page, "Version").first().click();
   await expect(page.getByRole("group", { name: "Commands for a new version" })).toContainText("./update.sh");
-  await expect(button(page, "Load the page again on this device")).toBeVisible();
-  await expect(button(page, "Load version 0.1.9999")).toHaveCount(0);
-  await page.unroute("**/GetServer");
-  await button(page, "Networks").click();
-  await button(page, "Version").first().click();
+  await expect(page.getByText("Load a new version by hand")).toBeVisible();
   await button(page, "Load version 0.1.9999").click();
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
   await openSettings(page, "Version");

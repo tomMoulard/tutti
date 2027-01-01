@@ -40,8 +40,11 @@ export const savesPhotos = (s: Settings, chat: Chat) =>
   chat.options?.cameraRoll ??
   (chat.flags?.hidden || (s.networkRules[chat.lastNetwork]?.cameraRoll ?? s.cameraRoll));
 
-/** The hub lists the photos of 7 days, after a delay of up to 30 days. A longer memory has no use. */
-const memory = 38 * 24 * 3600_000;
+const day = 24 * 3600_000;
+/** The hub lists the photos of 37 days. A longer memory has no use. */
+const memory = 38 * day;
+/** A version before this one forgot each photo, and its first start, after this time. */
+const oldMemory = 8 * day;
 /** The time of the last try of each photo that failed. */
 const failed = new Map<string, number>();
 /** A photo that failed waits this time, because the network can be the cause. */
@@ -49,17 +52,17 @@ const pause = 10 * 60_000;
 /** One list after the other, so no photo arrives two times. */
 let last = Promise.resolve();
 
-/**
- * The time of each photo that this phone knows, by the ID of its file. "start"
- * is the first start. After 38 days it goes away, and no older photo is in the list.
- */
-function known(): Record<string, number> | undefined {
+/** The time of the first start, and of each photo that this phone knows, by the ID of its file. */
+type Known = { start: number; [id: string]: number };
+function known(): Known {
   const text = localStorage.getItem(keptName("camera-roll"));
-  return text ? JSON.parse(text) : undefined;
+  // At the first start, all the photos are old. The list has no photo of a
+  // locked chat, so the time tells it later.
+  return text ? { start: Date.now() - oldMemory, ...JSON.parse(text) } : { start: Date.now() };
 }
-function keep(all: Record<string, number>) {
+function keep(all: Known) {
   const from = Date.now() - memory;
-  const now = Object.fromEntries(Object.entries(all).filter(([, at]) => at > from));
+  const now = Object.fromEntries(Object.entries(all).filter(([id, at]) => id === "start" || at > from));
   localStorage.setItem(keptName("camera-roll"), JSON.stringify(now));
 }
 
@@ -67,30 +70,30 @@ function keep(all: Record<string, number>) {
 async function saveNew(photos: CameraRollPhoto[]) {
   const app = shell();
   if (!app) return;
-  // At the first start, all the photos are old. The list has no photo of a
-  // locked chat, so the time tells it later.
-  if (!known()) keep({ start: Date.now() });
+  const all = known();
   for (const p of photos) {
     const id = p.attachmentId;
-    const before = known() ?? {};
-    if (before[id] || Date.now() - (failed.get(id) ?? 0) < pause) continue;
+    if (all[id] || Date.now() - (failed.get(id) ?? 0) < pause) continue;
     const at = p.receivedAt ? timestampMs(p.receivedAt) : Date.now();
+    const isNew = p.save && at > all.start;
     try {
-      if (p.save && at > (before.start ?? 0)) await savePhoto(app, await getFile(id), p);
-      keep({ ...before, [id]: at });
+      if (isNew) await savePhoto(app, await getFile(id), p);
+      all[id] = at;
+      if (isNew) keep(all);
     } catch (e) {
       // Without a connection, all the photos wait. The next list brings them.
-      if (isUnreachable(e)) return;
+      if (isUnreachable(e)) break;
       failed.set(id, Date.now());
     }
   }
+  keep(all);
 }
 
 /** Puts the new photos of other people in the photos of the phone, in the Android app. */
 export function useCameraRoll() {
   const can = Boolean(shell()?.photoStart);
   const { data } = useLive("camera-roll", [ChangeKind.CHAT, ChangeKind.DIRECTORY], async (hub) =>
-    can ? hub.listCameraRoll({}) : undefined,
+    can ? hub.listCameraRoll({ longMemory: true }) : undefined,
   );
   useEffect(() => {
     if (data) last = last.then(() => saveNew(data.photos));

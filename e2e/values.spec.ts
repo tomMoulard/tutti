@@ -196,7 +196,6 @@ test("the reset of the networks asks before it deletes messages", async ({ page,
   await expect(question).toHaveCount(0);
 });
 
-/** Opens the hidden options too, so that each page shows all its rows. */
 /** The options of the search that are not on their page. */
 async function missingOptions(page: Page, options: OptionInfo[], next = async () => {}): Promise<string[]> {
   const missing: string[] = [];
@@ -218,6 +217,7 @@ async function missingOptions(page: Page, options: OptionInfo[], next = async ()
   return missing;
 }
 
+/** Opens the hidden options too, so that each page shows all its rows. */
 async function setAll(page: Page, hub: Hub) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "granted" }));
   await hub.call("SaveSpace", { space: { name: "Work", hours: { weekdays: [1], endMinute: 60 } } });

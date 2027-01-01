@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -23,11 +24,9 @@ const (
 	fileQueue = "files"
 	// fileTries is the number of downloads of one file, in about 6 minutes.
 	fileTries = 5
-	// rollAge is the time in which a phone gets a photo for its photos, after
-	// the delay of the user.
-	rollAge = 7 * 24 * time.Hour
-	// maxRollDays is the longest delay. A phone knows its photos for some days
-	// more, so that none arrives two times (saving.ts).
+	// rollDays is the time in which a phone gets a photo for its photos.
+	rollDays = 7
+	// maxRollDays is the longest delay of the user before that time.
 	maxRollDays = 30
 )
 
@@ -92,8 +91,13 @@ func (r *fileRules) get(network, chatID string, f connector.File) bool {
 	if r == nil || f.Data != nil || f.Once {
 		return false
 	}
+	mediaType := cleanType(f.MediaType, f.Name)
+	// Some networks remove a photo before the end of the delay.
+	if r.options.CameraRollAfterDays > 0 && slices.Contains(core.CameraTypes, mediaType) && r.roll(network, chatID) {
+		return true
+	}
 	chat, err := readChatOptions(r.flags[chatID])
-	return err == nil && core.SavesFile(cleanType(f.MediaType, f.Name), f.Size, core.SaveFiles(r.options.SaveFiles),
+	return err == nil && core.SavesFile(mediaType, f.Size, core.SaveFiles(r.options.SaveFiles),
 		core.SaveFiles(r.options.NetworkRules[network].GetSaveFiles()), core.SaveFiles(chat.SaveFiles))
 }
 
@@ -124,7 +128,7 @@ func joinFiles(to, from *tuttiv1.ChatOptions) {
 }
 
 // ListCameraRoll implements the API.
-func (h *Hub) ListCameraRoll(ctx context.Context, _ *tuttiv1.ListCameraRollRequest) (*tuttiv1.ListCameraRollResponse, error) {
+func (h *Hub) ListCameraRoll(ctx context.Context, req *tuttiv1.ListCameraRollRequest) (*tuttiv1.ListCameraRollResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListCameraRollResponse, error) {
 		rules, err := h.fileRules(ctx)
 		if err != nil {
@@ -134,8 +138,14 @@ func (h *Hub) ListCameraRoll(ctx context.Context, _ *tuttiv1.ListCameraRollReque
 		if err != nil {
 			return nil, err
 		}
-		ready := time.Now().AddDate(0, 0, -int(rules.options.CameraRollAfterDays))
-		rows, err := h.q.ListNewPhotos(ctx, db.ListNewPhotosParams{OwnerID: h.ownerID, After: ready.Add(-rollAge), MediaTypes: core.CameraTypes, Closed: unseen.closed})
+		now := time.Now()
+		ready := now.AddDate(0, 0, -int(rules.options.CameraRollAfterDays))
+		days := rollDays
+		if req.LongMemory {
+			// The same for each delay, so a shorter one loses no photo that waits.
+			days += maxRollDays
+		}
+		rows, err := h.q.ListNewPhotos(ctx, db.ListNewPhotosParams{OwnerID: h.ownerID, After: now.AddDate(0, 0, -days), MediaTypes: core.CameraTypes, Closed: unseen.closed})
 		if err != nil {
 			return nil, err
 		}

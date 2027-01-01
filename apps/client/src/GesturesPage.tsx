@@ -444,7 +444,7 @@ function MouseSection({ settings: s, set }: Common) {
   );
 }
 
-/** What each gesture on a file can do. The first words of a menu are its own action. */
+/** What each gesture on a file can do. */
 const onFile: Choice<ViewerAction>[] = [
   { label: "Hide or show the buttons", value: ViewerAction.BUTTONS },
   { label: "Close", value: ViewerAction.CLOSE },
@@ -456,57 +456,83 @@ const onFile: Choice<ViewerAction>[] = [
 ];
 
 function ViewerSection({ settings: s, set }: Common) {
-  const phone = useWindowDimensions().width < 600;
   const { viewer } = gesturesOf(s);
-  const row = (
-    title: string,
-    value: ViewerAction,
-    onChange: (v: ViewerAction) => void,
-    own: Choice<ViewerAction>[] = [],
-    name = title,
-  ) => (
-    <OptionRow title={title} name={name}>
-      <View style={{ width: phone ? "auto" : viewerMenu }}>
-        <Select wide={!phone} label={name} value={value} onChange={onChange} options={[...own, ...onFile]} />
-      </View>
-    </OptionRow>
-  );
   return (
     <Section title="On a picture or video, full screen" note="They work with the buttons hidden too.">
       <Card>
-        {row("Tap once", viewer.tap, (viewerTap) => set({ viewerTap }))}
-        {row("Double tap a picture", viewer.doublePhoto, (viewerDoubleTap) => set({ viewerDoubleTap }), [
-          { label: "Zoom in, then out", value: ViewerAction.ZOOM },
-        ])}
-        {row(
-          "Double tap a video",
-          viewer.doubleVideo,
-          (viewerDoubleTapVideo) => set({ viewerDoubleTapVideo }),
-          [{ label: "10 seconds back or on", value: ViewerAction.SKIP }],
-        )}
-        <OnOff
+        <FileGesture
+          title="Tap once"
+          options={onFile}
+          value={viewer.tap}
+          onChange={(viewerTap) => set({ viewerTap })}
+        />
+        <FileGesture
+          title="Double tap a picture"
+          options={[{ label: "Zoom in, then out", value: ViewerAction.ZOOM }, ...onFile]}
+          value={viewer.doublePhoto}
+          onChange={(viewerDoubleTap) => set({ viewerDoubleTap })}
+        />
+        <FileGesture
+          title="Double tap a video"
+          options={[{ label: "10 seconds back or on", value: ViewerAction.SKIP }, ...onFile]}
+          value={viewer.doubleVideo}
+          onChange={(viewerDoubleTapVideo) => set({ viewerDoubleTapVideo })}
+        />
+        <FileGesture
           title="Swipe left or right"
-          on="Next or previous"
-          width={phone ? undefined : viewerMenu}
-          no={s.noViewerSwipe}
+          options={onOrOff("Next or previous")}
+          value={s.noViewerSwipe}
           onChange={(noViewerSwipe) => set({ noViewerSwipe })}
         />
-        {row("Swipe down", viewer.down, (viewerSwipeDown) => set({ viewerSwipeDown }))}
-        <OnOff
+        <FileGesture
+          title="Swipe down"
+          options={onFile}
+          value={viewer.down}
+          onChange={(viewerSwipeDown) => set({ viewerSwipeDown })}
+        />
+        <FileGesture
           title="Two fingers"
-          on="Zoom"
-          width={phone ? undefined : viewerMenu}
-          no={s.noViewerZoom}
+          options={onOrOff("Zoom")}
+          value={s.noViewerZoom}
           onChange={(noViewerZoom) => set({ noViewerZoom })}
         />
-        {row("Press and hold", viewer.hold, (viewerHold) => set({ viewerHold }), [], "Press and hold a file")}
+        <FileGesture
+          title="Press and hold"
+          name="Press and hold a file"
+          options={onFile}
+          value={viewer.hold}
+          onChange={(viewerHold) => set({ viewerHold })}
+        />
       </Card>
     </Section>
   );
 }
 
-/** The menus of a file are in one line below each other. */
-const viewerMenu = 260;
+/** One gesture on a file. On a computer, all the menus have the same width. */
+function FileGesture<V>(props: {
+  title: string;
+  /** The name for a screen reader, when a different gesture has the same title. */
+  name?: string;
+  options: Choice<V>[];
+  value: V;
+  onChange: (v: V) => void;
+}) {
+  const phone = useWindowDimensions().width < 600;
+  const { title, name = title, ...menu } = props;
+  return (
+    <OptionRow title={title} name={name}>
+      <View style={{ width: phone ? "auto" : 260 }}>
+        <Select wide={!phone} label={name} {...menu} />
+      </View>
+    </OptionRow>
+  );
+}
+
+/** The value is the one of an option that says "no". */
+const onOrOff = (on: string, off = "Nothing"): Choice<boolean>[] => [
+  { label: on, value: false },
+  { label: off, value: true },
+];
 
 /** One action, or nothing. */
 function OnOff(props: {
@@ -515,24 +541,16 @@ function OnOff(props: {
   on: string;
   off?: string;
   no: boolean;
-  /** The width of the menu, when it is not the one of its text. */
-  width?: number;
   onChange: (no: boolean) => void;
 }) {
   return (
     <OptionRow title={props.title} subtitle={props.subtitle}>
-      <View style={{ width: props.width ?? "auto" }}>
-        <Select
-          wide={props.width !== undefined}
-          label={props.title}
-          options={[
-            { label: props.on, value: false },
-            { label: props.off ?? "Nothing", value: true },
-          ]}
-          value={props.no}
-          onChange={props.onChange}
-        />
-      </View>
+      <Select
+        label={props.title}
+        options={onOrOff(props.on, props.off)}
+        value={props.no}
+        onChange={props.onChange}
+      />
     </OptionRow>
   );
 }
