@@ -198,7 +198,7 @@ for (const device of ["mac", "android", "iphone"] as const)
     test("the page offers no app that opens a different server", async ({ page }) => {
       await openPage(page, ownServer);
       await expect(page.getByText("so this server does not offer them")).toBeVisible();
-      await expect(page.getByText("The Android app can also open your own server")).toBeHidden();
+      await expect(page.getByText("The files come straight from this Tutti server")).toBeHidden();
       for (const name of ["Android", "Mac"]) await expect(card(page, name)).toBeHidden();
       await expect(
         card(page, device === "iphone" ? "iPhone" : "Browser").getByText("This device"),
@@ -218,6 +218,29 @@ test("the hosting is the server that the apps open, also on the page of an own s
     );
   await link.click();
   await expect(page.getByText(`The address ${hosting.replace("tutti", "app.tutti")}/`)).toBeVisible();
+});
+
+test("the apps come from the server of the page, and their cards have the space of the mockup", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await openPage(page);
+  const apps = page.getByRole("region", { name: "Get the app" });
+  await expect(apps.locator(".text").filter({ visible: true })).toHaveText(
+    "The files come straight from this Tutti server, so they always fit its version.",
+  );
+  await expect(card(page, "Android")).toContainText("tutti.apk. Can also carry your SMS");
+  await expect(card(page, "Android").locator(".small")).toHaveCSS("line-height", "21px");
+  await expect(apps.locator(".stack")).toHaveCSS("row-gap", "12px");
+  await expect(page.getByRole("link", { name: "Read the source" })).toHaveCSS("font-weight", "400");
+});
+
+test("the picture of the server has large icons", async ({ page }) => {
+  await openPage(page);
+  const picture = page.locator(".drawing");
+  await expect(picture.locator(".box .icon").first()).toHaveCSS("width", "24px");
+  for (const icon of await picture.locator(".devices .icon").all())
+    await expect(icon).toHaveCSS("width", "22px");
 });
 
 test("a download tells the next step", async ({ page }) => {

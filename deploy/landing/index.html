@@ -140,6 +140,11 @@
         flex-direction: column;
         gap: 16px;
       }
+      #networks .stack,
+      #who .stack,
+      #apps .stack {
+        gap: 12px;
+      }
       .section {
         display: grid;
         gap: 44px;
@@ -666,6 +671,11 @@
         border: 1px solid var(--edge);
         border-radius: 16px;
         background: var(--page);
+        line-height: 1.35;
+      }
+      .box .icon {
+        width: 24px;
+        height: 24px;
       }
       .box .small {
         display: block;
@@ -682,6 +692,11 @@
         border-color: var(--line);
         font-size: 14px;
         font-weight: 500;
+        line-height: inherit;
+      }
+      .devices .icon {
+        width: 22px;
+        height: 22px;
       }
       #who .wide {
         padding-top: 0;
@@ -785,6 +800,8 @@
       .then a,
       .then b {
         color: var(--ink);
+      }
+      .then b {
         font-weight: 500;
       }
 
@@ -802,6 +819,7 @@
         border: 1.5px solid var(--line);
         border-radius: 22px;
         background: var(--page);
+        line-height: 1.5;
       }
       .app > .icon {
         width: 28px;
@@ -809,6 +827,9 @@
       }
       .app > div {
         flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
         min-width: 0;
       }
       .app h3 {
@@ -1400,8 +1421,7 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
           <div class="stack">
             <h2 id="apps-title">Get the app</h2>
             <p class="text" data-hosting hidden>
-              The apps always fit the version of this server. The Android app can also open your own
-              server. For the Mac, use the browser.
+              The files come straight from this Tutti server, so they always fit its version.
             </p>
             <p class="text" data-own>
               The Android app and the Mac app open our hosting first, so this server does not offer them. Use the browser
@@ -1422,7 +1442,7 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
               <svg class="icon" aria-hidden="true"><use href="#phone" /></svg>
               <div>
                 <h3>Android</h3>
-                <p class="small">tutti.apk. Your other apps can share with it</p>
+                <p class="small">tutti.apk. Can also carry your SMS</p>
                 <span class="this">This device</span>
               </div>
               <a
