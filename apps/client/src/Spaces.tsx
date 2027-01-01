@@ -22,6 +22,7 @@ import {
   Card,
   ErrorText,
   IconButton,
+  MenuLine,
   MenuRow,
   Net,
   Popover,
@@ -189,10 +190,12 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
     act();
   };
   const phone = width < 600;
+  const look = { weight: "semibold", height: phone ? 64 : 56 } as const;
   const rows = (
-    <View style={{ gap: 2 }}>
+    <View style={{ gap: 2, marginHorizontal: phone ? -6 : 0 }}>
       {spaces.map((s) => (
         <MenuRow
+          {...look}
           key={s.id}
           label={s.name}
           detail={menuTextOf(s, spaces)}
@@ -203,14 +206,16 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
       ))}
       {(!hideEverything || !open) && (
         <MenuRow
+          {...look}
           label="Everything"
           detail={together(spaces)}
           selected={!open}
           onPress={then(() => go(everything))}
         />
       )}
-      <View style={{ height: 1, marginHorizontal: 10, marginVertical: 6, backgroundColor: t.line }} />
+      <MenuLine space={phone ? 6 : 4} />
       <MenuRow
+        height={phone ? 48 : 44}
         label="Accounts and hours"
         right={phone && <Next color={t.ink} />}
         onPress={then(props.onSettings)}
@@ -247,7 +252,7 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
       )}
       {menu.anchor &&
         (phone ? (
-          <Sheet title="Spaces" onClose={menu.close}>
+          <Sheet bare="list" title="Spaces" onClose={menu.close}>
             {rows}
           </Sheet>
         ) : (
@@ -425,7 +430,7 @@ export function Elsewhere(props: { name: string; places: ChatElsewhere[] }) {
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "center",
-          columnGap: 14,
+          columnGap: 4,
           paddingHorizontal: 20,
           borderBottomWidth: 1,
           borderColor: t.line,
@@ -434,7 +439,7 @@ export function Elsewhere(props: { name: string; places: ChatElsewhere[] }) {
         <T size={14} muted>
           {networks.join(" and ")} with {firstName(props.name)} {places.length > 1 ? "are" : "is"} in {space}.
         </T>
-        <Button kind="quiet" small label={`Open in ${space}`} onPress={() => go(id)} />
+        <Button kind="quiet" small space="tight" label={`Open in ${space}`} onPress={() => go(id)} />
       </View>
     );
   });

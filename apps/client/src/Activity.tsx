@@ -261,6 +261,7 @@ export function ActivityPage(props: {
           <>
             <Button
               label="Unread"
+              space="roomy"
               kind={onlyUnread ? "solid" : "light"}
               open={onlyUnread}
               onPress={() => setOnlyUnread(!onlyUnread)}

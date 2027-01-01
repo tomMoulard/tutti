@@ -105,6 +105,9 @@ test("a space shows only its accounts, and the menu changes it", async ({ page, 
   await title(page, "Private").click();
   await expect(page.getByRole("menu", { name: "Spaces" })).toContainText("Both together");
   await page.screenshot({ path: info.outputPath("menu.png"), animations: "disabled" });
+  const menu = page.getByRole("menu", { name: "Spaces" });
+  expect(await menu.boundingBox()).toEqual({ x: 12, y: 58, width: 312, height: 243 });
+  await expect(menu.getByText("Work", { exact: true })).toHaveCSS("font-family", /_semibold/);
   await button(page, "Work").click();
   await expect(chat(page, "Carol Diaz")).toBeVisible();
   await expect(chat(page, "Bob Chen")).toHaveCount(0);
@@ -112,6 +115,18 @@ test("a space shows only its accounts, and the menu changes it", async ({ page, 
   await button(page, "Everything").click();
   await expect(chat(page, "Bob Chen")).toBeVisible();
   await expect(chat(page, "Carol Diaz")).toBeVisible();
+
+  // The sheet of a phone has no cross. A press beside it closes it.
+  await page.setViewportSize(small);
+  await title(page, "Everything").click();
+  const sheet = page.getByRole("dialog", { name: "Spaces", exact: true });
+  await expect(sheet.getByRole("button", { name: "Close" })).toHaveCount(0);
+  const work = await sheet.getByRole("button", { name: "Work" }).boundingBox();
+  expect(work).toMatchObject({ x: 10, width: 370, height: 64 });
+  await page.screenshot({ path: info.outputPath("sheet.png"), animations: "disabled" });
+  await page.mouse.click(200, 100);
+  await expect(sheet).toHaveCount(0);
+  await page.setViewportSize(large);
 
   // A folded list has the menu too.
   await button(page, "Fold the chat list").click();
@@ -137,6 +152,9 @@ test("a person in two spaces shows one half at a time", async ({ page, hub }, in
   await chat(page, "Alice Martin").first().click();
   const elsewhere = page.getByText("Slack with Alice is in Work.", { exact: true });
   await expect(elsewhere).toBeVisible();
+  const words = await elsewhere.boundingBox();
+  const way = await button(page, "Open in Work").getByText("Open in Work").boundingBox();
+  expect(Math.round((way?.x ?? 0) - (words?.x ?? 0) - (words?.width ?? 0))).toBe(14);
   await expectTarget(page, "WhatsApp");
   await expect(messages(page)).not.toContainText("The demo is at 15:00.");
   await nextMessage(page).click();
@@ -151,6 +169,34 @@ test("a person in two spaces shows one half at a time", async ({ page, hub }, in
   await expect(messages(page)).toContainText("The demo is at 15:00.");
   await expect(messages(page)).not.toContainText("Did you see the photos");
   await expectTarget(page, "Slack");
+});
+
+test("the chats without a section are everything only without an open space", async ({ page, hub }) => {
+  // Each space has its own pinned chats.
+  const pinBob = async () => {
+    const { personId } = (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Bob Chen");
+    await hub.call("SetChatFlags", { personId, flags: { pinned: true } });
+  };
+  await pinBob();
+  await expect(button(page, "Everything else chats")).toBeVisible();
+  await twoSpaces(hub);
+  await pinBob();
+  await expect(button(page, "Chats").and(page.locator("[aria-expanded]"))).toBeVisible();
+  await expect(button(page, "Everything else chats")).toHaveCount(0);
+  await chat(page, "Dan Okafor").click();
+  await button(page, "Chat options").click();
+  await button(page, "Section: Chats").click();
+  await expect(
+    page.getByRole("menu", { name: "Section" }).getByRole("button", { name: "Chats" }),
+  ).toBeVisible();
+});
+
+test("only the places with news are strong", async ({ page, hub }) => {
+  const weight = (name: string) => button(page, name).first().getByText(name, { exact: true });
+  await expect(weight("Activity")).toHaveCSS("font-family", /_semibold/);
+  await hub.call("MarkActivityRead");
+  await expect(weight("Activity")).toHaveCSS("font-family", /_regular/);
+  await expect(weight("Assistant")).toHaveCSS("font-family", /_regular/);
 });
 
 test("a team of a different space leaves the screen", async ({ page, hub }) => {
@@ -458,6 +504,18 @@ test("at the end of its hours a space closes, and the user can stay", async ({ p
   await page.screenshot({ path: info.outputPath("bar.png"), animations: "disabled" });
   await page.setViewportSize(small);
   await page.screenshot({ path: info.outputPath("bar-phone.png"), animations: "disabled" });
+  // The bar is above the navigation, and the list continues behind it. Its end comes above the bar.
+  const nav = await page.getByRole("navigation", { name: "Main" }).boundingBox();
+  const place = await bar.boundingBox();
+  expect(Math.round((nav?.y ?? 0) - (place?.y ?? 0) - (place?.height ?? 0))).toBe(16);
+  const list = page.getByRole("list", { name: "Chats" });
+  await chat(page, "Bob Chen").hover();
+  await page.mouse.wheel(0, 2000);
+  const bottom = async () => {
+    const box = await list.boundingBox();
+    return (box?.y ?? 0) + (box?.height ?? 0);
+  };
+  await expect.poll(bottom).toBeLessThanOrEqual(place?.y ?? 0);
   await chat(page, "Bob Chen").click();
   await expect(bar).toHaveCount(0); // It does not cover the text field of a chat.
   await page.setViewportSize(large);

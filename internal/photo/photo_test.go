@@ -66,6 +66,22 @@ func TestSmall(t *testing.T) {
 	}
 }
 
+func TestOnWhite(t *testing.T) {
+	t.Parallel()
+	m, err := png.Decode(bytes.NewReader(photo.OnWhite(encode(t, 6, 4, color.NRGBA{}))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := m.Bounds(); s.Dx() != 6 || s.Dy() != 4 || color.NRGBAModel.Convert(m.At(5, 3)) != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("a clear picture becomes %v with %v", s, m.At(5, 3))
+	}
+	for name, data := range map[string][]byte{"full": encode(t, 6, 4, color.NRGBA{200, 10, 10, 255}), "no picture": []byte("x")} {
+		if !bytes.Equal(photo.OnWhite(data), data) {
+			t.Errorf("%s: the file is not the same", name)
+		}
+	}
+}
+
 func TestProfile(t *testing.T) {
 	t.Parallel()
 	for name, x := range map[string]struct{ w, h, side int }{

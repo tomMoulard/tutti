@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
 test("the user finds and selects lines of the activity", async ({ page }, info) => {
   const all = await lines(page).count();
   await page.screenshot({ path: info.outputPath("activity.png") });
+  await expect(button(page, "Unread")).toHaveCSS("padding-left", "16px");
   await button(page, "Search activity").click();
   await page.getByLabel("Search the activity").fill("TRAIN");
   await expect(lines(page)).toHaveCount(1);

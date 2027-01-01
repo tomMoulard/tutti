@@ -353,6 +353,9 @@ test("sections group the chats", async ({ page }, info) => {
   await openSettings(page, "Chats and messages");
   await button(page, "Organise the sections").click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
+  // Without a name, the button asks for it.
+  await sheet.getByRole("button", { name: "Add the section" }).click();
+  await expect(sheet.getByLabel("Name of a new section")).toBeFocused();
   for (const name of ["Job", "Family"]) {
     await sheet.getByLabel("Name of a new section").fill(name);
     await sheet.getByRole("button", { name: "Add the section" }).click();
@@ -369,6 +372,15 @@ test("sections group the chats", async ({ page }, info) => {
   await button(page, "Chats from Slack").click();
   await page.keyboard.press("Escape");
   await expect(sheet).toContainText("New Slack chats go here.");
+  await expect(sheet.getByRole("group", { name: "Mute at night and on weekends" })).toHaveText(
+    "Mute at night and on weekends",
+  );
+  // The first section cannot go up, and its arrow is as clear as the others.
+  await expect(button(page, "Move Pinned up")).toBeDisabled();
+  await expect(button(page, "Move Pinned up").locator("[stroke]").first()).toHaveAttribute(
+    "stroke",
+    "#18191B",
+  );
   await page.screenshot({ path: info.outputPath("sections.png") });
   await sheet.getByRole("button", { name: "Close" }).click();
   await button(page, "Chats").click();
@@ -419,6 +431,11 @@ test("the mouse moves chats and sections", async ({ page, hub }, info) => {
   // Escape stops the drag, and nothing moves.
   await dragTo(page, bob, group("Work"), false);
   await expect(group("Family")).toBeVisible();
+  // A line is around the complete row of the section, also around its menu.
+  const head = (name: string) => group(name).locator("..");
+  await expect(head("Work")).toHaveCSS("box-shadow", "rgb(24, 25, 27) 0px 0px 0px 2px");
+  await expect(head("Work").getByRole("button", { name: "Menu of Work" })).toBeAttached();
+  await expect(head("Family")).toHaveCSS("box-shadow", "none");
   await page.screenshot({ path: info.outputPath("drag.png") });
   await page.keyboard.press("Escape");
   await page.mouse.up();
@@ -691,6 +708,15 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
   await button(page, "Chat options").click();
   await button(page, "Hide").click();
   await button(page, "Close").click();
+  // The bar floats above the navigation.
+  const bar = page.getByRole("status").filter({ hasText: "Hidden chats are visible" });
+  await expect(bar).toHaveCSS("border-radius", "16px");
+  const [place, nav] = [
+    await bar.boundingBox(),
+    await page.getByRole("navigation", { name: "Main" }).boundingBox(),
+  ];
+  expect(place?.x).toBe(8);
+  expect(Math.round((nav?.y ?? 0) - (place?.y ?? 0) - (place?.height ?? 0))).toBe(12);
   await button(page, "Lock now").click();
   await expect(bob).toHaveCount(0);
   await button(page, "Show hidden chats").click();

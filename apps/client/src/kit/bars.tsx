@@ -324,7 +324,7 @@ function InkButton(props: {
       })}
     >
       <T
-        size={large ? sizes.text.normal : sizes.text.second}
+        size={large || props.soft ? sizes.text.normal : sizes.text.second}
         weight="medium"
         color={strong ? t.ink : t.onInk}
       >
@@ -360,7 +360,7 @@ export function ActionBar(props: {
         padding: edge,
         paddingLeft: start,
         paddingRight: props.action ? edge : start,
-        borderRadius: large ? t.radius : corners.bar,
+        borderRadius: t.radius,
         backgroundColor: t.ink,
       }}
     >

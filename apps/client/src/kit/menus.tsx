@@ -194,9 +194,10 @@ export function MenuTitle(props: { text: string }) {
 }
 
 /** Separates the groups of a menu. */
-export function MenuLine() {
+export function MenuLine(props: { space?: number }) {
   const t = useTheme();
-  return <View style={{ height: 1, marginVertical: 6, marginHorizontal: 12, backgroundColor: t.line }} />;
+  const { space = 6 } = props;
+  return <View style={{ height: 1, marginVertical: space, marginHorizontal: 12, backgroundColor: t.line }} />;
 }
 
 /** An option in the menu of the thing that it changes. */

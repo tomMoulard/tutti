@@ -56,7 +56,7 @@ type Capabilities struct {
 	// MediaOnly tells that a file is a picture, a video, or a sound. Send
 	// refuses the other files before it sends something.
 	MediaOnly bool
-	// FillsClear tells that a PNG loses its clear background on the network.
+	// FillsClear tells that the clear background of a PNG becomes white on the network.
 	FillsClear bool
 	// VoiceType is the media type of a voice message, for example "audio/ogg".
 	// The hub changes a recording to it. Empty means that each type is good.

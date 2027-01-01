@@ -148,7 +148,7 @@ const FillsClear = (props: { network: Network }) => (
   <View style={{ paddingHorizontal: 14, paddingBottom: 8 }}>
     <Row gap={8} wrap={false}>
       <Net network={props.network.id} />
-      <T size={14}>{props.network.label} fills the clear background.</T>
+      <T size={14}>{props.network.label} fills the background with white.</T>
     </Row>
   </View>
 );

@@ -1,10 +1,14 @@
 package telegram
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"strconv"
 	"strings"
 	"testing"
@@ -163,7 +167,7 @@ func TestMembersOfAGroup(t *testing.T) {
 	}
 }
 
-func photo() *tg.MessageMediaPhoto {
+func photoMedia() *tg.MessageMediaPhoto {
 	m := &tg.MessageMediaPhoto{}
 	m.SetPhoto(&tg.Photo{ID: 5, FileReference: []byte("x"), Sizes: []tg.PhotoSizeClass{
 		&tg.PhotoSize{Type: "m", Size: 10}, &tg.PhotoSizeProgressive{Type: "y", Sizes: []int{5, 30}}, &tg.PhotoSizeEmpty{Type: "s"},
@@ -173,9 +177,13 @@ func photo() *tg.MessageMediaPhoto {
 
 func TestFiles(t *testing.T) {
 	var sent tg.InputMediaClass
+	var uploaded []byte
 	var message *tg.Message
 	c := known(func(in bin.Encoder) (bin.Encoder, error) {
 		switch r := in.(type) {
+		case *tg.UploadSaveFilePartRequest:
+			uploaded = r.Bytes
+			return &tg.BoolTrue{}, nil
 		case *tg.MessagesSendMediaRequest:
 			sent = r.Media
 			return &tg.Updates{}, nil
@@ -197,13 +205,23 @@ func TestFiles(t *testing.T) {
 	if _, ok := sent.(*tg.InputMediaUploadedPhoto); !ok || id != "" || err != nil {
 		t.Errorf("a photo is %T with the number %q, %v", sent, id, err)
 	}
+	var clear bytes.Buffer
+	if err := png.Encode(&clear, image.NewNRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Send(ctx, connector.Outgoing{ConversationID: "user:2", Files: []connector.File{{Name: "b.png", MediaType: "image/png", Data: clear.Bytes()}}}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := png.Decode(bytes.NewReader(uploaded)); err != nil || color.NRGBAModel.Convert(m.At(1, 1)) != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("a clear background leaves as %v, %v", m, err)
+	}
 	_, err = c.Send(ctx, connector.Outgoing{ConversationID: "user:2", Files: []connector.File{{Name: "v.ogg", MediaType: "audio/ogg", Data: []byte("x"), Voice: true, Duration: 3 * time.Second}}})
 	if d, ok := sent.(*tg.InputMediaUploadedDocument); !ok || err != nil || len(d.Attributes) != 2 {
 		t.Errorf("a voice message is %#v, %v", sent, err)
 	}
 
 	large := &tg.PeerChannel{ChannelID: office}
-	message = at(&tg.Message{Media: photo()}, 9, large, bob)
+	message = at(&tg.Message{Media: photoMedia()}, 9, large, bob)
 	e, ok := c.received(ctx, message)
 	if !ok || len(e.Files) != 1 || e.Files[0].Size != 30 || e.Files[0].Name != "photo-9.jpg" {
 		t.Fatalf("a photo = %+v, %v", e, ok)

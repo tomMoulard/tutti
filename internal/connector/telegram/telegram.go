@@ -22,6 +22,7 @@ import (
 	"github.com/gotd/td/tgerr"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/photo"
 )
 
 const (
@@ -295,13 +296,17 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 }
 
 func upload(ctx context.Context, api *tg.Client, f connector.File) (tg.InputMediaClass, error) {
+	const maxPhoto = 10 << 20
+	isPhoto := (f.MediaType == "image/jpeg" || f.MediaType == "image/png") && len(f.Data) < maxPhoto
+	if isPhoto {
+		// Telegram keeps a photo as a JPEG, which has no clear pixels. Tutti tells the user that they become white.
+		f.Data = photo.OnWhite(f.Data)
+	}
 	file, err := uploader.NewUploader(api).FromBytes(ctx, f.Name, f.Data)
 	if err != nil {
 		return nil, err
 	}
-	// Telegram keeps a photo as a JPEG, which has no clear pixels.
-	const maxPhoto = 10 << 20
-	if (f.MediaType == "image/jpeg" || f.MediaType == "image/png") && len(f.Data) < maxPhoto {
+	if isPhoto {
 		return &tg.InputMediaUploadedPhoto{File: file}, nil
 	}
 	attributes := []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: f.Name}}

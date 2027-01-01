@@ -517,7 +517,7 @@ test("a team shows the first names of its people", async ({ page }) => {
   await expect(page.getByText("Telegram group. Dan, Alice and you", { exact: true })).toBeVisible();
 });
 
-test("a picture in a chat shows its middle part, and stays small", async ({ page, hub }) => {
+test("a picture in a chat shows all of it, and stays small", async ({ page, hub }) => {
   const picture = (name: string, data: string) => ({ name, mediaType: "image/png", data });
   const files = [
     picture(
@@ -548,9 +548,11 @@ test("a picture in a chat shows its middle part, and stays small", async ({ page
     const box = await button(page, `Open ${name}`).boundingBox();
     return `${Math.round(box?.width ?? 0)} x ${Math.round(box?.height ?? 0)}`;
   };
-  // 2 by 3, 4 by 2, and 1 by 40: each one shows its middle part.
-  for (const name of ["tall.png", "wide.png", "long.png"])
-    await expect.poll(() => size(name)).toBe("220 x 120");
+  // 2 by 3, and 4 by 2.
+  await expect.poll(() => size("tall.png")).toBe("95 x 142");
+  await expect.poll(() => size("wide.png")).toBe("220 x 110");
+  // 1 by 40: a finger still finds it, so it shows its middle part.
+  await expect.poll(() => size("long.png")).toBe("44 x 142");
 });
 
 const box = async (at: Locator) => {

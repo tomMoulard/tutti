@@ -89,7 +89,6 @@ export function SamePerson(props: { networks: Network[] }) {
   return (
     <>
       <PlaceRow
-        quiet
         label="Same person?"
         icon={MergeIcon}
         note={`${list.length} to check`}
@@ -105,35 +104,37 @@ export function SamePerson(props: { networks: Network[] }) {
             marginHorizontal: 4,
             marginBottom: 6,
             padding: 12,
-            gap: 8,
+            gap: 10,
             borderRadius: corners.bar,
             borderWidth: 1,
             borderColor: t.edge,
             backgroundColor: t.surface,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <T bold style={{ flex: 1 }}>
-              Is this the same person?
-            </T>
-            <T size={13} muted>
-              {most.current - list.length + 1} of {most.current}
-            </T>
-          </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 4 }}>
-            {[keep, other].map((p) => (
-              <View
-                key={p.id}
-                style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}
-              >
-                {networksOf(p.identities).map((n) => (
-                  <Net key={n} network={n} />
-                ))}
-                <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
-                  {p.name}
-                </T>
-              </View>
-            ))}
+          <View style={{ gap: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <T bold style={{ flex: 1 }}>
+                Is this the same person?
+              </T>
+              <T size={13} muted>
+                {most.current - list.length + 1} of {most.current}
+              </T>
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 6, rowGap: 4 }}>
+              {[keep, other].map((p) => (
+                <View
+                  key={p.id}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}
+                >
+                  {networksOf(p.identities).map((n) => (
+                    <Net key={n} network={n} />
+                  ))}
+                  <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+                    {p.name}
+                  </T>
+                </View>
+              ))}
+            </View>
           </View>
           <ErrorText text={error} />
           <View style={{ flexDirection: "row", gap: 8 }}>

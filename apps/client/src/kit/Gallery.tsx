@@ -904,7 +904,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <PlaceRow label="Calls" icon={Calls} on onPress={nothing} />
           </Shown>
           <Shown name="A question" wide>
-            <PlaceRow quiet label="Same person?" icon={Merge} note="3 to check" onPress={nothing} />
+            <PlaceRow label="Same person?" icon={Merge} note="3 to check" onPress={nothing} />
           </Shown>
         </>
       ),

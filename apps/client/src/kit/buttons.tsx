@@ -194,7 +194,7 @@ export function IconButton(props: {
   solid?: boolean;
   /** A solid button that is always easy to see, also while it is disabled. */
   strong?: boolean;
-  /** A solid button beside the main one. While it is disabled, its icon is as clear as before. */
+  /** For a button beside the main one, or one of a pair. While it is disabled, its icon is as clear as before. */
   second?: boolean;
   /** Stays visible on a surface with the color of a solid button. */
   raised?: boolean;

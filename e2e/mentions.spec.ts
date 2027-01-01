@@ -67,7 +67,8 @@ test("the keyboard names a member and everyone", async ({ page, hub }, info) => 
     { everyone: true, start: body.indexOf("@every"), length: 9 },
   ]);
   const name = messages(page).getByText("@Zoé Martinez", { exact: true });
-  await expect(name).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(name).toHaveCSS("text-decoration-line", "underline");
+  await expect(name).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.screenshot({ path: info.outputPath("sent.png") });
 });
 

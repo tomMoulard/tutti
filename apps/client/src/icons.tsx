@@ -117,8 +117,8 @@ export const Attach = path(
 export const Bell = path("M5.5 13V9a4.5 4.5 0 0 1 9 0v4l1.5 1.5H4zM8.5 17h3");
 export const Bot = icon(
   <>
-    <Rect x={3.5} y={5.5} width={13} height={10} rx={3} />
-    <Path d="M10 5.5V3M7.5 10v1M12.5 10v1" />
+    <Rect x={3.5} y={6} width={13} height={9} rx={1.5} />
+    <Path d="M10 3v2.5M7.5 10v1M12.5 10v1" />
   </>,
 );
 export const Archive = path("M3 5h14v3H3zM4.5 8v7.5h11V8M8 11h4");

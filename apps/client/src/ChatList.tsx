@@ -389,6 +389,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const [dropped, setDropped] = useState<{ chat: Chat; files: File[] }>();
   const [filesOver, setFilesOver] = useState<string>();
   const [organise, setOrganise] = useState<string>();
+  const [barsHeight, setBarsHeight] = useState(0);
   const ghost = useRef<ComponentRef<typeof View>>(null);
   const whole = useRef<ComponentRef<typeof View>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -557,21 +558,17 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     ));
   const group = (g: Group, title: boolean) => {
     const at = order.indexOf(g.id);
-    const over = drag && drag.over === g.id && drag.from !== g.id;
     return (
       <View
         key={g.id}
         id={g.id === "archived" || g.id === "hidden" ? undefined : `${dropPrefix}${g.id}`}
-        style={{
-          gap: props.wide ? 2 : 0,
-          borderRadius: 14,
-          boxShadow: over ? `inset 0 0 0 2px ${t.ink}` : undefined,
-        }}
+        style={{ gap: props.wide ? 2 : 0 }}
       >
         {title && (
           <SectionHead
             group={g}
             closed={closed[g.id] ?? false}
+            target={drag?.over === g.id && drag.from !== g.id}
             onPress={() => setClosed({ ...closed, [g.id]: !closed[g.id] })}
             onUp={at > 0 ? () => void run(() => moveGroup(props.sections, g.id, -1)) : undefined}
             onDown={
@@ -656,117 +653,124 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       {hasImportCard(props.imports) && props.place !== "import" && !text && (
         <ImportCard imports={props.imports} onPress={() => props.onPlace("import")} />
       )}
-      <ScrollView
-        ref={scroll}
-        scrollEventThrottle={100}
-        // The page must not load again when the user pulls the list.
-        style={{ overscrollBehavior: "contain" } as ViewStyle}
-        onScroll={({ nativeEvent: e }) => {
-          top.current = e.contentOffset.y;
-          away.current = !props.wide && e.contentOffset.y > 40;
-          if (!props.wide) onLook?.(away.current);
-        }}
-        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16, gap: 2 }}
-      >
-        {!text && (
-          <>
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <ScrollView
+          ref={scroll}
+          scrollEventThrottle={100}
+          // The page must not load again when the user pulls the list.
+          style={{ overscrollBehavior: "contain" } as ViewStyle}
+          onScroll={({ nativeEvent: e }) => {
+            top.current = e.contentOffset.y;
+            away.current = !props.wide && e.contentOffset.y > 40;
+            if (!props.wide) onLook?.(away.current);
+          }}
+          contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 + barsHeight, gap: 2 }}
+        >
+          {!text && (
+            <>
+              <PlaceRow
+                label="Assistant"
+                icon={Bot}
+                on={props.place === "assistant"}
+                count={props.waiting}
+                onPress={() => props.onPlace("assistant")}
+              />
+              <PlaceRow
+                label="Threads"
+                icon={Thread}
+                on={props.place === "threads"}
+                count={props.newThreads}
+                onPress={() => props.onPlace("threads")}
+              />
+              <PlaceRow
+                label="Activity"
+                icon={Bell}
+                on={props.place === "activity"}
+                count={props.news}
+                onPress={() => props.onPlace("activity")}
+              />
+              <PlaceRow
+                label="Calls"
+                icon={Calls}
+                on={props.place === "calls"}
+                count={props.newCalls}
+                onPress={() => props.onPlace("calls")}
+              />
+              <LiveRow />
+              <SamePerson networks={props.networks} />
+              <View
+                style={{
+                  height: 1,
+                  marginTop: 8,
+                  marginBottom: 2,
+                  marginHorizontal: spaces.near,
+                  backgroundColor: t.line,
+                }}
+              />
+            </>
+          )}
+          {text !== "" && (
             <PlaceRow
-              label="Assistant"
-              icon={Bot}
-              on={props.place === "assistant"}
-              count={props.waiting}
-              onPress={() => props.onPlace("assistant")}
+              label="Search messages and files"
+              icon={Search}
+              onPress={() => props.onSearch(search.trim())}
             />
-            <PlaceRow
-              label="Threads"
-              icon={Thread}
-              on={props.place === "threads"}
-              count={props.newThreads}
-              onPress={() => props.onPlace("threads")}
-            />
-            <PlaceRow
-              label="Activity"
-              icon={Bell}
-              on={props.place === "activity"}
-              count={props.news}
-              onPress={() => props.onPlace("activity")}
-            />
-            <PlaceRow
-              label="Calls"
-              icon={Calls}
-              on={props.place === "calls"}
-              count={props.newCalls}
-              onPress={() => props.onPlace("calls")}
-            />
-            <LiveRow />
-            <SamePerson networks={props.networks} />
-            <View
-              style={{
-                height: 1,
-                marginTop: 8,
-                marginBottom: 2,
-                marginHorizontal: spaces.near,
-                backgroundColor: t.line,
-              }}
-            />
-          </>
-        )}
-        {text !== "" && (
-          <PlaceRow
-            quiet
-            label="Search messages and files"
-            icon={Search}
-            onPress={() => props.onSearch(search.trim())}
-          />
-        )}
-        <NearList scroll={scroll}>
-          <View role="list" aria-label="Chats" style={{ gap: props.wide ? 2 : 0 }}>
-            {text ? (
-              rows(found)
-            ) : (
-              <>
-                {/* One section alone does not need a title. */}
-                {groups.map((g) => group(g, g.id !== others || groups[0] !== g))}
-              </>
-            )}
-          </View>
-        </NearList>
-        {byNumber && (
-          <PlaceRow quiet label={`Write to ${text}`} icon={Plus} onPress={() => props.onNumber(text)} />
-        )}
-        {isLocked(open) ? (
-          <LockedSpace />
-        ) : moreCome ? (
-          <ComingChats />
-        ) : (
-          !byNumber &&
-          (text ? found : groups).length === 0 && (
-            <T muted style={{ padding: 12 }}>
-              {text
-                ? "No chat matches this search."
-                : view
-                  ? "No chat matches this filter."
-                  : "No chats yet."}
-            </T>
-          )
-        )}
-      </ScrollView>
+          )}
+          <NearList scroll={scroll}>
+            <View role="list" aria-label="Chats" style={{ gap: props.wide ? 2 : 0 }}>
+              {text ? (
+                rows(found)
+              ) : (
+                <>
+                  {/* One section alone does not need a title. */}
+                  {groups.map((g) => group(g, g.id !== others || groups[0] !== g))}
+                </>
+              )}
+            </View>
+          </NearList>
+          {byNumber && (
+            <PlaceRow label={`Write to ${text}`} icon={Plus} onPress={() => props.onNumber(text)} />
+          )}
+          {isLocked(open) ? (
+            <LockedSpace />
+          ) : moreCome ? (
+            <ComingChats />
+          ) : (
+            !byNumber &&
+            (text ? found : groups).length === 0 && (
+              <T muted style={{ padding: 12 }}>
+                {text
+                  ? "No chat matches this search."
+                  : view
+                    ? "No chat matches this filter."
+                    : "No chats yet."}
+              </T>
+            )
+          )}
+        </ScrollView>
+        {/* The list continues behind the bars, and its end comes above them. */}
+        <View
+          onLayout={(e) => setBarsHeight(e.nativeEvent.layout.height)}
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}
+        >
+          {switched && (
+            <View style={{ marginHorizontal: 12, marginBottom: 16 }}>
+              <SwitchBar />
+            </View>
+          )}
+          {props.lock === "open" && (
+            <View style={{ marginHorizontal: 8, marginBottom: 12 }}>
+              <ActionBar
+                text={`Hidden chats are visible ${openTime(props.minutes)}`}
+                action="Lock now"
+                onPress={lockNow}
+              />
+            </View>
+          )}
+        </View>
+      </View>
       <SpaceQuestion />
       <NotSentElsewhere />
-      {switched && (
-        <View style={{ margin: 12 }}>
-          <SwitchBar />
-        </View>
-      )}
-      {props.lock === "open" && (
-        <View style={{ margin: 8 }}>
-          <ActionBar
-            text={`Hidden chats are visible ${openTime(props.minutes)}`}
-            action="Lock now"
-            onPress={lockNow}
-          />
-        </View>
-      )}
       {drag && (
         <View
           ref={ghost}
@@ -858,6 +862,8 @@ function moveTo(view: unknown, at: { x: number; y: number }) {
 function SectionHead(props: {
   group: Group;
   closed: boolean;
+  /** The mouse holds a chat above it. */
+  target: boolean;
   onPress: () => void;
   /** Absent when the section cannot move there. */
   onUp?: () => void;
@@ -874,11 +880,19 @@ function SectionHead(props: {
   const failed = !quiet && g.chats.some((c) => c.failed);
   const news = `${failed ? ", not sent" : ""}${unread > 0 ? `, ${unread} unread` : ""}`;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        marginTop: 4,
+        borderRadius: corners.inner,
+        ...(props.target && { backgroundColor: t.hover, boxShadow: `0 0 0 2px ${t.ink}` }),
+      }}
+    >
       <Tap
         kind="list"
         corner="inner"
-        label={`${g.title} chats${closed ? news : ""}`}
+        label={`${/\bchats$/i.test(g.title) ? g.title : `${g.title} chats`}${closed ? news : ""}`}
         aria-expanded={!closed}
         onPress={props.onPress}
         style={{

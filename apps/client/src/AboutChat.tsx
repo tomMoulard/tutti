@@ -109,7 +109,7 @@ export function AboutPage(
 function Facts(props: Common & { first: Fact[] }) {
   const { id, chat } = props;
   const settings = useContext(PrefsContext);
-  const { sections } = useSections();
+  const sections = useSections();
   const { data, error } = useLive(
     `facts/${idOf(id)}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],

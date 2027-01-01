@@ -1160,7 +1160,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           flexDirection: right ? "row-reverse" : "row",
           flexWrap: oneLine ? "wrap" : "nowrap",
           columnGap: 8,
-          paddingTop: props.flat ? 0 : oneLine ? 8 : first ? (compact ? 8 : 14) : gap,
+          paddingTop: props.flat ? 0 : oneLine ? 6 : first ? (compact ? 8 : 14) : gap,
           borderRadius: t.radius,
           backgroundColor: props.found ? t.selected : "transparent",
         }}
@@ -1189,7 +1189,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             paddingTop: lineTop,
             alignItems: right ? "flex-end" : "flex-start",
             // The marks of a short message are on its line too.
-            ...(oneLine && { flexDirection: "row", flexWrap: "wrap", marginLeft: -4 }),
+            ...(oneLine && { flexDirection: "row", flexWrap: "wrap", marginLeft: -8 }),
           }}
         >
           {!oneLine && title}
@@ -1217,6 +1217,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 list={m.attachments}
                 said={said}
                 kept={m.authorDeleted}
+                words={m.body !== ""}
                 translateInto={translateOnDevice ? m.translateInto : ""}
                 viewer={{
                   ...aboutMessage(m),

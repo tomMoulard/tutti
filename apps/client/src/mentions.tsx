@@ -330,16 +330,10 @@ export function ShowNames(props: {
                 ? () => onName(name.who)
                 : press && ((e) => press({ text: name.text, start: name.start, anchor: placeOn(e) }))
             }
-            style={
-              onName
-                ? underlined
-                : {
-                    borderRadius: 5,
-                    backgroundColor: `${color}${name.me ? "3D" : "14"}`,
-                    color,
-                    textDecorationLine: "none",
-                  }
-            }
+            style={{
+              ...underlined,
+              ...(name.me && !onName && { borderRadius: 5, backgroundColor: `${color}3D` }),
+            }}
           >
             {shortMentions ? firstName(name.text) : name.text}
           </T>

@@ -42,7 +42,7 @@ import { savedFile, saveOpened } from "./saved";
 import { saveFile, saveFileIn } from "./shell";
 import { useVoiceText, wordsOf } from "./speech";
 import { TranslationLine, TranslationOffer } from "./Translation";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { dayAt } from "./time";
 import { later, useTranslation, whenVisible } from "./translate";
 
@@ -255,6 +255,8 @@ export function Attachments(props: {
   translateInto: string;
   /** The author deleted the message, and Tutti keeps a copy. */
   kept: boolean;
+  /** The message has words below its files. */
+  words: boolean;
 }) {
   const album = useContext(AlbumContext);
   const { messageId, viewer } = props;
@@ -275,7 +277,11 @@ export function Attachments(props: {
       ))}
       {clear.map((a) => (
         <Frame key={a.id}>
-          <Photo file={a} onPress={() => album?.open(a.id)} />
+          <Photo
+            file={a}
+            most={props.words ? clearWithWords : clearAlone}
+            onPress={() => album?.open(a.id)}
+          />
         </Frame>
       ))}
       {photos.length > 0 && (
@@ -292,7 +298,7 @@ export function Attachments(props: {
             }}
           >
             {photos.map((a) => (
-              <Photo key={a.id} file={a} cell={many} onPress={() => album?.open(a.id)} />
+              <Photo key={a.id} file={a} most={many ? undefined : alone} onPress={() => album?.open(a.id)} />
             ))}
           </View>
         </Frame>
@@ -318,21 +324,44 @@ export function Attachments(props: {
   );
 }
 
-/** The size of a photo in a chat. A press shows all of it. */
-const alone = { width: 220, height: 120 } as const;
+type Size = { width: number; height: number };
+
+/** The largest size of one picture in a chat. A clear one is smaller, because nothing is around it. */
+const alone: Size = { width: 220, height: 142 };
+const clearAlone: Size = { width: 170, height: 170 };
+const clearWithWords: Size = { width: 120, height: 120 };
+
+/** All of a picture, as large as the place permits. A very narrow one stays easy to press, and shows its middle part. */
+function fit(picture: Size, most: Size): Size {
+  const scale = Math.min(most.width / picture.width, most.height / picture.height);
+  return {
+    width: Math.max(sizes.touch, picture.width * scale),
+    height: Math.max(sizes.touch, picture.height * scale),
+  };
+}
 
 /** One of many pictures: two equal cells in each row, and a last one alone takes the row. */
 const cell = { flexGrow: 1, flexBasis: "40%", height: 118 } as const;
 
-function Photo(props: { file: Attachment; cell?: boolean; onPress: () => void }) {
+function Photo(props: {
+  file: Attachment;
+  /** The largest size of a picture alone. Absent for one of many. */
+  most?: Size;
+  onPress: () => void;
+}) {
   const { id } = props.file;
+  const { most } = props;
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(id, place);
+  const [own, setOwn] = useState<Size>();
+  useEffect(() => {
+    if (url) Image.getSize(url, (width, height) => setOwn({ width, height }));
+  }, [url]);
   return (
     <MediaFrame
       ref={place}
       label={`Open ${props.file.name}`}
-      size={props.cell ? cell : alone}
+      size={most ? (own ? fit(own, most) : most) : cell}
       clear={isClear(props.file)}
       error={error}
       onPress={props.onPress}

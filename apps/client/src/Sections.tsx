@@ -34,6 +34,7 @@ import {
 } from "./kit";
 import { arrange, firstOnes, ownOrders, withSectionOrder } from "./order";
 import { changeSettings, chatKey, PrefsContext, restoreFlags, toggleFlag, useKept } from "./prefs";
+import { useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
 import { offerUndo } from "./undo";
 
@@ -65,6 +66,8 @@ export type Sections = {
   quietBefore?: number;
   /** The hidden chats that are open now have their own group. */
   hiddenApart?: boolean;
+  /** The name of the chats without a section. */
+  restName: string;
   chatOrder: ChatOrder;
   /** The sections with their own order. */
   sectionOrders: Record<string, ChatOrder>;
@@ -73,6 +76,10 @@ export type Sections = {
 };
 
 const none = { sections: [], pinnedAt: 0 };
+
+/** An open space shows a part of the chats, so they are not "everything". */
+const useRestName = () => (useSpaces().open ? "Chats" : "Everything else");
+
 export function useSections(): Sections {
   const { data = none } = useLive("sections", [ChangeKind.DIRECTORY], (hub) => hub.listSections({}));
   const {
@@ -83,7 +90,7 @@ export function useSections(): Sections {
     noVipFirst,
   } = useContext(PrefsContext);
   const quietBefore = days ? Date.now() - days * 24 * 3600_000 : undefined;
-  return { ...data, hiddenApart, chatOrder, sectionOrders, noVipFirst, quietBefore };
+  return { ...data, restName: useRestName(), hiddenApart, chatOrder, sectionOrders, noVipFirst, quietBefore };
 }
 
 function useOpened(chat?: Chat): Opened | undefined {
@@ -164,7 +171,7 @@ export function allGroups(all: Chat[], now: Sections): Group[] {
   });
   return [
     ...groups,
-    { id: others, title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
+    { id: others, title: now.restName, chats: loose.filter((c) => !known.has(c.sectionId)) },
     ...(apart.length > 0 ? [{ id: hidden, title: "Hidden", emoji: "🔒", chats: apart }] : []),
     { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && away(c)) },
   ].map((g) => ordered(g, now));
@@ -228,6 +235,7 @@ export function SectionsSheet(props: {
   const { sections } = live;
   const [closed] = useKept<Record<string, boolean>>("closed-sections", {});
   const [name, setName] = useState("");
+  const field = useRef<ComponentRef<typeof Field>>(null);
   const [picked, setPicked] = useState(props.start);
   const [renames, setRenames] = useState(false);
   const { run, error, busy } = useAction();
@@ -361,6 +369,7 @@ export function SectionsSheet(props: {
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Field
+          ref={field}
           label="Name of a new section"
           hideLabel
           low
@@ -372,9 +381,10 @@ export function SectionsSheet(props: {
         <Button
           label="Add"
           icon={Plus}
+          space="roomy"
           hint="Add the section"
-          disabled={busy || !name.trim()}
-          onPress={add}
+          disabled={busy}
+          onPress={() => (name.trim() ? add() : field.current?.focus())}
         />
       </View>
       {section && renames && (
@@ -512,12 +522,14 @@ function GroupRow(props: {
           <>
             <IconButton
               label={`Move ${g.title} up`}
+              second
               icon={Send}
               disabled={props.busy || props.first}
               onPress={() => props.onMove(-1)}
             />
             <IconButton
               label={`Move ${g.title} down`}
+              second
               icon={ArrowDown}
               disabled={props.busy || props.last}
               onPress={() => props.onMove(1)}
@@ -617,7 +629,13 @@ function Content(props: {
     <Section title={g.title} note="A chat you move by hand stays where you put it.">
       <Card>
         <OptionRow title="Chats you put here" subtitle={byHand.map((c) => c.title).join(", ") || "None"}>
-          <Button kind="quiet" label="Change" hint="Change the chats" onPress={() => setPicks(true)} />
+          <Button
+            kind="quiet"
+            space="tight"
+            label="Change"
+            hint="Change the chats"
+            onPress={() => setPicks(true)}
+          />
         </OptionRow>
         {s && (
           <OptionRow title="New chats from">
@@ -651,12 +669,7 @@ function Content(props: {
             )
           }
         />
-        <SwitchRow
-          title="Mute at night and on weekends"
-          subtitle="From 22:00 to 07:00, and on Saturday and Sunday"
-          on={props.quiet ?? false}
-          onChange={props.onQuiet}
-        />
+        <SwitchRow title="Mute at night and on weekends" on={props.quiet ?? false} onChange={props.onQuiet} />
       </Card>
       {menu.anchor && s && (
         <Popover anchor={menu.anchor} label="New chats from" width={240} onClose={menu.close}>
@@ -750,20 +763,21 @@ function PickChats(props: {
 }
 
 /** The section that shows a chat, for example "💼 Work". */
-export function sectionName(chat: Chat, sections: ChatSection[]): string {
+export function sectionName(chat: Chat, { sections, restName }: Sections): string {
   const own = sections.find((s) => s.id === chat.sectionId);
   if (chat.flags?.pinned) return "Pinned";
-  return own ? `${own.emoji} ${own.name}`.trim() : "Everything else";
+  return own ? `${own.emoji} ${own.name}`.trim() : restName;
 }
 
 /** The section of one chat, and the menu that moves it. */
 export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>) => unknown }) {
   const t = useTheme();
-  const { sections } = useSections();
+  const live = useSections();
+  const { sections, restName } = live;
   const menu = useAnchor();
   const { chat, run } = props;
   const now = sections.find((s) => s.id === chat.sectionId);
-  const name = sectionName(chat, sections);
+  const name = sectionName(chat, live);
   const put = (group: string) => () => {
     menu.close();
     void run(async () => {
@@ -790,7 +804,7 @@ export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>)
               onPress={put(s.id)}
             />
           ))}
-          <MenuRow label="Everything else" selected={!chat.flags?.pinned && !now} onPress={put(others)} />
+          <MenuRow label={restName} selected={!chat.flags?.pinned && !now} onPress={put(others)} />
           <MenuRow label="Let the network decide" onPress={put("automatic")} />
         </Popover>
       )}

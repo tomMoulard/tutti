@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   button,
   dialog,
@@ -66,6 +66,16 @@ test("the chat list asks about each suggestion, and a merge has a way back", asy
   await expect(card(page)).toContainText("1 of 1");
   await expect(card(page)).toContainText("Noor Haddad");
   await expect(card(page)).toContainText("+33 6 55 50 64 20");
+  const box = async (part: Locator) => {
+    const b = await part.boundingBox();
+    if (!b) throw new Error("it is not on the screen");
+    return b;
+  };
+  const icon = await box(card(page).locator("[data-network]").first());
+  const question = await box(card(page).getByText("Is this the same person?"));
+  const person = await box(card(page).getByText("Noor Haddad"));
+  expect(person.x - icon.x - icon.width).toBe(6);
+  expect(Math.round(Math.min(icon.y, person.y) - question.y - question.height)).toBe(4);
   // A search needs the place of the question.
   await page.getByLabel("Find a chat").fill("noor");
   await expect(samePerson(page)).toHaveCount(0);

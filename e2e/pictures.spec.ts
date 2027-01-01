@@ -191,6 +191,15 @@ test("Lines and Compact change the chat and its preview", async ({ page, hub }, 
   expect(when?.x).toBeLessThan(name?.x ?? 0);
   expect(name?.x).toBeLessThan(words?.x ?? 0);
   expect(Math.abs((name?.y ?? 0) - (words?.y ?? 99))).toBeLessThan(3);
+  const names = bubble(page, "Is the van booked?").getByText("Theo", { exact: true });
+  const nameBox = await names.boundingBox();
+  const gap = (words?.x ?? 0) - (nameBox?.x ?? 0) - (nameBox?.width ?? 0);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(4);
+  await say("U1", "Theo Okafor", "For Friday.");
+  await say("U1", "Theo Okafor", "I bring the straps.");
+  const top = async (text: string) => (await bubble(page, text).boundingBox())?.y ?? 0;
+  await expect.poll(async () => (await top("I bring the straps.")) - (await top("For Friday."))).toBe(30);
 
   await change(hub, { compactMessages: false, messageLines: true });
   await expect(async () => {
@@ -227,6 +236,18 @@ test("a picture with a clear background shows directly on the chat", async ({ pa
   await expect(frame("photo.png").locator("img")).toBeAttached();
   await expect(frame("photo.png")).not.toHaveCSS(back, clear); // A white background is a part of the picture.
   await expect(bubble(page, "For your kitchen!")).toBeVisible();
+  // A clear picture is a square at the start of its bubble, smaller above words. Another one has its own shape.
+  const size = async (name: string) => {
+    await frame(name).scrollIntoViewIfNeeded();
+    const box = await frame(name).boundingBox();
+    return [box?.width, box?.height];
+  };
+  await expect.poll(() => size("flowers.png")).toEqual([120, 120]);
+  await expect.poll(() => size("dark.png")).toEqual([170, 170]);
+  await expect.poll(() => size("photo.png")).toEqual([142, 142]);
+  const words = page.getByText("For your kitchen!", { exact: true }).locator("..");
+  // The words begin 15 px after the edge of their bubble.
+  expect((await frame("flowers.png").boundingBox())?.x).toBe(((await words.boundingBox())?.x ?? 0) - 15);
 
   await frame("light.png").scrollIntoViewIfNeeded();
   const line = (name: string) => frame(name).locator('[style*="drop-shadow"]');
@@ -502,12 +523,12 @@ const paste = (page: Page, name: string, data: string) =>
     [name, data],
   );
 
-test("the composer tells when the network fills the clear background", async ({ page, hub }, info) => {
+test("the composer tells when the network fills the background with white", async ({ page, hub }, info) => {
   const from = { fromAddress: "+33600000009", fromName: "Ines Carrel", body: "Hello" };
   await hub.call("Receive", { ...from, network: "whatsapp" });
   await hub.call("Receive", { ...from, network: "telegram", body: "And here" });
   await openMerged(page, "Ines Carrel");
-  const line = page.getByText("Telegram fills the clear background.");
+  const line = page.getByText("Telegram fills the background with white.");
   const files = page.getByRole("list", { name: "Files" });
   await paste(page, "photo.png", await disc(page, "red", "white"));
   await expect(files).not.toContainText("Uploading");

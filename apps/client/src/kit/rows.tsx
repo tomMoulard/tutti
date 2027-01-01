@@ -125,7 +125,7 @@ export function ListRow(props: {
   );
 }
 
-/** A page or a question above the chats, with a number of what is new there. */
+/** A page or a question above the chats, with a number of what is new there. The number makes it strong. */
 export function PlaceRow(props: {
   label: string;
   icon: Icon;
@@ -134,8 +134,6 @@ export function PlaceRow(props: {
   count?: number;
   /** In place of the number, in gray. */
   note?: string;
-  /** Less strong than the pages. */
-  quiet?: boolean;
   /** For a row that opens something below it. */
   expanded?: boolean;
   onPress: () => void;
@@ -164,7 +162,7 @@ export function PlaceRow(props: {
       }}
     >
       <Mark color={t.ink} />
-      <T weight={props.quiet ? "regular" : "semibold"} lines={1} style={{ flex: 1 }}>
+      <T weight={props.count ? "semibold" : "regular"} lines={1} style={{ flex: 1 }}>
         {props.label}
       </T>
       {news && (

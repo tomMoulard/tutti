@@ -9,7 +9,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
-	_ "image/png" // Reads a PNG.
+	"image/png"
 	"net/http"
 )
 
@@ -77,6 +77,23 @@ func ForModel(data []byte) ([]byte, error) {
 	return encode(shrink(in, in.Bounds(), modelSide))
 }
 
+// OnWhite returns a PNG with white in place of its clear background. A picture
+// without one, and a file that it cannot read, stay as they are.
+func OnWhite(data []byte) []byte {
+	in, err := decode(data)
+	if err != nil {
+		return data
+	}
+	if full, ok := in.(interface{ Opaque() bool }); ok && full.Opaque() {
+		return data
+	}
+	var out bytes.Buffer
+	if png.Encode(&out, onWhite(in, in.Bounds())) != nil {
+		return data
+	}
+	return out.Bytes()
+}
+
 // decode opens a PNG or a JPEG that is not too large.
 func decode(data []byte) (image.Image, error) {
 	kind := http.DetectContentType(data)
@@ -100,13 +117,19 @@ func encode(m image.Image) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// onWhite copies the part b of a picture on a white background.
+func onWhite(in image.Image, b image.Rectangle) *image.RGBA {
+	full := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(full, full.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(full, full.Bounds(), in, b.Min, draw.Over)
+	return full
+}
+
 // shrink makes a copy of the part b of a picture. No side of the copy is larger
 // than side. Each new pixel has the mean color of the old ones in its place. The
 // transparent parts are white.
 func shrink(in image.Image, b image.Rectangle, side int) *image.RGBA {
-	full := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(full, full.Bounds(), image.White, image.Point{}, draw.Src)
-	draw.Draw(full, full.Bounds(), in, b.Min, draw.Over)
+	full := onWhite(in, b)
 	longest := max(b.Dx(), b.Dy())
 	if longest <= side {
 		return full
