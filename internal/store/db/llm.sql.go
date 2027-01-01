@@ -217,7 +217,7 @@ func (q *Queries) CountSentToday(ctx context.Context, arg CountSentTodayParams) 
 }
 
 const createAssistantMessage = `-- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id, has_times) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name, space_id, file_id, has_times, card) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type CreateAssistantMessageParams struct {
@@ -230,6 +230,7 @@ type CreateAssistantMessageParams struct {
 	SpaceID      *string
 	FileID       *string
 	HasTimes     bool
+	Card         []byte
 }
 
 func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) error {
@@ -243,6 +244,7 @@ func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistan
 		arg.SpaceID,
 		arg.FileID,
 		arg.HasTimes,
+		arg.Card,
 	)
 	return err
 }
@@ -727,8 +729,8 @@ func (q *Queries) ListAnswers(ctx context.Context, arg ListAnswersParams) ([]str
 }
 
 const listAssistantMessages = `-- name: ListAssistantMessages :many
-SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times FROM (
-    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
+SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times, card FROM (
+    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times, card FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
 ) m ORDER BY id
 `
 
@@ -757,6 +759,7 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, arg ListAssistantMe
 			&i.SpaceID,
 			&i.FileID,
 			&i.HasTimes,
+			&i.Card,
 		); err != nil {
 			return nil, err
 		}
@@ -1214,6 +1217,36 @@ func (q *Queries) ListWorkflows(ctx context.Context, ownerID string) ([]Workflow
 	return items, nil
 }
 
+const lockAssistantMessage = `-- name: LockAssistantMessage :one
+SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name, space_id, file_id, has_times, card FROM assistant_message
+WHERE owner_id = $1 AND id = $2 AND space_id IS NOT DISTINCT FROM $3::text FOR UPDATE
+`
+
+type LockAssistantMessageParams struct {
+	OwnerID string
+	ID      string
+	SpaceID *string
+}
+
+func (q *Queries) LockAssistantMessage(ctx context.Context, arg LockAssistantMessageParams) (AssistantMessage, error) {
+	row := q.db.QueryRow(ctx, lockAssistantMessage, arg.OwnerID, arg.ID, arg.SpaceID)
+	var i AssistantMessage
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.FromMe,
+		&i.Body,
+		&i.WorkflowID,
+		&i.CreatedAt,
+		&i.WorkflowName,
+		&i.SpaceID,
+		&i.FileID,
+		&i.HasTimes,
+		&i.Card,
+	)
+	return i, err
+}
+
 const lockDueWorkflow = `-- name: LockDueWorkflow :one
 SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan, space_id FROM workflow WHERE id = $1 AND enabled AND next_run_at IS NOT NULL FOR UPDATE
 `
@@ -1434,6 +1467,21 @@ func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setAssistantCard = `-- name: SetAssistantCard :exec
+UPDATE assistant_message SET card = $3 WHERE owner_id = $1 AND id = $2
+`
+
+type SetAssistantCardParams struct {
+	OwnerID string
+	ID      string
+	Card    []byte
+}
+
+func (q *Queries) SetAssistantCard(ctx context.Context, arg SetAssistantCardParams) error {
+	_, err := q.db.Exec(ctx, setAssistantCard, arg.OwnerID, arg.ID, arg.Card)
+	return err
 }
 
 const setNextRun = `-- name: SetNextRun :exec

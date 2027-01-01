@@ -64,7 +64,7 @@ func (h *Hub) DraftWorkflow(ctx context.Context, r *tuttiv1.DraftWorkflowRequest
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
-	text, block, ok := splitProposal(strings.TrimSpace(answer))
+	text, block, ok := splitBlock(strings.TrimSpace(answer), workflowStart)
 	if !ok {
 		return &tuttiv1.DraftWorkflowResponse{Answer: text}, nil
 	}

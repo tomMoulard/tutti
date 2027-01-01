@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -73,9 +74,25 @@ func (h *Hub) ListEndpointModels(ctx context.Context, r *tuttiv1.ListEndpointMod
 	}
 	models, err := llm.Models(ctx, s)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, err)
+		return nil, connect.NewError(noModels(err), err)
 	}
 	return &tuttiv1.ListEndpointModelsResponse{Models: models}, nil
+}
+
+// noModels tells why an endpoint gives no list: it refuses the key, it has no
+// list, or it does not answer. The user can correct each one in a different way.
+func noModels(err error) connect.Code {
+	var p llm.Problem
+	if !errors.As(err, &p) {
+		return connect.CodeUnimplemented
+	}
+	switch p.Status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return connect.CodeFailedPrecondition
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
+		return connect.CodeUnimplemented
+	}
+	return connect.CodeUnavailable
 }
 
 func endpointURL(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }

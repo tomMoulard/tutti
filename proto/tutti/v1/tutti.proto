@@ -233,7 +233,8 @@ service TuttiService {
   rpc ListCalls(ListCallsRequest) returns (ListCallsResponse);
 
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
-  // Asks an endpoint which models it has.
+  // Asks an endpoint which models it has. FAILED_PRECONDITION: it refuses the
+  // key. UNAVAILABLE: it does not answer. UNIMPLEMENTED: it has no list.
   rpc ListEndpointModels(ListEndpointModelsRequest) returns (ListEndpointModelsResponse);
   rpc SaveModel(SaveModelRequest) returns (SaveModelResponse);
   rpc DeleteModel(DeleteModelRequest) returns (DeleteModelResponse);
@@ -270,6 +271,11 @@ service TuttiService {
   rpc AskAssistant(AskAssistantRequest) returns (AskAssistantResponse);
   rpc ListAssistantMessages(ListAssistantMessagesRequest) returns (ListAssistantMessagesResponse);
   rpc ClearAssistantMessages(ClearAssistantMessagesRequest) returns (ClearAssistantMessagesResponse);
+  // Your decision about the messages that the assistant wrote for many chats.
+  // It is possible one time only.
+  rpc DecideBatch(DecideBatchRequest) returns (DecideBatchResponse);
+  // Tries again to send one message of a batch that did not leave.
+  rpc RetryBatchMessage(RetryBatchMessageRequest) returns (RetryBatchMessageResponse);
 
   // ListRuns is the log of the workflows and of the assistant.
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
@@ -3676,6 +3682,8 @@ message ListLocalModelsResponse {
   int64 free_bytes = 4;
   // The download that runs, or the last one when it failed. Unset for none.
   LocalModelDownload download = 5;
+  // The address of the program, for ListEndpointModels and SaveModel.
+  string base_url = 2820;
 }
 message LocalModelDownload {
   string local_model_id = 1;
@@ -3860,8 +3868,32 @@ message AskAssistantRequest {
   // The picture that the assistant looks at. It is an upload, see
   // Attachment. The model must be able to see.
   string file_id = 2580;
+  // The assistant reads only these chats. Without it, it reads all the chats
+  // that it can read.
+  ChatChoice chats = 2820;
+  // Writes a reply for each of the chats. The body is then empty.
+  bool draft_replies = 2821;
 }
 message AskAssistantResponse {}
+message ChatChoice {
+  // The IDs of persons and teams.
+  repeated string chat_ids = 1;
+}
+message DecideBatchRequest {
+  string assistant_message_id = 1;
+  // SENT sends the selected messages, each one to its own chat. KEPT makes the
+  // selected ones drafts, which the client puts in their chats.
+  BatchState state = 2;
+  // The messages as you changed them. Only the chat, the body, and the selection
+  // count. A message that is not in the list is not selected.
+  repeated BatchMessage messages = 3;
+}
+message DecideBatchResponse {}
+message RetryBatchMessageRequest {
+  string assistant_message_id = 1;
+  string chat_id = 2;
+}
+message RetryBatchMessageResponse {}
 message AssistantMessage {
   string id = 1;
   bool from_me = 2;
@@ -3876,6 +3908,54 @@ message AssistantMessage {
   // The hub wrote the times of the body, always as "17:00". Without it, a person
   // or an LLM wrote them.
   bool has_times = 2581;
+  // What each chat says, in short.
+  ChatsInShort in_short = 2820;
+  // Messages to many chats. Nothing leaves before DecideBatch.
+  Batch batch = 2821;
+  // The assistant does not know who gets the message, so the user selects the
+  // chats and asks again.
+  bool asks_who = 2822;
+  // The person whose message a workflow answers. The hub keeps it, and writes
+  // the name in the body while the chat is open. It is always empty here.
+  string from_person_id = 2823;
+}
+message ChatsInShort {
+  // It has only the chats with unread messages.
+  bool unread = 1;
+  repeated ChatInShort chats = 2;
+}
+message ChatInShort {
+  // A person or a team.
+  string chat_id = 1;
+  string network = 2;
+  string text = 3;
+  // The chat waits for an answer from you.
+  bool waits = 4;
+}
+enum BatchState {
+  // You did not decide.
+  BATCH_STATE_UNSPECIFIED = 0;
+  BATCH_STATE_SENT = 1;
+  BATCH_STATE_KEPT = 2;
+  BATCH_STATE_DROPPED = 3;
+}
+message Batch {
+  BatchState state = 1;
+  repeated BatchMessage messages = 2;
+  google.protobuf.Timestamp decided_at = 3;
+}
+message BatchMessage {
+  // A person or a team. A batch has one message for each chat.
+  string chat_id = 1;
+  string network = 2;
+  string body = 3;
+  bool selected = 4;
+  // Only after you sent the batch.
+  DeliveryStatus status = 5;
+  // Why it did not leave.
+  string error = 6;
+  // Your account that sends it. Empty for a team.
+  string account_id = 7;
 }
 message ListAssistantMessagesRequest {}
 message ListAssistantMessagesResponse {

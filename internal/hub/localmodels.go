@@ -106,7 +106,7 @@ func (h *Hub) ListLocalModels(ctx context.Context, _ *tuttiv1.ListLocalModelsReq
 	if err != nil {
 		return nil, err
 	}
-	res := &tuttiv1.ListLocalModelsResponse{Offered: true, Ready: ready, FreeBytes: free, Download: h.localModel.proto()}
+	res := &tuttiv1.ListLocalModelsResponse{Offered: true, BaseUrl: h.localModelURL(), Ready: ready, FreeBytes: free, Download: h.localModel.proto()}
 	for _, m := range core.LocalModels {
 		res.Models = append(res.Models, &tuttiv1.LocalModel{
 			Id: m.ID, Name: m.Name, Maker: m.Maker, Bytes: m.Bytes,
@@ -229,16 +229,18 @@ func (h *Hub) watchDownload(ctx context.Context, d *download) func(digest string
 // addLocalModel adds a model of this computer to the models of the user, one
 // time. The model in use stays in use, because only the user changes it.
 func (h *Hub) addLocalModel(ctx context.Context, m core.LocalModel) error {
-	address := h.ollama.URL + "/v1"
 	models, err := h.ListModels(ctx, &tuttiv1.ListModelsRequest{})
 	if err != nil {
 		return err
 	}
 	for _, x := range models.Models {
-		if x.BaseUrl == address && x.Model == m.ID {
+		if x.BaseUrl == h.localModelURL() && x.Model == m.ID {
 			return nil
 		}
 	}
-	_, err = h.SaveModel(ctx, &tuttiv1.SaveModelRequest{Model: &tuttiv1.Model{Name: m.Name, BaseUrl: address, Model: m.ID}})
+	_, err = h.SaveModel(ctx, &tuttiv1.SaveModelRequest{Model: &tuttiv1.Model{Name: m.Name, BaseUrl: h.localModelURL(), Model: m.ID}})
 	return err
 }
+
+// localModelURL is the address where Ollama speaks the format of OpenAI.
+func (h *Hub) localModelURL() string { return h.ollama.URL + "/v1" }

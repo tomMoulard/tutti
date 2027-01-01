@@ -447,15 +447,28 @@ func (h *Hub) answerRuns(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.C
 	return working, nil
 }
 
+// talkSpace returns the space of the open conversation with the assistant. The
+// passkey of a space closes its conversation too.
+func (h *Hub) talkSpace(ctx context.Context) (string, error) {
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return "", err
+	}
+	locked, err := h.lockedSpaces(ctx)
+	if err == nil && locked[space] {
+		err = errOtherSpace
+	}
+	return space, err
+}
+
 // assistantMessages returns the conversation with the assistant. Each space has
 // its own, because the answers tell what its chats say.
 func (h *Hub) assistantMessages(ctx context.Context) ([]db.AssistantMessage, error) {
-	space, err := h.openSpace(ctx)
-	if err != nil {
-		return nil, err
+	space, err := h.talkSpace(ctx)
+	if errors.Is(err, errOtherSpace) {
+		return nil, nil
 	}
-	locked, err := h.lockedSpaces(ctx)
-	if err != nil || locked[space] {
+	if err != nil {
 		return nil, err
 	}
 	return h.q.ListAssistantMessages(ctx, db.ListAssistantMessagesParams{OwnerID: h.ownerID, SpaceID: optional(space)})
@@ -468,14 +481,25 @@ func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistan
 		return nil, err
 	}
 	res := &tuttiv1.ListAssistantMessagesResponse{}
-	for _, m := range rows {
-		file, err := h.keptFile(ctx, m.FileID)
+	var chats openChats
+	if slices.ContainsFunc(rows, func(m db.AssistantMessage) bool { return m.Card != nil }) {
+		if chats, err = h.openChats(ctx); err != nil {
+			return nil, err
+		}
+	}
+	for _, row := range rows {
+		file, err := h.keptFile(ctx, row.FileID)
 		if err != nil {
 			return nil, err
 		}
-		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
-			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID), WorkflowName: m.WorkflowName, File: file, HasTimes: m.HasTimes,
-		})
+		m := &tuttiv1.AssistantMessage{
+			Id: row.ID, FromMe: row.FromMe, Body: row.Body, At: timestamppb.New(row.CreatedAt), WorkflowId: value(row.WorkflowID), WorkflowName: row.WorkflowName, File: file, HasTimes: row.HasTimes,
+		}
+		if open, err := h.fillCard(ctx, m, row, chats); err != nil {
+			return nil, err
+		} else if open {
+			res.Messages = append(res.Messages, m)
+		}
 	}
 	return res, nil
 }
@@ -495,14 +519,18 @@ func (h *Hub) ClearAssistantMessages(ctx context.Context, _ *tuttiv1.ClearAssist
 	return &tuttiv1.ClearAssistantMessagesResponse{}, err
 }
 
-const assistantPrompt = `You are the assistant inside Tutti, the message app of %s. You read some of the chats and you answer questions about them. Be short. Answer in the language of the question. You cannot send a message. %s
+const assistantPrompt = `You are the assistant inside Tutti, the message app of %s. You read some of the chats and you answer questions about them. Be short. Answer in the language of the question. You cannot send a message: the user sends it. %s
+
+` + cardRule + `
 
 If the user wants something to happen again and again, at a time, or when a message comes, propose a workflow. To propose one, write one or two sentences, and then this block:
 ` + workflowBlock + ` The user turns the workflow on.`
 
+const workflowStart = "```workflow"
+
 // workflowBlock tells the LLM how it writes a workflow. Its place is for the
 // name of the user.
-const workflowBlock = "```workflow" + `
+const workflowBlock = workflowStart + `
 {"name": "Short name", "person": "Exact name from the list of chats", "network": "ID of the network", "sender": "", "networks": [], "instructions": "What the message says", "trigger": "message", "about": "Only for a message about this, or empty", "no_answer_hours": 0, "min_hours": 6, "max_hours": 8, "start_hour": 8, "end_hour": 20, "at": "08:00", "weekdays": [1, 2, 3, 4, 5], "date": "", "result": "send", "steps": [{"kind": "find", "text": "What to find in the messages", "otherwise": ""}]}
 ` + "```" + `
 "trigger" is "times" (at random times between min_hours and max_hours), "time" (at the time "at" on the "weekdays", 0 is Sunday, or each year on the "date", for example "03-14"), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours).
@@ -606,7 +634,17 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if ctx, err = h.talkIn(ctx); err != nil {
 		return nil, err
 	}
-	known, chats, err := h.assistantView(ctx, s)
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	asked := db.CreateAssistantMessageParams{FromMe: true, Body: r.Body, SpaceID: optional(space), FileID: optional(r.FileId)}
+	reply := db.CreateAssistantMessageParams{SpaceID: optional(space)}
+	if r.Chats != nil && len(r.Chats.ChatIds) == 0 {
+		reply.Body = "Choose at least one chat first."
+		return &tuttiv1.AskAssistantResponse{}, h.say(ctx, asked, reply)
+	}
+	chats, text, err := h.assistantView(ctx, s, r.Chats)
 	if err != nil {
 		return nil, err
 	}
@@ -618,10 +656,6 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
-	space, err := h.openSpace(ctx)
-	if err != nil {
-		return nil, err
-	}
 	// A workflow can read a chat that the assistant cannot read.
 	history = slices.DeleteFunc(history, func(m db.AssistantMessage) bool { return m.WorkflowName != "" })
 	turnedOn := ""
@@ -630,41 +664,91 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 			return nil, err
 		}
 	}
-	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body, SpaceID: optional(space), FileID: optional(r.FileId)})
-	if err != nil {
+	if turnedOn != "" {
+		reply.Body = turnedOn + " is on."
+		return &tuttiv1.AskAssistantResponse{}, h.say(ctx, asked, reply)
+	}
+	question := r.Body
+	if r.DraftReplies { // The user pressed a button, and wrote nothing.
+		question = askForReplies
+	} else if err := h.say(ctx, asked); err != nil {
 		return nil, err
 	}
-	h.assistantChanged()
-	if turnedOn != "" {
-		err := h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: turnedOn + " is on.", SpaceID: optional(space)})
-		h.assistantChanged()
-		return &tuttiv1.AskAssistantResponse{}, err
-	}
 	talk := []*tuttiv1.AssistantMessage{}
-	for _, m := range history[max(0, len(history)-maxTalk):] {
-		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: m.FromMe, Body: withPicture(m.Body, value(m.FileID))})
+	if r.Chats == nil {
+		if talk, err = talkUntilNow(history[max(0, len(history)-maxTalk):], chats); err != nil {
+			return nil, err
+		}
+	} else { // The old answers tell what the other chats say, so they stay out.
+		text += "\nThe user selected these chats.\n"
 	}
-	user := "The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + busy + chats +
-		talkText(append(talk, &tuttiv1.AssistantMessage{FromMe: true, Body: withPicture(r.Body, r.FileId)}))
+	user := "The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + busy + text +
+		talkText(append(talk, &tuttiv1.AssistantMessage{FromMe: true, Body: withPicture(question, r.FileId)}))
 	answer, err := llm.Ask(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), append(picture, llm.Part{Text: user}))
-	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer), SpaceID: optional(space)}
 	if err != nil {
 		slog.Warn("a question to the assistant", "error", err)
 		reply.Body = plain(err) + "."
-	} else if text, block, ok := splitProposal(answer); ok {
-		reply.Body = text
-		if id, err := h.saveProposal(ctx, s, known, block); err != nil {
-			reply.Body = strings.TrimSpace(text + "\n\nI could not make this workflow: " + connectMessage(err))
-		} else {
-			reply.WorkflowID = &id
+	} else if err := h.readAnswer(ctx, s, chats, answer, &reply); err != nil {
+		return nil, err
+	}
+	return &tuttiv1.AskAssistantResponse{}, h.say(context.WithoutCancel(ctx), reply)
+}
+
+// say adds messages to the conversation with the assistant.
+func (h *Hub) say(ctx context.Context, messages ...db.CreateAssistantMessageParams) error {
+	defer h.assistantChanged()
+	for _, m := range messages {
+		m.ID, m.OwnerID = newID(), h.ownerID
+		if err := h.q.CreateAssistantMessage(ctx, m); err != nil {
+			return err
 		}
 	}
-	err = h.q.CreateAssistantMessage(context.WithoutCancel(ctx), reply)
-	h.assistantChanged()
-	return &tuttiv1.AskAssistantResponse{}, err
+	return nil
+}
+
+// readAnswer writes the answer of the LLM in the reply: a card about many chats,
+// a workflow, or only a text.
+func (h *Hub) readAnswer(ctx context.Context, s *tuttiv1.Settings, chats []readable, answer string, reply *db.CreateAssistantMessageParams) error {
+	card, ok, err := h.readCard(ctx, chats, answer)
+	if ok && err == nil {
+		reply.Body = card.Body
+		reply.Card, err = writeCard(card)
+	}
+	if ok || err != nil {
+		return err
+	}
+	text, block, ok := splitBlock(strings.TrimSpace(answer), workflowStart)
+	reply.Body = text
+	if !ok {
+		return nil
+	}
+	id, err := h.saveProposal(ctx, s, chatsByName(chats), block)
+	if err != nil {
+		reply.Body = strings.TrimSpace(text + "\n\nI could not make this workflow: " + connectMessage(err))
+		return nil
+	}
+	reply.WorkflowID = &id
+	return nil
+}
+
+// talkUntilNow returns the conversation, with the cards as text.
+func talkUntilNow(history []db.AssistantMessage, chats []readable) ([]*tuttiv1.AssistantMessage, error) {
+	var talk []*tuttiv1.AssistantMessage
+	for _, row := range history {
+		m, err := cardOf(row)
+		if err != nil {
+			return nil, err
+		}
+		m.Body = row.Body
+		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: row.FromMe, Body: withPicture(cardText(m, chats), value(row.FileID))})
+	}
+	return talk, nil
 }
 
 func checkQuestion(r *tuttiv1.AskAssistantRequest) error {
+	if r.DraftReplies {
+		return nil
+	}
 	if r.FileId != "" && len(r.Body) <= maxBody {
 		return nil // A picture needs no text.
 	}
@@ -827,8 +911,9 @@ func (h *Hub) loadMessagesOf(ctx context.Context, chats []readable) error {
 	return nil
 }
 
-// assistantView returns the chats that the assistant can read, and writes them.
-func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
+// assistantView returns the chats that the assistant can read and that the user
+// selected, and writes them.
+func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings, choice *tuttiv1.ChatChoice) ([]readable, string, error) {
 	// The conversation with the assistant is always visible, and these chats are
 	// its content.
 	hidden, err := h.hiddenFromAssistant(ctx, s)
@@ -839,8 +924,11 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
+	if chats = chosen(chats, choice); len(chats) == 0 {
+		return nil, "", errNoReadable
+	}
 	text, err := h.writeChats(ctx, chats, location(s))
-	return chatsByName(chats), text, err
+	return chats, text, err
 }
 
 // chatsByName holds each chat by the small form of its name, with the networks
@@ -883,21 +971,11 @@ func (h *Hub) writeChats(ctx context.Context, chats []readable, loc *time.Locati
 	}
 	var b strings.Builder
 	b.WriteString("The chats that you can read:\n")
-	for _, c := range chats {
-		fmt.Fprintf(&b, "\nChat: %s (networks: %s)\n", c.Title, strings.Join(c.networks, ", "))
+	for i, c := range chats {
+		fmt.Fprintf(&b, "\nChat: %s (number: %d; %s)\n", c.Title, i+1, c.facts())
 		b.WriteString(h.transcript(c.messages, loc))
 	}
 	return b.String(), nil
-}
-
-// splitProposal takes the workflow block out of an answer.
-func splitProposal(answer string) (text, block string, ok bool) {
-	before, rest, ok := strings.Cut(answer, "```workflow")
-	if !ok {
-		return answer, "", false
-	}
-	block, after, _ := strings.Cut(rest, "```")
-	return strings.TrimSpace(strings.TrimSpace(before) + "\n" + strings.TrimSpace(after)), block, true
 }
 
 func hours(n float64) time.Duration { return time.Duration(n * float64(time.Hour)) }

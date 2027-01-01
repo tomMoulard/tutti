@@ -53,13 +53,15 @@ func (s Settings) client() *http.Client {
 // know the endpoint.
 type Problem struct {
 	Plain string
+	// Status is the HTTP status of the refusal, or 0.
+	Status int
 	error
 }
 
 func (p Problem) Unwrap() error { return p.error }
 
 func problem(plain, format string, args ...any) error {
-	return Problem{plain, fmt.Errorf(format, args...)}
+	return Problem{plain, 0, fmt.Errorf(format, args...)}
 }
 
 const notReadable = "The model gave an answer that Tutti cannot read"
@@ -162,7 +164,7 @@ func (s Settings) do(req *http.Request) ([]byte, error) {
 		return nil, problem("The model does not answer", "read the LLM answer: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, problem(refused(res.StatusCode), "the LLM endpoint returned %s: %.300s", res.Status, raw)
+		return nil, Problem{refused(res.StatusCode), res.StatusCode, fmt.Errorf("the LLM endpoint returned %s: %.300s", res.Status, raw)}
 	}
 	return raw, nil
 }

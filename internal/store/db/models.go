@@ -53,6 +53,7 @@ type AssistantMessage struct {
 	SpaceID      *string
 	FileID       *string
 	HasTimes     bool
+	Card         []byte
 }
 
 type Attachment struct {

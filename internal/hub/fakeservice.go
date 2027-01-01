@@ -490,7 +490,10 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		answer = fakeWorkflow(prompt[strings.LastIndex(prompt, "User: "):])
 	case strings.Contains(system, "You are the assistant"):
 		answer = fmt.Sprintf("Fake answer from %d messages.", n)
-		if question := prompt[strings.LastIndex(prompt, "User: "):]; strings.Contains(question, "workflow for ") {
+		question := prompt[strings.LastIndex(prompt, "User: "):]
+		if card := fakeCard(prompt, question); card != "" {
+			answer = card
+		} else if strings.Contains(question, "workflow for ") {
 			answer = fakeWorkflow(question)
 		}
 	case strings.Contains(prompt, "Change the draft: "):
@@ -514,6 +517,53 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": answer}}},
 	})
+}
+
+var fakeChat = regexp.MustCompile(`(?m)^Chat: (.*) \(number: (\d+); networks: .*; unread messages: (\d+); name in a message: (.*)\)$`)
+
+// fakeCard answers a question about many chats, or writes to the people that the
+// question names. A question mark in the last message waits for an answer.
+func fakeCard(prompt, question string) string {
+	tell, isTell := strings.CutPrefix(question, "User: Tell ")
+	names, what, _ := strings.Cut(tell, " I am ")
+	isShort := strings.Contains(question, "What did I miss")
+	isReply := strings.Contains(question, "Draft repl") || strings.Contains(question, askForReplies)
+	if !isTell && !isShort && !isReply {
+		return ""
+	}
+	out := core.ChatLines{Unread: isShort || strings.Contains(question, "unread")}
+	places := fakeChat.FindAllStringSubmatchIndex(prompt, -1)
+	for i, at := range places {
+		part := func(n int) string { return prompt[at[2*n]:at[2*n+1]] }
+		end := strings.Index(prompt, "\nYour conversation with the user")
+		if i+1 < len(places) {
+			end = places[i+1][0]
+		}
+		last := ""
+		for line := range strings.Lines(prompt[at[1]:end]) {
+			if _, text, ok := strings.Cut(line, "] "); ok {
+				last = strings.TrimSpace(text)
+			}
+		}
+		first, _, _ := strings.Cut(part(1), " ")
+		number, _ := strconv.Atoi(part(2))
+		line := core.ChatLine{Chat: number, Text: last, Waits: strings.Contains(last, "?")}
+		switch {
+		case isTell && strings.Contains(names, first):
+			line.Text = "Hi " + first + ". I am " + strings.TrimSpace(what) + "."
+		case isTell:
+			continue
+		case isReply:
+			line.Text = "Fake reply to " + part(4) + "."
+		}
+		out.Chats = append(out.Chats, line)
+	}
+	start := batchBlock
+	if isShort {
+		start = shortBlock
+	}
+	raw, _ := json.Marshal(out)
+	return start + "\n" + string(raw) + "\n```"
 }
 
 // fakeWorkflow writes a workflow for a courier, or for the person that the

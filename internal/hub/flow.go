@@ -531,7 +531,7 @@ func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, message
 
 // tellWaiting writes in the conversation with the assistant that an answer waits
 // for the user. This conversation is always open, and the user can hide the chat
-// later, so the text has no name.
+// later, so the text has no name. ListAssistantMessages adds it.
 func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, personID string) error {
 	if t.workflowID == nil || t.source == nil || personID == "" {
 		return nil
@@ -540,8 +540,12 @@ func (h *Hub) tellWaiting(ctx context.Context, t task, run db.WorkflowRun, perso
 	if err != nil || closed.hasAny(run.Accounts, "") || h.mayTell(ctx, t) != nil {
 		return err
 	}
+	card, err := writeCard(&tuttiv1.AssistantMessage{FromPersonId: personID})
+	if err != nil {
+		return err
+	}
 	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{
-		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space), HasTimes: true,
+		ID: newID(), OwnerID: h.ownerID, WorkflowName: t.name, SpaceID: optional(t.place.space), HasTimes: true, Card: card,
 		Body: fmt.Sprintf("A message came at %s and I have %s ready for you.", t.source.SentAt.AsTime().In(t.loc).Format("15:04"), whatWaits(run)),
 	})
 	h.assistantChanged()

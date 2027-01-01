@@ -344,6 +344,12 @@ const (
 	// TuttiServiceClearAssistantMessagesProcedure is the fully-qualified name of the TuttiService's
 	// ClearAssistantMessages RPC.
 	TuttiServiceClearAssistantMessagesProcedure = "/tutti.v1.TuttiService/ClearAssistantMessages"
+	// TuttiServiceDecideBatchProcedure is the fully-qualified name of the TuttiService's DecideBatch
+	// RPC.
+	TuttiServiceDecideBatchProcedure = "/tutti.v1.TuttiService/DecideBatch"
+	// TuttiServiceRetryBatchMessageProcedure is the fully-qualified name of the TuttiService's
+	// RetryBatchMessage RPC.
+	TuttiServiceRetryBatchMessageProcedure = "/tutti.v1.TuttiService/RetryBatchMessage"
 	// TuttiServiceListRunsProcedure is the fully-qualified name of the TuttiService's ListRuns RPC.
 	TuttiServiceListRunsProcedure = "/tutti.v1.TuttiService/ListRuns"
 	// TuttiServiceStopWorkflowsProcedure is the fully-qualified name of the TuttiService's
@@ -717,7 +723,8 @@ type TuttiServiceClient interface {
 	// The calls that ended.
 	ListCalls(context.Context, *v1.ListCallsRequest) (*v1.ListCallsResponse, error)
 	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
-	// Asks an endpoint which models it has.
+	// Asks an endpoint which models it has. FAILED_PRECONDITION: it refuses the
+	// key. UNAVAILABLE: it does not answer. UNIMPLEMENTED: it has no list.
 	ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error)
 	SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error)
 	DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error)
@@ -753,6 +760,11 @@ type TuttiServiceClient interface {
 	AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error)
 	ListAssistantMessages(context.Context, *v1.ListAssistantMessagesRequest) (*v1.ListAssistantMessagesResponse, error)
 	ClearAssistantMessages(context.Context, *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error)
+	// Your decision about the messages that the assistant wrote for many chats.
+	// It is possible one time only.
+	DecideBatch(context.Context, *v1.DecideBatchRequest) (*v1.DecideBatchResponse, error)
+	// Tries again to send one message of a batch that did not leave.
+	RetryBatchMessage(context.Context, *v1.RetryBatchMessageRequest) (*v1.RetryBatchMessageResponse, error)
 	// ListRuns is the log of the workflows and of the assistant.
 	ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error)
 	StopWorkflows(context.Context, *v1.StopWorkflowsRequest) (*v1.StopWorkflowsResponse, error)
@@ -1595,6 +1607,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("ClearAssistantMessages")),
 			connect.WithClientOptions(opts...),
 		),
+		decideBatch: connect.NewClient[v1.DecideBatchRequest, v1.DecideBatchResponse](
+			httpClient,
+			baseURL+TuttiServiceDecideBatchProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DecideBatch")),
+			connect.WithClientOptions(opts...),
+		),
+		retryBatchMessage: connect.NewClient[v1.RetryBatchMessageRequest, v1.RetryBatchMessageResponse](
+			httpClient,
+			baseURL+TuttiServiceRetryBatchMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("RetryBatchMessage")),
+			connect.WithClientOptions(opts...),
+		),
 		listRuns: connect.NewClient[v1.ListRunsRequest, v1.ListRunsResponse](
 			httpClient,
 			baseURL+TuttiServiceListRunsProcedure,
@@ -2079,6 +2103,8 @@ type tuttiServiceClient struct {
 	askAssistant           *connect.Client[v1.AskAssistantRequest, v1.AskAssistantResponse]
 	listAssistantMessages  *connect.Client[v1.ListAssistantMessagesRequest, v1.ListAssistantMessagesResponse]
 	clearAssistantMessages *connect.Client[v1.ClearAssistantMessagesRequest, v1.ClearAssistantMessagesResponse]
+	decideBatch            *connect.Client[v1.DecideBatchRequest, v1.DecideBatchResponse]
+	retryBatchMessage      *connect.Client[v1.RetryBatchMessageRequest, v1.RetryBatchMessageResponse]
 	listRuns               *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
 	stopWorkflows          *connect.Client[v1.StopWorkflowsRequest, v1.StopWorkflowsResponse]
 	listWorkflows          *connect.Client[v1.ListWorkflowsRequest, v1.ListWorkflowsResponse]
@@ -3212,6 +3238,24 @@ func (c *tuttiServiceClient) ClearAssistantMessages(ctx context.Context, req *v1
 	return nil, err
 }
 
+// DecideBatch calls tutti.v1.TuttiService.DecideBatch.
+func (c *tuttiServiceClient) DecideBatch(ctx context.Context, req *v1.DecideBatchRequest) (*v1.DecideBatchResponse, error) {
+	response, err := c.decideBatch.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RetryBatchMessage calls tutti.v1.TuttiService.RetryBatchMessage.
+func (c *tuttiServiceClient) RetryBatchMessage(ctx context.Context, req *v1.RetryBatchMessageRequest) (*v1.RetryBatchMessageResponse, error) {
+	response, err := c.retryBatchMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListRuns calls tutti.v1.TuttiService.ListRuns.
 func (c *tuttiServiceClient) ListRuns(ctx context.Context, req *v1.ListRunsRequest) (*v1.ListRunsResponse, error) {
 	response, err := c.listRuns.CallUnary(ctx, connect.NewRequest(req))
@@ -3962,7 +4006,8 @@ type TuttiServiceHandler interface {
 	// The calls that ended.
 	ListCalls(context.Context, *v1.ListCallsRequest) (*v1.ListCallsResponse, error)
 	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
-	// Asks an endpoint which models it has.
+	// Asks an endpoint which models it has. FAILED_PRECONDITION: it refuses the
+	// key. UNAVAILABLE: it does not answer. UNIMPLEMENTED: it has no list.
 	ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error)
 	SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error)
 	DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error)
@@ -3998,6 +4043,11 @@ type TuttiServiceHandler interface {
 	AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error)
 	ListAssistantMessages(context.Context, *v1.ListAssistantMessagesRequest) (*v1.ListAssistantMessagesResponse, error)
 	ClearAssistantMessages(context.Context, *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error)
+	// Your decision about the messages that the assistant wrote for many chats.
+	// It is possible one time only.
+	DecideBatch(context.Context, *v1.DecideBatchRequest) (*v1.DecideBatchResponse, error)
+	// Tries again to send one message of a batch that did not leave.
+	RetryBatchMessage(context.Context, *v1.RetryBatchMessageRequest) (*v1.RetryBatchMessageResponse, error)
 	// ListRuns is the log of the workflows and of the assistant.
 	ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error)
 	StopWorkflows(context.Context, *v1.StopWorkflowsRequest) (*v1.StopWorkflowsResponse, error)
@@ -4836,6 +4886,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("ClearAssistantMessages")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceDecideBatchHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDecideBatchProcedure,
+		svc.DecideBatch,
+		connect.WithSchema(tuttiServiceMethods.ByName("DecideBatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceRetryBatchMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceRetryBatchMessageProcedure,
+		svc.RetryBatchMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("RetryBatchMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceListRunsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceListRunsProcedure,
 		svc.ListRuns,
@@ -5436,6 +5498,10 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListAssistantMessagesHandler.ServeHTTP(w, r)
 		case TuttiServiceClearAssistantMessagesProcedure:
 			tuttiServiceClearAssistantMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceDecideBatchProcedure:
+			tuttiServiceDecideBatchHandler.ServeHTTP(w, r)
+		case TuttiServiceRetryBatchMessageProcedure:
+			tuttiServiceRetryBatchMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceListRunsProcedure:
 			tuttiServiceListRunsHandler.ServeHTTP(w, r)
 		case TuttiServiceStopWorkflowsProcedure:
@@ -6039,6 +6105,14 @@ func (UnimplementedTuttiServiceHandler) ListAssistantMessages(context.Context, *
 
 func (UnimplementedTuttiServiceHandler) ClearAssistantMessages(context.Context, *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ClearAssistantMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DecideBatch(context.Context, *v1.DecideBatchRequest) (*v1.DecideBatchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DecideBatch is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) RetryBatchMessage(context.Context, *v1.RetryBatchMessageRequest) (*v1.RetryBatchMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RetryBatchMessage is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error) {
