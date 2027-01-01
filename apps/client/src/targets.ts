@@ -107,10 +107,14 @@ export const fileNotesWithTime = (networks: Network[]) =>
 /** The network where the other person wrote last. */
 export const lastNetworkOf = (messages: Message[]) => messages.findLast((m) => !m.fromMe)?.network;
 
+/** A link to a live location always ends, so only a network that moves the location takes one without an end. */
+const takesLive = (n: Network, { live }: Message) =>
+  !live || live.endsAt !== undefined || n.live === LiveWay.NETWORK;
+
 /** The ones of these networks that can send a failed message in place of its own. The usual one is the first. */
 export const othersFor = (networks: Network[], m: Message, usual = "") =>
   networks
-    .filter((n) => n.id !== m.network && (takesFiles(n) || !m.attachments.length))
+    .filter((n) => n.id !== m.network && (takesFiles(n) || !m.attachments.length) && takesLive(n, m))
     .sort((a, b) => Number(b.id === usual) - Number(a.id === usual));
 
 /**

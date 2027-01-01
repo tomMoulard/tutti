@@ -92,7 +92,7 @@ export function PlaceSheet(props: {
   target: Target;
   /** Starts with the live location. */
   live?: boolean;
-  /** The icon of the network. It opens the list of the networks. */
+  /** The icon of the network, which changes the target. */
   network: ReactNode;
   onSend: (spot: Spot) => void;
   onClose: () => void;
@@ -124,8 +124,9 @@ export function PlaceSheet(props: {
           <T bold lines={1}>
             {live ? howLong(minutes) : place ? titleOf(place, me, point) : "No place yet"}
           </T>
-          <T size={13} muted lines={1}>
+          <T size={13} muted lines={2}>
             To {target.people ? `${target.people} people` : to} by {by}
+            {exactPlace(target)}
             {live ? target.live === LiveWay.LINK && ", as a link" : target.placeLink && ", as a map link"}
           </T>
         </SendFooter>
@@ -165,6 +166,17 @@ export function PlaceSheet(props: {
     </AsideOrSheet>
   );
 }
+
+/** Your account, the discussion, or the group, when the network alone does not tell it. */
+const exactPlace = ({ from, discussion, name, people }: Target) =>
+  [
+    from && `, from ${from}`,
+    discussion && `, in ${discussion}`,
+    discussion === "" && ", as a new email",
+    name && !people && `, in ${name}`,
+  ]
+    .filter(Boolean)
+    .join("");
 
 const titleOf = (p: Place, me?: Place, point?: Place) => {
   if (p === me) return "Where I am now";
@@ -252,7 +264,9 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
         {shown.map(known)}
         {words !== "" && !showsMe && shown.length === 0 && (
           <T size={14} muted>
-            No place has this name. Select a point on the map.
+            {found
+              ? "No place has this name. Select a point on the map."
+              : "No place near you has this name. Press Enter to search everywhere."}
           </T>
         )}
       </View>
@@ -263,18 +277,22 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
 /** What the other person gets, and when it ends. */
 function liveText(who: string, target: Target, minutes: number, now: number): string {
   const { label, live, people } = target;
-  if (live === LiveWay.NETWORK && minutes === untilStop)
-    return `${who} sees you move on a map in ${label}, until you stop.`;
   const end = time(timestampFromMs(now + minutes * 60_000));
-  if (live === LiveWay.NETWORK)
-    return `${who} sees you move on a map in ${label}, until ${end}. You can stop before.`;
+  const moves = `${who} sees you move on a map`;
   // WhatsApp has a live location, but it gives the key of its positions to no linked device.
-  const own = target.network === "whatsapp";
-  if (live === LiveWay.LINK && own)
-    return `${who} sees you move on a map on your Tutti server, until ${end}. You can stop before.`;
-  const none = own ? "WhatsApp does not let Tutti move you on a map" : `${label} has no live location`;
-  if (live !== LiveWay.LINK) return `${none}, and your Tutti server has no public address for a link.`;
-  return `${people ? "" : `${none}. `}${who} gets a link to a map on your Tutti server. It stops working at ${end}.`;
+  const isWhatsApp = target.network === "whatsapp";
+  const none = isWhatsApp ? "WhatsApp does not let Tutti move you on a map" : `${label} has no live location`;
+  switch (live) {
+    case LiveWay.NETWORK:
+      return minutes === untilStop
+        ? `${moves} in ${label}, until you stop.`
+        : `${moves} in ${label}, until ${end}. You can stop before.`;
+    case LiveWay.LINK:
+      if (isWhatsApp) return `${moves} on your Tutti server, until ${end}. You can stop before.`;
+      return `${people ? "" : `${none}. `}${who} gets a link to a map on your Tutti server. It stops working at ${end}.`;
+    default:
+      return `${none}, and your Tutti server has no public address for a link.`;
+  }
 }
 
 function LiveChoice(props: { who: string; target: Target; minutes: number; onMinutes: (m: number) => void }) {

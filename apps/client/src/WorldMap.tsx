@@ -62,7 +62,9 @@ export function WorldMap(props: {
   const at = props.markers.map(nameOf).join();
   // A new place comes to the middle, but not the point that the user pressed. The scale of the user stays.
   useEffect(() => {
-    if (at !== pressed.current) setMoved(({ zoom }) => (zoom ? { zoom } : {}));
+    const isPressed = at === pressed.current;
+    pressed.current = "";
+    if (!isPressed) setMoved(({ zoom }) => (zoom ? { zoom } : {}));
   }, [at]);
 
   const zoomTo = (to: number) => setMoved({ ...moved, zoom: Math.max(1, Math.min(maxZoom, to)) });

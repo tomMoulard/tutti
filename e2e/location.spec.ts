@@ -95,7 +95,9 @@ test("on a computer, the sheet is a pane beside the chat", async ({ page, contex
   const field = page.getByLabel("Message", { exact: true });
   const edge = (await field.boundingBox()) ?? { x: 0, width: 0 };
   expect(edge.x + edge.width).toBeLessThan(920);
-  await expect(page.getByRole("button", { name: /^Goes by/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Send the place by Telegram" })).toHaveCount(1);
+  // Dan has one network, so its icon is no button.
+  await expect(page.getByRole("button", { name: /^Goes by/ })).toHaveCount(0);
 });
 
 test("on a phone, the sheet comes from the bottom", async ({ page, context }) => {
@@ -127,7 +129,7 @@ test("selects a place by its name, near the user, and on the map", async ({ page
   await expect(here).toHaveCount(0);
   await expect(sheet.getByRole("group", { name: "Places" }).getByRole("button")).toHaveCount(1);
   await search.fill("nothing like this");
-  await expect(sheet).toContainText("No place has this name. Select a point on the map.");
+  await expect(sheet).toContainText("No place near you has this name. Press Enter to search everywhere.");
   await search.press("Enter");
   await expect(sheet).toContainText("No place has this name. Select a point on the map.");
   await search.fill("");
@@ -505,6 +507,114 @@ test("the user selects a different network in the sheet", async ({ page, hub, co
   await expect.poll(async () => (await places(hub)).map((m: Json) => m.network)).toEqual(["whatsapp"]);
   // The next message goes where the place went.
   await expectTarget(page, "WhatsApp");
+});
+
+test("the sheet names the account that the place leaves from", async ({ page, hub, context }) => {
+  await permit(context);
+  for (const address of ["me@home.example", "me@work.example"]) {
+    await hub.call("AddAccount", { network: "slack", address });
+    await hub.call("Receive", {
+      network: `slack:${address}`,
+      fromAddress: "U0THEO",
+      fromName: "Theo Okafor",
+      body: "Where are you?",
+    });
+  }
+  await locate(page, "Theo Okafor");
+  const from = async () => /from (me@\w+\.example)/.exec(await dialog(page).innerText())?.[1];
+  await expect.poll(from).toBeTruthy();
+  const first = await from();
+  await button(page, "Goes by Slack. Change").click();
+  await expect.poll(from).not.toBe(first);
+  const second = await from();
+  await button(page, "Send the place by Slack").click();
+  await expect.poll(async () => (await places(hub)).length).toBe(1);
+  await expect(nextMessage(page)).toContainText(second ?? "no account");
+});
+
+test("the sheet names the discussion of an email", async ({ page, hub, context }) => {
+  await permit(context);
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+  for (const subject of ["Floor plans", "Moving day"])
+    await hub.call("Receive", {
+      network: "email:me@northlight.example",
+      fromAddress: "ines@northlight.example",
+      fromName: "Inès Carrel",
+      subject,
+      body: "Where is it?",
+    });
+  await locate(page, "Inès Carrel");
+  const next = button(page, "Goes by Email. Change");
+  for (const place of ["in Moving day", "in Floor plans", "as a new email"]) {
+    await expect(dialog(page)).toContainText(`To Inès by Email, from me@northlight.example, ${place}`);
+    await next.click();
+  }
+});
+
+test("the map goes back to the point after the live location", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  const map = sheet.getByRole("group", { name: /^Map/ });
+  await expect(map.locator("[data-pin]")).toBeVisible();
+  await map.click({ position: { x: 100, y: 60 } });
+  await sheet.getByRole("tab", { name: "Live" }).click();
+  await expect(map.locator("[data-pin]")).toHaveCount(0);
+  const edge = (await map.boundingBox()) ?? { x: 0, y: 0, width: 0 };
+  await page.mouse.move(edge.x + 300, edge.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + 20, edge.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await sheet.getByRole("tab", { name: "A place" }).click();
+  const pin = await map.locator("[data-pin]").boundingBox();
+  expect((pin?.x ?? 0) + 17 - edge.x).toBeCloseTo(edge.width / 2, 0);
+});
+
+test("a live location without an end stays on its network after a failure", async ({
+  page,
+  hub,
+  context,
+}) => {
+  await permit(context);
+  const from = async (network: string, fromAddress: string) =>
+    (await hub.call("Receive", { network, fromAddress, fromName: "Gina Park", body: "Where are you?" }))
+      .externalId;
+  await from("telegram", "@gina");
+  await from("sms", "+33600000123");
+  const { chats } = await hub.call("ListChats");
+  const ids = chats.filter((c: Json) => c.title === "Gina Park").map((c: Json) => c.personId);
+  if (ids.length > 1) await hub.call("MergePersons", { keepPersonId: ids[0], mergePersonId: ids[1] });
+  await open(page, "Gina Park");
+  await sendWith(page, "Telegram");
+  await hub.call("SetBehavior", { network: "telegram", sendError: "no network" });
+  const share = async (time: string) => {
+    await page.keyboard.press("Alt+Shift+g");
+    await dialog(page).getByRole("tab", { name: "Live" }).click();
+    await button(page, time).click();
+    await button(page, "Share your live location by Telegram").click();
+  };
+  await share("Until I stop");
+  await expect(button(page, "Retry by Telegram")).toBeVisible();
+  await expect(button(page, "Send by SMS instead")).toHaveCount(0);
+  await share("15 min");
+  await expect(button(page, "Send by SMS instead")).toHaveCount(1);
+});
+
+test("a thread names the person who saw the live location", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await button(page, "Share your live location by Telegram").click();
+  await bar(page).getByRole("button", { name: "Stop sharing" }).click();
+  const ended = card(page, "Live location ended");
+  await expect(ended).toBeVisible();
+  await ended.hover();
+  await messages(page)
+    .getByRole("article")
+    .last()
+    .getByRole("button", { name: /thread/i })
+    .click();
+  await expect(page.getByRole("log", { name: "Thread" })).toContainText("Dan no longer sees where you are.");
 });
 
 test("asks before the first place on a network", async ({ page, hub, context }) => {

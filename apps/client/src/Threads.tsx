@@ -134,6 +134,7 @@ function ThreadMessages(props: {
                 networks={props.networks}
                 canReact={reacts}
                 others={others}
+                to={team ? undefined : chatName(props.thread)}
                 onForward={(m) => setForward([m])}
                 onUnread={props.onUnread}
                 onName={team && onChat ? openName : undefined}

@@ -953,17 +953,20 @@ export function Composer(props: {
       {targetMark(x, !noNetwork)}
     </Tap>
   );
-  /** The same icon, for a place. Each press takes the next network. */
-  const nextNetwork = (x: Target) => (
-    <Tap
-      corner="control"
-      label={`Goes by ${x.label}. Change`}
-      onPress={() => nextTarget(1)}
-      style={touchPlace}
-    >
-      {targetMark(x, true)}
-    </Tap>
-  );
+  /** The same icon, for a place. Each press takes the next target, when there is one. */
+  const nextMark = (x: Target) =>
+    many ? (
+      <Tap
+        corner="control"
+        label={`Goes by ${x.label}. Change`}
+        onPress={() => nextTarget(1)}
+        style={touchPlace}
+      >
+        {targetMark(x, true)}
+      </Tap>
+    ) : (
+      <View style={touchPlace}>{targetMark(x, true)}</View>
+    );
   /** The place where the message goes, above the text. It opens the same list. */
   const targetLine = (shown: Line, behind = false) =>
     target && (
@@ -1443,12 +1446,12 @@ export function Composer(props: {
           }
         />
       )}
-      {locates && target && (
+      {locates && shownTarget && (
         <PlaceSheet
           to={to}
-          target={target}
+          target={shownTarget}
           live={locates === "live"}
-          network={noNetwork ? networkMark(target) : nextNetwork(target)}
+          network={noNetwork ? networkMark(shownTarget) : nextMark(shownTarget)}
           onSend={(spot) => void send(undefined, false, placeAlone(spot))}
           onClose={() => setLocates(undefined)}
         />
