@@ -12,7 +12,7 @@ Each action has one entry in `actions.ts`. The keyboard, quick access, and the S
 
 A thread opens beside the chat on a wide screen, and in the place of the chat on a small one. A reply on a network with threads goes to the thread. On other networks, the reply shows its question. `0024-threads-from-quotes.md` changes this for the other networks.
 
-A gesture never sends a message. The swipe that changes the network is off by default, because a wrong network is the worst mistake in this product.
+A gesture never sends a message. The swipe that changes the network is on for a new user, as in the mockups, and the page "Gestures" turns it off. The composer always shows the network that it selects, because a wrong network is the worst mistake in this product.
 
 The font files and the icons are in the build. The client loads nothing from another server.
 
