@@ -59,6 +59,8 @@ async function turnToPhone(page: Page) {
   await page.setViewportSize(phone);
   await expect(page.getByText("Run log", { exact: true })).toHaveCount(0);
 }
+/** From the top of one thing to the top of the next one. */
+const down = async (from: Locator, to: Locator) => (await box(to)).y - (await box(from)).y;
 const color = (at: Locator) => at.evaluate((e) => getComputedStyle(e).backgroundColor);
 
 test("a large screen starts a workflow in the editor, and a phone with the ideas", async ({ page, hub }) => {
@@ -192,7 +194,16 @@ test("a repeat on a phone has the places of the mockup, and its options add a st
   expect((await box(title.locator("svg"))).x).toBeCloseTo(71, 0);
   expect((await box(title.getByText(/^Repeat until/))).x).toBeCloseTo(99, 0);
   expect((await box(page.getByText("At most", { exact: true }))).x).toBeCloseTo(71, 0);
+  const card = button(page, "Ask them for a date").locator("../..");
+  expect((await box(card)).height).toBeCloseTo(111, 0);
+  const [asks, waits] = ["Ask them for a date", "Wait for their answer"].map((text) =>
+    page.getByText(text, { exact: true }),
+  ) as [Locator, Locator];
+  expect(await down(asks, waits)).toBeCloseTo(55, 0);
+  expect((await box(title.locator(".."))).height).toBeCloseTo(225, 0);
   const more = await box(button(page, "More times"));
+  const list = await box(button(page, "When Bob Chen writes").locator("../.."));
+  expect((await box(button(page, "Add a step"))).y - list.bottom).toBeCloseTo(16, 0);
   await button(page, "Fewer times").click();
   await button(page, "Fewer times").click();
   await expect(page.getByText("1 time", { exact: true })).toBeVisible();
@@ -222,9 +233,11 @@ test("the drawing of a question has the lines and the boxes of the mockup", asyn
 
   const palette = page.getByRole("group", { name: "Steps" }).getByRole("button");
   await expect(palette).toHaveCount(18);
-  await button(page, "AI: Date and address").click();
-  await button(page, "Wait for an answer").click();
-  await expect(button(page, "Logic: Wait for their answer, 1 day")).toBeVisible();
+  // The lines on the way to the question are longer than the ones after it.
+  const found = button(page, "AI: Date and address");
+  expect(await down(button(page, /^When: /), found)).toBe(66 + 48);
+  expect(diamond.y - (await box(found)).bottom).toBe(48);
+  expect(await down(button(page, "AI: Write an answer"), button(page, /^You: /))).toBe(66 + 46);
 });
 
 test("the options of a large screen have the sizes and the colors of the mockup", async ({ page, hub }) => {
@@ -235,8 +248,18 @@ test("the options of a large screen have the sizes and the colors of the mockup"
   expect(arrow.x).toBeCloseTo(28, 0);
   expect((await box(page.getByRole("heading", { name: "Meetings", exact: true }))).x).toBeCloseTo(70, 0);
   await button(page, "AI: Write an answer").click();
-  await expect(page.getByLabel("What it should do")).toHaveCSS("resize", "vertical");
+  const instructions = page.getByLabel("What it should do");
+  await expect(instructions).toHaveCSS("resize", "vertical");
   const stop = button(page, "Stop");
+  const rows = ["This message", "Earlier messages", "Free and busy times", "Other chats"].map((name) =>
+    page.getByRole("group", { name, exact: true }),
+  ) as [Locator, Locator, Locator, Locator];
+  const heights = await Promise.all(rows.map(async (row) => (await box(row)).height));
+  expect(heights).toEqual([60, 61, 61, 61]);
+  // The page has one model, so its choice is a list and not the buttons of the mockup.
+  const failure = page.getByText("If it fails", { exact: true });
+  expect((await box(failure)).y - (await box(rows[3])).bottom).toBeCloseTo(1 + 18, 0);
+  expect((await box(stop.locator(".."))).y - (await box(failure)).bottom).toBeCloseTo(10, 0);
   expect((await box(stop)).height).toBe(40);
   expect((await box(stop.locator(".."))).height).toBe(46);
   const off = page.getByRole("switch", { name: "Free and busy times" });
@@ -248,6 +271,7 @@ test("the options of a large screen have the sizes and the colors of the mockup"
   const surface = "rgb(28, 29, 32)";
   await expect.poll(() => color(button(page, "Ask me").last())).toBe(surface);
   await expect.poll(() => color(off.locator("> *"))).toBe(surface);
+  expect(await color(instructions.locator(".."))).toBe("rgb(59, 59, 59)");
 });
 
 test("a change of a workflow is lost only after a question", async ({ page, hub }) => {
@@ -294,15 +318,22 @@ test("the changes of the assistant are lost only after a question", async ({ pag
   await expect(page.getByRole("heading", { name: "Meetings", exact: true })).toBeVisible();
 });
 
-test("a large screen adds the wait as the first step of a workflow", async ({ page, hub }) => {
-  await addWorkflow(hub);
+test("a large screen offers the wait only where a workflow can need it", async ({ page, hub }) => {
+  await addWorkflow(hub, [find, ask, question({ otherwise: "No date" })]);
   await page.setViewportSize(desktop);
   await openEditor(page);
-  for (const part of ["AI: Write an answer", /^When: /]) {
+  const offer = button(page, "Wait for an answer");
+  for (const [part, offers] of [
+    ["AI: Write an answer", false],
+    ["AI: Date and address", false],
+    ["Question: Is there a date?", true],
+    [/^When: /, false],
+    ["AI: Ask them for a date", true],
+  ] as const) {
     await button(page, part).click();
-    await expect(button(page, "Wait for an answer")).toBeVisible();
+    await expect(offer).toHaveCount(offers ? 1 : 0);
   }
-  await button(page, "Wait for an answer").click();
+  await offer.click();
   await expect(button(page, "Logic: Wait for their answer, 1 day")).toBeVisible();
 });
 
@@ -316,8 +347,39 @@ test("the line of a workflow tells its steps, and its row has no color under the
     page.getByText("When Bob Chen writes by SMS, find the date and answer. Asks you first."),
   ).toBeVisible();
   const row = button(page, "Details of Meetings");
+  const look = () => row.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).opacity]);
   await row.hover();
-  expect(await color(row)).toBe("rgba(0, 0, 0, 0)");
+  expect(await look()).toEqual(["rgba(0, 0, 0, 0)", "1"]);
+  await page.mouse.down();
+  expect(await look()).toEqual(["rgba(0, 0, 0, 0)", "1"]);
+});
+
+test("the rows of the workflows and the header have the heights of the mockup", async ({ page, hub }) => {
+  await addWorkflow(hub);
+  const { workflows } = await hub.call("ListWorkflows");
+  for (const name of ["Second", "Third"])
+    await hub.call("SaveWorkflow", { workflow: { ...workflows[0], id: "", name } });
+  await page.setViewportSize(desktop);
+  await button(page, "Workflows").click();
+  const rows = page.getByRole("region", { name: /^(Meetings|Second|Third)$/ });
+  await expect(rows).toHaveCount(3);
+  const heights = await rows.evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
+  expect(heights).toEqual([60, 61, 61]);
+  // The letters of the second line start at a part of a pixel, and the browser moves them up.
+  const second = await box(page.getByText("3 on, 0 off"));
+  expect([second.y, second.height].map((n) => n.toFixed(1))).toEqual(["36.4", "18.8"]);
+});
+
+test("a message that waits puts a number on the assistant and no dot on the workflows", async ({
+  page,
+  hub,
+}) => {
+  await addWorkflow(hub);
+  await hub.call("Receive", { ...bob, body: "Can we meet?" });
+  await button(page, "Workflows").click();
+  await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
+  await expect(button(page, "Assistant")).toContainText("1");
+  await expect(page.locator('[data-dot="workflows"]')).toHaveCount(0);
 });
 
 test("the user leaves the change of a message that waits, and the message stays", async ({ page, hub }) => {

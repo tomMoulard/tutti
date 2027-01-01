@@ -98,7 +98,8 @@ function Branches(props: { children: ReactNode }) {
       style={{
         marginLeft: 27,
         marginRight: 12,
-        marginBottom: 12,
+        // The line below it is not a part of the next row.
+        marginBottom: 13,
         paddingLeft: 12,
         gap: 6,
         borderLeftWidth: 2,

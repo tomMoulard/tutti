@@ -17,6 +17,7 @@ import {
   Switch,
   T,
   Tap,
+  useLineHeight,
 } from "./kit";
 import { NewWorkflow } from "./NewWorkflow";
 import { chatKey } from "./prefs";
@@ -170,6 +171,7 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const { workflow: w } = props;
+  const line = useLineHeight();
   const [open, setOpen] = useState(false);
   const { run, error, busy } = useAction();
   const last = w.recentRuns[0];
@@ -178,7 +180,9 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
   const chat = chatName(form, props.chats);
   return (
     <View role="region" aria-label={w.name}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 16, gap: 12 }}>
+      <View
+        style={{ flexDirection: "row", alignItems: "center", paddingTop: line, paddingRight: 16, gap: 12 }}
+      >
         <Tap
           kind="bare"
           label={`Details of ${w.name}`}

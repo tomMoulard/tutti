@@ -6,7 +6,7 @@ import { useModels } from "./Models";
 import { chatKey } from "./prefs";
 import { Labeled, StepForm, WaitButton } from "./StepForm";
 import * as tree from "./steps";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { NetworkChips, SetTimeForm } from "./WhenForm";
 import {
   answersThere,
@@ -74,7 +74,6 @@ export function PartOptions(
       return (
         <>
           <WhenOptions {...shared} fixed={fixed} />
-          {onWait && <WaitButton onPress={onWait} />}
           {onTalk && (
             <Row>
               <Button space="roomy" label="Tell the assistant" onPress={onTalk} />
@@ -83,12 +82,7 @@ export function PartOptions(
         </>
       );
     case "write":
-      return (
-        <>
-          <WriteOptions {...shared} />
-          {onWait && <WaitButton onPress={onWait} />}
-        </>
-      );
+      return <WriteOptions {...shared} />;
     case "ask":
       return <AskOptions {...shared} />;
     case "send":
@@ -249,7 +243,7 @@ function WhenOptions(props: Shared & { fixed?: boolean }) {
 function WriteOptions(props: Shared) {
   const { form, set } = props;
   const { models, inUse } = useModels();
-  const { scale } = useTheme();
+  const line = sizes.text.normal * useTheme().scale * 1.45;
   const known = !form.model || models.some((m) => m.id === form.model);
   // The choices show the models by name when they have space for each one.
   const few = known && models.length > 1 && models.length < 4;
@@ -261,7 +255,7 @@ function WriteOptions(props: Shared) {
         resizes
         value={form.instructions}
         onChangeText={(instructions) => set({ instructions })}
-        style={{ minHeight: 133, lineHeight: 21.75 * scale }}
+        style={{ minHeight: 5 * line + 24, lineHeight: line, paddingVertical: 12 }}
       />
       <Labeled wide={few} title="Model">
         {few ? (

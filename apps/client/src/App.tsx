@@ -740,7 +740,7 @@ function Main(props: {
               }}
             >
               {side}
-              <NavBar place={place} waiting={waiting} news={news} onPlace={go} />
+              <NavBar place={place} news={news} onPlace={go} />
             </View>
           ) : (
             <ChatRail {...list} />
@@ -750,7 +750,7 @@ function Main(props: {
       ) : (
         <>
           {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? content : side}
-          {!deep && !whole && <NavBar phone place={place} waiting={waiting} news={news} onPlace={go} />}
+          {!deep && !whole && <NavBar phone place={place} news={news} onPlace={go} />}
         </>
       )}
       {wide && folded && (

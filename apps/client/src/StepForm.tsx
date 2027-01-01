@@ -188,7 +188,7 @@ function repeatTitle(question: string): string {
 /** wide: its content uses the complete width. */
 export function Labeled(props: { title: string; wide?: boolean; children: ReactNode }) {
   return (
-    <View style={{ gap: 8, alignItems: props.wide ? "stretch" : "flex-start" }}>
+    <View style={{ gap: 10, alignItems: props.wide ? "stretch" : "flex-start" }}>
       <T bold>{props.title}</T>
       {props.children}
     </View>
@@ -220,7 +220,9 @@ const hints: Partial<Record<StepKind, string>> = {
     "The LLM answers the question before each time. After yes, the workflow does the steps below the repeat.",
 };
 
-/** The large screen has no "Wait for an answer" in its list of steps. */
+/** The steps that offer the wait for an answer on a large screen, which does not have it in its list of steps. */
+const canWaitAfter = [StepKind.MESSAGE, StepKind.CONDITION, StepKind.REPEAT];
+
 export const WaitButton = (props: { onPress: () => void }) => (
   <Row>
     <Button space="roomy" icon={Plus} label={nameOf(StepKind.WAIT)} onPress={props.onPress} />
@@ -335,7 +337,7 @@ export function StepForm(props: {
           <Button space="roomy" icon={Plus} label="Add a step to Repeat" onPress={props.onAddInside} />
         </Row>
       )}
-      {props.onWait && <WaitButton onPress={props.onWait} />}
+      {props.onWait && canWaitAfter.includes(s.kind) && <WaitButton onPress={props.onWait} />}
     </>
   );
 }

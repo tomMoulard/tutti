@@ -40,12 +40,13 @@ type Shared = {
 /** A list of steps, one below the other. Each step starts at the same left edge. */
 export function Flow(props: Shared & { steps: Step[]; list?: Place; first?: boolean }) {
   const { steps, list = "", first, ...shared } = props;
+  const question = steps.findIndex((s) => s.kind === StepKind.CONDITION);
   return steps.map((s, i) => {
     const at = place(list, i);
     return (
       // The place is the only name of a step.
       <View key={at} style={{ alignItems: "flex-start" }}>
-        {!(first && i === 0) && <Arrow size={props.size} />}
+        {!(first && i === 0) && <Arrow size={props.size} long={i <= question} />}
         {/* After the last step of a branch, no arrow comes. */}
         <One {...shared} step={s} at={at} arrow={!list || i < steps.length - 1} />
       </View>
@@ -378,12 +379,12 @@ const LineLabel = (props: { text: string }) => (
   </T>
 );
 
-/** The line from one box to the next one. Its head touches the box. */
-export function Arrow(props: { size: Size; label?: string }) {
+/** The line from one box to the next one. Its head touches the box. On the way to a question, it is longer. */
+export function Arrow(props: { size: Size; long?: boolean; label?: string }) {
   const t = useTheme();
   return (
     <View style={{ width: props.size.width, alignItems: "center" }}>
-      <View style={{ width: thick, height: 39, backgroundColor: t.muted }}>
+      <View style={{ width: thick, height: props.long ? 41 : 39, backgroundColor: t.muted }}>
         {props.label && <LineLabel text={props.label} />}
       </View>
       <Head />

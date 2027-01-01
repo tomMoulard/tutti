@@ -109,8 +109,6 @@ const places: { id: Place; label: string; icon: Icon }[] = [
 
 type Nav = {
   place: Place;
-  /** The messages that wait for an approval. */
-  waiting: number;
   /** The new lines since the last visit of the activity. */
   news: number;
   onPlace: (p: Place) => void;
@@ -140,14 +138,13 @@ export function NavBar(props: Nav & { column?: boolean; phone?: boolean }) {
     >
       {shown.map((p) => {
         const on = p.id === props.place || (p.id === "chats" && inList(props.place));
-        const dot = (p.id === "workflows" && props.waiting > 0) || (p.id === "activity" && props.news > 0);
         return (
           <NavItem
             key={p.id}
             label={p.label}
             icon={p.icon}
             on={on}
-            dot={dot ? p.id : undefined}
+            dot={p.id === "activity" && props.news > 0 ? p.id : undefined}
             column={props.column}
             onPress={() => props.onPlace(p.id)}
           />
@@ -158,6 +155,8 @@ export function NavBar(props: Nav & { column?: boolean; phone?: boolean }) {
 }
 
 type ListProps = Nav & {
+  /** The messages that wait for an approval. */
+  waiting: number;
   /** Runs a gesture on a chat. */
   onAction: (action: ChatAction, chat: Chat) => void;
   /** Puts files in the message field of a chat. Nothing leaves. */

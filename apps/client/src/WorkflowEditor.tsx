@@ -286,7 +286,7 @@ export function WorkflowEditor(props: {
         </View>
       )}
       {width > 0 && !wide && (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 14 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 16 }}>
           <StepList {...shared} model={model?.name ?? "the model in use"} />
           <Row>
             <Button
