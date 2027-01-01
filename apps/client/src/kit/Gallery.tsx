@@ -1276,6 +1276,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               )}
             </Opens>
           </Shown>
+          <Shown name="With more after a scroll on a phone">
+            <Opens name="long sheet">
+              {(close) => (
+                <Sheet title="Message" more={<T>The rest of it.</T>} onClose={close}>
+                  <Button label="Reply" onPress={close} />
+                </Sheet>
+              )}
+            </Opens>
+          </Shown>
           <Shown name="A dialog, and a sheet from the bottom on a phone">
             <Opens name="sheet">
               {(close) => (

@@ -122,6 +122,8 @@ export function StatusLine(props: {
   right: boolean;
   /** The details are on the screen. */
   open: boolean;
+  /** Why the last change did not work. */
+  error?: string;
   onOpen: (open: boolean) => void;
   children: ReactNode;
 }) {
@@ -164,6 +166,7 @@ export function StatusLine(props: {
           {steps}
           {phone && steps && things && <Rule />}
           {things}
+          <ErrorText text={props.error} />
         </Details>
       )}
     </View>

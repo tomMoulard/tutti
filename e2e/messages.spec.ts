@@ -20,13 +20,6 @@ async function actions(page: Page, text: string) {
   return sheet;
 }
 
-/** Opens the actions of a message that the user rarely needs. */
-async function rareActions(page: Page, text: string) {
-  const sheet = await actions(page, text);
-  await sheet.getByRole("button", { name: "More", exact: true }).click();
-  return sheet;
-}
-
 test("the toolbar of a message has the actions of the design", async ({ page }) => {
   await open(page, "Carol Diaz");
   const mockups = bubble(page, "I pushed the new mockups");
@@ -164,7 +157,7 @@ test("a message becomes unread again", async ({ page, hub }) => {
 test("many messages leave together", async ({ page, hub }) => {
   await hub.call("Receive", { network: "slack", fromAddress: "U0CAROL", body: "And the price list." });
   await open(page, "Carol Diaz");
-  await (await rareActions(page, "And the price list.")).getByRole("button", { name: "Select" }).click();
+  await (await actions(page, "And the price list.")).getByRole("button", { name: "Select" }).click();
   const bar = page.getByRole("region", { name: "Selection" });
   await expect(bar).toContainText("1 selected");
   await page.getByRole("checkbox", { name: "Select And the price list." }).click();
@@ -187,7 +180,7 @@ test("many messages leave together", async ({ page, hub }) => {
 
   // The button of the bar stops the selection, and the text of the field is still there.
   await page.getByLabel("Message", { exact: true }).fill("Hello");
-  await (await rareActions(page, "And the price list.")).getByRole("button", { name: "Select" }).click();
+  await (await actions(page, "And the price list.")).getByRole("button", { name: "Select" }).click();
   await expect(page.getByLabel("Message", { exact: true })).toBeHidden();
   await button(page, "Stop the selection").click();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Hello");
@@ -374,9 +367,7 @@ test("a message goes away only in Tutti", async ({ page, hub }) => {
 
 test("a star keeps a message in one list", async ({ page }, info) => {
   await open(page, "Bob Chen");
-  await (await rareActions(page, "I am in the train"))
-    .getByRole("button", { name: "Star", exact: true })
-    .click();
+  await (await actions(page, "I am in the train")).getByRole("button", { name: "Star", exact: true }).click();
   await expect(bubble(page, "I am in the train")).toContainText("starred");
   await open(page, "Carol Diaz");
   await page.keyboard.press("Alt+Shift+S");
@@ -398,7 +389,7 @@ test("a list of messages shows the number of a person without a name with its sp
 }) => {
   await hub.call("Receive", { network: "sms", fromAddress: "+33600000901", body: "Who am I?" });
   await page.getByRole("button", { name: /^\+33 ?6 ?00 ?00 ?09 ?01/ }).click();
-  await (await rareActions(page, "Who am I?")).getByRole("button", { name: "Star", exact: true }).click();
+  await (await actions(page, "Who am I?")).getByRole("button", { name: "Star", exact: true }).click();
   await expect(bubble(page, "Who am I?")).toContainText("starred");
   await page.keyboard.press("Alt+Shift+S");
   await expect(page.getByRole("dialog", { name: "Starred messages" })).toContainText(
@@ -746,14 +737,21 @@ test("the field of a thread fills its card on the page of the threads", async ({
   expect(Math.round(whole.y + whole.height - own.y - own.height)).toBe(19);
 });
 
-test("the actions of a message are short, and the rare ones are behind the dots of the sheet", async ({
-  page,
-}) => {
+test("the actions of a message are short, and the rare ones come after a scroll", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "Bob Chen");
   const sheet = await actions(page, "I am in the train");
   await expect(sheet.getByRole("button", { name: "Delete" })).toBeInViewport({ ratio: 1 });
-  await expect(sheet.getByRole("button", { name: "Star" })).toHaveCount(0);
+  // The start of the next card tells that there is more below.
+  await expect(sheet.getByRole("button", { name: "Star" })).not.toBeInViewport({ ratio: 0.5 });
+  // As in the mockup, the first actions end above the bar of the system.
+  const end = async () => {
+    const last = await box(sheet.getByRole("button", { name: "Delete" }));
+    return Math.round(844 - last.y - last.height);
+  };
+  await expect.poll(end).toBe(35);
+  await page.screenshot({ path: info.outputPath("actions.png") });
+  await expect(sheet.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
   const rows = [/^Reply/, "Forward", "Remind me", "Pin", "Copy the text", "Mark as unread", "Delete"];
   const tops = await Promise.all(
     rows.map(async (name) => (await box(sheet.getByRole("button", { name, exact: true }))).y),
@@ -762,9 +760,10 @@ test("the actions of a message are short, and the rare ones are behind the dots 
   for (const [i, y] of tops.entries()) expect(y - (tops[0] ?? 0)).toBe(i * 60);
   // A message of today has only its time.
   await expect(sheet.getByText(/^Bob, \d\d:\d\d/)).toBeVisible();
-  await sheet.getByRole("button", { name: "More", exact: true }).click();
+  await sheet.getByRole("button", { name: "Delete" }).hover();
+  await page.mouse.wheel(0, 1000);
   for (const name of ["Star", "Select", "Topic"])
-    await expect(sheet.getByRole("button", { name, exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test("a forward shows few chats without the open one, and a search finds each chat", async ({ page }) => {

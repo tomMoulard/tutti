@@ -167,7 +167,7 @@ export type Common = {
   onShareLive?: (m: Message) => void;
   /** Opens a different chat. */
   onChat?: (target: Chat["target"]) => void;
-  /** Opens the member that a message names, by the ID of the identity, or all of them without an ID. */
+  /** Opens the member that a message names, by `Mention.identityId`. */
   onName?: (identityId: string) => void;
 };
 
@@ -745,8 +745,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const t = useTheme();
   const { message: m, topics, first, last } = props;
   const [open, setOpen] = useState(false);
-  // The actions of the message. The ones that the user rarely needs come after a press on "More".
-  const [sheet, setSheet] = useState<"" | "first" | "all">("");
+  const [sheet, setSheet] = useState(false);
   // The look of the details stays until they close, also when they lose a line.
   const [told, setTold] = useState<"few" | "many">();
   const [copied, setCopied] = useState(false);
@@ -919,7 +918,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     onReply && emojiTo.networks.length > 0 && !emojiTo.networks.includes("email") && !m.onlyPersonId;
   const canPick = canReact || (!m.deleted && !m.held && canEmoji);
   const react = (emoji: string) => {
-    setSheet("");
+    setSheet(false);
     if (!canReact) return setEmoji(emoji);
     const remove = m.reactions.some((r) => r.mine && r.emoji === emoji);
     void run(() => api.setReaction({ messageId: m.id, emoji, remove }));
@@ -944,7 +943,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     setTranslates(false);
   };
   const act = (action: MessageAction) => {
-    setSheet("");
+    setSheet(false);
     if (action === MessageAction.BACK) goBack();
     if (m.deleted) return;
     if (action === MessageAction.QUOTE) onReply?.(m);
@@ -960,7 +959,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned }));
     if (action === MessageAction.UNREAD && !mine) props.onUnread?.(m);
     if (action === MessageAction.SELECT && !m.held) props.onSelect?.(m);
-    if (action === MessageAction.MENU) setSheet("first");
+    if (action === MessageAction.MENU) setSheet(true);
     if (action === MessageAction.COPY) {
       void run(() => Clipboard.setStringAsync(body)).then((ok) => {
         setCopied(ok);
@@ -988,40 +987,39 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const forward =
     props.onForward && !m.held && !m.deleted && !m.live
       ? () => {
-          setSheet("");
+          setSheet(false);
           props.onForward?.(m);
         }
       : undefined;
-  const rareActions = () => [
-    <ListRow
-      key="star"
-      icon={Star}
-      title={m.starred ? "Remove the star" : "Star"}
-      onPress={() => act(MessageAction.STAR)}
-    />,
-    props.onSelect && (
-      <ListRow key="select" icon={Check} title="Select" onPress={() => act(MessageAction.SELECT)} />
-    ),
-    topics && <ListRow key="topic" icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />,
-    ...(m.body !== "" && !m.authorDeleted ? [...new Set([translateInto, ...languages])] : []).map(
-      (language) => (
-        <ListRow
-          key={language}
-          icon={Globe}
-          title={`Translate into ${language}`}
-          subtitle="Only the text of this message, and not the chat"
-          onPress={() => {
-            setSheet("");
-            void translate(language);
-          }}
-        />
-      ),
-    ),
-  ];
+  const translatable = m.body !== "" && !m.authorDeleted;
+  const rareActions = () => (
+    <Card>
+      <ListRow
+        icon={Star}
+        title={m.starred ? "Remove the star" : "Star"}
+        onPress={() => act(MessageAction.STAR)}
+      />
+      {props.onSelect && <ListRow icon={Check} title="Select" onPress={() => act(MessageAction.SELECT)} />}
+      {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
+      {translatable &&
+        [...new Set([translateInto, ...languages])].map((language) => (
+          <ListRow
+            key={language}
+            icon={Globe}
+            title={`Translate into ${language}`}
+            subtitle="Only the text of this message, and not the chat"
+            onPress={() => {
+              setSheet(false);
+              void translate(language);
+            }}
+          />
+        ))}
+    </Card>
+  );
   const openName =
     props.onName &&
     ((who: string) => {
-      setSheet("");
+      setSheet(false);
       props.onName?.(who);
     });
   const explain = m.authorDeleted && props.onKept ? () => props.onKept?.(m) : undefined;
@@ -1246,7 +1244,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 size={38}
                 onPress={() => act(MessageAction.REMIND)}
               />
-              <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet("first")} />
+              <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
             </Toolbar>
           )}
           {!mine && !m.deleted && <Suggestions message={m} />}
@@ -1299,6 +1297,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               many={many}
               right={right}
               open={told !== undefined}
+              error={error}
               onOpen={(open) => setTold(open ? (many ? "many" : "few") : undefined)}
             >
               <T size={13} muted style={{ flexShrink: 1 }}>
@@ -1397,16 +1396,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             .map((d) => (
               <Failed key={d.id} {...ways} delivery={d} right={right} />
             ))}
-          <ErrorText text={error} />
+          {/* The open details tell it, because they can cover the message. */}
+          {!told && <ErrorText text={error} />}
         </View>
-        {sheet !== "" && (
-          <Sheet
-            title="Message"
-            beside={
-              sheet === "first" && <IconButton label="More" icon={More} onPress={() => setSheet("all")} />
-            }
-            onClose={() => setSheet("")}
-          >
+        {sheet && (
+          <Sheet title="Message" more={rareActions()} onClose={() => setSheet(false)}>
             <View
               style={{
                 backgroundColor: t.panel,
@@ -1424,7 +1418,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               </Row>
               <T lines={4}>
                 {m.body ? (
-                  <ShowNames {...takeNames(m.body, m.mentions)} color={t.ink} quoted onName={openName} />
+                  <ShowNames {...takeNames(m.body, m.mentions)} color={t.ink} onName={openName} />
                 ) : (
                   summary(m)
                 )}
@@ -1444,14 +1438,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 </View>
               </View>
             )}
-            {failed.length > 0 && <MoreWays {...ways} failed={failed} onDone={() => setSheet("")} />}
+            {failed.length > 0 && <MoreWays {...ways} failed={failed} onDone={() => setSheet(false)} />}
             <Card>
               {onReply && (
                 <ListRow icon={reply.icon} title={reply.label} onPress={() => act(MessageAction.QUOTE)} />
               )}
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
               {thread && (
-                <ThreadOptions message={m} opens={!props.mail} run={run} onDone={() => setSheet("")} />
+                <ThreadOptions message={m} opens={!props.mail} run={run} onDone={() => setSheet(false)} />
               )}
               <ListRow
                 icon={Clock}
@@ -1466,7 +1460,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {props.onUnread && !mine && (
                 <ListRow icon={Hide} title="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
               )}
-              {sheet === "all" && rareActions()}
               <ListRow deletes icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
             </Card>
           </Sheet>

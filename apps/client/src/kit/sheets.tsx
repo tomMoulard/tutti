@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
 import { Close } from "../icons";
 import { corners, spaces, useTheme } from "../theme";
@@ -26,14 +26,32 @@ export function SheetButtons(props: { children: ReactNode }) {
   );
 }
 
-/**
- * A sheet of a phone without a grabber and a cross: a question with its own way out, or a short
- * list. `start` is where its title starts, and `gap` the space below it.
- */
-const bareLooks = {
-  question: { top: 22, start: 20, gap: 12 },
-  list: { top: 18, start: 22, gap: 4 },
+/** The spaces around the title of a sheet. A text below the title has its own space above it. */
+const titles = {
+  dialog: { top: 12, start: 20, end: 12, bottom: 8, text: 0 },
+  phone: { top: 4, start: 20, end: 8, bottom: 2, text: 0 },
+  // The sheets of a phone without a grabber and a cross.
+  question: { top: 22, start: 20, end: 20, bottom: 12, text: 6 },
+  list: { top: 18, start: 22, end: 22, bottom: 4, text: 6 },
 };
+
+/** The spaces at the end of a sheet: below its last part, and around its footer. */
+const ends = {
+  dialog: {
+    none: { last: 20, top: 0, bottom: 0 },
+    lined: { last: 20, top: 16, bottom: 16 },
+    open: { last: 14, top: 4, bottom: 20 },
+  },
+  // The sheet of a phone ends above the bar of the system.
+  phone: {
+    none: { last: 34, top: 0, bottom: 0 },
+    lined: { last: 12, top: 8, bottom: 34 },
+    open: { last: 12, top: 4, bottom: 34 },
+  },
+};
+
+/** The line around the first part of a sheet needs this space. */
+const lineRoom = 4;
 
 /** A dialog on a large screen, and a sheet from the bottom on a phone. */
 export function Sheet(props: {
@@ -41,11 +59,11 @@ export function Sheet(props: {
   /** What the title means, near it. */
   text?: string;
   /** A phone shows no grabber and no cross. */
-  bare?: keyof typeof bareLooks;
-  /** A quiet button beside the cross. */
-  beside?: ReactNode;
+  bare?: "question" | "list";
   onClose: () => void;
   children: ReactNode;
+  /** Comes after the children. A phone shows only its start, until the user scrolls. */
+  more?: ReactNode;
   /** Stays below the part that scrolls. */
   footer?: ReactNode;
   /** Without a line above the footer. */
@@ -55,8 +73,15 @@ export function Sheet(props: {
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
-  const bare = phone && props.bare && bareLooks[props.bare];
-  const { text, footer, openFooter } = props;
+  const { text, more, footer, openFooter } = props;
+  const bare = phone ? props.bare : undefined;
+  const device = phone ? "phone" : "dialog";
+  const title = titles[bare ?? device];
+  const end = ends[device][!footer ? "none" : openFooter ? "open" : "lined"];
+  const side = phone ? 16 : 20;
+  const gap = phone ? 16 : 18;
+  const [height, setHeight] = useState<number>();
+  const shown = more && phone && height !== undefined ? lineRoom + height + end.last : undefined;
   return (
     // The animation of Modal ends late, and the dialog then takes the Escape
     // key from a menu that opened above it. So the styles of theme.ts move it.
@@ -102,43 +127,38 @@ export function Sheet(props: {
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              paddingLeft: bare ? bare.start : 20,
-              paddingRight: bare ? bare.start : phone ? 8 : 12,
-              paddingTop: bare ? bare.top : phone ? 4 : 12,
-              paddingBottom: text ? 0 : bare ? bare.gap : phone ? 2 : 8,
+              paddingLeft: title.start,
+              paddingRight: title.end,
+              paddingTop: title.top,
+              paddingBottom: text ? title.text : title.bottom,
             }}
           >
             <T bold size={17} heading lines={1} style={{ flex: 1 }}>
               {props.title}
             </T>
-            {props.beside}
             {!bare && <IconButton label="Close" icon={Close} onPress={props.onClose} />}
           </View>
-          {text && (
-            <T
-              style={{ paddingHorizontal: 20, paddingTop: bare ? 6 : 0, paddingBottom: bare ? bare.gap : 12 }}
-            >
-              {text}
-            </T>
-          )}
+          {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}
           <ScrollView
+            style={{ maxHeight: shown }}
             contentContainerStyle={{
-              // The line around the first part needs these 4.
-              paddingTop: 4,
-              paddingHorizontal: phone ? 16 : 20,
-              // Without a footer, the sheet of a phone ends above the bar of the system.
-              paddingBottom: openFooter && !phone ? 14 : !phone ? 20 : footer ? 12 : 34,
-              gap: phone ? 16 : 18,
+              paddingTop: lineRoom,
+              paddingHorizontal: side,
+              paddingBottom: end.last,
+              gap,
             }}
           >
-            {props.children}
+            <View style={{ gap }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+              {props.children}
+            </View>
+            {more}
           </ScrollView>
           {footer && (
             <View
               style={{
-                paddingTop: openFooter ? 4 : phone ? 8 : 16,
-                paddingHorizontal: phone ? 16 : 20,
-                paddingBottom: phone ? 34 : openFooter ? 20 : 16,
+                paddingTop: end.top,
+                paddingHorizontal: side,
+                paddingBottom: end.bottom,
                 borderTopWidth: openFooter ? 0 : 1,
                 borderColor: t.line,
               }}

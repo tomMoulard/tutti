@@ -157,6 +157,19 @@ test.describe("on a phone", () => {
     await expect(sheet).toHaveCount(0);
     await expect(mine).toHaveAccessibleName(/, pinned, starred, sent$/);
   });
+
+  test("the sheet tells why a change did not work", async ({ page, hub, context }, info) => {
+    await row(page, "Bob Chen").tap();
+    await send(page, hub, sms, "The keys are here");
+    await markAll(hub, "Bob Chen");
+    await button(page, "More about this message").tap();
+    const sheet = page.getByRole("dialog", { name: "This message" });
+    await context.setOffline(true);
+    await sheet.getByRole("button", { name: "Unpin" }).tap();
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(sheet).toContainText("Pinned");
+    await page.screenshot({ path: info.outputPath("error.png") });
+  });
 });
 
 test("a person who writes shows in the chat and in the list", async ({ page, hub, context }) => {

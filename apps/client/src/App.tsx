@@ -537,7 +537,13 @@ function Main(props: {
 
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (
-    <ThreadPanel key={thread} messageId={thread} networks={nets} onClose={() => setThread(undefined)} />
+    <ThreadPanel
+      key={thread}
+      messageId={thread}
+      networks={nets}
+      onChat={openChat}
+      onClose={() => setThread(undefined)}
+    />
   );
   const beside = (content: ReactNode) =>
     panel && !both ? (
@@ -641,14 +647,7 @@ function Main(props: {
         />
       )}
       {place === "threads" &&
-        beside(
-          <ThreadsPage
-            networks={nets}
-            onThread={setThread}
-            onChat={(chat) => openChat(chat as Chat["target"])}
-            onBack={backToChats}
-          />,
-        )}
+        beside(<ThreadsPage networks={nets} onThread={setThread} onChat={openChat} onBack={backToChats} />)}
       {place === "calls" && (
         <CallsPage onOpen={(value) => openChat({ case: "personId", value })} onBack={backToChats} />
       )}

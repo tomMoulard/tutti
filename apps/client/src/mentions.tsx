@@ -2,7 +2,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Fragment, useState } from "react";
 import { ScrollView, type TextInputKeyPressEvent, type TextStyle, View } from "react-native";
 import type { NamePick } from "./drafts";
-import type { Mention, MentionSchema, Network, Team } from "./gen/tutti/v1/tutti_pb";
+import type { Chat, Mention, MentionSchema, Network, Team } from "./gen/tutti/v1/tutti_pb";
 import { Group } from "./icons";
 import { Net, T, Tap } from "./kit";
 import { firstName } from "./names";
@@ -234,8 +234,14 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
 const area = 0xe000;
 const places = /([\ue000-\ue0ff])/;
 
-/** `who` is the member, or empty for everyone. The user, and a person that Tutti does not know, have none. */
-export type Named = { text: string; me: boolean; who?: string };
+/** `who` is `Mention.identityId`. */
+export type Named = { text: string; me: boolean; who: string };
+
+/** The chat of the member that a message names, or the one of the team for everyone else. */
+export function chatOfName(teams: Team[], who: string, team: Chat["target"]): Chat["target"] {
+  const member = teams.flatMap((x) => x.members).find((x) => x.identityId === who);
+  return member ? { case: "personId", value: member.personId } : team;
+}
 
 /** Takes the names out of a text. `showNames` puts them back. */
 export function takeNames(body: string, mentions: Mention[]): { text: string; names: Named[] } {
@@ -246,8 +252,7 @@ export function takeNames(body: string, mentions: Mention[]): { text: string; na
   for (const m of mentions) {
     text += body.slice(from, m.start) + String.fromCharCode(area + names.length);
     from = m.start + m.length;
-    const who = m.everyone ? "" : m.me ? undefined : m.identityId || undefined;
-    names.push({ text: body.slice(m.start, from), me: m.me || m.everyone, who });
+    names.push({ text: body.slice(m.start, from), me: m.me || m.everyone, who: m.identityId });
   }
   return { text: text + body.slice(from), names };
 }
@@ -266,16 +271,13 @@ export function ShowNames(props: {
   text: string;
   names: Named[];
   color: string;
-  /** Outside its message, a name has a line below it. */
-  quoted?: boolean;
-  /** Opens the person. */
+  /** Makes each name a button. */
   onName?: (who: string) => void;
 }) {
   const { shortMentions } = usePrefs();
-  const { color, quoted, onName } = props;
+  const { color, onName } = props;
   return props.text.split(places).map((s, i) => {
     const name = props.names[s.charCodeAt(0) - area];
-    const who = name?.who;
     return (
       // The parts of one text keep their order.
       <Fragment key={i}>
@@ -283,9 +285,9 @@ export function ShowNames(props: {
           <T
             bold
             color={color}
-            onPress={onName && who !== undefined ? () => onName(who) : undefined}
+            onPress={onName && (() => onName(name.who))}
             style={
-              quoted ? underlined : { borderRadius: 5, backgroundColor: `${color}${name.me ? "3D" : "14"}` }
+              onName ? underlined : { borderRadius: 5, backgroundColor: `${color}${name.me ? "3D" : "14"}` }
             }
           >
             {shortMentions ? firstName(name.text) : name.text}

@@ -120,7 +120,6 @@ test("a reminder waits on the message, and a translation stays on the screen", a
     await train.hover();
     await train.getByRole("button", { name: "More actions" }).click();
     const sheet = page.getByRole("dialog", { name: "Message", exact: true });
-    if (name.startsWith("Translate")) await sheet.getByRole("button", { name: "More", exact: true }).click();
     await sheet.getByRole("button", { name, exact: true }).click();
   };
   await act("Translate into English");

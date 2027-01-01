@@ -296,7 +296,7 @@ function Places(props: { message: Message; networks: Network[] }) {
         return (
           c && (
             <ListRow
-              key={`${c.network} ${people}`}
+              key={keyOf(c)}
               left={<Net network={c.network} />}
               title={capital(people)}
               subtitle={state(c, people)}

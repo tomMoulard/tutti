@@ -44,7 +44,7 @@ import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { aiRows } from "./MoreOptions";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
-import { choicesOf } from "./mentions";
+import { chatOfName, choicesOf } from "./mentions";
 import { firstName, firstNames, names } from "./names";
 import { BelowBar, OfflineBar } from "./OfflineBar";
 import { sendOrWait, useOutbox } from "./outbox";
@@ -165,7 +165,7 @@ function OnlyChat(props: {
   networks: Network[];
   onMessage: (m: Message) => void;
   onThread: (id: string) => void;
-  onChat: () => void;
+  onChat: (chat: Chat["target"]) => void;
   onBack: () => void;
 }) {
   const { page, id, networks, onMessage, onThread, onChat, onBack } = props;
@@ -803,6 +803,9 @@ function TeamView(props: Common & { teamId: string }) {
     setSheet(undefined);
     setPage(to);
   };
+  /** Opens the chat of a member, or the page with all of them. */
+  const openNamed = (chat: Chat["target"]) =>
+    chat.case === "personId" ? props.onChat?.(chat) : openPage("about");
   // An email has no call.
   const canCall = teams.some((x) => !x.mail);
   useActions([
@@ -992,7 +995,7 @@ function TeamView(props: Common & { teamId: string }) {
             showMessage(m);
           }}
           onThread={openThread}
-          onChat={() => setPage(undefined)}
+          onChat={(chat) => (chat.case === "personId" ? props.onChat?.(chat) : setPage(undefined))}
           onBack={() => setPage("about")}
         />
       </BelowBar>
@@ -1014,6 +1017,7 @@ function TeamView(props: Common & { teamId: string }) {
             messageId={thread}
             networks={props.networks}
             put={threadPut}
+            onChat={openNamed}
             onClose={() => setThread(undefined)}
           />
         )
@@ -1059,11 +1063,7 @@ function TeamView(props: Common & { teamId: string }) {
             placeOf={places.length > 1 ? placeOf : undefined}
             mail={mail}
             onChat={props.onChat}
-            onName={(identityId) => {
-              const member = teams.flatMap((x) => x.members).find((x) => x.identityId === identityId);
-              if (member) props.onChat?.({ case: "personId", value: member.personId });
-              else openPage("about");
-            }}
+            onName={(who) => openNamed(chatOfName(teams, who, { case: "teamId", value: teamId }))}
             showSender
             jump={jump}
             onSeen={filterKey === "" ? reading.seen : undefined}

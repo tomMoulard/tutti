@@ -10,6 +10,7 @@ import { hasDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
 import {
   ChangeKind,
+  type Chat,
   DeliveryStatus,
   type GetThreadResponse,
   type ListThreadsRequestSchema,
@@ -40,7 +41,7 @@ import {
 import { Bubble, threadFailed } from "./Messages";
 import { useDrafts } from "./Models";
 import { PeopleAvatar, senderOf, useMailReply } from "./mail";
-import { choicesOf } from "./mentions";
+import { chatOfName, choicesOf } from "./mentions";
 import { firstName, firstNames, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
 import { spaced } from "./phone";
@@ -51,6 +52,8 @@ import { accountName, lastNetworkOf, networksOf, othersFor, wayOf } from "./targ
 import { spaces, useTheme } from "./theme";
 import { whenShort } from "./time";
 import { Outbox, type Stopped } from "./Waiting";
+
+type OpenChat = (chat: Chat["target"]) => void;
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
@@ -87,14 +90,23 @@ function ThreadMessages(props: {
   onMore?: () => void;
   onUnread?: (m: Message) => void;
   onStop: (x: Stopped) => void;
+  /** Opens the chat of a member, or the one of the thread. */
+  onChat?: OpenChat;
 }) {
-  const { messages } = props.thread;
+  const { messages, chat } = props.thread;
   const [forward, setForward] = useState<Message[]>();
   const others = useOthers(props.thread, props.networks);
   const shared = sharedFirstNames(messages);
   const total = messages[0]?.thread?.replies ?? 0;
   const missing = total - (messages.length - 1);
-  const team = props.thread.chat.case === "teamId";
+  const team = chat.case === "teamId";
+  const { onChat } = props;
+  const { run, error } = useAction();
+  const openName = (who: string) =>
+    void run(async () => {
+      const { teams } = await api.getTeamChat({ teamId: messages[0]?.teamId, limit: 1 });
+      onChat?.(chatOfName(teams, who, chat));
+    });
   const reacts = (m: Message) =>
     team
       ? props.networks.some((n) => n.canReact)
@@ -118,6 +130,7 @@ function ThreadMessages(props: {
                 others={others}
                 onForward={(m) => setForward([m])}
                 onUnread={props.onUnread}
+                onName={team && onChat ? openName : undefined}
                 onUndo={(message) => props.onStop({ message, target: message.teamId || message.network })}
               />
               {i === 0 && missing > 0 && (
@@ -136,6 +149,7 @@ function ThreadMessages(props: {
             </View>
           ))}
         </View>
+        <ErrorText text={error} />
       </PlaceContext>
       {forward && (
         <ForwardSheet
@@ -295,6 +309,7 @@ export function ThreadPanel(props: {
   networks: Network[];
   /** What a new object puts in the message field. */
   put?: Put;
+  onChat?: OpenChat;
   onClose: () => void;
 }) {
   const { data, error } = useLive(`thread/${props.messageId}`, kinds, (hub) =>
@@ -363,6 +378,7 @@ export function ThreadPanel(props: {
             thread={data}
             networks={props.networks}
             onStop={onStop}
+            onChat={props.onChat}
             onUnread={(m) => {
               stopReading();
               void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onClose());
@@ -414,7 +430,7 @@ export function ThreadsPage(props: {
   only?: ChatId;
   networks: Network[];
   onThread: (id: string) => void;
-  onChat: (chat: GetThreadResponse["chat"]) => void;
+  onChat: OpenChat;
   onBack?: () => void;
 }) {
   const phone = useWindowDimensions().width < 600;
@@ -490,7 +506,7 @@ export function ThreadsPage(props: {
               thread={x}
               networks={props.networks}
               onOpen={() => props.onThread(x.messages[0]?.id ?? "")}
-              onChat={() => props.onChat(x.chat)}
+              onChat={props.onChat}
             />
           ))}
           {rows.length > 0 && (
@@ -577,13 +593,14 @@ function ThreadCard(props: {
   networks: Network[];
   ready: boolean;
   onOpen: () => void;
-  onChat: () => void;
+  onChat: OpenChat;
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const { thread } = props;
   const root = thread.messages[0];
   const mail = thread.people.length > 0;
+  const openChat = () => props.onChat(thread.chat);
   const reply = useReply(thread, props.networks);
   // It stays open when a different thread becomes the newest one.
   const [writes, setWrites] = useState(props.ready || (root && hasDraft(draftKey(root))));
@@ -597,7 +614,7 @@ function ThreadCard(props: {
       <Tap
         corner="control"
         label={`Open the chat ${thread.title}`}
-        onPress={props.onChat}
+        onPress={openChat}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -638,8 +655,9 @@ function ThreadCard(props: {
           <ThreadMessages
             thread={thread}
             networks={props.networks}
-            onMore={mail ? props.onChat : props.onOpen}
+            onMore={mail ? openChat : props.onOpen}
             onStop={onStop}
+            onChat={props.onChat}
           />
         </View>
         {writes ? (

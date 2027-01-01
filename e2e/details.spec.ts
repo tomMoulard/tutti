@@ -1119,7 +1119,6 @@ test.describe("on a phone", () => {
     };
     const holdForTopic = async () => {
       await hold();
-      await sheet.getByRole("button", { name: "More", exact: true }).click();
       await sheet.getByRole("button", { name: "Topic", exact: true }).click();
     };
     await hold();

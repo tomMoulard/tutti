@@ -242,3 +242,33 @@ test("a name in the sheet of a message opens the person", async ({ page, hub }, 
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^Zoé Martin/ })).toBeVisible();
 });
+
+test("a name in a thread opens the person, and the own name opens the members", async ({
+  page,
+  hub,
+}, info) => {
+  const groupId = await group(hub, "slack");
+  const names = [
+    { address: "+33611111111", start: 4, length: 5 },
+    { owner: true, start: 13, length: 4 },
+  ];
+  await say(hub, groupId, "Ask @1111 or @999", names, "slack");
+  await open(page, "Bouldering");
+  const openSheet = async () => {
+    await page.getByRole("region", { name: "Thread", exact: true }).getByRole("article").first().hover();
+    await button(page, "More actions").last().click();
+    return page.getByRole("dialog", { name: "Message", exact: true });
+  };
+  const message = messages(page).getByRole("article").filter({ hasText: "Ask @" });
+  await message.hover();
+  await message.getByRole("button", { name: "Reply in a thread" }).click();
+  await (await openSheet()).getByRole("link", { name: "@Tom" }).click();
+  await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+  await expect(page.getByText("Yann").first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("members.png") });
+  await button(page, "Back").click();
+  const sheet = await openSheet();
+  await sheet.getByRole("link", { name: "@Zoé Martin" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Zoé Martin/ })).toBeVisible();
+});
