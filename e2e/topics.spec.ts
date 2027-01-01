@@ -91,7 +91,7 @@ test("the user renames a topic, and merges two topics", async ({ page, hub }) =>
   await say(hub, "whatsapp", "Lille has good waffles");
   await expect(messages(page)).toContainText("waffles");
   await openTopics(page);
-  await button(page, "Change the topics").click();
+  await page.getByRole("link", { name: "rename or merge" }).click();
   await button(page, "Rename or merge Flat visit").click();
   const sheet = page.getByRole("dialog", { name: "Flat visit" });
   await expect(button(page, "Rename")).toBeDisabled();
@@ -106,7 +106,7 @@ test("the user renames a topic, and merges two topics", async ({ page, hub }) =>
   await expect(page.getByRole("button", { name: /Weekend in Lille/ })).toHaveCount(0);
 
   // Without the topic, the messages are in "Everything else".
-  await button(page, "Change the topics").click();
+  await page.getByRole("link", { name: "rename or merge" }).click();
   await button(page, "Rename or merge New home").click();
   await mergeInto(page, "Everything else");
   await expect(page.getByRole("button", { name: /New home/ })).toHaveCount(0);
@@ -139,7 +139,7 @@ test("a chat forgets the filter of a topic that a merge deleted", async ({ page,
 
   // The topic can also go into one that this chat did not use.
   await openTopics(page);
-  await button(page, "Change the topics").click();
+  await page.getByRole("link", { name: "rename or merge" }).click();
   await button(page, "Rename or merge Flat visit").click();
   await mergeInto(page, "Work");
   await expect(button(page, "Open the topic Work, 2 messages")).toBeVisible();

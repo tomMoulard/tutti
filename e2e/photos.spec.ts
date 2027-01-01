@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, lockAgain, openHidden, openSettings, test } from "./hub.ts";
+import { box, button, dialog, expect, type Hub, lockAgain, openHidden, openSettings, test } from "./hub.ts";
 
 const alice = { network: "whatsapp", address: "+33600000002" };
 const list = (page: Page) => page.getByRole("list", { name: "Chats" });
@@ -89,8 +89,8 @@ test("the preview of a new team has the photos of its people", async ({ page, hu
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Studio move");
   await button(page, "Add a person").click();
-  await button(page, "Member Bob Chen, SMS").click();
-  await button(page, "Member Alice Martin, WhatsApp").click();
+  await box(page, "Member Bob Chen, SMS").click();
+  await box(page, "Member Alice Martin, WhatsApp").click();
   await button(page, "Done").click();
   const preview = page
     .getByText("Who can carry boxes on Friday?")
@@ -144,6 +144,11 @@ test("the user selects the photo of a person", async ({ page, hub }, info) => {
   await expectColor(picture(page, "WhatsApp"), "red");
   await expect(sheet.getByText("When Alice changes the photo")).toBeVisible();
   await page.screenshot({ path: info.outputPath("sheet.png") });
+
+  // The question stays with the initials, because a network has a photo.
+  await picture(page, "Initials").click();
+  await expect(sheet.getByRole("switch", { name: "Keep it up to date" })).toBeVisible();
+  await picture(page, "WhatsApp").click();
 
   // This photo stays when the person changes it.
   await sheet.getByRole("switch", { name: "Keep it up to date" }).click();

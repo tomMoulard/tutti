@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, messages, plainKeyboard, test } from "./hub.ts";
 
 // The pages of a workflow: a new one with the assistant, the list on a phone, what
 // the LLM can read, a test with an old message, and a run that stops or continues.
@@ -102,6 +102,7 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
   page,
   hub,
 }) => {
+  await plainKeyboard(page);
   await addModel(hub);
   await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
   const { workflow } = await hub.call("DraftWorkflow", {
@@ -116,9 +117,8 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
     });
   });
   await button(page, /^Bob Chen/).click();
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await dialog(page).getByRole("button", { name: "Workflows" }).click();
+  await expect(messages(page).getByRole("article").first()).toBeVisible();
+  await page.keyboard.press("Alt+w");
   await button(page, "New workflow").click();
   await page.getByLabel("Ask the assistant").fill("Say hello");
   await button(page, "Send to the assistant").click();

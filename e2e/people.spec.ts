@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+  box,
   button,
   dialog,
   expect,
@@ -114,12 +115,12 @@ test("the merge sheet shows the chat before the merge", async ({ page, hub }) =>
 
   const search = page.getByLabel("Search a name, number or address");
   await search.fill("6 00 00 00 03");
-  await expect(button(page, "Merge Bob Chen, SMS")).toBeVisible();
-  await expect(button(page, "Merge Carol Diaz, Slack")).toHaveCount(0);
+  await expect(box(page, "Merge Bob Chen, SMS")).toBeVisible();
+  await expect(box(page, "Merge Carol Diaz, Slack")).toHaveCount(0);
   await search.fill("nobody at all");
-  await expect(button(page, "Merge Bob Chen, SMS")).toHaveCount(0);
+  await expect(box(page, "Merge Bob Chen, SMS")).toHaveCount(0);
   await search.fill("");
-  const mail = button(page, "Merge noor.h@haddad.example, Email");
+  const mail = box(page, "Merge noor.h@haddad.example, Email");
   await mail.click();
   await expect(button(page, "Merge 3 chats")).toBeVisible();
   await mail.click();
@@ -146,7 +147,7 @@ test("a chat merges from its options, and one network gets its own chat again", 
   await expect(page.getByText("Also in your contacts")).toBeVisible();
   await expect(button(page, "Select a chat to merge")).toBeDisabled();
   await page.getByLabel("Search a name, number or address").fill("carol");
-  await button(page, "Merge Carol Diaz, Slack").click();
+  await box(page, "Merge Carol Diaz, Slack").click();
   await expect(dialog(page)).toContainText("Replies go to Carol Diaz");
   await button(page, "Merge 2 chats").click();
   await expect(messages(page)).toContainText("I pushed the new mockups.");
@@ -158,18 +159,23 @@ test("a chat merges from its options, and one network gets its own chat again", 
   await expect(page.getByText("Replies go here")).toHaveCount(1);
   await expect(button(page, "Split Slack, U0CAROL")).toHaveCount(0);
   await button(page, "Split SMS, +33 6 00 00 00 03").click();
-  await expect(page.getByRole("status")).toContainText("SMS has its own chat now.");
-  await expect(page.getByText("One address.")).toBeVisible();
+  // The page is about Bob, so the address of Carol leaves. Its row stays in its place, with the way back.
+  const row = page.getByText("Slack", { exact: true }).last().locator("../..");
+  await expect(row).toContainText("Its own chat now");
+  await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveCount(0);
   // Each of the two old chats is there again.
   await expect(chat(page, "Carol Diaz")).toHaveCount(1);
-  await button(page, "Undo the split").click();
-  await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  await expect(chat(page, "Bob Chen")).toHaveCount(1);
+  await button(page, /^Join again Slack,/).click();
+  await expect(row).toContainText("Carol Diaz");
+  await expect(button(page, /^Join again Slack,/)).toHaveCount(0);
   await expect(chat(page, "Carol Diaz")).toHaveCount(0);
 });
 
 const addTo = async (page: Page, ...names: string[]) => {
   await button(page, "Add a person").click();
-  for (const name of names) await button(page, `Member ${name}`).click();
+  for (const name of names) await box(page, `Member ${name}`).click();
 };
 
 test("a new team has a preview, and each person has a network", async ({ page, hub }) => {
@@ -178,20 +184,22 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   await expect(button(page, "Create team")).toBeDisabled();
   await page.getByLabel("Team name").fill("Studio move");
   await addTo(page, "Bob Chen, SMS", "Carol Diaz, Slack", "Alice Martin, WhatsApp", "Dan Okafor, Telegram");
-  // The circle of the initials does not disappear on the color of a selected row.
-  await expect(button(page, "Member Bob Chen, SMS").getByText("BC").locator("..")).toHaveCSS(
+  // The circle of the initials keeps its color on a selected row.
+  await expect(box(page, "Member Bob Chen, SMS").getByText("BC").locator("..")).toHaveCSS(
     "background-color",
-    "rgb(205, 205, 202)",
+    "rgb(228, 228, 224)",
   );
   await page.getByLabel("Find a person").fill("zzz");
   await expect(dialog(page)).toContainText("No person matches this search.");
   await page.getByLabel("Find a person").fill("dan");
-  await button(page, "Member Dan Okafor, Telegram").click(); // The user changes the choice.
+  await box(page, "Member Dan Okafor, Telegram").click(); // The user changes the choice.
   await button(page, "Done").click();
   await expect(page.getByText("Addresses stay private.")).toBeVisible();
   await expect(page.getByText("Bob, Carol, Alice")).toBeVisible();
   await expect(page.getByText("Who can carry boxes on Friday?")).toBeVisible();
   await expect(page.getByText("+33 6 00 00 00 03")).toBeVisible();
+  // A person on Slack is in a workspace.
+  await expect(page.getByText("@Carol Diaz in Northlight")).toBeVisible();
   await expect(button(page, "Network for Bob Chen: SMS")).toBeVisible();
   await button(page, "Create team").click();
   await expect(dialog(page)).toContainText("Messages from Slack leave the company");
@@ -205,7 +213,8 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   await button(page, "Chat options").click();
   await button(page, "Team and members").click();
   await expect(page.getByText("Tutti copies the messages between their networks.")).toBeVisible();
-  await addTo(page, "Dan Okafor, Telegram");
+  await button(page, "Add a person").click();
+  await button(page, "Member Dan Okafor, Telegram").click();
   await expect(dialog(page)).toContainText('added Dan Okafor (Telegram) to the team "Studio move"');
   expect(await hub.sent()).toHaveLength(3);
   await button(page, "Send these messages and add").click();
@@ -315,8 +324,8 @@ test("the group of a network changes its name and its members", async ({ page, h
   await expect(chat(page, "Kitchen")).toBeVisible();
   // Only the people of the same network can join.
   await button(page, "Add a person").click();
-  await expect(button(page, "Member Bob Chen, SMS")).toHaveCount(0);
-  await button(page, "Member Alice Martin, Slack").click();
+  await expect(box(page, "Member Bob Chen, SMS")).toHaveCount(0);
+  await box(page, "Member Alice Martin, Slack").click();
   await expect(button(page, "Remove Alice Martin")).toBeVisible();
   await button(page, "Remove Erin").click();
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
@@ -368,7 +377,7 @@ test("the merge of two chats offers few others, and tells that a contact comes a
     source: "CONTACT_SOURCE_PHONE",
     contacts: [{ name: "Bob Chen", phones: ["+33600000003"] }],
   });
-  const others = dialog(page).getByRole("button", { name: /^Merge .*, / });
+  const others = dialog(page).getByRole("checkbox", { name: /^Merge .*, / });
   await chat(page, "Bob Chen").click();
   const merge = async () => {
     await button(page, "Chat options").click();

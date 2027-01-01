@@ -260,6 +260,7 @@ test.describe("with a device in French", () => {
     await button(page, "Translate into: English").click();
     const sheet = dialog(page).filter({ hasText: "Translate into" });
     await expect(button(page, "English")).toHaveAttribute("aria-pressed", "true");
+    expect((await button(page, "English").boundingBox())?.height).toBe(48);
     await page.getByLabel("Search a language").fill("klingon");
     await expect(sheet).toContainText("No language has this name.");
     // The search knows the name in English and in the language.

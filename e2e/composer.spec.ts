@@ -203,6 +203,8 @@ test.describe("on a phone", () => {
     await expect(button(page, "Clear the draft")).toBeVisible();
     await expect(button(page, "Record a voice message")).toHaveCount(0);
     expect((await bar(page)).height).toBe(114);
+    for (const name of ["Another draft", "Change the draft", "Clear the draft"])
+      expect((await box(page, name)).width).toBe(40);
     await button(page, "Change the draft").click();
     const panel = page.getByRole("region", { name: "Change the draft" });
     expect((await panel.boundingBox())?.height).toBe(174);

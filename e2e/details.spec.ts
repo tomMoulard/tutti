@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
+  box,
   button,
   dialog,
   expect,
@@ -13,6 +14,7 @@ import {
   openHidden,
   openMerged,
   openSettings,
+  plainKeyboard,
   quotesInChat,
   sendWith,
   setPassphrase,
@@ -73,12 +75,6 @@ function daysAfter(sentAt: string, days: number) {
   at.setDate(at.getDate() + days);
   return at;
 }
-
-/** The keyboard of this computer must not change the result. */
-const plainKeyboard = async (page: Page) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, "keyboard", { value: undefined }));
-  await page.reload();
-};
 
 const permitDrafts = async (hub: Hub) => {
   const { settings } = await hub.call("GetSettings");
@@ -685,9 +681,7 @@ test("a team has a filter, an analysis, workflows, and a call to order", async (
   await page.getByRole("button", { name: /^Show only Telegram/ }).click();
   await expect(page.getByText(/^Only Telegram/)).toBeVisible();
   await expect(messages(page)).not.toContainText("Who comes on Sunday?");
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await button(page, "Analyze with AI").click();
+  await page.keyboard.press("Alt+y");
   await expect(page.getByText(/^Tutti sends the messages of Telegram/)).toBeVisible();
   await button(page, "Open questions").click();
   await button(page, "Analyze").click();
@@ -1153,28 +1147,16 @@ test.describe("on a phone", () => {
 test("the page of a person merges, splits, and adds a topic", async ({ page }) => {
   await open(page, "Bob Chen");
   await page.keyboard.press("Alt+i");
-  await button(page, "Change the topics").click();
+  await page.getByRole("link", { name: "rename or merge" }).click();
   await page.getByLabel("New topic").fill("Trains");
   await button(page, "Add topic").click();
   await select(page, "Topic for SMS", "Trains");
   await button(page, "Close").click();
-  const mergeCarol = async () => {
-    await button(page, "Merge a chat").click();
-    await page.getByLabel("Search a name, number or address").fill("carol");
-    await button(page, "Merge Carol Diaz, Slack").click();
-    await button(page, "Merge 2 chats").click();
-    await expect(page.getByText("One person, two addresses.")).toBeVisible();
-  };
-  await mergeCarol();
-  await button(page, "Merged chats").click();
-  await button(page, "Undo the merge of Carol Diaz").click();
-  await expect(dialog(page)).toContainText("This chat has no merge.");
-  await button(page, "Close").click();
-  await expect(page.getByText("One address.")).toBeVisible();
-  // The next merge does not open the sheet of the merges again.
-  await mergeCarol();
-  await expect(button(page, "Merged chats")).toBeVisible();
-  await expect(dialog(page)).toHaveCount(0);
+  await button(page, "Merge a chat").click();
+  await page.getByLabel("Search a name, number or address").fill("carol");
+  await box(page, "Merge Carol Diaz, Slack").click();
+  await button(page, "Merge 2 chats").click();
+  await expect(page.getByText("One person, two addresses.")).toBeVisible();
   await button(page, "Open the topic Trains, 1 message").click();
   await expect(messages(page)).toContainText("in the train");
   await page.keyboard.press("Alt+0");
@@ -1421,9 +1403,7 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
 
 test("the analysis reads only the selected networks", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await button(page, "Analyze with AI").click();
+  await page.keyboard.press("Alt+y");
   await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
   await button(page, "Close").click();
   await addModel(hub);
@@ -1730,7 +1710,7 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
   const reply = sheet.getByRole("group", { name: "Reply by" });
   await expect(reply.getByRole("button", { name: "Last used" })).toHaveAttribute("aria-pressed", "true");
   // The note follows the option of the settings.
-  await expect(sheet).toContainText("Last used means the network of the newest message.");
+  await expect(sheet).toContainText("Last used means the network of the newest message of Sam.");
   const before = (await hub.call("GetSettings")).settings;
   await hub.call("UpdateSettings", { settings: { ...before, replyByLastUsed: true } });
   await expect(sheet).toContainText("Last used means the network that you used last.");

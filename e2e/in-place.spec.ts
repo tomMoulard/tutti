@@ -8,6 +8,7 @@ import {
   messages,
   openActions,
   openMore,
+  openRareOptions,
   openSettings,
   test,
 } from "./hub.ts";
@@ -194,28 +195,17 @@ test("a section shows without a chat when the user wants it", async ({ page, hub
   await expect(button(page, "Work chats")).toBeVisible();
 });
 
-test("a change in the options of a chat has a way back", async ({ page, hub }, info) => {
+test("the options of a chat change without a bar, and its section has a way back", async ({ page, hub }) => {
   await row(page, "Bob Chen").click();
   await button(page, "Chat options").click();
-  await button(page, "More").click();
-  const mute = page.getByRole("switch", { name: "Mute for 1 hour" });
-  await mute.click();
-  await expect(mute).toBeChecked();
-  const until = async () => (await chat(hub, "Bob Chen")).options?.mutedUntil;
-  await expect.poll(until).toBeDefined();
-  // The bar is above the sheet.
-  await page.screenshot({ path: info.outputPath("options.png") });
-  await undo(page, "Changed for Bob Chen");
-  await expect(mute).not.toBeChecked();
-  await expect.poll(until).toBeUndefined();
-  await page
-    .getByRole("dialog", { name: "More", exact: true })
-    .getByRole("button", { name: "Close" })
-    .click();
+  // The rare options are in the settings.
+  await expect(button(page, "More")).toHaveCount(0);
   await button(page, "Pin").click();
-  await expect(row(page, "Bob Chen")).toHaveCount(1);
   await expect.poll(async () => (await chat(hub, "Bob Chen")).flags?.pinned).toBe(true);
-  await undo(page, "This chat is changed");
+  await page.getByRole("switch", { name: "VIP" }).click();
+  await expect.poll(async () => (await chat(hub, "Bob Chen")).options?.vip).toBe(true);
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await button(page, "Unpin").click();
   await expect.poll(async () => (await chat(hub, "Bob Chen")).flags?.pinned ?? false).toBe(false);
 
   const { section } = await hub.call("SaveSection", { section: { name: "Work" } });
@@ -230,19 +220,20 @@ test("a change in the options of a chat has a way back", async ({ page, hub }, i
   await expect.poll(place).toEqual({ sectionId: "", sectionByHand: false });
 });
 
-test("a deletion of old messages has no way back", async ({ page, hub }) => {
-  await row(page, "Bob Chen").click();
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await page.getByRole("switch", { name: "Always tell me" }).click();
-  await expect(bar(page, "Changed for Bob Chen")).toBeVisible();
+test("the settings have the rare options of a chat", async ({ page, hub }) => {
+  await openRareOptions(page, "Bob Chen");
+  const mute = page.getByRole("switch", { name: "Mute for 1 hour" });
+  const until = async () => (await chat(hub, "Bob Chen")).options?.mutedUntil;
+  await mute.click();
+  await expect(mute).toBeChecked();
+  await expect.poll(until).toBeDefined();
+  await mute.click();
+  await expect.poll(until).toBeUndefined();
   await button(page, "Keep messages in this chat: Same").click();
   await item(page, "90 days").click();
   await button(page, "Delete, then keep 90 days").click();
   await expect.poll(async () => (await chat(hub, "Bob Chen")).options?.keepDays).toBe(90);
   await expect(button(page, "Keep messages in this chat: 90 days")).toBeVisible();
-  // At once, because each bar goes away after some seconds.
-  expect(await bar(page, "Changed for Bob Chen").count()).toBe(0);
 });
 
 test.describe("on a phone", () => {

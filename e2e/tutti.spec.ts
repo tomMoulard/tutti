@@ -1,4 +1,5 @@
 import {
+  box,
   button,
   dialog,
   disconnect,
@@ -13,6 +14,7 @@ import {
   openMerged,
   openNetwork,
   openSettings,
+  plainKeyboard,
   quotesInChat,
   sendWith,
   setPassphrase,
@@ -144,7 +146,7 @@ test("topics filter by rule and by message", async ({ page }) => {
   await openMerged(page, "Sam Rivera");
   await button(page, "Chat options").click();
   await button(page, "Person and topics").click();
-  await button(page, "Change the topics").click();
+  await page.getByRole("link", { name: "rename or merge" }).click();
   await button(page, "Topic for WhatsApp: No topic").click();
   await button(page, "Work").click();
   await expect(button(page, "Topic for WhatsApp: Work")).toBeVisible();
@@ -169,10 +171,10 @@ test("a relay team connects three networks", async ({ page, hub }) => {
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Trip");
   await button(page, "Add a person").click();
-  await button(page, "Member Bob Chen, SMS").click();
-  await button(page, "Member Carol Diaz, Slack").click();
+  await box(page, "Member Bob Chen, SMS").click();
+  await box(page, "Member Carol Diaz, Slack").click();
   // Two chats have the name Alice Martin, one for each network.
-  await button(page, "Member Alice Martin, WhatsApp").click();
+  await box(page, "Member Alice Martin, WhatsApp").click();
   await button(page, "Done").click();
   await button(page, "Create team").click();
   await expect(page.getByText("Messages from Slack leave the company")).toBeVisible();
@@ -234,7 +236,7 @@ test("people who share a network get a real group", async ({ page, hub }) => {
   await page.getByLabel("Team name").fill("Duo");
   await button(page, "Add a person").click();
   for (const name of ["Alice Martin", "Sam Rivera"]) {
-    await button(page, `Member ${name}, WhatsApp`).click();
+    await box(page, `Member ${name}, WhatsApp`).click();
   }
   await button(page, "Done").click();
   await expect(page.getByText("Tutti creates a group on WhatsApp.")).toBeVisible();
@@ -303,6 +305,7 @@ test("a message can leave later, and can change before that", async ({ page, hub
 });
 
 test("the LLM analyzes a chat and writes a message that waits for approval", async ({ page, hub }) => {
+  await plainKeyboard(page);
   await openSettings(page, "Assistant");
   await button(page, "Local model: Set up").click();
   const connect = dialog(page);
@@ -319,16 +322,12 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "Chats").click();
 
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await button(page, "Analyze with AI").click();
+  await page.keyboard.press("Alt+y");
   await button(page, "Analyze").click();
   await expect(page.getByText("Fake analysis of 1 messages.")).toBeVisible();
   await button(page, "Close").click();
 
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await dialog(page).getByRole("button", { name: "Workflows" }).click();
+  await page.keyboard.press("Alt+w");
   await button(page, "New workflow").click();
   await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Check in");

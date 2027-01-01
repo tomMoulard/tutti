@@ -410,6 +410,8 @@ export async function openHidden(page: Page, passphrase: string) {
 }
 
 export const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
+/** The box of a row that the user can select. */
+export const box = (page: Page, name: string) => page.getByRole("checkbox", { name, exact: true });
 /** The open sheet. The window around it is a dialog too, but it has no name. */
 export const dialog = (page: Page) => page.locator('[role="dialog"][aria-label]');
 export const messages = (page: Page) => page.getByRole("log", { name: "Messages" });
@@ -419,6 +421,38 @@ export async function openSettings(page: Page, name: string) {
   await button(page, "Settings").click();
   // The menu comes first. A page can have a button with the same name.
   await button(page, name).first().click();
+}
+
+/** The keyboard of this computer must not change the result. */
+export const plainKeyboard = async (page: Page) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "keyboard", { value: undefined }));
+  await page.reload();
+};
+
+/** Opens the rare options of a chat, which are in the settings. */
+export async function openRareOptions(page: Page, name: string) {
+  await openSettings(page, "Rules by network");
+  await button(page, /^Add a person or a team: /).click();
+  await page.getByRole("menu").getByRole("button", { name, exact: true }).click();
+  await moreOptions(page);
+}
+
+/** Opens the rare options from the options of a chat. */
+export async function moreOptions(page: Page) {
+  await page
+    .getByRole("dialog", { name: "Chat options" })
+    .getByRole("button", { name: "More", exact: true })
+    .click();
+}
+
+/** Opens a chat from a page of the settings. */
+export async function openChat(page: Page, name: string) {
+  await button(page, "Chats").click();
+  await page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .first()
+    .click();
 }
 
 /** Opens the settings from the first screen, which has no navigation. */

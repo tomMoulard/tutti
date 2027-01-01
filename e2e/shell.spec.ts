@@ -404,19 +404,14 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
   await page.keyboard.press("Alt+o");
   const sheet = page.getByRole("dialog", { name: "Chat options" });
   await expect(sheet.getByRole("button", { name: "Do not save" })).toHaveAttribute("aria-pressed", "true");
-  await expect(sheet).toContainText("Do not save: the photos stay in Tutti. You can still save one by hand.");
-  await sheet.getByRole("button", { name: "More", exact: true }).click();
-  await button(page, "Save files by itself: Same").click();
-  await page.getByRole("menu").getByRole("button", { name: "All", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "More", exact: true })
-    .getByRole("button", { name: "Close" })
-    .click();
+  await expect(sheet).toContainText(
+    "Do not save: the photos of Dan stay in Tutti. You can still save one by hand.",
+  );
   await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await expect(sheet).toContainText("Save: the Android app saves each new photo on the phone.");
   const options = async () =>
     (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Dan Okafor").options;
-  await expect.poll(options).toMatchObject({ cameraRoll: true, saveFiles: "SAVE_FILES_ALL" });
+  await expect.poll(options).toMatchObject({ cameraRoll: true });
   await sheet
     .getByRole("group", { name: "Photos in your camera roll" })
     .getByRole("button", { name: "Default", exact: true })

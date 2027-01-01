@@ -72,6 +72,15 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
   await expect(field(page, "Note, only for you")).toHaveValue("The flat");
   await field(page, "Note, only for you").fill("");
   await field(page, "Last name").fill("Martin");
+  // Each address has its network, and changes in its place.
+  const phone = field(page, "Phone number");
+  await expect(phone.locator("..").locator('[data-network="whatsapp"]')).toBeVisible();
+  await phone.fill("+33 6 55 50 41 19");
+  await button(page, "Save").click();
+  await expect(page.getByRole("heading", { name: "Inès Martin" })).toBeVisible();
+  expect(await names(hub)).toEqual(["Inès Martin +33655504119 ines@carrel.example"]);
+  await button(page, "Edit contact").click();
+  await field(page, "Phone number").fill("+33 6 55 50 41 18");
   await button(page, "Remove ines@carrel.example").click();
   await button(page, "Save").click();
   await expect(page.getByRole("heading", { name: "Inès Martin" })).toBeVisible();
@@ -541,7 +550,9 @@ test("a new contact also goes to the phone, one time", async ({ page, hub }) => 
 
   // A change stays in Tutti.
   await button(page, "Edit contact").click();
-  await expect(page.getByText(/^Changes stay in Tutti. It never changes the contacts/)).toBeVisible();
+  await expect(
+    page.getByText("Changes stay in Tutti. The contacts on your devices stay the same."),
+  ).toBeVisible();
   await field(page, "Last name").fill("Carrel");
   await button(page, "Save").click();
   await expect(chosen(page)).toHaveValue("Inès Carrel");

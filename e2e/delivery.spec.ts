@@ -113,6 +113,9 @@ test("three things at a message go behind the dots, and each has its way back", 
   const mine = bubble(page, "The keys are here");
   await expect(mine.getByRole("button", { name: "More about this message" })).toHaveCount(0);
   await markAll(hub, "Bob Chen");
+  // The dots are the button, so the mark is only a drawing.
+  await expect(mine.getByRole("img", { name: "Sent", exact: true })).toBeVisible();
+  await expect(mine.getByRole("button", { name: /Show when$/ })).toHaveCount(0);
   await mine.getByRole("button", { name: "More about this message" }).click();
   await expect(mine.getByText("pinned", { exact: false })).toHaveCount(0);
   await expect(dialog(page)).toContainText("SMS does not say when it is read");

@@ -3,14 +3,17 @@ import { record } from "./coverage.ts";
 import {
   button,
   deviceKey,
+  dialog,
   expect,
   expectTarget,
   type Hub,
   type Json,
   messages,
   openActions,
+  openChat,
   openHidden,
   openMerged,
+  openRareOptions,
   openSettings,
   quotesInChat,
   sendWith,
@@ -319,12 +322,10 @@ test("a failed message has two buttons, and its menu has the other networks", as
   await expect.poll(hub.sent).toEqual(["whatsapp:on my way"]);
 });
 
-test("the page of a person starts the filter of a network", async ({ page }) => {
+test("the icons of the header filter by network", async ({ page }) => {
   await openMerged(page, "Sam Rivera");
   await expect(button(page, "Show all")).toHaveCount(0);
-  await page.getByRole("link", { name: "Sam Rivera" }).click();
-  await button(page, /^Options of SMS,/).click();
-  await page.getByRole("menu").getByRole("button", { name: "Show only SMS" }).click();
+  await button(page, "Show only SMS").click();
   await expect(messages(page)).toContainText("beer on Friday");
   await expect(messages(page)).not.toContainText("send the contract");
   await expect(page.getByText("Only SMS", { exact: true })).toBeVisible();
@@ -803,10 +804,17 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await expect.poll(() => style("font-family")).toContain("Geist");
   await button(page, "Chat options").click();
   await button(page, "Font in this chat: As in settings").click();
+  await expect(button(page, "As in settings")).toContainText("The Messages font");
+  // The sheet keeps its height while the list is short.
+  const height = async () => (await dialog(page).last().boundingBox())?.height;
+  const full = await height();
   await page.getByLabel("Find a font in Google Fonts").fill("lora");
+  await expect(button(page, "As in settings")).toHaveCount(0);
+  expect(await height()).toBe(full);
   await button(page, "Lora").click();
   await button(page, "Done").click();
-  await button(page, "More").click();
+  await button(page, "Close").click();
+  await openRareOptions(page, "Sam Rivera");
   const chooser = page.waitForEvent("filechooser");
   await button(page, "Select a background picture").click();
   const buffer = Buffer.from(await picture(page), "base64");
@@ -818,6 +826,8 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
     .getByRole("button", { name: "Close" })
     .click();
   await button(page, "Close").click();
+  await button(page, "Chats").click();
+  await openChat(page, "Sam Rivera");
   await expect(page.getByRole("img", { name: "Background" })).toBeVisible();
   await expect.poll(() => style("font-family")).toContain("Lora");
   await page.screenshot({ path: info.outputPath("picture.png") });
