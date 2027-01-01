@@ -33,6 +33,12 @@ const chat = (page: Page, name: string) =>
 /** A key outside a text goes to the shortcuts. */
 const outside = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
+/** Closes the open window. Before it has its role, it does not listen to Escape. */
+async function leave(page: Page) {
+  await expect(page.locator('[role="dialog"][aria-modal]')).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
 /** A model, and a workflow for a person. The default one asks before it sends. */
 async function addWorkflow(
   hub: Hub,
@@ -125,27 +131,22 @@ test("the keyboard acts on the messages of the open chat", async ({ page, hub })
   await chat(page, "Bob Chen").click();
   await expect(messages(page).getByRole("article")).toHaveCount(2);
   await outside(page);
-  const leave = async () => {
-    // Before the window has its role, it does not listen to Escape.
-    await expect(page.locator('[role="dialog"][aria-modal]')).toBeVisible();
-    await page.keyboard.press("Escape");
-  };
   // With the pointer on a message, the key of two commands is for the message.
   await messages(page).getByRole("article").last().hover();
   await page.keyboard.press("e");
   await expect(dialog(page)).toContainText("And now?");
-  await leave();
+  await leave(page);
   // The toolbar of a message covers the message above it, so the mouse leaves first.
   await page.mouse.move(2, 2);
   await messages(page).getByRole("article").first().hover();
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(dialog(page)).toContainText("I am in the train");
-  await leave();
+  await leave(page);
   // Without a pointer on a message, it is the newest one.
   await page.mouse.move(2, 2);
   await page.keyboard.press("h");
   await expect(dialog(page)).toContainText("Remind me");
-  await leave();
+  await leave(page);
   await expect(dialog(page)).toHaveCount(0);
 
   await page.keyboard.press("Alt+Shift+e");
@@ -155,7 +156,7 @@ test("the keyboard acts on the messages of the open chat", async ({ page, hub })
       .or(page.getByRole("dialog", { name: "Emoji" }))
       .first(),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
+  await leave(page);
   await page.keyboard.press("ControlOrMeta+f");
   await expect(page.getByLabel(/^Search/).first()).toBeFocused();
   await page.keyboard.press("Escape");
@@ -597,7 +598,7 @@ test.describe("on a Mac", () => {
       await outside(page);
       await page.keyboard.press(keys);
       await expect(page.getByLabel("Search emoji")).toBeVisible();
-      await page.keyboard.press("Escape");
+      await leave(page);
       await expect(page.getByLabel("Search emoji")).toHaveCount(0);
     }
   });
