@@ -29,6 +29,7 @@ import { type Face, usePhotoIdOf } from "./photos";
 import { usePrefs } from "./prefs";
 import { deviceBook, isOldApp } from "./shell";
 import { networksOf } from "./targets";
+import { offerUndo } from "./undo";
 
 export const contactName = (c: Contact) => `${c.firstName} ${c.lastName}`.trim();
 export const addressesOf = (c: Contact) => [...c.phones, ...c.emails];
@@ -160,6 +161,15 @@ export function ContactPage(props: {
       if (contact || stays || !saved) props.onSaved(saved);
       else await add({ contact: saved, hidden });
     });
+  const remove = async (old: Contact) => {
+    await api.deleteContact({ contactId: old.id });
+    offerUndo({
+      text: `${contactName(old)} is not a contact any more`,
+      always: true,
+      run: () => api.saveContact({ contact: { ...old, id: "" }, personId: person?.id }),
+    });
+    props.onSaved();
+  };
   const shown = `${first} ${last}`.trim() || "?";
   const networksAt = (address: string) =>
     networksOf(nets?.networks ?? [], person).filter((n) =>
@@ -287,12 +297,7 @@ export function ContactPage(props: {
                 danger
                 label="Delete in Tutti"
                 disabled={busy}
-                onPress={() =>
-                  void run(async () => {
-                    await api.deleteContact({ contactId: contact.id });
-                    props.onSaved();
-                  })
-                }
+                onPress={() => void run(() => remove(contact))}
               />
             </View>
           )}
