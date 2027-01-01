@@ -23,11 +23,14 @@ export function Button(props: {
   opens?: boolean;
   /** True while the thing that the button opens is on the screen. */
   open?: boolean;
+  /** The same, but only a screen reader tells it, because the thing is large and near. */
+  expanded?: boolean;
   disabled?: boolean;
   /** Uses the complete width. */
   wide?: boolean;
   /** Smaller letters (14), for a button on the line of a text. */
   small?: boolean;
+  iconSize?: number;
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
   /** Less or more space at its sides than the usual 14. */
@@ -70,6 +73,7 @@ export function Button(props: {
       role="button"
       aria-label={props.hint ?? props.label}
       aria-pressed={props.open}
+      aria-expanded={props.expanded}
       disabled={disabled}
       onPress={props.onPress}
       style={({ pressed, hovered }) => ({
@@ -96,7 +100,7 @@ export function Button(props: {
               : look.rest,
       })}
     >
-      {Mark && <Mark color={color} />}
+      {Mark && <Mark size={props.iconSize} color={color} />}
       {props.network !== undefined && <Net network={props.network} next={props.next && !disabled} />}
       <T
         size={props.small ? sizes.text.second : sizes.text.normal}

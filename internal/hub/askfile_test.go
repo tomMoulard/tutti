@@ -124,6 +124,16 @@ func TestAskAboutFile(t *testing.T) {
 		t.Errorf("incomplete = %q", r.Incomplete)
 	}
 
+	// A model gets moments of a video, and knows that the sound is missing.
+	film := file(alice(""), "walk.mp4", "video/mp4", "mp4")
+	Must(ask(ctx, &v1.FileToRead{FileId: film, Pages: [][]byte{jpeg, jpeg, jpeg}}))(t)
+	got, _ = prompt.Load().(string)
+	if strings.Count(got, "data:image/jpeg") != 3 || !strings.Contains(got, "and not its sound") {
+		t.Errorf("the model got %s of the video", got)
+	}
+	_, err = ask(ctx, &v1.FileToRead{FileId: film})
+	wantCode(t, err, connect.CodeInvalidArgument)
+
 	// The model and the user know that a file is longer than what the model got.
 	long := file(alice(""), "long.txt", "text/plain", strings.Repeat("é", 100_001))
 	r = Must(ask(ctx, &v1.FileToRead{FileId: plan, Pages: [][]byte{jpeg, jpeg}, PageCount: 30}, &v1.FileToRead{FileId: long}))(t)

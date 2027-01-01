@@ -1,35 +1,13 @@
 import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { AskPanel, canAsk, type Turn } from "./AskFile";
 import { errorText } from "./api";
-import {
-  AlbumContext,
-  aboutMessage,
-  Cover,
-  isPhoto,
-  isSound,
-  isVideo,
-  save,
-  type ViewerActions,
-} from "./files";
+import { AlbumContext, aboutMessage, Cover, isSound, isVideo, save, type ViewerActions } from "./files";
 import { type Attachment, type Message, ViewerAction } from "./gen/tutti/v1/tutti_pb";
-import { Bot, Chats, Download, Forward, Hide, Minus, More, PlayFull, Plus, Reply } from "./icons";
-import {
-  Button,
-  Card,
-  ErrorText,
-  FullScreen,
-  Header,
-  IconButton,
-  ListRow,
-  Net,
-  Row,
-  Sheet,
-  T,
-  Thumb,
-} from "./kit";
+import { Bot, Chats, Download, Forward, More, PlayFull, Reply } from "./icons";
+import { ActionSheet, Button, ErrorText, FullScreen, Header, IconButton, Net, Row, T, Thumb } from "./kit";
 import { usePrefs } from "./prefs";
-import { Stage, takesTouches } from "./Stage";
+import { Stage } from "./Stage";
 import { useTheme } from "./theme";
 import { playOrPause, skip, VideoBar } from "./VideoBar";
 import { atRest, type Size, type Zoom, zoomed } from "./zoom";
@@ -74,7 +52,10 @@ export function Album(props: {
   );
 }
 
-/** The middle of a file, for the keys and the buttons that change its size. */
+/** The space above and below a file on a large screen. */
+const largeSpace = 125;
+
+/** The middle of a file, for the keys that change its size. */
 const middle = { x: 0, y: 0 };
 
 function Viewer(
@@ -87,7 +68,7 @@ function Viewer(
 ) {
   const t = useTheme();
   const { askPlace } = usePrefs();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const phone = width < 600;
   const { pictures, at } = props;
   const thumb = useRef<ComponentRef<typeof View>>(null);
@@ -95,18 +76,20 @@ function Viewer(
   const [asks, setAsks] = useState(false);
   // The questions about each file, until the viewer closes.
   const [turns, setTurns] = useState<Record<string, Turn[]>>({});
-  const [hidden, setHidden] = useState(false);
+  const [bare, setBare] = useState(false);
   const [menu, setMenu] = useState(false);
   const [sized, setSized] = useState<{ id: string; zoom: Zoom }>();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
+  // The same space above and below keeps the file in the middle, so it stays there without the buttons.
+  const [top, setTop] = useState(0);
+  const [bottom, setBottom] = useState(0);
+  const space = Math.max(top, bottom, phone || height < 640 ? 0 : largeSpace);
   const a = pictures[at]?.file;
   // Each file starts in its own size.
   const zoom = sized && sized.id === a?.id ? sized.zoom : atRest;
   const setZoom = (zoom: Zoom) => a && setSized({ id: a.id, zoom });
   const zoomBy = (by: number) => setZoom(zoomed(zoom, zoom.scale * by, middle, size));
-  // A PDF scrolls, and a press on it does nothing.
-  const bare = hidden && a !== undefined && takesTouches(a);
   const close = () => props.setOpen(undefined);
   const { onReply, onForward } = props;
   const reply = (text?: string) => {
@@ -117,7 +100,7 @@ function Viewer(
     const next = pictures[at + by];
     if (next) props.setOpen(next.file.id);
   };
-  const flip = () => setHidden(!hidden);
+  const flip = () => setBare(!bare);
   const keys: Record<string, () => void> = {
     Enter: flip,
     h: flip,
@@ -138,7 +121,7 @@ function Viewer(
       if (menu || !a || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "ArrowRight") return go(1);
       if (e.key === "ArrowLeft") return go(-1);
-      if (!takesTouches(a) || (onButton && (e.key === "Enter" || e.key === " "))) return;
+      if (onButton && (e.key === "Enter" || e.key === " ")) return;
       const does = keys[e.key];
       if (!does) return;
       e.preventDefault();
@@ -166,15 +149,19 @@ function Viewer(
   const ask = canAsk(a) && !pictures[at]?.message.authorDeleted && (
     <Button
       kind="light"
+      space="roomy"
       icon={Bot}
+      iconSize={18}
       label="Ask"
       hint="Ask about this file"
       wide={phone}
-      open={asks}
+      expanded={asks}
       onPress={() => setAsks(!asks)}
     />
   );
-  const answer = onReply && <Button label="Reply with this" wide={phone} onPress={() => reply()} />;
+  const answer = onReply && (
+    <Button space="roomy" label="Reply with this" wide={phone} onPress={() => reply()} />
+  );
   const panel = asks && canAsk(a) && (
     <AskPanel
       key={a.id}
@@ -194,19 +181,12 @@ function Viewer(
       close();
       onShow();
     });
-  const larger = zoom.scale > 1;
   const actions = [
     forward && { title: "Forward", icon: Forward, run: forward },
     onReply && { title: "Reply with this", icon: Reply, run: () => reply() },
     { title: "Download", icon: Download, run: download },
     show && { title: "Show in the chat", icon: Chats, run: show },
-    isPhoto(a) && {
-      title: larger ? "Zoom out" : "Zoom in",
-      icon: larger ? Minus : Plus,
-      run: () => (larger ? setZoom(atRest) : zoomBy(2.5)),
-    },
-    { title: bare ? "Show the buttons" : "Hide the buttons", icon: Hide, run: flip },
-  ].filter((x) => x !== undefined && x !== false);
+  ].filter((x) => x !== undefined);
   const gestures: Partial<Record<ViewerAction, () => void>> = {
     [ViewerAction.BUTTONS]: flip,
     [ViewerAction.CLOSE]: close,
@@ -221,7 +201,22 @@ function Viewer(
       <View style={{ flex: 1, flexDirection: "row" }}>
         {/* The file keeps its place below a panel that covers it. */}
         <View style={{ flex: 1, minWidth: 0, display: panel && !beside && !bare ? "none" : "flex" }}>
-          <View style={{ display: bare ? "none" : "flex" }}>
+          <Stage
+            files={pictures.map((p) => p.file)}
+            at={at}
+            bare={bare}
+            space={space}
+            size={size}
+            onSize={setSize}
+            zoom={zoom}
+            onZoom={setZoom}
+            video={video}
+            onVideo={setVideo}
+            go={go}
+            onAction={(action) => gestures[action]?.()}
+          />
+          {bare && <ShowButtons onPress={flip} />}
+          <Over edge="top" hidden={bare} onHeight={setTop}>
             <Header
               title={a.name}
               start={phone ? 4 : 16}
@@ -237,78 +232,60 @@ function Viewer(
             >
               {forward && <IconButton label="Forward" icon={Forward} onPress={forward} />}
               <IconButton label="Download" icon={Download} onPress={download} />
-              {takesTouches(a) && (
-                <IconButton label="All actions" icon={More} onPress={() => setMenu(true)} />
-              )}
               {!phone && ask}
               {!phone && answer}
             </Header>
-          </View>
-          {error !== "" && (
-            <View style={{ padding: 12 }}>
-              <ErrorText text={error} />
-            </View>
-          )}
-          {bare && <ShowButtons onPress={flip} />}
-          <Stage
-            files={pictures.map((p) => p.file)}
-            at={at}
-            bare={bare}
-            size={size}
-            onSize={setSize}
-            zoom={zoom}
-            onZoom={setZoom}
-            video={video}
-            onVideo={setVideo}
-            go={go}
-            onAction={(action) => gestures[action]?.()}
-          />
-          <View
-            style={{
-              borderTopWidth: 1,
-              borderColor: t.line,
-              backgroundColor: t.surface,
-              display: !bare && (pictures.length > 1 || phone || video) ? "flex" : "none",
-            }}
-          >
-            {video && <VideoBar key={a.id} video={video} />}
-            {phone && (ask || answer) && (
-              <View style={{ flexDirection: "row", gap: 8, padding: 16, paddingTop: 12, paddingBottom: 0 }}>
-                {ask && <View style={{ flex: 1 }}>{ask}</View>}
-                {answer && <View style={{ flex: 1 }}>{answer}</View>}
+            {error !== "" && (
+              <View style={{ padding: 12, backgroundColor: t.surface }}>
+                <ErrorText text={error} />
               </View>
             )}
-            {pictures.length > 1 ? (
-              <ScrollView
-                horizontal
-                style={{ flexGrow: 0 }}
-                contentContainerStyle={{
-                  gap: phone ? 8 : 10,
-                  paddingHorizontal: 16,
-                  paddingTop: 14,
-                  // A phone has the bar of its system here.
-                  paddingBottom: phone ? 34 : 14,
-                  flexGrow: 1,
-                  justifyContent: "center",
-                }}
-              >
-                {pictures.map(({ file }) => (
-                  <Thumb
-                    key={file.id}
-                    ref={file.id === a.id ? thumb : undefined}
-                    label={`Open ${file.name}`}
-                    on={file.id === a.id}
-                    onPress={() => props.setOpen(file.id)}
+          </Over>
+          <Over edge="bottom" hidden={bare} onHeight={setBottom}>
+            {(pictures.length > 1 || phone || video) && (
+              <View style={{ borderTopWidth: 1, borderColor: t.line, backgroundColor: t.surface }}>
+                {video && <VideoBar key={a.id} video={video} />}
+                {phone && (ask || answer) && (
+                  <View
+                    style={{ flexDirection: "row", gap: 8, padding: 16, paddingTop: 12, paddingBottom: 0 }}
                   >
-                    <Cover file={file} />
-                    {isVideo(file) && <VideoSign />}
-                  </Thumb>
-                ))}
-              </ScrollView>
-            ) : (
-              <View style={{ height: 34 }} />
+                    {ask && <View style={{ flex: 1 }}>{ask}</View>}
+                    {answer && <View style={{ flex: 1 }}>{answer}</View>}
+                  </View>
+                )}
+                {pictures.length > 1 ? (
+                  <ScrollView
+                    horizontal
+                    style={{ flexGrow: 0 }}
+                    contentContainerStyle={{
+                      gap: phone ? 8 : 10,
+                      paddingHorizontal: 16,
+                      paddingTop: 12,
+                      // A phone has the bar of its system here.
+                      paddingBottom: phone ? 34 : 14,
+                      flexGrow: 1,
+                      justifyContent: "center",
+                    }}
+                  >
+                    {pictures.map(({ file }) => (
+                      <Thumb
+                        key={file.id}
+                        ref={file.id === a.id ? thumb : undefined}
+                        label={`Open ${file.name}`}
+                        on={file.id === a.id}
+                        onPress={() => props.setOpen(file.id)}
+                      >
+                        <Cover file={file} />
+                        {isVideo(file) && <VideoSign />}
+                      </Thumb>
+                    ))}
+                  </ScrollView>
+                ) : (
+                  <View style={{ height: 34 }} />
+                )}
+              </View>
             )}
-          </View>
+          </Over>
         </View>
         {panel && (
           <View
@@ -324,24 +301,33 @@ function Viewer(
           </View>
         )}
       </View>
-      {menu && (
-        <Sheet title="All actions" onClose={() => setMenu(false)}>
-          <Card>
-            {actions.map((x) => (
-              <ListRow
-                key={x.title}
-                icon={x.icon}
-                title={x.title}
-                onPress={() => {
-                  setMenu(false);
-                  x.run();
-                }}
-              />
-            ))}
-          </Card>
-        </Sheet>
-      )}
+      {menu && <ActionSheet title="All actions" actions={actions} onClose={() => setMenu(false)} />}
     </FullScreen>
+  );
+}
+
+/** The buttons above or below the file. Hidden, they keep their height, and the keyboard passes them. */
+function Over(props: {
+  edge: "top" | "bottom";
+  hidden: boolean;
+  onHeight: (height: number) => void;
+  children: ReactNode;
+}) {
+  const { hidden } = props;
+  return (
+    <View
+      onLayout={(e) => props.onHeight(e.nativeEvent.layout.height)}
+      style={[
+        { position: "absolute", left: 0, right: 0, [props.edge]: 0, opacity: hidden ? 0 : 1 },
+        {
+          visibility: hidden ? "hidden" : "visible",
+          transitionProperty: "opacity, visibility",
+          transitionDuration: "160ms",
+        } as ViewStyle,
+      ]}
+    >
+      {props.children}
+    </View>
   );
 }
 

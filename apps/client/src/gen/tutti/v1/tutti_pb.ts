@@ -13106,9 +13106,10 @@ export type FileToRead = Message$1<"tutti.v1.FileToRead"> & {
   fileId: string;
 
   /**
-   * A PDF or a picture as JPEG pictures, one for each page. The client makes
-   * them, because not each model reads each format. 8 at most. Empty for a text
-   * file, which the hub reads.
+   * A PDF or a picture as JPEG pictures, one for each page. A video gives
+   * pictures of its moments, from its start to its end. The client makes them,
+   * because not each model reads each format. 8 at most. Empty for a text file,
+   * which the hub reads.
    *
    * @generated from field: repeated bytes pages = 2;
    */

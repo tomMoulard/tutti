@@ -64,15 +64,52 @@ export async function drawPage(pdf: Pdf, at: number, width: number, height: numb
 /** Draws a photo in the same way, but never larger than it is. */
 export async function drawPhoto(file: Blob, size: number): Promise<Blob> {
   const photo = await createImageBitmap(file);
-  const scale = Math.min(1, size / Math.max(photo.width, photo.height));
-  const canvas = newCanvas(photo.width * scale, photo.height * scale);
+  try {
+    return await draw(photo, photo.width, photo.height, size);
+  } finally {
+    photo.close();
+  }
+}
+
+/** Draws pictures of a video, from its start to its end, with the same time between them. */
+export async function drawVideo(file: Blob, count: number, size: number): Promise<Blob[]> {
+  const video = document.createElement("video");
+  const next = (event: string) =>
+    new Promise<void>((done, fail) => {
+      video.addEventListener(event, () => done(), { once: true });
+      video.onerror = () => fail(new Error("The browser cannot play this video."));
+    });
+  const url = URL.createObjectURL(file);
+  try {
+    video.muted = true;
+    video.preload = "auto";
+    video.src = url;
+    await next("loadeddata");
+    // Some videos do not tell their length. The model then gets the first picture.
+    const length = Number.isFinite(video.duration) ? video.duration : 0;
+    const pictures: Blob[] = [];
+    for (let i = 0; i < (length > 0 ? count : 1); i++) {
+      const found = next("seeked");
+      video.currentTime = (length * (i + 0.5)) / count;
+      await found;
+      pictures.push(await draw(video, video.videoWidth, video.videoHeight, size));
+    }
+    return pictures;
+  } finally {
+    video.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
+}
+
+function draw(picture: CanvasImageSource, width: number, height: number, size: number): Promise<Blob> {
+  const scale = Math.min(1, size / Math.max(width, height));
+  const canvas = newCanvas(width * scale, height * scale);
   const pen = canvas.getContext("2d");
   if (pen) {
     pen.fillStyle = "#FFFFFF"; // A JPEG has no transparent part.
     pen.fillRect(0, 0, canvas.width, canvas.height);
-    pen.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
   }
-  photo.close();
   return jpeg(canvas);
 }
 

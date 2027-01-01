@@ -866,17 +866,20 @@ export function Composer(props: {
   const { to } = props;
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
-  // It tells before the send that a link leaves, and when it ends.
+  // It tells before the send that a link leaves, and its button also when it ends.
   const filesText =
-    leaves.length > 0 && target && !noNetwork && !noFiles ? fileNotesWithTime(target.networks) : "";
+    leaves.length === 0 || !target || noNetwork
+      ? ""
+      : noFiles
+        ? `${target.label} cannot carry files`
+        : fileNotesWithTime(target.networks);
   const linkDays = target?.networks.find(sendsLink)?.fileLinkDays;
   const usualLine = (x: Target): Line | undefined => {
     if (noNetwork) return { title: selectPlace };
-    if (noFiles) return { title: x.label, note: `${x.label} cannot carry files`, danger: true };
     const known = props.thread
       ? { title: threadTitle(x), note: route(x) }
       : lineOf(x, props.targets, to, phone);
-    const shown = known && filesText ? { ...known, note: filesText } : known;
+    const shown = known && filesText ? { ...known, note: filesText, danger: noFiles } : known;
     return x.timer ? withTimer(shown ?? { title: x.label, note: filesText }, x.timer) : shown;
   };
   const line = shownTarget && !mail ? usualLine(shownTarget) : undefined;
@@ -886,7 +889,7 @@ export function Composer(props: {
       ? `${selectPlace}. Change`
       : [
           sendLabel(shownTarget, props.thread && "Reply"),
-          noFiles ? line?.note : filesText.replace(/\.$/, "") || whereOf(shownTarget, to),
+          filesText.replace(/\.$/, "") || whereOf(shownTarget, to),
           shownTarget.timer,
           "Change",
         ]
@@ -924,8 +927,8 @@ export function Composer(props: {
           {/* The people of an email are above the text, with the icon of the next message. */}
           {targetMark(target, !mail && !noNetwork)}
           {filesText !== "" && (
-            <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-              {linkDays ? `Sends a link for ${linkDays} days` : filesText}
+            <T size={14} weight="medium" danger={noFiles} lines={noFiles ? 2 : 1} style={{ flexShrink: 1 }}>
+              {linkDays ? "Sends a link" : filesText}
             </T>
           )}
         </Tap>
@@ -986,10 +989,10 @@ export function Composer(props: {
       : target && !mail
         ? sendLabel(target, props.thread ? "Reply" : voice && voiceText ? sendVoice[how] : undefined)
         : "Send";
-  const sendButton = (label: string) => (
+  const sendButton = (label: string, strong: boolean) => (
     <IconButton
       solid
-      strong={!props.besideThread && (!mail || mail.ready)}
+      strong={strong}
       round
       label={label}
       icon={SendIcon}
@@ -1321,7 +1324,7 @@ export function Composer(props: {
                     <SendIcon color={t.ink} />
                   </Behind>
                 ) : (
-                  sendButton(sendText)
+                  sendButton(sendText, !props.besideThread && (!mail || mail.ready))
                 )}
               </View>
             </View>
@@ -1406,6 +1409,7 @@ export function Composer(props: {
                 target && !mail && !noNetwork && hasFiles
                   ? sendLabel(target, `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`)
                   : sendText,
+                false,
               )}
             </View>
           }

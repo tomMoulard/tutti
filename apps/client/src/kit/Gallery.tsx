@@ -32,6 +32,7 @@ import {
 } from "../theme";
 import {
   ActionBar,
+  ActionSheet,
   AnswerBar,
   AssistantMark,
   Avatar,
@@ -1312,6 +1313,22 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <Button label="Cancel" onPress={nothing} />
             <Button kind="danger" label="Delete" onPress={nothing} />
           </SheetButtons>
+        </Shown>
+      ),
+      ActionSheet: () => (
+        <Shown name="Without a title">
+          <Opens name="actions">
+            {(close) => (
+              <ActionSheet
+                title="All actions"
+                actions={[
+                  { title: "Forward", icon: Forward, run: nothing },
+                  { title: "Download", icon: Download, run: nothing },
+                ]}
+                onClose={close}
+              />
+            )}
+          </Opens>
         </Shown>
       ),
       TopDialog: () => (

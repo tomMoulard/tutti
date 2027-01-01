@@ -1274,7 +1274,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
             </Toolbar>
           )}
-          {!mine && !m.deleted && <Suggestions message={m} />}
           {automatic.error && !translation && (
             <T size={12} muted>
               No translation: {automatic.error}
@@ -1304,6 +1303,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               ))}
             </View>
           )}
+          {!mine && !m.deleted && <Suggestions message={m} />}
           {thread && !props.mail && <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />}
           {(told ||
             translation ||

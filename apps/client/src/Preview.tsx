@@ -1,5 +1,5 @@
-import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Image, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { type ComponentRef, type Ref, useEffect, useRef, useState } from "react";
+import { Image, ScrollView, View } from "react-native";
 import { errorText } from "./api";
 import { aboutFile, getFile } from "./files";
 import type { Attachment } from "./gen/tutti/v1/tutti_pb";
@@ -8,12 +8,22 @@ import { ErrorText, T } from "./kit";
 import { closePdf, drawPage, openPdf, type Pdf } from "./pdf";
 import { useTheme } from "./theme";
 import { whenVisible } from "./translate";
+import type { Size } from "./zoom";
 
 /** A file that Tutti cannot show. */
 export function NoPreview(props: { file: Attachment; reason?: string }) {
   const t = useTheme();
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 20 }}>
+    <View
+      style={{
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 10,
+        padding: 20,
+        backgroundColor: t.soft, // Also where the place around a file is black.
+      }}
+    >
       <FileIcon size={48} color={t.muted} />
       <T weight="medium">{aboutFile(props.file)}</T>
       <T muted style={{ textAlign: "center" }}>
@@ -23,16 +33,23 @@ export function NoPreview(props: { file: Attachment; reason?: string }) {
   );
 }
 
-// The browser zooms with two fingers. A move to the side goes to the next file.
-const upAndDown = { touchAction: "pan-y pinch-zoom" } as ViewStyle;
+/** The widest page that a person reads from the left to the right. */
+const readable = 900;
 
 /** All the pages of a PDF, one below the other. The browser draws them. */
-export function PdfPages(props: { file: Attachment }) {
-  const { id } = props.file;
+export function PdfPages(props: {
+  ref?: Ref<ComponentRef<typeof ScrollView>>;
+  file: Attachment;
+  /** The largest width of a page. */
+  widest: number;
+  /** The space above the first page and below the last one. */
+  space: number;
+}) {
+  const { file, widest, space } = props;
+  const { id } = file;
   const [pdf, setPdf] = useState<{ doc: Pdf; shape: number }>();
   const [error, setError] = useState("");
-  const [width, setWidth] = useState(0);
-  const phone = useWindowDimensions().width < 600;
+  const [box, setBox] = useState<Size>();
   useEffect(() => {
     let gone = false;
     let doc: Pdf | undefined;
@@ -50,15 +67,34 @@ export function PdfPages(props: { file: Attachment }) {
       if (doc) closePdf(doc);
     };
   }, [id]);
-  if (error) return <NoPreview file={props.file} reason={error} />;
+  if (error)
+    return (
+      <View style={{ flex: 1, width: "100%" }}>
+        <NoPreview file={file} reason={error} />
+      </View>
+    );
+  // A plan shows completely. A page of text is as wide as it is easy to read, and scrolls.
+  const fits = (shape: number, { width, height }: Size) =>
+    shape > 1
+      ? Math.min(width, widest, Math.max(height - 2 * space, 0) * shape)
+      : Math.min(width, widest, readable);
   return (
     <ScrollView
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={[{ flex: 1 }, upAndDown]}
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", alignItems: "center", gap: 16 }}
+      ref={props.ref}
+      // A press on the bar is a press on the file, so the pages show no bar.
+      showsVerticalScrollIndicator={false}
+      onLayout={(e) => setBox(e.nativeEvent.layout)}
+      style={{ flex: 1, width: "100%" }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: "center",
+        alignItems: "center",
+        gap: 16,
+        paddingVertical: space,
+      }}
     >
       {pdf &&
-        width > 0 &&
+        box &&
         Array.from({ length: pdf.doc.numPages }, (_, i) => (
           <PdfPage
             key={i}
@@ -66,8 +102,8 @@ export function PdfPages(props: { file: Attachment }) {
             at={i + 1}
             // The next pages have the shape of the first one until they are ready.
             shape={pdf.shape}
-            width={Math.min(width, phone ? width : 900)}
-            name={`${props.file.name}, page ${i + 1}`}
+            width={fits(pdf.shape, box)}
+            name={`${file.name}, page ${i + 1}`}
           />
         ))}
     </ScrollView>

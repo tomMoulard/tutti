@@ -51,11 +51,13 @@ export function BubbleText(props: {
   lines?: number;
   /** The user can select a part of the text. */
   selectable?: boolean;
+  /** Without the space for a border, where no text changes its kind. */
+  flat?: boolean;
   children: string;
 }) {
   const { color } = bubbles(useTheme())[props.kind];
   return (
-    <View style={useBubble(props.kind)}>
+    <View style={[useBubble(props.kind), props.flat && { borderWidth: 0 }]}>
       <T
         exact
         color={color}

@@ -11,10 +11,12 @@ export function Section(props: {
   /** Shows the icon of a network beside the title. */
   network?: string;
   note?: string;
+  /** In a sheet, the title stands nearer to its card. */
+  near?: boolean;
   children: ReactNode;
 }) {
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: props.near ? spaces.gap : 10 }}>
       {(props.title || props.note) && (
         <View style={{ gap: 2 }}>
           {props.title && (

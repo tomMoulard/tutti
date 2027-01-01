@@ -97,11 +97,6 @@ export function LinkCard(props: { message: Message }) {
             <T size={14} weight="medium" lines={2}>
               {preview.title}
             </T>
-            {preview.description !== "" && (
-              <T size={13} muted lines={2}>
-                {preview.description}
-              </T>
-            )}
             <T size={13} muted lines={1}>
               {preview.site}
             </T>

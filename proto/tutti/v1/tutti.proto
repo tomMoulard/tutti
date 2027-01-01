@@ -3769,9 +3769,10 @@ message GetDigestResponse {
 // FileToRead is a file that a model gets.
 message FileToRead {
   string file_id = 1;
-  // A PDF or a picture as JPEG pictures, one for each page. The client makes
-  // them, because not each model reads each format. 8 at most. Empty for a text
-  // file, which the hub reads.
+  // A PDF or a picture as JPEG pictures, one for each page. A video gives
+  // pictures of its moments, from its start to its end. The client makes them,
+  // because not each model reads each format. 8 at most. Empty for a text file,
+  // which the hub reads.
   repeated bytes pages = 2;
   // The pages of the complete PDF, when it has more than these.
   int32 page_count = 3;

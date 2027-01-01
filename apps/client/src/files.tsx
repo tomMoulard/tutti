@@ -866,6 +866,7 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
   );
   const [original, setOriginal] = useState(false);
   const shown = !original && translation;
+  const started = player.plays || player.at > 0;
   return (
     // The first box keeps the second one, and its 420, inside a narrow bubble.
     <View style={{ maxWidth: "100%" }}>
@@ -874,8 +875,8 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
           role="group"
           aria-label={a.voice ? "Voice message" : a.name}
           style={{
-            // As wide as the text below it, or 300, but never wider than the screen permits.
-            width: 300,
+            // As wide as the text below it, or 290, but never wider than the screen permits.
+            width: 290,
             minWidth: "100%",
             maxWidth: "100%",
             flexDirection: "row",
@@ -886,12 +887,14 @@ function Sound(props: { file: Attachment; said: string; into: string }) {
           }}
         >
           <PlayLine inside player={player} play="Play" pause="Pause" />
-          <LineLink
-            plain
-            label={`${speed}x`}
-            hint={`Speed: ${speed}x`}
-            onPress={() => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1)}
-          />
+          {started && (
+            <LineLink
+              plain
+              label={`${speed}x`}
+              hint={`Speed: ${speed}x`}
+              onPress={() => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1)}
+            />
+          )}
         </View>
         {words.busy && (
           <View aria-busy style={{ paddingHorizontal: 14, paddingBottom: 10 }}>

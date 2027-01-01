@@ -12,7 +12,7 @@ import {
   type GestureResponderEvent,
   Image,
   PanResponder,
-  useWindowDimensions,
+  type ScrollView,
   View,
   type ViewStyle,
 } from "react-native";
@@ -27,16 +27,15 @@ import { useTheme } from "./theme";
 import { skip } from "./VideoBar";
 import { atRest, moved, type Point, type Size, type Zoom, zoomed } from "./zoom";
 
-/** True for a file that takes all the gestures. The pages of a PDF scroll and keep the gestures of the browser. */
-export const takesTouches = (a: Attachment) => isPhoto(a) || isVideo(a);
+/** The largest width of a file while the buttons show. */
+const widest = 900;
 
 const still = { userSelect: "none", overflow: "hidden" } as ViewStyle;
 const allTouches = { touchAction: "none" } as ViewStyle;
-// The browser keeps the zoom with two fingers. The moves to the side are for the files.
-const sideTouches = { touchAction: "pan-y pinch-zoom" } as ViewStyle;
+// The browser scrolls the pages of a PDF.
+const notUpAndDown = { touchAction: "pan-y" } as ViewStyle;
 
-/** One finger moves a file that the browser made larger. */
-const browserZooms = () => (globalThis.visualViewport?.scale ?? 1) > 1.01;
+const isSide = (dx: number, dy: number) => Math.abs(dx) > 1.5 * Math.abs(dy);
 
 /** What the fingers do now. */
 type Move =
@@ -44,7 +43,7 @@ type Move =
   | { kind: "side" }
   | { kind: "down" }
   | { kind: "over" }
-  | { kind: "pan"; from: Zoom }
+  | { kind: "pan"; from: Zoom; top: number }
   | { kind: "pinch"; from: Zoom; distance: number; center: Point };
 
 type Actions = {
@@ -63,6 +62,8 @@ export function Stage(
     at: number;
     /** The buttons are hidden, and the file has the complete screen. */
     bare: boolean;
+    /** The space above and below the file, where the buttons are. */
+    space: number;
     /** The size of this part of the screen, which it measures. */
     size: Size;
     onSize: (size: Size) => void;
@@ -75,16 +76,16 @@ export function Stage(
 ) {
   const t = useTheme();
   const { files, at, bare, size, zoom } = props;
-  const phone = useWindowDimensions().width < 600;
   const { onViewer, swipeDistance, times } = usePrefs();
   const { width } = size;
   const x = useRef(new Animated.Value(0)).current;
   const y = useRef(new Animated.Value(0)).current;
   const element = useRef<ComponentRef<typeof View>>(null);
+  const pages = useRef<ComponentRef<typeof ScrollView>>(null);
   const shown = useRef({ at, width: 0 });
   const [skipped, setSkipped] = useState<{ by: number }>();
   const open = files[at];
-  const touches = open !== undefined && takesTouches(open);
+  const space = bare ? 0 : props.space;
 
   const slide = () =>
     Animated.timing(x, { toValue: -at * width, duration: 180, useNativeDriver: false }).start();
@@ -133,7 +134,22 @@ export function Stage(
     setSkipped({ by });
   };
   const doubleTap = (point: Point) =>
-    open && act(isPhoto(open) ? onViewer.doublePhoto : onViewer.doubleVideo, point);
+    open && act(isVideo(open) ? onViewer.doubleVideo : onViewer.doublePhoto, point);
+
+  /** The element with the pages of a PDF, when the open file is one. */
+  const scroller = () => pages.current as unknown as HTMLElement | null;
+  /** True while a move up or down is for the pages of a PDF. */
+  const scrolls = () => {
+    const el = scroller();
+    return zoom.scale === 1 && el !== null && el.scrollHeight > el.clientHeight;
+  };
+  /** Moves a large file. At its edge, the pages of a PDF scroll from `top`. */
+  const pan = (from: Zoom, top: number, by: Point) => {
+    const next = moved(from, by, size);
+    props.onZoom(next);
+    const el = scroller();
+    if (el) el.scrollTop = top + (next.y - from.y - by.y) / from.scale;
+  };
 
   const move = useRef<Move>({ kind: "none" });
   const holds = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -147,6 +163,7 @@ export function Stage(
   );
   const start = () => {
     move.current = { kind: "none" };
+    (element.current as unknown as HTMLElement).focus({ preventScroll: true });
     clearTimeout(holds.current);
     holds.current = setTimeout(() => {
       if (move.current.kind !== "none") return;
@@ -178,14 +195,14 @@ export function Stage(
     }
     if (now.kind === "none" && Math.hypot(dx, dy) > 10) {
       clearTimeout(holds.current);
-      const side = Math.abs(dx) > 1.5 * Math.abs(dy);
-      if (zoom.scale > 1) move.current = { kind: "pan", from: zoom };
-      else if (side) move.current = { kind: onViewer.side ? "side" : "over" };
-      else move.current = { kind: dy > 0 && onViewer.down !== ViewerAction.NONE ? "down" : "over" };
+      const closes = dy > 0 && onViewer.down !== ViewerAction.NONE && !scrolls();
+      if (zoom.scale > 1) move.current = { kind: "pan", from: zoom, top: scroller()?.scrollTop ?? 0 };
+      else if (isSide(dx, dy)) move.current = { kind: onViewer.side ? "side" : "over" };
+      else move.current = { kind: closes ? "down" : "over" };
     }
     if (move.current.kind === "side") moveSide(dx);
     if (move.current.kind === "down") y.setValue(Math.max(0, dy));
-    if (move.current.kind === "pan") props.onZoom(moved(move.current.from, { x: dx, y: dy }, size));
+    if (move.current.kind === "pan") pan(move.current.from, move.current.top, { x: dx, y: dy });
   };
   const end = (e: GestureResponderEvent, dx: number, dy: number, speed: number) => {
     clearTimeout(holds.current);
@@ -215,7 +232,7 @@ export function Stage(
         size,
       );
       props.onZoom(next.scale < 1.05 ? atRest : next);
-    } else if (zoom.scale > 1) props.onZoom(moved(zoom, { x: -e.deltaX, y: -e.deltaY }, size));
+    } else if (zoom.scale > 1) pan(zoom, scroller()?.scrollTop ?? 0, { x: -e.deltaX, y: -e.deltaY });
     else return false;
     return true;
   };
@@ -223,13 +240,11 @@ export function Stage(
   const calls = {
     ...props,
     onViewer,
-    touches,
+    scrolls,
     start,
     follow,
     end,
     wheel,
-    moveSide,
-    endSide,
     stop: () => {
       clearTimeout(holds.current);
       slide();
@@ -238,27 +253,13 @@ export function Stage(
   };
   const latest = useRef(calls);
   latest.current = calls;
-  const before = useRef(0);
-  const pan = useRef(
+  const fingers = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => latest.current.touches,
-      onMoveShouldSetPanResponderCapture: (_, g) => {
-        if (latest.current.touches || g.numberActiveTouches > 1 || browserZooms()) return false;
-        if (!latest.current.onViewer.side) return false;
-        if (Math.abs(g.dx) < 10 || Math.abs(g.dx) < 1.5 * Math.abs(g.dy)) return false;
-        before.current = g.dx; // The library counts from here.
-        return true;
-      },
+      onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => latest.current.touches && latest.current.start(),
-      onPanResponderMove: (e, g) => {
-        if (latest.current.touches) latest.current.follow(e, g.dx, g.dy);
-        else latest.current.moveSide(before.current + g.dx);
-      },
-      onPanResponderRelease: (e, g) => {
-        if (latest.current.touches) latest.current.end(e, g.dx, g.dy, g.vx);
-        else latest.current.endSide(before.current + g.dx, g.vx);
-      },
+      onPanResponderGrant: () => latest.current.start(),
+      onPanResponderMove: (e, g) => latest.current.follow(e, g.dx, g.dy),
+      onPanResponderRelease: (e, g) => latest.current.end(e, g.dx, g.dy, g.vx),
       onPanResponderTerminate: () => latest.current.stop(),
     }),
   ).current;
@@ -270,8 +271,8 @@ export function Stage(
     let timer: ReturnType<typeof setTimeout>;
     // Two fingers on a trackpad. One move goes to one file.
     const onWheel = (e: WheelEvent) => {
-      if (latest.current.touches && latest.current.wheel(e)) return e.preventDefault();
-      if (e.ctrlKey || Math.abs(e.deltaX) < 1.5 * Math.abs(e.deltaY)) return;
+      if (latest.current.wheel(e)) return e.preventDefault();
+      if (e.ctrlKey || !isSide(e.deltaX, e.deltaY)) return;
       e.preventDefault(); // The browser goes back to the last page with this move.
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -286,16 +287,12 @@ export function Stage(
     };
     // The right button of a mouse does the same as a long press.
     const onContextMenu = (e: MouseEvent) => {
-      if (!latest.current.touches) return;
       e.preventDefault();
       latest.current.onAction(latest.current.onViewer.hold);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("contextmenu", onContextMenu);
-    const give = takeMoves(
-      el,
-      (dx, dy) => latest.current.touches || (Math.abs(dx) > 1.5 * Math.abs(dy) && !browserZooms()),
-    );
+    const give = takeMoves(el, (dx, dy) => isSide(dx, dy) || !latest.current.scrolls());
     return () => {
       clearTimeout(timer);
       el.removeEventListener("wheel", onWheel);
@@ -310,14 +307,19 @@ export function Stage(
     <View
       ref={element}
       role="group"
+      tabIndex={0}
       aria-label={
-        touches && onViewer.tap === ViewerAction.BUTTONS
-          ? `Select to ${bare ? "show" : "hide"} the buttons`
-          : undefined
+        onViewer.tap === ViewerAction.BUTTONS
+          ? `${open?.name}. Select to ${bare ? "show" : "hide"} the buttons`
+          : open?.name
       }
       onLayout={(e) => props.onSize(e.nativeEvent.layout)}
-      style={[{ flex: 1, backgroundColor: bare ? empty : t.soft }, still, touches ? allTouches : sideTouches]}
-      {...pan.panHandlers}
+      style={[
+        { flex: 1, backgroundColor: bare ? empty : t.soft, outlineOffset: -4 },
+        still,
+        open && isPdf(open) && zoom.scale === 1 ? notUpAndDown : allTouches,
+      ]}
+      {...fingers.panHandlers}
     >
       <Animated.View style={{ flex: 1, transform: [{ translateX: x }, { translateY: y }] }}>
         {width > 0 &&
@@ -333,20 +335,36 @@ export function Stage(
                     bottom: 0,
                     left: i * width,
                     width,
-                    padding: bare || phone ? 0 : 36,
+                    alignItems: "center",
                     ...(i === at && {
                       transform: [{ translateX: zoom.x }, { translateY: zoom.y }, { scale: zoom.scale }],
                     }),
                   }}
                 >
-                  {isVideo(file) ? (
-                    <Player file={file} on={i === at} bare={bare} onVideo={props.onVideo} />
-                  ) : isPhoto(file) ? (
-                    <Large file={file} bare={bare} />
-                  ) : isPdf(file) ? (
-                    <PdfPages file={file} />
+                  {isPdf(file) ? (
+                    <PdfPages
+                      ref={i === at ? pages : undefined}
+                      file={file}
+                      widest={bare ? width : widest}
+                      space={space}
+                    />
                   ) : (
-                    <NoPreview file={file} />
+                    <View
+                      style={{
+                        flex: 1,
+                        width: "100%",
+                        maxWidth: bare ? undefined : widest,
+                        paddingVertical: space,
+                      }}
+                    >
+                      {isVideo(file) ? (
+                        <Player file={file} on={i === at} bare={bare} onVideo={props.onVideo} />
+                      ) : isPhoto(file) ? (
+                        <Large file={file} bare={bare} />
+                      ) : (
+                        <NoPreview file={file} />
+                      )}
+                    </View>
                   )}
                 </View>
               ),

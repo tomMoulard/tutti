@@ -117,22 +117,35 @@ export function AttachSheet(props: {
       <PendingFiles large list={list} onRemove={uploads.remove} onRetry={uploads.retry} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button
+          space="roomy"
           label="Photo"
           icon={Picture}
           onPress={() => pickFiles(addFiles, { only: "image/*", many: true })}
         />
-        <Button label="File" icon={FileIcon} onPress={() => pickFiles(addFiles, { many: true })} />
+        <Button
+          space="roomy"
+          label="File"
+          icon={FileIcon}
+          onPress={() => pickFiles(addFiles, { many: true })}
+        />
         {onlyTouch() && (
           <Button
+            space="roomy"
             label="Camera"
             icon={Camera}
             onPress={() => pickFiles(addFiles, { only: "image/*", camera: true })}
           />
         )}
         {extras.map((x) => (
-          <Button key={x.id} label={x.label} icon={x.icon} onPress={() => props.onExtra(x.id)} />
+          <Button
+            key={x.id}
+            space="roomy"
+            label={x.label}
+            icon={x.icon}
+            onPress={() => props.onExtra(x.id)}
+          />
         ))}
-        <Button label="Location" icon={MapPin} onPress={props.onLocation} />
+        <Button space="roomy" label="Location" icon={MapPin} onPress={props.onLocation} />
       </View>
       <Field
         multiline

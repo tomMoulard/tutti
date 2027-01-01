@@ -28692,9 +28692,10 @@ func (x *GetDigestResponse) GetPartial() bool {
 type FileToRead struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	FileId string                 `protobuf:"bytes,1,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`
-	// A PDF or a picture as JPEG pictures, one for each page. The client makes
-	// them, because not each model reads each format. 8 at most. Empty for a text
-	// file, which the hub reads.
+	// A PDF or a picture as JPEG pictures, one for each page. A video gives
+	// pictures of its moments, from its start to its end. The client makes them,
+	// because not each model reads each format. 8 at most. Empty for a text file,
+	// which the hub reads.
 	Pages [][]byte `protobuf:"bytes,2,rep,name=pages,proto3" json:"pages,omitempty"`
 	// The pages of the complete PDF, when it has more than these.
 	PageCount     int32 `protobuf:"varint,3,opt,name=page_count,json=pageCount,proto3" json:"page_count,omitempty"`

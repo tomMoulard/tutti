@@ -1,7 +1,7 @@
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { api, useAction } from "./api";
-import { getFile, isPdf, isPhoto } from "./files";
+import { getFile, isPdf, isPhoto, isVideo } from "./files";
 import type { Attachment } from "./gen/tutti/v1/tutti_pb";
 import { Close, Draft, Send } from "./icons";
 import {
@@ -17,7 +17,7 @@ import {
   T,
 } from "./kit";
 import { useModels } from "./Models";
-import { closePdf, drawPage, drawPhoto, openPdf } from "./pdf";
+import { closePdf, drawPage, drawPhoto, drawVideo, openPdf } from "./pdf";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 
@@ -31,9 +31,9 @@ export type Turn = {
 };
 
 const isText = (a: Attachment) => /^text\/|^application\/json$/.test(a.mediaType);
-export const canAsk = (a: Attachment) => isPhoto(a) || isPdf(a) || isText(a);
+export const canAsk = (a: Attachment) => isPhoto(a) || isVideo(a) || isPdf(a) || isText(a);
 
-// The hub refuses more of them.
+// The hub refuses more of them. A video has no pages, so the model gets moments of it.
 const maxPages = 8;
 const maxOthers = 3;
 /** A model makes a larger picture smaller. */
@@ -45,6 +45,7 @@ async function read(a: Attachment): Promise<{ pages: Uint8Array[]; pageCount?: n
   const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   const file = await getFile(a.id);
   if (isPhoto(a)) return { pages: [await bytes(await drawPhoto(file, side))] };
+  if (isVideo(a)) return { pages: await Promise.all((await drawVideo(file, maxPages, side)).map(bytes)) };
   const pdf = await openPdf(file);
   try {
     const pages: Uint8Array[] = [];
@@ -100,7 +101,6 @@ export function AskPanel(props: {
   const [asked, setAsked] = useState("");
   const { run, error, busy } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const model = inUse?.name ?? "the assistant";
   // A question about two files stays about both of them.
   const all = [...turns.map((x) => x.question), text].join("\n");
   const also = named(all, file, props.others).filter(canAsk).slice(0, maxOthers);
@@ -142,6 +142,11 @@ export function AskPanel(props: {
           paddingVertical: 20,
         }}
       >
+        {turns.length === 0 && asked === "" && (
+          <T size={14} muted style={{ alignSelf: "center" }}>
+            No questions about this file yet.
+          </T>
+        )}
         <View role="log" aria-label="Questions about this file" style={{ gap: 16 }}>
           {turns.map((x, i) => (
             <View key={i} style={{ gap: 16 }}>
@@ -149,13 +154,15 @@ export function AskPanel(props: {
               <Answer text={x.answer}>
                 {x.incomplete.length > 0 && (
                   <T size={13} muted>
-                    {model} got only {x.incomplete.join(", and ")}.
+                    The assistant got only {x.incomplete.join(", and ")}.
                   </T>
                 )}
                 {x.draft !== "" && props.onDraft && (
                   <Button
                     kind="light"
+                    small
                     icon={Draft}
+                    iconSize={18}
                     label={props.to ? `Draft a question to ${props.to}` : "Draft a question"}
                     onPress={() => props.onDraft?.(x.draft)}
                   />
@@ -178,11 +185,6 @@ export function AskPanel(props: {
             To use this, add a model in Settings, Assistant.
           </T>
         )}
-        {also.length > 0 && (
-          <T size={13} muted>
-            {model} also gets {also.map((f) => f.name).join(", ")}.
-          </T>
-        )}
         <SendBox focus={focus}>
           <SendField
             label={`Question about ${file.name}`}
@@ -199,7 +201,9 @@ export function AskPanel(props: {
                 void ask();
               }
             }}
-            style={{ minHeight: 44, maxHeight: 160 }}
+            // This key closes the file, and the question with it.
+            onKeyUp={(e) => e.nativeEvent.key === "Escape" && e.stopPropagation()}
+            style={{ minHeight: 36, maxHeight: 160 }}
           />
           <View
             style={{
@@ -214,7 +218,7 @@ export function AskPanel(props: {
             <AssistantMark next />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14} weight="medium" lines={1}>
-                Ask {model}
+                Ask the assistant
               </T>
               <T size={13} muted lines={1}>
                 Not sent to {props.to ?? "the chat"}
@@ -224,7 +228,7 @@ export function AskPanel(props: {
               solid
               strong
               round
-              label={`Ask ${model}`}
+              label="Ask the assistant"
               icon={Send}
               disabled={!ready}
               onPress={() => void ask()}
@@ -238,8 +242,10 @@ export function AskPanel(props: {
 
 function Mine(props: { text: string }) {
   return (
-    <View role="article" aria-label={`You: ${props.text}`} style={{ alignSelf: "flex-end", maxWidth: "94%" }}>
-      <BubbleText kind="mine">{props.text}</BubbleText>
+    <View role="article" aria-label={`You: ${props.text}`} style={{ alignSelf: "flex-end", maxWidth: "96%" }}>
+      <BubbleText flat kind="mine">
+        {props.text}
+      </BubbleText>
     </View>
   );
 }
@@ -248,10 +254,10 @@ function Answer(props: { text: string; children?: ReactNode }) {
   return (
     <View role="article" aria-label={`Assistant: ${props.text}`}>
       <Beside icon={<AssistantMark />}>
-        <BubbleText kind="theirs" selectable>
+        <BubbleText flat kind="theirs" selectable>
           {props.text}
         </BubbleText>
-        {props.children}
+        {props.children && <View style={{ marginTop: 3, gap: 8 }}>{props.children}</View>}
       </Beside>
     </View>
   );

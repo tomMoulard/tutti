@@ -82,7 +82,7 @@ func (h *Hub) fileForModel(ctx context.Context, s *tuttiv1.Settings, id string) 
 }
 
 // fileParts returns what a model gets of a file: its text, or a picture of each
-// page. If this is not the complete file, first tells which part it is.
+// page or of some moments. If this is not the complete file, first tells which part it is.
 func (h *Hub) fileParts(ctx context.Context, a *db.GetAttachmentRow, f *tuttiv1.FileToRead) (parts []llm.Part, first string, err error) {
 	if len(f.Pages) > maxAskPages {
 		return nil, "", invalid("a model gets %d pages of a file at most", maxAskPages)
@@ -99,17 +99,20 @@ func (h *Hub) fileParts(ctx context.Context, a *db.GetAttachmentRow, f *tuttiv1.
 			first = fmt.Sprintf("the first %d of %d characters", maxAskText, n)
 		}
 		return []llm.Part{{Text: string(text)}}, first, nil
+	case strings.HasPrefix(a.MediaType, "video/"):
+		parts = append(parts, llm.Part{Text: "You get pictures of moments of the video, in their order, and not its sound."})
+		fallthrough
 	case strings.HasPrefix(a.MediaType, "image/"), a.MediaType == "application/pdf":
+		if len(f.Pages) == 0 {
+			return nil, "", invalid("the pictures of the pages are missing")
+		}
 		for _, p := range f.Pages {
 			if len(p) > maxFileSize || http.DetectContentType(p) != "image/jpeg" {
 				return nil, "", invalid("a page of a file must be a JPEG picture")
 			}
 			parts = append(parts, llm.Part{JPEG: p})
 		}
-		if len(parts) == 0 {
-			return nil, "", invalid("the pictures of the pages are missing")
-		}
-		if n := len(parts); int(f.PageCount) > n {
+		if n := len(f.Pages); int(f.PageCount) > n {
 			first = fmt.Sprintf("the first %d of %d pages", n, f.PageCount)
 		}
 		return parts, first, nil

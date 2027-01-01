@@ -1,10 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
-import { Close } from "../icons";
+import { Close, type Icon } from "../icons";
 import { corners, spaces, useTheme } from "../theme";
 import { Header } from "./bars";
 import { IconButton } from "./buttons";
-import { Backdrop } from "./press";
+import { Backdrop, Tap } from "./press";
 import { T } from "./text";
 
 /**
@@ -26,10 +26,102 @@ export function SheetButtons(props: { children: ReactNode }) {
   );
 }
 
+/** The surface of a sheet: in the middle of a large screen, and at the end of a phone. */
+function SheetFrame(props: {
+  title: string;
+  onClose: () => void;
+  /** The largest width on a large screen. */
+  width: number;
+  corner: number;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
+  const [top, bottom] = phone ? [22, 0] : [props.corner, props.corner];
+  return (
+    // The animation of Modal ends late, and the dialog then takes the Escape
+    // key from a menu that opened above it. So the styles of theme.ts move it.
+    <Modal transparent animationType="none" onRequestClose={props.onClose}>
+      <View
+        {...{ dataSet: { sheet: phone ? "slide" : "fade" } }}
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: phone ? "flex-end" : "center",
+          padding: phone ? 0 : 24,
+        }}
+      >
+        <Backdrop dark onPress={props.onClose} />
+        <View
+          role="dialog"
+          aria-label={props.title}
+          style={{
+            backgroundColor: t.surface,
+            borderTopLeftRadius: top,
+            borderTopRightRadius: top,
+            borderBottomLeftRadius: bottom,
+            borderBottomRightRadius: bottom,
+            width: "100%",
+            maxWidth: props.width,
+            maxHeight: "92%",
+          }}
+        >
+          {props.children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Gives the focus back at the end. Modal loses it, because it takes the focus before it looks where it was. */
+function useFocusBack() {
+  const [before] = useState(() => globalThis.document?.activeElement);
+  useEffect(() => () => (before as HTMLElement | null)?.focus({ preventScroll: true }), [before]);
+}
+
+/** What the user can do with one thing, without a title. A press beside it closes it. */
+export function ActionSheet(props: {
+  /** Read by a screen reader. */
+  title: string;
+  actions: { title: string; icon: Icon; run: () => void }[];
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
+  useFocusBack();
+  return (
+    <SheetFrame title={props.title} width={phone ? 600 : 300} corner={corners.menu} onClose={props.onClose}>
+      <View style={{ padding: 8, ...(phone && { paddingTop: 14, paddingBottom: 34 }) }}>
+        {props.actions.map(({ title, icon: Mark, run }) => (
+          <Tap
+            key={title}
+            label={title}
+            corner="control"
+            onPress={() => {
+              props.onClose();
+              run();
+            }}
+            style={{
+              minHeight: phone ? 56 : 48,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spaces.near,
+              paddingHorizontal: spaces.side,
+            }}
+          >
+            <Mark color={t.ink} />
+            <T weight="medium">{title}</T>
+          </Tap>
+        ))}
+      </View>
+    </SheetFrame>
+  );
+}
+
 /** The spaces around the title of a sheet. A text below the title has its own space above it. */
 const titles = {
   dialog: { top: 12, start: 20, end: 12, bottom: 8, text: 0 },
-  phone: { top: 4, start: 20, end: 8, bottom: 2, text: 0 },
+  phone: { top: 4, start: 20, end: 8, bottom: 6, text: 0 },
   // The sheets of a phone without a grabber and a cross.
   question: { top: 22, start: 20, end: 20, bottom: 12, text: 6 },
   list: { top: 18, start: 22, end: 22, bottom: 4, text: 6 },
@@ -83,92 +175,64 @@ export function Sheet(props: {
   const [height, setHeight] = useState<number>();
   const shown = more && phone && height !== undefined ? lineRoom + height + end.last : undefined;
   return (
-    // The animation of Modal ends late, and the dialog then takes the Escape
-    // key from a menu that opened above it. So the styles of theme.ts move it.
-    <Modal transparent animationType="none" onRequestClose={props.onClose}>
+    <SheetFrame title={props.title} width={props.width ?? 480} corner={corners.sheet} onClose={props.onClose}>
+      {phone && !bare && (
+        <View
+          style={{
+            alignSelf: "center",
+            width: 36,
+            height: 4,
+            marginTop: 8,
+            borderRadius: 2,
+            backgroundColor: t.edge,
+          }}
+        />
+      )}
       <View
-        {...{ dataSet: { sheet: phone ? "slide" : "fade" } }}
         style={{
-          flex: 1,
+          flexDirection: "row",
           alignItems: "center",
-          justifyContent: phone ? "flex-end" : "center",
-          padding: phone ? 0 : 24,
+          justifyContent: "space-between",
+          paddingLeft: title.start,
+          paddingRight: title.end,
+          paddingTop: title.top,
+          paddingBottom: text ? title.text : title.bottom,
         }}
       >
-        <Backdrop dark onPress={props.onClose} />
+        <T bold size={17} heading lines={1} style={{ flex: 1 }}>
+          {props.title}
+        </T>
+        {!bare && <IconButton label="Close" icon={Close} onPress={props.onClose} />}
+      </View>
+      {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}
+      <ScrollView
+        style={{ maxHeight: shown }}
+        contentContainerStyle={{
+          paddingTop: lineRoom,
+          paddingHorizontal: side,
+          paddingBottom: end.last,
+          gap,
+        }}
+      >
+        <View style={{ gap }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+          {props.children}
+        </View>
+        {more}
+      </ScrollView>
+      {footer && (
         <View
-          role="dialog"
-          aria-label={props.title}
           style={{
-            backgroundColor: t.surface,
-            borderTopLeftRadius: phone ? 22 : corners.sheet,
-            borderTopRightRadius: phone ? 22 : corners.sheet,
-            borderBottomLeftRadius: phone ? 0 : corners.sheet,
-            borderBottomRightRadius: phone ? 0 : corners.sheet,
-            width: "100%",
-            maxWidth: props.width ?? 480,
-            maxHeight: "92%",
+            paddingTop: end.top,
+            paddingHorizontal: side,
+            paddingBottom: end.bottom,
+            borderTopWidth: openFooter ? 0 : 1,
+            borderColor: t.line,
           }}
         >
-          {phone && !bare && (
-            <View
-              style={{
-                alignSelf: "center",
-                width: 36,
-                height: 4,
-                marginTop: 8,
-                borderRadius: 2,
-                backgroundColor: t.edge,
-              }}
-            />
-          )}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingLeft: title.start,
-              paddingRight: title.end,
-              paddingTop: title.top,
-              paddingBottom: text ? title.text : title.bottom,
-            }}
-          >
-            <T bold size={17} heading lines={1} style={{ flex: 1 }}>
-              {props.title}
-            </T>
-            {!bare && <IconButton label="Close" icon={Close} onPress={props.onClose} />}
-          </View>
-          {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}
-          <ScrollView
-            style={{ maxHeight: shown }}
-            contentContainerStyle={{
-              paddingTop: lineRoom,
-              paddingHorizontal: side,
-              paddingBottom: end.last,
-              gap,
-            }}
-          >
-            <View style={{ gap }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-              {props.children}
-            </View>
-            {more}
-          </ScrollView>
-          {footer && (
-            <View
-              style={{
-                paddingTop: end.top,
-                paddingHorizontal: side,
-                paddingBottom: end.bottom,
-                borderTopWidth: openFooter ? 0 : 1,
-                borderColor: t.line,
-              }}
-            >
-              {footer}
-            </View>
-          )}
+          {footer}
         </View>
-      </View>
-    </Modal>
+      )}
+    </SheetFrame>
   );
 }
 

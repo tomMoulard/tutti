@@ -134,7 +134,8 @@ export function TimerBar(props: Place & { to: string; onOpen: () => void }) {
   const title = kept ? "Tutti keeps the messages that delete themselves" : "Some messages delete themselves";
   const text = summary(props) + (kept ? `. ${props.to} is not told` : "");
   return (
-    <View style={{ borderBottomWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
+    // It covers the line below the name of the chat.
+    <View style={{ marginTop: -1, borderBottomWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
       <Tap
         kind="list"
         label={`${title}. ${text}. Options`}
@@ -225,7 +226,12 @@ export function TimerSheet(
           );
         const all = [...new Set([0, ...x.choices, x.seconds])].toSorted((a, b) => a - b);
         return (
-          <Section key={x.network + x.accountId + x.teamId} title={`Timer on ${name}`} network={x.network}>
+          <Section
+            near
+            key={x.network + x.accountId + x.teamId}
+            title={`Timer on ${name}`}
+            network={x.network}
+          >
             <View role="group" aria-label={`Timer on ${name}`} aria-busy={busy}>
               <Segments
                 fill
@@ -247,12 +253,12 @@ export function TimerSheet(
         );
       })}
       <ErrorText text={error} />
-      <Section title="When the time is over, Tutti">
+      <Section near title="When the time is over, Tutti">
         <ChoiceRows label="When the time is over, Tutti" value={keep} options={choices} onChange={change} />
       </Section>
       {(keep ?? bySettings) && (
         <InfoBox
-          text={`${props.to} expects these messages to go. ${names} ${many ? "do" : "does"} not tell that you keep them. Messages that are already gone do not come back.`}
+          text={`${props.to} expects these messages to go. ${names} ${many ? "do" : "does"} not tell ${props.personId ? props.to : "the group"} that you keep them. Messages that are already gone do not come back.`}
         />
       )}
       <Button wide kind="solid" label="Done" onPress={props.onClose} />
