@@ -606,7 +606,7 @@ test.describe("with the programs for text", () => {
       .getByRole("article")
       .filter({ has: page.getByRole("group", { name: "two.wav" }) });
     await expect(first).toContainText("the first");
-    await expect(second).toContainText(/ [AP]M, text by the assistant/);
+    await expect(second).toContainText(/ [ap]m, text by the assistant/i);
     await second.getByRole("button", { name: "Hide text" }).click();
     await expect(second).not.toContainText("the second");
     await expect(second).not.toContainText("text by the assistant");

@@ -280,7 +280,8 @@ export function ReplyLine(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        // The question must be complete beside its two buttons on a phone.
+        gap: r.list ? 8 : 5,
         ...(props.above && {
           padding: 4,
           paddingRight: 6,
@@ -302,9 +303,8 @@ export function ReplyLine(props: {
           minHeight: 46,
           flexDirection: "row",
           alignItems: "center",
-          gap: r.list ? 10 : 8,
+          gap: r.list ? 10 : 6,
           paddingLeft: 8,
-          // The question must be complete beside its two buttons on a phone.
           paddingRight: r.list ? 8 : 0,
         }}
       >

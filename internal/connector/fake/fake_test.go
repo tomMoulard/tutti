@@ -71,7 +71,7 @@ func TestSimulation(t *testing.T) {
 	n.ReceiveTyping(alice.Address, group)
 	n.Emit(connector.Connected{})
 	for _, want := range []string{"direct:+33600000002", group} {
-		if e, ok := next().(connector.Typing); !ok || e.ConversationID != want || e.From.Name != "Alice" {
+		if e, ok := next().(connector.Typing); !ok || e.ConversationID != want || e.From.Address != alice.Address {
 			t.Errorf("typing = %+v", e)
 		}
 	}

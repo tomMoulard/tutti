@@ -532,7 +532,7 @@ test("the keys of Tutti are the start keys, and a choice of the user wins", asyn
   expect((await keysOf(page, "Send later").boundingBox())?.height).toBe(61);
   await expect(button(page, /^All \d+$/)).toHaveCSS("padding-left", "16px");
   const size = await button(page, "Change the keys of Pin").boundingBox();
-  expect(size?.width).toBeCloseTo(76, 0);
+  expect(size?.width).toBeAbout(76);
   expect(size?.height).toBe(44);
 
   // Another command can take the second keys, and then it wins.

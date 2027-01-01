@@ -180,7 +180,7 @@ test("the page of the assistant ends with its exceptions and its stop", async ({
     expect((await box(button(page, `Assistant ${name}: Do nothing`))).y - first).toBe(67 * i);
   expect(stop.y).toBeCloseTo(685, 0);
   await page.getByRole("switch", { name: "Writes to someone new" }).click();
-  expect((await box(button(page, "Reset this page"))).width).toBeCloseTo(143.6, 1);
+  expect((await box(button(page, "Reset this page"))).width).toBeAbout(143.6);
   const saved = page.waitForResponse((r) => r.url().endsWith("/UpdateSettings") && r.ok());
   await button(page, "Reset this page").click();
   await saved;
@@ -198,7 +198,7 @@ test("the page of the assistant ends with its exceptions and its stop", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(hub.url);
   await openSettings(page, "Assistant");
-  expect((await choices.boundingBox())?.width).toBeCloseTo(323, 0);
+  expect((await choices.boundingBox())?.width).toBeAbout(323);
   const section = (name: string) => box(page.getByRole("heading", { name, exact: true }).locator("../../.."));
   const people = await section("Exceptions for people");
   const limits = await section("It always asks you before it");

@@ -121,7 +121,7 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   const icon = await box(alert.locator("svg"));
   expect([wrong.height, left.height]).toEqual([40, 40]);
   expect(left.y).toBe(wrong.y);
-  expect(left.x - wrong.x - wrong.width).toBeCloseTo(8, 0);
+  expect(left.x - wrong.x - wrong.width).toBeAbout(8);
   expect(icon.y + icon.height / 2).toBeCloseTo(wrong.y + wrong.height / 2, 0);
   await page.screenshot({ path: info.outputPath("wrong-passphrase.png") });
   await page.setViewportSize(size);
@@ -137,8 +137,8 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await button(page, "Log out").click();
   const question = page.getByRole("dialog", { name: "Log out of Tutti?" });
   await expect(question).toContainText("You need your name and account password to come back.");
-  expect((await box(question.getByRole("button", { name: "Cancel" }))).width).toBeCloseTo(78.8, 0);
-  expect((await box(button(page, "Log out now"))).width).toBeCloseTo(82.9, 0);
+  expect((await box(question.getByRole("button", { name: "Cancel" }))).width).toBeAbout(78.8);
+  expect((await box(button(page, "Log out now"))).width).toBeAbout(82.9);
   await question.getByRole("button", { name: "Cancel" }).click();
   // A user who never had a password comes back with the connected account.
   await page.route("**/ListDevices", (r) =>

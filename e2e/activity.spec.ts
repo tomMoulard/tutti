@@ -110,7 +110,7 @@ test("the head of the activity has two buttons on a phone", async ({ page }) => 
   expect((await boxOf(button(page, "Activity settings"))).x).toBe(338);
   const unread = await boxOf(button(page, "Unread"));
   expect(unread.x).toBe(64);
-  expect(unread.width).toBeCloseTo(84, 0);
+  expect(unread.width).toBeAbout(84);
 });
 
 test("the number of the activity stays until the lines are read", async ({ page, hub }) => {

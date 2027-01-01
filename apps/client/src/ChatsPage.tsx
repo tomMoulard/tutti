@@ -50,7 +50,7 @@ import { type Common, failNote, failOptions } from "./Rules";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
-import { fileChoices } from "./saving";
+import { fileChoices, rollNote } from "./saving";
 import { canAskPlace } from "./shell";
 import { canHear, possibleVoice, speechPacks } from "./speech";
 import { TranslationSheet } from "./Translation";
@@ -581,10 +581,7 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
-            <OptionRow
-              title="Save photos to the camera roll"
-              subtitle={phone ? "Each chat can differ" : "On the phone. Each chat can differ."}
-            >
+            <OptionRow title="Save photos to the camera roll" subtitle={rollNote(phone)}>
               <Select
                 label="Save photos to the camera roll"
                 value={s.cameraRoll ? s.cameraRollAfterDays : never}

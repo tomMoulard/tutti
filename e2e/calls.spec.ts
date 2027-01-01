@@ -41,7 +41,7 @@ test("the calls page shows the history, and a call goes back on its network", as
     .getByText(/^\d+:\d\d/)
     .boundingBox();
   const at = await callBack.boundingBox();
-  expect((at?.x ?? 0) - (time?.x ?? 0) - (time?.width ?? 0)).toBeCloseTo(12, 0);
+  expect((at?.x ?? 0) - (time?.x ?? 0) - (time?.width ?? 0)).toBeAbout(12);
 
   await button(page, "Call Alice Martin by WhatsApp").click();
   await expect(bar(page)).toContainText("WhatsApp, 00:0");

@@ -614,7 +614,7 @@ test("the map goes back to the point after the live location", async ({ page, co
   await page.mouse.up();
   await sheet.getByRole("tab", { name: "A place" }).click();
   const pin = await map.locator("[data-pin]").boundingBox();
-  expect((pin?.x ?? 0) + 17 - edge.x).toBeCloseTo(edge.width / 2, 0);
+  expect((pin?.x ?? 0) + 17 - edge.x).toBeAbout(edge.width / 2);
 });
 
 test("a live location without an end stays on its network after a failure", async ({

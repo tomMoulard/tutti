@@ -20,11 +20,12 @@ export const fileChoices = [
   { label: "Never", value: SaveFiles.NEVER },
 ];
 
-/** What an old app needs before it can put a photo in the photos of the phone. */
-export const rollNote = () => {
+/** Where the photos go, or what an old app needs before it can put them there. */
+export function rollNote(phone: boolean) {
   const app = shell();
-  return !app || app.photoStart ? "" : "Install the new phone app first.";
-};
+  if (app && !app.photoStart) return "Install the new phone app first. Each chat can differ.";
+  return phone ? "Each chat can differ" : "On the phone. Each chat can differ.";
+}
 
 /** The pictures of an email are often logos, so they stay in Tutti. */
 export const canRoll = (n: Network) => n.canSendFiles && n.id !== "email";

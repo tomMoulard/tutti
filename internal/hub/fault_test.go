@@ -144,6 +144,7 @@ func run1[Req, Res any](method func(context.Context, *Req) (*Res, error), r *Req
 func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
+	var batch *v1.AssistantMessage // Its message did not leave.
 	h := w.Hub
 	always := func(call func(context.Context) error) func() func(context.Context) error {
 		return func() func(context.Context) error { return call }
@@ -390,14 +391,18 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			return run1(h.DecideBatch, &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_KEPT, Messages: m.Batch.Messages})
 		},
 		"RetryBatchMessage": func() func(context.Context) error {
-			Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "no network"}))(t)
-			defer func() { Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp"}))(t) }()
-			m := askFor(t, w.Env, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
-			sendBatch(t, w.Env, m)
-			w.Eventually("a failed message", func() bool {
+			failed := func() bool {
 				return batchOn(t, w.Env, "whatsapp").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
-			})
-			return run1(h.RetryBatchMessage, retryOf(m, m.Batch.Messages[0]))
+			}
+			// Most faults leave the message as it was, so the next one can use it again.
+			if batch == nil || !failed() {
+				Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "no network"}))(t)
+				defer func() { Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp"}))(t) }()
+				batch = askFor(t, w.Env, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
+				sendBatch(t, w.Env, batch)
+				w.Eventually("a failed message", failed)
+			}
+			return run1(h.RetryBatchMessage, retryOf(batch, batch.Batch.Messages[0]))
 		},
 		"RetryDelivery": func() func(context.Context) error {
 			return run1(h.RetryDelivery, &v1.RetryDeliveryRequest{DeliveryId: w.failed(false)})

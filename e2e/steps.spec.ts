@@ -282,9 +282,9 @@ test("an agent and code work before the answer, and the log tells it in plain wo
   await expect(run).toContainText("10");
   await expect(run).toContainText("The agent did its task");
   // The user selected the clock with 12 hours, and each time in the log has it.
-  const times = (await run.innerText()).match(/\d{1,2}:\d\d(\s?[AP]M)?/g) ?? [];
+  const times = (await run.innerText()).match(/\d{1,2}:\d\d(\s?[ap]m)?/gi) ?? [];
   expect(times.length).toBeGreaterThan(1);
-  for (const at of times) expect(at).toMatch(/[AP]M$/);
+  for (const at of times) expect(at).toMatch(/[ap]m$/i);
   expect(await hub.sent()).toEqual([]);
 });
 

@@ -212,7 +212,7 @@ test.describe("on a phone", () => {
     const choices = ["Shorter", "Warmer", "More formal"];
     await expect(panel.getByRole("button")).toHaveText(["", "Rewrite", ...choices]);
     for (const name of choices) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
-    expect((await box(page, "Rewrite")).width).toBeCloseTo(87.7, 1);
+    expect((await box(page, "Rewrite")).width).toBeAbout(87.7);
     await panel.getByRole("button", { name: "Warmer" }).click();
     await expect(panel).toHaveCount(0);
 
@@ -456,6 +456,6 @@ test("the emojis end above the composer, and their search takes no key before a 
   await expect(menu.getByLabel("Search emojis")).not.toBeFocused();
   const [list, field] = [await menu.boundingBox(), await text(page).boundingBox()];
   if (!list || !field) throw new Error("no emojis or no field");
-  expect(list.x + list.width).toBeCloseTo(field.x + field.width + 1, 0);
+  expect(list.x + list.width).toBeAbout(field.x + field.width + 1);
   expect(field.y - 1 - list.y - list.height).toBeCloseTo(8, 0);
 });

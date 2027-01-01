@@ -322,7 +322,7 @@ test("the bar tells that the server does not answer, and tries on demand", async
     .toBe(74);
   await page.setViewportSize({ width: 1280, height: 720 });
   const tryNow = silent.getByRole("button", { name: "Try now" });
-  expect((await tryNow.boundingBox())?.width).toBeCloseTo(84.8, 0);
+  expect((await tryNow.boundingBox())?.width).toBeAbout(84.8);
   await tryNow.click();
   await expect(bar(page, "Calling your server")).toContainText("127.0.0.1");
   await page.screenshot({ path: info.outputPath("calling.png") });

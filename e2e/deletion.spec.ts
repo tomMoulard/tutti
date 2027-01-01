@@ -68,7 +68,10 @@ for (const width of [390, 1360]) {
     await shot(page, info, "undo");
     if (phone) {
       const bar = page.getByRole("status").filter({ hasText: "Deleted for everyone" });
-      expect(await bar.boundingBox()).toMatchObject({ x: 16, y: 614, width: 358, height: 60 });
+      const { x, width, height } = (await bar.boundingBox()) ?? { x: 0, width: 0, height: 0 };
+      expect({ x, width, height }).toEqual({ x: 16, width: 358, height: 60 });
+      // The bar comes up from below, and stops above the field. Linux draws the field a little lower.
+      await expect.poll(async () => Math.abs(((await bar.boundingBox())?.y ?? 0) - 614)).toBeLessThan(5);
     }
     await button(page, "Undo the deletion").click();
     await expect(bubble(page, "18:00 works.")).toBeVisible();

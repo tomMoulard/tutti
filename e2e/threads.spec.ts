@@ -536,7 +536,7 @@ test("a file is as wide as the text below it on a phone, and the mark of a sent 
   const download = await boxOf(article.getByRole("button", { name: "Download Plan A.pdf" }));
   const bubble = await boxOf(article.getByText(body, { exact: true }));
   // The card ends where the bubble ends: 15 after the text, and 9 after the button.
-  expect(bubble.x + bubble.width + 15).toBeCloseTo(download.x + download.width + 9, 0);
+  expect(bubble.x + bubble.width + 15).toBeAbout(download.x + download.width + 9);
   await expect(article.getByRole("button", { name: /^Open Plan A/ }).locator("svg")).toHaveAttribute(
     "width",
     "24",

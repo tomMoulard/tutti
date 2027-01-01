@@ -316,10 +316,12 @@ function Levels(props: {
   options: { label: string; value: AssistantLevel }[];
   onChange: (level: AssistantLevel) => void;
 }) {
+  // On a phone, the levels share the complete row, and no device writes them on two lines.
+  const narrow = useWindowDimensions().width < 600;
   return (
     <Segments
       high="button"
-      side={13}
+      side={narrow ? 10 : 13}
       value={props.value}
       onChange={props.onChange}
       options={props.options.map((o) => ({ ...o, hint: `${props.name}: ${o.label}` }))}

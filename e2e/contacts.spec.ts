@@ -95,7 +95,7 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
     ["Add an address", 171],
     ["Delete in Tutti", 130.8],
   ] as const)
-    expect((await button(page, name).boundingBox())?.width).toBeCloseTo(width, 0);
+    expect((await button(page, name).boundingBox())?.width).toBeAbout(width);
   await button(page, "Delete in Tutti").click();
   await expect(button(page, "Add to contacts")).toBeVisible();
   expect(await names(hub)).toEqual([]);

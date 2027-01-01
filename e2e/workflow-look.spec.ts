@@ -153,7 +153,7 @@ test("a phone adds the usual steps from one sheet, and the rare ones from a seco
   await page.setViewportSize(phone);
   await openEditor(page);
   const add = button(page, "Add a step");
-  expect((await box(add)).width).toBeCloseTo(137, 0);
+  expect((await box(add)).width).toBeAbout(137);
   await add.click();
   const rows = dialog(page).getByRole("button").filter({ hasText: /\w/ });
   await expect(rows).toHaveText([
@@ -444,7 +444,7 @@ test("the headers, the run, and the list of the runs have the sizes of the mocku
   const [name, state] = (await Promise.all(names.map(box))) as [Box, Box];
   expect(state.y - name.y).toBeCloseTo(19, 0);
   const bubble = run.getByText(/^Can we meet on Tuesday/).locator("..");
-  expect((await box(bubble)).width).toBeCloseTo(531, 0);
+  expect((await box(bubble)).width).toBeAbout(531);
   const steps = ["Message arrived", "Found date and address"].map((text) =>
     run.getByText(text, { exact: true }),
   );

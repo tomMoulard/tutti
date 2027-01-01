@@ -292,5 +292,6 @@ test("the menu gives each page 50 pixels, and the stop of the assistant is below
   expect((await y("Chats and messages")) - (await y("Appearance"))).toBe(50);
   const changed = await rightEnd(page.getByText(/^Changed by you, \d+$/, { exact: true }));
   expect(Math.abs(changed - 320)).toBeLessThan(3);
+  await expect(button(page, "Local model: Set up")).toBeVisible();
   expect(await y("Stop the assistant")).toBeGreaterThan(await y("Local model: Set up"));
 });

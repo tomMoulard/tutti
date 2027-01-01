@@ -122,7 +122,7 @@ test("the user selects the chats that the assistant reads", async ({ page }, inf
   await button(page, "All chats").click();
   const panel = page.getByRole("dialog", { name: "Chats the assistant reads" });
   const done = panel.getByRole("button", { name: "Done", exact: true });
-  expect((await box(done)).width).toBeCloseTo(58.2, 1);
+  expect((await box(done)).width).toBeAbout(58.2);
   // The letters of a small photo stay easy to read.
   await expect(panel.getByText("BC", { exact: true }).first()).toHaveCSS("font-size", "12px");
   await press(panel, "Choose none");

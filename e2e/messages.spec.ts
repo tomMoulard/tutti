@@ -475,7 +475,7 @@ test("a login code has a button, and its sender takes no answer", async ({ page,
   // The times start where the text of the message starts, and 12 after the button.
   const code = bubble(page, "482 913");
   const copy = await box(button(page, "Copied. Copy 482 913 again"));
-  expect((await box(code.getByText(/^Valid until/))).x).toBeCloseTo(copy.x + copy.width + 12, 0);
+  expect((await box(code.getByText(/^Valid until/))).x).toBeAbout(copy.x + copy.width + 12);
   expect((await box(code.getByText(/^\d+:\d\d/))).x).toBeCloseTo(copy.x + 4, 0);
   const noReply = page.getByText("You cannot reply to this sender.");
   await expect(noReply).toHaveCSS("font-size", "14px");
@@ -930,7 +930,7 @@ test("the bar of an action stands in the middle above the message field", async 
   const bar = page.getByRole("status").filter({ hasText: "Pinned in this chat" });
   await page.screenshot({ path: info.outputPath("bar.png") });
   const { x, y, width, height } = await box(bar);
-  expect(x + width / 2).toBeCloseTo(680, 0);
+  expect(x + width / 2).toBeAbout(680);
   expect(y + height).toBeCloseTo(820, 0);
   expect(height).toBeCloseTo(50, 0);
 });

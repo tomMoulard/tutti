@@ -6,7 +6,13 @@ import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { type BrowserContext, test as base, expect, type Locator, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  expect as baseExpect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { startAppleLogin } from "./apple.ts";
 import { goCoverage, record } from "./coverage.ts";
 import { startOllama } from "./ollama.ts";
@@ -401,7 +407,13 @@ export const test = base.extend<
   ],
 });
 
-export { expect };
+export const expect = baseExpect.extend({
+  /** For the width of a text. Linux and a Mac give the same letters a slightly different width. */
+  toBeAbout(received: number | undefined, expected: number) {
+    const pass = received !== undefined && Math.abs(received - expected) <= 2.5;
+    return { pass, message: () => `${received} is not about ${expected}` };
+  },
+});
 
 /** What a button of the lock says on the computer of the test. */
 export const deviceKey = /^Use (Touch ID|Windows Hello|your fingerprint|your face, finger, or PIN)$/;

@@ -86,9 +86,9 @@ test.describe("a new user", () => {
       await page.screenshot({ path: info.outputPath("first-phone.png") });
       await expect(button(page, "Settings")).toHaveCount(0);
       const width = async (of: Locator) => (await of.boundingBox())?.width;
-      expect(await width(button(page, "Connect Bluesky"))).toBeCloseTo(93.2, 0);
-      expect(await width(button(page, "Open Tutti"))).toBeCloseTo(107.8, 0);
-      expect(await width(group(page, "Space of Zulip"))).toBeCloseTo(124.7, 0);
+      expect(await width(button(page, "Connect Bluesky"))).toBeAbout(93.2);
+      expect(await width(button(page, "Open Tutti"))).toBeAbout(107.8);
+      expect(await width(group(page, "Space of Zulip"))).toBeAbout(124.7);
       await page.setViewportSize({ width: 1360, height: 860 });
 
       await button(page, "Open Tutti").click();
@@ -268,7 +268,7 @@ test("the old messages tell the time, the number, and the space that are left", 
     for (const text of texts) await expect(region(page, name)).toContainText(text);
   await expect(page.getByText("About 1.6 GB on your server.")).toBeVisible();
   await expect(button(page, "Pause")).toBeVisible();
-  expect((await button(page, "Pause").boundingBox())?.width).toBeCloseTo(73, 0);
+  expect((await button(page, "Pause").boundingBox())?.width).toBeAbout(73);
   await page.screenshot({ path: info.outputPath("time-left.png") });
 
   // One network alone, in the card of a phone.
