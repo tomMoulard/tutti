@@ -136,6 +136,7 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
   const picked = chosen ?? data?.selected ?? "";
   const keeps = follows ?? data?.keepUpToDate ?? true;
   // Only a network and the address book can give a new photo.
+  const canChange = choices.some((c) => c.id !== own);
   const changes = picked !== "" && picked !== own;
   const current = usePhoto(choices.find((c) => c.id === picked)?.photoId);
   const pick = (camera: boolean) =>
@@ -229,7 +230,7 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
           onPress={() => pick(false)}
         />
       </Card>
-      {changes && (
+      {canChange && (
         <Card>
           <SwitchRow
             title="Keep it up to date"

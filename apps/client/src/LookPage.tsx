@@ -123,13 +123,25 @@ function PhoneLook(props: Props) {
     <>
       <Card>
         <OptionRow below title="Theme">
-          <Segments fill value={s.theme} onChange={(theme) => set({ theme })} options={allThemes} />
+          <Segments
+            fill
+            high="button"
+            value={s.theme}
+            onChange={(theme) => set({ theme })}
+            options={allThemes}
+          />
         </OptionRow>
         <OptionRow below title="Colors" subtitle={colorsNote}>
           <ColorSetRow settings={s} set={set} />
         </OptionRow>
         <OptionRow below title="Density">
-          <Segments fill value={s.density} onChange={(density) => set({ density })} options={densities} />
+          <Segments
+            fill
+            high="button"
+            value={s.density}
+            onChange={(density) => set({ density })}
+            options={densities}
+          />
         </OptionRow>
         <TranslateRow settings={s} set={set} />
         <LanguagesRow settings={s} set={set} />

@@ -56,8 +56,6 @@ export function AboutPage(
       buttons?: ReactNode;
       topics?: ReactNode;
       pinned: Message[];
-      /** More rows of "Go to", for the pages that only this kind of chat has. */
-      moreWays?: ReactNode;
       children: ReactNode;
     },
 ) {
@@ -138,7 +136,7 @@ function Facts(props: Common & { first: Fact[] }) {
     <Section title="About this chat">
       <ErrorText text={error} />
       {facts && (
-        <Card>
+        <Card strong>
           {facts.map((x) => (
             <FactRow key={x.name} {...x} />
           ))}
@@ -203,14 +201,13 @@ function RollCard(props: { chat: Chat; networks: Network[]; run: (f: () => Promi
   );
 }
 
-function GoTo({ onSearch, onThreads, onOptions, moreWays }: Ways & { moreWays?: ReactNode }) {
+function GoTo({ onSearch, onThreads, onOptions }: Ways) {
   return (
     <Section title="Go to">
-      <Card>
+      <Card strong>
         <ListRow opens height={52} title="Search in this chat" onPress={onSearch} />
         <ListRow opens height={52} title="Threads in this chat" onPress={onThreads} />
         <ListRow opens height={52} title="Chat options" onPress={onOptions} />
-        {moreWays}
       </Card>
     </Section>
   );

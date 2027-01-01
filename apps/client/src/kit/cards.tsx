@@ -10,7 +10,8 @@ export function Section(props: {
   title?: string;
   /** Shows the icon of a network beside the title. */
   network?: string;
-  note?: string;
+  /** A text. A part of it can be a link. */
+  note?: ReactNode;
   /** In a sheet, the title stands nearer to its card. */
   near?: boolean;
   children: ReactNode;
@@ -40,12 +41,18 @@ export function Section(props: {
 }
 
 /** A surface with a line between its children. */
-export function Card(props: { children: ReactNode; padded?: boolean; style?: ViewStyle }) {
+export function Card(props: {
+  children: ReactNode;
+  padded?: boolean;
+  /** On a page where the cards are the content, and not a form. */
+  strong?: boolean;
+  style?: ViewStyle;
+}) {
   const t = useTheme();
   const box: ViewStyle = {
     backgroundColor: t.surface,
     borderRadius: t.radius,
-    borderWidth: 1,
+    borderWidth: props.strong ? 2 : 1,
     borderColor: t.line,
     overflow: "hidden",
   };

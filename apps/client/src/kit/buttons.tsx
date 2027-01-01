@@ -35,7 +35,7 @@ export function Button(props: {
   iconSize?: number;
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
-  /** Less or more space at its sides than the usual 14. */
+  /** Less or more space at its sides than the usual one. */
   space?: "tight" | "narrow" | "roomy";
   /** A solid button that is gray until it can start, with the color of its text. */
   waits?: boolean;
@@ -70,9 +70,12 @@ export function Button(props: {
   const color = pale ? t.muted : props.danger ? t.danger : look.color;
   const Mark = props.icon;
   const height = props.height ?? sizes.touch;
-  const side = { tight: 9, narrow: 12, usual: props.small && props.wide ? 8 : 14, roomy: 16 }[
-    props.space ?? "usual"
-  ];
+  const side = {
+    tight: 9,
+    narrow: 12,
+    usual: props.small && props.wide ? 8 : look.edge === "transparent" ? 15 : 16,
+    roomy: 16,
+  }[props.space ?? "usual"];
   return (
     <Touch
       role="button"

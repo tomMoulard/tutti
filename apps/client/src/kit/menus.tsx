@@ -245,7 +245,7 @@ export type PickerLook = {
   cell?: boolean;
   /** Has less space at its sides, for a small place. */
   tight?: boolean;
-  /** As large as the button beside it. */
+  /** As large as the button beside it, or as the row around it. */
   roomy?: boolean;
   /** Shown in place of the value. The name for a screen reader stays. */
   shown?: string;
@@ -258,7 +258,7 @@ const cellSize = (text: string) => (text.length > 15 || text.split(" ").some((w)
 
 /** The space before and after the content of a picker. */
 function sidesOf(props: PickerLook & { next?: string }) {
-  if (props.next) return [0, 0];
+  if (props.next) return props.roomy ? [10, 10] : [0, 0];
   if (props.cell) return [1, 1];
   if (props.look === "quiet") return [8, 8];
   if (props.look === "add" || props.roomy) return [16, 16];
@@ -306,7 +306,7 @@ export function Picker(
         gap: quiet || add || roomy ? 8 : next ? 4 : 6,
         paddingLeft: left,
         paddingRight: right,
-        width: wide ? "100%" : next ? 60 : "auto",
+        width: wide ? "100%" : next && !roomy ? 60 : "auto",
         maxWidth: "100%",
         borderRadius: cell ? corners.inner : corners.control,
         borderWidth: 1,
@@ -346,7 +346,7 @@ export function Picker(
           {props.shown ?? props.text}
         </T>
       )}
-      {!cell && !add && <Down size={quiet ? 14 : 16} color={color} />}
+      {!cell && !add && <Down size={quiet || (next && !roomy) ? 14 : 16} color={color} />}
     </Touch>
   );
 }

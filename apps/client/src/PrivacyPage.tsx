@@ -174,7 +174,7 @@ export function PrivacyPage(props: {
             </OptionRow>
           </Card>
         </Section>
-        <BlockedPeople />
+        <BlockedPeople chats={chats} />
         <Section title="In a relay team">
           <T>
             Tutti passes messages between networks. Each person sees names only, never the number or address

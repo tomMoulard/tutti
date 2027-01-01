@@ -71,7 +71,7 @@ export function Header(props: {
   const low = tight && props.large;
   // The line below the title needs the title nearer.
   const near = Boolean(props.foot);
-  const start = props.start ?? (tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28);
+  const start = props.start ?? (tight ? 4 : props.onBack ? 16 : props.large || props.narrow ? 20 : 28);
   return (
     <View
       style={{
@@ -88,7 +88,7 @@ export function Header(props: {
           alignItems: "center",
           gap: low ? 0 : photo ? 6 : tight ? 4 : near ? 12 : 10,
           paddingLeft: start,
-          paddingRight: tight ? 8 : props.large || props.narrow ? 12 : 20,
+          paddingRight: tight ? (props.closes ? 16 : 8) : props.large || props.narrow ? 12 : 20,
           paddingTop: low ? 4 : 10,
           paddingBottom: low ? 4 : near ? 6 : 10,
         }}
@@ -115,7 +115,7 @@ export function Header(props: {
           >
             <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%" }}>{title}</View>
             {/* On the line below, the text of the button starts where the title starts. */}
-            <View style={{ marginLeft: -15 }}>{props.reset}</View>
+            <View style={{ marginLeft: -16 }}>{props.reset}</View>
           </View>
         ) : props.onTitle ? (
           <Touch

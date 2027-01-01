@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 import { AboutPage, type Ways } from "./AboutChat";
 import { api, useAction, useLive } from "./api";
@@ -9,29 +9,13 @@ import {
   type Chat,
   type GetPersonChatResponse,
   type Identity,
-  type Merge,
   type Message,
   type Network,
   type Person,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { Pencil, Plus } from "./icons";
-import {
-  Button,
-  Card,
-  ErrorText,
-  ListRow,
-  MenuRow,
-  Net,
-  Popover,
-  Row,
-  Section,
-  Sheet,
-  T,
-  useAnchor,
-} from "./kit";
-import { split } from "./Merge";
-import { BlockRow, BlockSheet, canChangeBlock } from "./Safety";
+import { Button, Card, ErrorText, ListRow, Net, Row, Section, T } from "./kit";
 import { TopicsOfPerson, TopicsSheet } from "./Topics";
 import { placeName, withArticle } from "./targets";
 import { useTheme } from "./theme";
@@ -61,20 +45,17 @@ export function PersonPage(
     topics: Topic[];
     /** Shows only the messages of a topic. */
     onTopic: (topicId: string) => void;
-    /** Shows only the messages of a network. */
-    onNetwork: (network: string) => void;
     onMerge: () => void;
     pinned: Message[];
   },
 ) {
-  const { data, chat, networks, topics, onTopic, onNetwork, onMerge, ...ways } = props;
+  const { data, chat, networks, topics, onTopic, onMerge, ...ways } = props;
   const { person } = data;
   const { data: contacts } = useLive(`contact/${person?.id}`, [ChangeKind.DIRECTORY], (hub) =>
     hub.listContacts({ personId: person?.id }),
   );
   const [edits, setEdits] = useState(false);
-  const { data: allMerges } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
-  const [sheet, setSheet] = useState<"photo" | "topics" | "merges">();
+  const [sheet, setSheet] = useState<"photo" | "topics">();
   if (!person) return null;
   // The contact that the user made comes before the one of an address book. Two
   // persons can share a number, and the first person is the one of the contact.
@@ -85,7 +66,6 @@ export function PersonPage(
     const close = () => setEdits(false);
     return <ContactPage contact={contact} person={person} onBack={close} onSaved={close} />;
   }
-  const merges = allMerges?.merges.filter((m) => m.keptPersonId === person.id) ?? [];
   const closeSheet = () => setSheet(undefined);
   return (
     <AboutPage
@@ -103,23 +83,12 @@ export function PersonPage(
             icon={contact ? Pencil : Plus}
             label={contact ? "Edit" : "Add to contacts"}
             hint={contact ? "Edit contact" : undefined}
+            space="narrow"
             onPress={() => setEdits(true)}
           />
         )
       }
-      topics={<TopicsOfPerson personId={person.id} onOpen={onTopic} />}
-      moreWays={[
-        <ListRow
-          key="topics"
-          opens
-          height={52}
-          title="Change the topics"
-          onPress={() => setSheet("topics")}
-        />,
-        merges.length > 0 && (
-          <ListRow key="merges" opens height={52} title="Merged chats" onPress={() => setSheet("merges")} />
-        ),
-      ]}
+      topics={<TopicsOfPerson personId={person.id} onOpen={onTopic} onChange={() => setSheet("topics")} />}
     >
       {sheet === "photo" && <ContactPhoto person={person} onClose={closeSheet} />}
       {sheet === "topics" && (
@@ -131,7 +100,6 @@ export function PersonPage(
           onClose={closeSheet}
         />
       )}
-      {sheet === "merges" && <MergedChatsSheet merges={merges} onClose={closeSheet} />}
       {contact?.note && (
         <Section title="Note" note="Only you see it.">
           <Card padded>
@@ -139,7 +107,10 @@ export function PersonPage(
           </Card>
         </Section>
       )}
-      <Addresses person={person} data={data} networks={networks} onNetwork={onNetwork} onMerge={onMerge} />
+      <Addresses person={person} data={data} networks={networks} />
+      <Row>
+        <Button label="Merge a chat" onPress={onMerge} />
+      </Row>
     </AboutPage>
   );
 }
@@ -154,133 +125,78 @@ function lineOf(person: Person, chat: Chat | undefined, networks: Network[]): st
   return chat?.lastAt ? `Last message ${lastSaid(chat.lastAt)}` : "No messages yet";
 }
 
-function Addresses(props: {
-  person: Person;
-  data: GetPersonChatResponse;
-  networks: Network[];
-  onNetwork: (network: string) => void;
-  onMerge: () => void;
-}) {
+/** An address of this person, also after the user gave it its own chat. */
+type Place = {
+  identity: Identity;
+  /** The person that has the address now, after a split. */
+  apart?: string;
+};
+
+/** The addresses in the order of the first look, so that a split and its way back move no row. */
+function usePlaces(identities: Identity[], next: string) {
+  const [cut, setCut] = useState<Record<string, { identity: Identity; personId: string }>>({});
+  // The address that gets the next message is the first one.
+  const [order] = useState(() =>
+    identities.toSorted((a, b) => Number(b.id === next) - Number(a.id === next)).map((i) => i.id),
+  );
+  const at = (i: Identity) => (order.includes(i.id) ? order.indexOf(i.id) : order.length);
+  const apart = Object.values(cut).filter((c) => !identities.some((i) => i.id === c.identity.id));
+  const places: Place[] = [
+    ...identities.map((identity) => ({ identity })),
+    ...apart.map((c) => ({ identity: c.identity, apart: c.personId })),
+  ].toSorted((a, b) => at(a.identity) - at(b.identity));
+  const split = async (identity: Identity, from: string) => {
+    const { personId } = await api.splitPerson({ personId: from, identityId: identity.id });
+    // The hub decides who keeps this page, so each address can be the one that leaves.
+    const all = identities.map((i) => [i.id, { identity: i, personId }]);
+    setCut((now) => ({ ...now, ...Object.fromEntries(all) }));
+  };
+  return { places, split };
+}
+
+function Addresses(props: { person: Person; data: GetPersonChatResponse; networks: Network[] }) {
   const { person, data } = props;
   const { run, error, busy } = useAction();
   const next = data.defaultIdentityId;
-  // The address that gets the next message is the first one.
-  const identities = person.identities.toSorted((a, b) => Number(b.id === next) - Number(a.id === next));
-  const many = new Set(identities.map((i) => i.network)).size > 1;
+  const { places, split } = usePlaces(person.identities, next);
   return (
-    <Section title="Networks" note={addressNote(identities.length)}>
+    <Section title="Networks" note={addressNote(places.length)}>
       <ErrorText text={error} />
-      <Card>
-        {identities.map((i) => {
-          const network = props.networks.find((n) => n.id === i.network);
-          const label = network?.label ?? i.network;
+      <Card strong>
+        {places.map(({ identity: i, apart }) => {
+          const label = props.networks.find((n) => n.id === i.network)?.label ?? i.network;
+          const button = (word: string, change: () => Promise<unknown>) => (
+            <Button
+              kind="quiet"
+              label={word}
+              hint={`${word} ${label}, ${placeName(i)}`}
+              space="tight"
+              disabled={busy}
+              onPress={() => void run(change)}
+            />
+          );
           return (
-            <AddressRow
+            <ListRow
               key={i.id}
-              name={person.name}
-              identity={i}
-              network={network}
-              onOnly={many ? () => props.onNetwork(i.network) : undefined}
-            >
-              {i.id === next ? (
-                <NextMark />
-              ) : (
-                identities.length > 1 && (
-                  <Button
-                    kind="quiet"
-                    label="Split"
-                    hint={`Split ${label}, ${placeName(i)}`}
-                    disabled={busy}
-                    onPress={() => void run(() => split(person.id, i, label))}
-                  />
+              height={56}
+              left={<Net network={i.network} />}
+              title={label}
+              subtitle={apart ? "Its own chat now" : (i.blocked ? "Blocked. " : "") + placeName(i)}
+              right={
+                apart ? (
+                  button("Join again", () =>
+                    api.mergePersons({ keepPersonId: person.id, mergePersonId: apart }),
+                  )
+                ) : i.id === next ? (
+                  <NextMark />
+                ) : (
+                  person.identities.length > 1 && button("Split", () => split(i, person.id))
                 )
-              )}
-            </AddressRow>
+              }
+            />
           );
         })}
       </Card>
-      <Row>
-        <Button label="Merge a chat" onPress={props.onMerge} />
-      </Row>
     </Section>
-  );
-}
-
-/** One address of a person. It opens a menu when there is something to do with its network. */
-function AddressRow(props: {
-  name: string;
-  identity: Identity;
-  network?: Network;
-  /** Shows only the messages of this network. */
-  onOnly?: () => void;
-  children: ReactNode;
-}) {
-  const { identity: i, network, onOnly } = props;
-  const menu = useAnchor();
-  const [blocks, setBlocks] = useState(false);
-  const label = network?.label ?? i.network;
-  const canBlock = network !== undefined && canChangeBlock(i, network);
-  return (
-    <View ref={menu.ref}>
-      <ListRow
-        left={<Net network={i.network} />}
-        title={label}
-        subtitle={(i.blocked ? "Blocked. " : "") + placeName(i)}
-        hint={`Options of ${label}, ${placeName(i)}`}
-        beside={props.children}
-        onPress={canBlock || onOnly ? menu.open : undefined}
-      />
-      {menu.anchor && (
-        <Popover anchor={menu.anchor} label={`Options of ${label}`} width={280} onClose={menu.close}>
-          {onOnly && <MenuRow label={`Show only ${label}`} onPress={onOnly} />}
-          {canBlock && (
-            <BlockRow
-              name={props.name}
-              identity={i}
-              network={network}
-              onBlock={() => {
-                menu.close();
-                setBlocks(true);
-              }}
-              onDone={menu.close}
-            />
-          )}
-        </Popover>
-      )}
-      {blocks && network && (
-        <BlockSheet name={props.name} identity={i} network={network} onClose={() => setBlocks(false)} />
-      )}
-    </View>
-  );
-}
-
-function MergedChatsSheet(props: { merges: Merge[]; onClose: () => void }) {
-  const { run, error } = useAction();
-  return (
-    <Sheet title="Merged chats" onClose={props.onClose}>
-      <T muted>Two entries of one person become one chat. You can undo it.</T>
-      <ErrorText text={error} />
-      {props.merges.length > 0 ? (
-        <Card>
-          {props.merges.map((m) => (
-            <ListRow
-              key={m.id}
-              title={m.mergedName}
-              subtitle="Merged into this chat"
-              right={
-                <Button
-                  kind="quiet"
-                  label="Split"
-                  hint={`Undo the merge of ${m.mergedName}`}
-                  onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}
-                />
-              }
-            />
-          ))}
-        </Card>
-      ) : (
-        <T muted>This chat has no merge.</T>
-      )}
-    </Sheet>
   );
 }

@@ -89,6 +89,7 @@ import {
   OptionRow,
   Page,
   Picker,
+  PickItem,
   PickList,
   PictureChoice,
   PlaceRow,
@@ -931,6 +932,12 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Disabled" wide>
             <CheckRow title="Maman" subtitle="SMS cannot carry files" on={false} disabled onPress={nothing} />
           </Shown>
+          <Shown name="High" wide>
+            <CheckRow high title="Theo Okafor" subtitle="Slack" on={false} onPress={nothing} />
+          </Shown>
+          <Shown name="Always selected" wide>
+            <CheckRow high title="Theo Okafor" subtitle="Also in your contacts" on />
+          </Shown>
         </>
       ),
       ChoiceCards: () => (
@@ -1013,6 +1020,12 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <Card>
               <ListRow title="WhatsApp" subtitle="+33 6 55 50 41 18" />
               <ListRow title="Email" subtitle="ines@carrel.example" />
+            </Card>
+          </Shown>
+          <Shown name="Strong" wide>
+            <Card strong>
+              <ListRow title="First message" />
+              <ListRow title="Messages" />
             </Card>
           </Shown>
           <Shown name="With a space inside" wide>
@@ -1270,6 +1283,22 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
+      PickItem: () => (
+        <>
+          <Shown name="Selected" wide>
+            <PickItem label="Inter" selected onPress={nothing} />
+          </Shown>
+          <Shown name="High, with a second line" wide>
+            <PickItem
+              high
+              label="As in settings"
+              detail="The Messages font"
+              selected={false}
+              onPress={nothing}
+            />
+          </Shown>
+        </>
+      ),
       Popover: () => (
         <Shown name="Beside its button">
           <PopoverExample />
@@ -1282,6 +1311,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Presses>
           <Shown name="Roomy">
             <Picker roomy label="Size: Medium" text="Medium" opens="menu" onPress={nothing} />
+          </Shown>
+          <Shown name="The network of the next message">
+            <Picker next="slack" roomy label="Network: Slack" text="Slack" opens="menu" onPress={nothing} />
           </Shown>
         </>
       ),

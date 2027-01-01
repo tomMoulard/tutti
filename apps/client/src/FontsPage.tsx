@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { pickFiles } from "./files";
@@ -25,6 +25,7 @@ import {
   OptionRow,
   Picker,
   PickList,
+  type PickRow,
   Row,
   Section,
   Sheet,
@@ -33,7 +34,7 @@ import {
 } from "./kit";
 import { ChatLook } from "./look";
 import { Bubble } from "./Messages";
-import { changeChat, chatKey } from "./prefs";
+import { changeChat, chatKey, PrefsContext } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { codeFont, sizes, spaces, textFont, useTheme } from "./theme";
 
@@ -373,8 +374,8 @@ function useFonts() {
 function FontList(props: {
   fonts: Pick<Font, "name" | "kind">[];
   selected: string;
-  /** The first row means no own font. */
-  usual?: string;
+  /** The first row, which means no own font. */
+  usual?: PickRow;
   card?: boolean;
   onPick: (name: string) => void;
 }) {
@@ -388,7 +389,8 @@ function FontList(props: {
       search="Find a font in Google Fonts"
       none="No font has this name."
       card={props.card}
-      rows={props.usual ? [{ id: "", label: props.usual, detail: "" }, ...rows] : rows}
+      alone={!props.card}
+      rows={props.usual ? [props.usual, ...rows] : rows}
       selected={[props.selected]}
       onPick={props.onPick}
       filter={
@@ -426,6 +428,13 @@ export function ChatFontRow(props: { value: string; onChange: (font: string) => 
 
 function ChatFontSheet(props: { value: string; onChange: (font: string) => void; onClose: () => void }) {
   const { all, error } = useFonts();
+  const { messageFont } = useContext(PrefsContext);
+  const asInSettings = {
+    id: "",
+    label: usual,
+    detail: "The Messages font",
+    style: () => sampleStyle(messageFont || textFont),
+  };
   return (
     <Sheet
       title="Font in this chat"
@@ -433,7 +442,7 @@ function ChatFontSheet(props: { value: string; onChange: (font: string) => void;
       footer={<Button wide kind="solid" label="Done" onPress={props.onClose} />}
     >
       <ErrorText text={error} />
-      <FontList fonts={all} usual={usual} selected={props.value} onPick={props.onChange} />
+      <FontList fonts={all} usual={asInSettings} selected={props.value} onPick={props.onChange} />
     </Sheet>
   );
 }

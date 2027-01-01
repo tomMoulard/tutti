@@ -272,7 +272,9 @@ export const Mute = path("M5 13.5V9a5 5 0 0 1 8.5-3.6M15 9v4.5l1.3 1.5H6M8.3 17.
 export const Pause = path("M7 5v10M13 5v10");
 export const Read = path("M2.5 10.5l3.5 3.5 7-8M9.5 13l1 1 7-8");
 export const Rows = path("M4 6h12M4 10h12M4 14h12");
-export const Redo = path("M4 10a6 6 0 0 1 10.3-4.2M14.8 3v3.2h-3.2M16 10a6 6 0 0 1-10.3 4.2M5.2 17v-3.2h3.2");
+export const Redo = path(
+  "M4 8a6.3 6.3 0 0 1 11.5-1.5M16 3.5v3.3h-3.3M16 12a6.3 6.3 0 0 1-11.5 1.5M4 16.5v-3.3h3.3",
+);
 export const Reply = path("M8 5L3.5 9.5 8 14M3.5 9.5H11a5 5 0 0 1 5 5");
 export const Sound = path("M4 8h2.5L10 5v10l-3.5-3H4zM12.5 8a3 3 0 0 1 0 4M14.5 6a6 6 0 0 1 0 8");
 export const SoundOff = path("M4 8h2.5L10 5v10l-3.5-3H4zM13 8l4 4M17 8l-4 4");
@@ -347,7 +349,7 @@ export const Info = icon(
 );
 export const Camera = icon(
   <>
-    <Path d="M3 6.5h3.2L7.6 4.5h4.8l1.4 2H17v9H3z" />
+    <Path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H6l1.3-2h5.4L14 6h1.5A1.5 1.5 0 0 1 17 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z" />
     <Circle cx={10} cy={10.8} r={2.6} />
   </>,
 );
@@ -357,9 +359,9 @@ export const ChatBox = path("M4 5h12v8H9l-3.5 3v-3H4z");
 export const PictureLine = path("M3.5 4.5h13v11h-13zM3.5 13l3.5-3.5 3 3 2.5-2.5 4 4M7 7.500v.01");
 export const Picture = icon(
   <>
-    <Rect x={3} y={3.5} width={14} height={13} rx={2} />
-    <Circle cx={7.2} cy={7.6} r={1.3} />
-    <Path d="M3.5 14.5l4-3.6 2.6 2.2 3-3 3.6 3.6" />
+    <Rect x={3} y={4} width={14} height={12} rx={2} />
+    <Circle cx={7.5} cy={8} r={1.2} />
+    <Path d="M4 14.5l4-3.5 3 2.5 2.5-2 3 2.5" />
   </>,
 );
 export const Star = path("M10 3l2.1 4.5 4.9.6-3.6 3.4.9 4.9-4.3-2.4-4.3 2.4.9-4.9L3 8.1l4.9-.6z");

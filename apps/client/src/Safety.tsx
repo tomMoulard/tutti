@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Preview } from "./ContactPhoto";
 import { pickFiles } from "./files";
-import { ChangeKind, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Chat, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
 import { Picture } from "./icons";
 import {
   Button,
@@ -11,9 +11,10 @@ import {
   ErrorText,
   Field,
   ListRow,
-  MenuRow,
   Net,
+  Row,
   Section,
+  Select,
   Sheet,
   SheetButtons,
   T,
@@ -59,37 +60,16 @@ export function PresenceLine(props: { personId: string; networks: Network[] }) {
   );
 }
 
-/** True when Tutti can block this person on this network, or end the block. */
-export const canChangeBlock = (i: Identity, n: Network) => (i.blocked ? n.canUnblock : n.canBlock);
-
 type Block = { name: string; identity: Identity; network: Network };
 
-const setBlocked = ({ network, address }: Identity, blocked: boolean) =>
-  api.setBlocked({ network, address, blocked });
-
-/** Blocks a person on one network, after a question, or ends the block. */
-export function BlockRow(props: Block & { onBlock: () => void; onDone: () => void }) {
-  const { identity: i, network: n, name } = props;
-  const { run, error } = useAction();
-  if (!i.blocked)
-    return <MenuRow danger label="Block" hint={`Block ${name} on ${n.label}`} onPress={props.onBlock} />;
-  return (
-    <>
-      <MenuRow
-        label="Unblock"
-        hint={`Unblock ${name} on ${n.label}`}
-        onPress={() => void run(() => setBlocked(i, false)).then((ok) => ok && props.onDone())}
-      />
-      <ErrorText text={error} />
-    </>
-  );
-}
-
 /** Asks before the block of a person on one network. */
-export function BlockSheet(props: Block & { onClose: () => void }) {
+function BlockSheet(props: Block & { onClose: () => void }) {
   const { identity: i, network: n, name, onClose } = props;
   const { run, error, busy } = useAction();
-  const block = () => void run(() => setBlocked(i, true)).then((ok) => ok && onClose());
+  const block = () =>
+    void run(() => api.setBlocked({ network: n.id, address: i.address, blocked: true })).then(
+      (ok) => ok && onClose(),
+    );
   return (
     <Sheet title={`Block ${name} on ${n.label}?`} onClose={onClose}>
       <T>
@@ -110,13 +90,26 @@ export function BlockSheet(props: Block & { onClose: () => void }) {
 const blockedName = (p: { name: string; address: string }) =>
   p.name || readable(p.address) || "A person without a name";
 
-/** All the people that you blocked, on each network. */
-export function BlockedPeople() {
+/** The persons of these chats that Tutti can block, each one on each network. */
+const blockable = (chats: Chat[], networks: Network[]): Block[] =>
+  chats.flatMap((c) =>
+    c.target.case === "personId"
+      ? c.identities.flatMap((identity) => {
+          const network = networks.find((n) => n.id === identity.network);
+          return network?.canBlock && !identity.blocked ? [{ name: c.title, identity, network }] : [];
+        })
+      : [],
+  );
+
+/** All the people that you blocked, on each network, and a menu to block one more. */
+export function BlockedPeople(props: { chats: Chat[] }) {
   const { data: nets } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
   const { data, error: missing } = useLive("blocked", [ChangeKind.DIRECTORY, ChangeKind.ACCOUNT], (hub) =>
     hub.listBlocked({}),
   );
   const { run, error, busy } = useAction();
+  const [asks, setAsks] = useState<Block>();
+  const known = blockable(props.chats, nets?.networks ?? []);
   const network = (id: string) => nets?.networks.find((n) => n.id === id);
   const label = (id: string) => network(id)?.label ?? id;
   if (nets && !nets.networks.some((n) => n.canBlock)) return null;
@@ -124,7 +117,7 @@ export function BlockedPeople() {
   return (
     <Section
       title="Blocked people"
-      note="To block a person, open the chat, then the name of the person, then the network."
+      note="The messages and calls of a person stop on one network. The chat stays in Tutti."
     >
       {data && (
         <Card>
@@ -153,6 +146,24 @@ export function BlockedPeople() {
           {data.people.length === 0 && <ListRow title="Nobody" />}
         </Card>
       )}
+      <Row>
+        <Select
+          look="add"
+          label="Block a person"
+          value=""
+          onChange={(id) => setAsks(known.find((x) => x.identity.id === id))}
+          options={[
+            { label: "Block a person", value: "" },
+            ...known.map((x) => ({
+              label: x.name,
+              hint: `Block ${x.name} on ${x.network.label}`,
+              value: x.identity.id,
+              network: x.network.id,
+            })),
+          ]}
+        />
+      </Row>
+      {asks && <BlockSheet {...asks} onClose={() => setAsks(undefined)} />}
       {failed.length > 0 && (
         <T size={14} muted>
           No answer from {failed.map(label).join(", ")}. The list can be incomplete.

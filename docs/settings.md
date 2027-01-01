@@ -16,7 +16,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Lock of the app, blocked screenshots | Done. The app lock needs a passphrase. Blocked screenshots work in the Android app only. |
 | Last seen, online status | Done, on Telegram, Slack, and Zulip. WhatsApp tells it only to a person who is online, and then the phone gives no notifications, so Tutti does not ask. Tutti never shows you as online. |
 | Disappearing messages | Done, on WhatsApp, Signal, and Telegram. Tutti deletes its copy at the end of the time, unless you keep it. The library of Instagram does not tell the timer. |
-| Blocked people | Done, on WhatsApp, Signal, Telegram, LinkedIn, Instagram, and Discord. Only the app of LinkedIn can end a block there. The library of Instagram gives no list, so Tutti knows only the blocks that you made in Tutti. |
+| Blocked people | Done, on WhatsApp, Signal, Telegram, LinkedIn, Instagram, and Discord. The page "Privacy and data" starts and ends a block. Only the app of LinkedIn can end a block there. The library of Instagram gives no list, so Tutti knows only the blocks that you made in Tutti. |
 | Profile photo and name | Done. Email and iMessage give no photo, so only your address book has it. Teams needs a new connection for it, because it asks for one more permission. |
 | Picture of a group | Done, on WhatsApp, Telegram, Signal, Instagram, Messenger, and Discord. A new picture arrives when the group changes it. Slack, Teams, Bluesky, Google Voice, X, and Google Chat give no picture for a group, and a team that Tutti relays keeps its initials. |
 | Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS, Google Voice, and the group messages of Slack do not permit it. Tutti cannot change a group on X, or a channel of a server on Discord. |
@@ -37,6 +37,8 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 ## More than WhatsApp
 
 Tutti also has these options for people who use it all day. The page "Everyday settings" has the 20 that most people change. Many of the others are also in the menu of the thing that they change: the icon of the network, a translation, a thread, a section, the line "New", and a message that did not leave. Each change there has a way back.
+
+The options of a chat have no such bar, because each of them shows its old value beside the new one. The rare options of one person or one team are in "Rules by network", below "Values by person".
 
 | Option | Default |
 |---|---|

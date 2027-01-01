@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import type { ReactNode } from "react";
 import {
   AssistantLevel,
   BackgroundSchema,
@@ -44,9 +43,7 @@ export type ChatValues = {
 };
 
 /** The options of a chat that the user rarely changes. */
-export function MoreOptionsSheet(
-  props: ChatValues & { error: string; onClose: () => void; children?: ReactNode },
-) {
+export function MoreOptionsSheet(props: ChatValues & { error: string; onClose: () => void }) {
   const { chat, now, set } = props;
   const mutes = isLater(now.mutedUntil);
   return (
@@ -135,7 +132,6 @@ export function MoreOptionsSheet(
           />
         </Card>
       </Section>
-      {props.children}
     </Sheet>
   );
 }
@@ -178,21 +174,3 @@ function ReplyLanguages(props: { value: string[]; onChange: (v: string[]) => voi
     </>
   );
 }
-
-/** The rows for the assistant and the workflows, the same for a person and for a team. */
-export const aiRows = (onAnalyze: () => void, onWorkflows: () => void) => [
-  <ListRow
-    key="analyze"
-    opens
-    title="Analyze with AI"
-    subtitle="Ask a question about this chat"
-    onPress={onAnalyze}
-  />,
-  <ListRow
-    key="workflows"
-    opens
-    title="Workflows"
-    subtitle="Messages that your LLM writes"
-    onPress={onWorkflows}
-  />,
-];

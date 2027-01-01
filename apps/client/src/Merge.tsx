@@ -15,10 +15,9 @@ import {
   Avatar,
   Button,
   Card,
-  CheckBox,
+  CheckRow,
   ErrorText,
   Field,
-  ListRow,
   Net,
   PlaceRow,
   Row,
@@ -49,17 +48,6 @@ async function merge(keep: { id: string; name: string }, others: string[]) {
     run: async () => {
       for (const mergeId of [...mergeIds].reverse()) await api.undoMerge({ mergeId });
     },
-  });
-}
-
-/** Gives one address its own chat again, and shows the way back. */
-export async function split(personId: string, identity: Identity, network: string) {
-  const { personId: other } = await api.splitPerson({ personId, identityId: identity.id });
-  offerUndo({
-    text: `${network} has its own chat now.`,
-    label: "Undo the split",
-    always: true,
-    run: () => api.mergePersons({ keepPersonId: personId, mergePersonId: other }),
   });
 }
 
@@ -244,21 +232,18 @@ export function MergeSheet(props: {
   const row = (e: Entry, right?: ReactNode) => {
     const on = chosen.includes(e.id);
     return (
-      <ListRow
+      <CheckRow
         key={e.id}
-        left={
-          <>
-            <CheckBox on={on} />
-            <Avatar name={e.name} of={{ case: "personId", value: e.id }} size={40} selected={on} />
-          </>
-        }
+        high
+        left={<Avatar name={e.name} of={{ case: "personId", value: e.id }} size={40} />}
         title={e.name}
         subtitle={e.text}
         hint={`Merge ${e.name}, ${networksOf(e.identities).map(label).join(", ")}`}
-        right={right}
-        selected={on}
+        on={on}
         onPress={() => setChosen(on ? chosen.filter((x) => x !== e.id) : [...chosen, e.id])}
-      />
+      >
+        {right}
+      </CheckRow>
     );
   };
   const first = shown(probable, wide ? 8 : 3).map((e) => row(e, icons(e.identities)));
@@ -274,11 +259,19 @@ export function MergeSheet(props: {
   );
   return (
     <Sheet title={`Merge with ${person.name}`} width={wide ? 900 : undefined} onClose={props.onClose}>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? 28 : 18 }}>
+      <View
+        style={{
+          flexDirection: wide ? "row" : "column",
+          alignItems: wide ? "flex-start" : undefined,
+          gap: wide ? 28 : 18,
+        }}
+      >
         <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 18 }}>
           <Field
             label="Search a name, number or address"
             hideLabel
+            low
+            pale
             icon={Search}
             placeholder="Search a name, number or address"
             value={search}
@@ -310,7 +303,7 @@ export function MergeSheet(props: {
         <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 18 }}>
           <Section title="After the merge">
             {preview && after && (
-              <Card>
+              <Card style={{ borderRadius: 18 }}>
                 <View
                   style={{
                     flexDirection: "row",
@@ -321,7 +314,7 @@ export function MergeSheet(props: {
                   }}
                 >
                   <Avatar name={after.name} of={{ case: "personId", value: person.id }} />
-                  <T weight="medium" lines={1} style={{ flex: 1 }}>
+                  <T bold lines={1} style={{ flex: 1 }}>
                     {after.name}
                   </T>
                   {/* The networks that the merge adds come last. */}
@@ -394,21 +387,15 @@ function sharedAddress({ phones, emails }: Contact, identities: Identity[]): str
 
 /** A contact of the address book. Its address puts it in the chat, so the user cannot remove it here. */
 function ContactRow(props: { contact: Contact; identities: Identity[] }) {
-  const t = useTheme();
   const { contact } = props;
   const name = `${contact.firstName} ${contact.lastName}`.trim();
   return (
-    <View style={{ backgroundColor: t.soft }}>
-      <ListRow
-        left={
-          <>
-            <CheckBox on />
-            <Avatar name={name} photo={contact.photoId} size={40} />
-          </>
-        }
-        title={name}
-        subtitle={sharedAddress(contact, props.identities)}
-      />
-    </View>
+    <CheckRow
+      high
+      on
+      left={<Avatar name={name} photo={contact.photoId} size={40} />}
+      title={name}
+      subtitle={sharedAddress(contact, props.identities)}
+    />
   );
 }

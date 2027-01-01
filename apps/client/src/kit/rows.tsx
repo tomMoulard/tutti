@@ -186,7 +186,10 @@ export function CheckRow(props: {
   on: boolean;
   /** The subtitle tells why. */
   disabled?: boolean;
-  onPress: () => void;
+  /** Higher, with a larger subtitle, where the row has no control of its own. */
+  high?: boolean;
+  /** Without this, the user cannot change the row. */
+  onPress?: () => void;
   children?: ReactNode;
 }) {
   const t = useTheme();
@@ -207,12 +210,12 @@ export function CheckRow(props: {
         role="checkbox"
         aria-label={props.hint ?? props.title}
         aria-checked={on}
-        disabled={disabled}
+        disabled={disabled || !props.onPress}
         onPress={props.onPress}
         style={() => ({
           flex: 1,
           minWidth: 0,
-          minHeight: sizes.row,
+          minHeight: props.high ? 64 : sizes.row,
           flexDirection: "row",
           alignItems: "center",
           gap: spaces.near,
@@ -229,7 +232,7 @@ export function CheckRow(props: {
             {props.title}
           </T>
           {props.subtitle && (
-            <T size={sizes.text.small} muted>
+            <T size={props.high ? sizes.text.second : sizes.text.small} muted>
               {props.subtitle}
             </T>
           )}

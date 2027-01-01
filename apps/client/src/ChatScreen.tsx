@@ -42,7 +42,6 @@ import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
-import { aiRows } from "./MoreOptions";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { chatOfName, choicesOf, groupsIn } from "./mentions";
 import { firstName, firstNames, names } from "./names";
@@ -444,15 +443,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               />
             ),
           ]}
-          rarePages={[
-            timers.timers.length > 0 && (
-              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
-            ),
-            ...aiRows(
-              () => setSheet("analyze"),
-              () => openPage("workflows"),
-            ),
-          ]}
         />
       )}
       {sheet === "merge" && (
@@ -509,7 +499,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           topics={topics}
           {...waysOut(reply, () => setSheet("more"))}
           onTopic={(topicId) => filter({ topicId })}
-          onNetwork={(network) => filter({ network })}
           onMerge={() => setSheet("merge")}
         />
         {sheets}
@@ -909,15 +898,6 @@ function TeamView(props: Common & { teamId: string }) {
               />
             )
           }
-          rarePages={[
-            timers.timers.length > 0 && (
-              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
-            ),
-            ...aiRows(
-              () => setSheet("analyze"),
-              () => openPage("workflows"),
-            ),
-          ]}
         >
           {relays.map((x) => (
             <T key={x.id} size={14} muted>

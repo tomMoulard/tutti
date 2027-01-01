@@ -3,8 +3,9 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Network, type Person, type Topic, type TopicRule } from "./gen/tutti/v1/tutti_pb";
 import { Tag } from "./icons";
-import { Button, Card, ErrorText, Field, ListRow, OptionRow, Section, Select, Sheet } from "./kit";
+import { Button, Card, ErrorText, Field, ListRow, OptionRow, Section, Select, Sheet, T } from "./kit";
 import { networksOf } from "./targets";
+import { sizes, useTheme } from "./theme";
 
 /** The filter for the messages that have no topic. It is not the ID of a topic. */
 export const noTopic = "none";
@@ -32,31 +33,48 @@ const usePersonTopics = (personId: string) =>
   );
 
 /** The topics of a person. A topic opens its messages. */
-export function TopicsOfPerson(props: { personId: string; onOpen: (topicId: string) => void }) {
+export function TopicsOfPerson(props: {
+  personId: string;
+  onOpen: (topicId: string) => void;
+  /** Opens the sheet that changes the topics. */
+  onChange: () => void;
+}) {
   const { personId, onOpen } = props;
   const { data, error } = usePersonTopics(personId);
   const { run, error: sortError } = useAction();
+  const t = useTheme();
   const sorts = Boolean(data?.assistantSorts);
   // The messages from before the assistant, and those of the last minutes.
   useEffect(() => {
     if (sorts) void run(() => api.sortTopics({ personId }));
   }, [sorts, personId, run]);
+  const change = (
+    <T
+      key="change"
+      size={sizes.text.second}
+      onPress={props.onChange}
+      style={{ color: t.muted, textDecorationLine: "none" }}
+    >
+      rename or merge
+    </T>
+  );
   return (
     <Section
       title="Topics"
       note={
         !data || sorts
-          ? "The assistant sorts messages by topic. You can rename or merge them."
-          : "The assistant does not sort this chat. You can rename or merge the topics."
+          ? ["The assistant sorts messages by topic. You can ", change, " them."]
+          : ["The assistant does not sort this chat. You can ", change, " the topics."]
       }
     >
       <ErrorText text={error || sortError} />
       {data && (
-        <Card>
+        <Card strong>
           {data.topics.map((x) => (
             <ListRow
               key={x.topic?.id}
               opens
+              height={56}
               title={x.topic?.name ?? ""}
               subtitle={count(x.messages, x.files)}
               hint={`Open the topic ${x.topic?.name}, ${count(x.messages, x.files)}`}
@@ -65,6 +83,7 @@ export function TopicsOfPerson(props: { personId: string; onOpen: (topicId: stri
           ))}
           <ListRow
             opens
+            height={56}
             title={noTopicName}
             subtitle={count(data.otherMessages, data.otherFiles)}
             hint={`Open ${noTopicName}, ${count(data.otherMessages, data.otherFiles)}`}

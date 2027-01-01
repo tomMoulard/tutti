@@ -162,7 +162,8 @@ export function StatusLine(props: {
         }}
       >
         {props.children}
-        {step && (
+        {step && many && <StepMark step={step} />}
+        {step && !many && (
           <LineButton
             icon={marks[step].icon}
             label={`${marks[step].label}. Show when`}
@@ -192,18 +193,28 @@ export function StatusLine(props: {
   );
 }
 
+/** The mark near the time. The dots beside it open the times. */
+function StepMark(props: { step: Step }) {
+  const { label, icon: Mark } = marks[props.step];
+  return (
+    <View role="img" aria-label={label} style={{ marginLeft: -3, justifyContent: "center" }}>
+      <Mark color={useTheme().muted} />
+    </View>
+  );
+}
+
 /** A button that does not make the line higher. */
 function LineButton(props: {
   icon: Icon;
   label: string;
-  /** It is beside an other button, and a finger must find each one. */
+  /** It is after the mark of a step. */
   after?: boolean;
   open: boolean;
   onPress: () => void;
 }) {
   return (
     // The mark is 5 from the time, and it ends where the line ends.
-    <View style={{ marginVertical: -6, marginLeft: props.after ? -4 : -11, marginRight: -8 }}>
+    <View style={{ marginVertical: -6, marginLeft: props.after ? -6 : -11, marginRight: -8 }}>
       <IconButton
         quiet
         size={32}

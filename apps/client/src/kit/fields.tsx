@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { Platform, TextInput, type TextInputProps, type TextStyle, View } from "react-native";
-import { fontStyle } from "../fonts";
+import { fontStyle, type Weight } from "../fonts";
 import { Check, type Icon } from "../icons";
 import { corners, sizes, useTheme } from "../theme";
 import { ShownState, Touch } from "./press";
@@ -20,14 +20,16 @@ import { ErrorText, T } from "./text";
 export type InputRef = ComponentRef<typeof TextInput>;
 
 /** A field without a border, for a place that has its own one. */
-export function Input(props: Omit<TextInputProps, "aria-label"> & { label: string; ref?: Ref<InputRef> }) {
+export function Input(
+  props: Omit<TextInputProps, "aria-label"> & { label: string; weight?: Weight; ref?: Ref<InputRef> },
+) {
   const t = useTheme();
-  const { label, style, ...rest } = props;
+  const { label, weight, style, ...rest } = props;
   return (
     <TextInput
       aria-label={label}
       placeholderTextColor={t.muted}
-      style={[{ color: t.ink, fontSize: sizes.text.normal * t.scale, ...fontStyle(t.font) }, style]}
+      style={[{ color: t.ink, fontSize: sizes.text.normal * t.scale, ...fontStyle(t.font, weight) }, style]}
       {...rest}
     />
   );

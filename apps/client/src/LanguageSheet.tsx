@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { Search } from "./icons";
-import { Button, Field, MenuRow, Picker, Sheet, T } from "./kit";
+import { Button, Field, Picker, PickItem, Sheet, T } from "./kit";
 import { languages, ownName } from "./languages";
 
 type Choice = { label: string; detail?: string; value: string };
@@ -54,6 +54,7 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
       <Field
         label="Search a language"
         hideLabel
+        low
         icon={Search}
         placeholder="Search a language"
         value={search}
@@ -62,7 +63,7 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
       {/* The sheet keeps its height during a search. */}
       <View role="group" aria-label="Languages" style={{ minHeight: 320 }}>
         {found.map((x) => (
-          <MenuRow
+          <PickItem
             key={x.value}
             label={x.label}
             detail={x.detail}
@@ -71,7 +72,7 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
           />
         ))}
         {found.length === 0 && (
-          <T size={14} muted style={{ padding: 10 }}>
+          <T muted style={{ paddingVertical: 18, paddingHorizontal: 8 }}>
             No language has this name.
           </T>
         )}

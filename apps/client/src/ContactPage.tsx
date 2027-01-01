@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { addToDevice, type SavedContact } from "./addressBook";
-import { api, useAction } from "./api";
+import { api, useAction, useLive } from "./api";
 import { ContactPhoto, PhotoButton } from "./ContactPhoto";
 import { region } from "./device";
 import { isHiddenChat } from "./drafts";
-import type { Contact, Person } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Contact, type Person } from "./gen/tutti/v1/tutti_pb";
 import { Close, Plus } from "./icons";
 import {
   Avatar,
@@ -16,6 +16,7 @@ import {
   Field,
   Header,
   IconButton,
+  Input,
   Net,
   Notice,
   Page,
@@ -27,6 +28,7 @@ import { spaced } from "./phone";
 import { type Face, usePhotoIdOf } from "./photos";
 import { usePrefs } from "./prefs";
 import { deviceBook, isOldApp } from "./shell";
+import { networksOf } from "./targets";
 
 export const contactName = (c: Contact) => `${c.firstName} ${c.lastName}`.trim();
 export const addressesOf = (c: Contact) => [...c.phones, ...c.emails];
@@ -37,6 +39,13 @@ export function faceOf(c: Contact, initialsOnly: boolean): { of?: Face; photo?: 
   if (value) return { of: { case: "personId", value } };
   return { photo: initialsOnly ? "" : c.photoId };
 }
+
+/** An address of the form, and the one that it was at the start. */
+type Line = { from: string; value: string };
+const lineOf = (from: string): Line => ({ from, value: spaced(from) });
+const isMail = (address: string) => address.includes("@");
+/** A line without a change keeps its address as it was. */
+const addressOf = ({ from, value }: Line) => (value === spaced(from) ? from : value.trim());
 
 const uniqueTexts = (all: string[]) => [...new Set(all.filter(Boolean))];
 
@@ -112,7 +121,7 @@ export function ContactPage(props: {
   const [start] = useState(() => startOf(contact, person, props.text));
   const [first, setFirst] = useState(start.first);
   const [last, setLast] = useState(start.last);
-  const [addresses, setAddresses] = useState(start.addresses);
+  const [addresses, setAddresses] = useState(() => start.addresses.map(lineOf));
   const [added, setAdded] = useState(start.addresses.length > 0 || person ? [] : [start.added ?? ""]);
   const [note, setNote] = useState(contact?.note ?? "");
   const { run, error, busy } = useAction();
@@ -120,7 +129,8 @@ export function ContactPage(props: {
   const [key] = useState(() => crypto.getRandomValues(new Uint8Array(16)));
   const [notOnDevice, setNotOnDevice] = useState<SavedContact>();
   const photoIdOf = usePhotoIdOf();
-  const all = uniqueTexts([...addresses, ...added.map((a) => a.trim())]);
+  const { data: nets } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
+  const all = uniqueTexts([...addresses.map(addressOf), ...added.map((a) => a.trim())]);
   const stays = reasonToStay(person, all.length > 0);
   const add = async (saved: SavedContact) => {
     const { of, photo } = faceOf(saved.contact, initialsOnly);
@@ -139,8 +149,8 @@ export function ContactPage(props: {
           id: contact?.id,
           firstName: first,
           lastName: last,
-          phones: all.filter((a) => !a.includes("@")),
-          emails: all.filter((a) => a.includes("@")),
+          phones: all.filter((a) => !isMail(a)),
+          emails: all.filter(isMail),
           note,
         },
         personId: person?.id,
@@ -151,14 +161,12 @@ export function ContactPage(props: {
       else await add({ contact: saved, hidden });
     });
   const shown = `${first} ${last}`.trim() || "?";
-  const networksOf = (address: string) =>
-    uniqueTexts(
-      (person?.identities ?? [])
-        .filter((i) => i.phone === address || i.email === address)
-        .map((i) => i.network),
+  const networksAt = (address: string) =>
+    networksOf(nets?.networks ?? [], person).filter((n) =>
+      person?.identities.some((i) => i.network === n.id && (i.phone === address || i.email === address)),
     );
   // All the addresses start at the same place, after the longest line of icons.
-  const icons = Math.max(...addresses.map((a) => networksOf(a).length), 0);
+  const icons = Math.max(...addresses.map((a) => networksAt(a.from).length), 0);
   if (notOnDevice)
     return (
       <OnlyInTutti
@@ -195,28 +203,37 @@ export function ContactPage(props: {
                 <View>
                   {addresses.map((a) => (
                     <View
-                      key={a}
+                      key={a.from}
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
                         gap: 10,
                         minHeight: 60,
+                        paddingVertical: 4,
                         paddingLeft: 16,
                         paddingRight: 6,
                       }}
                     >
                       {icons > 0 && (
                         <View style={{ width: Math.max(icons, 2) * 27 - 6, flexDirection: "row", gap: 6 }}>
-                          {networksOf(a).map((n) => (
-                            <Net key={n} network={n} />
+                          {networksAt(a.from).map((n) => (
+                            <Net key={n.id} network={n.id} />
                           ))}
                         </View>
                       )}
-                      <T weight="medium" lines={1} style={{ flex: 1 }}>
-                        {spaced(a)}
-                      </T>
+                      <Input
+                        label={isMail(a.from) ? "Email address" : "Phone number"}
+                        weight="medium"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        value={a.value}
+                        onChangeText={(value) =>
+                          setAddresses(addresses.map((x) => (x === a ? { ...a, value } : x)))
+                        }
+                        style={{ flex: 1, minWidth: 0, height: 44 }}
+                      />
                       <IconButton
-                        label={`Remove ${spaced(a)}`}
+                        label={`Remove ${spaced(a.from)}`}
                         icon={Close}
                         onPress={() => setAddresses(addresses.filter((x) => x !== a))}
                       />
@@ -244,15 +261,15 @@ export function ContactPage(props: {
           <Field label="Note, only for you" placeholder="Add a note" value={note} onChangeText={setNote} />
           <T size={14} muted>
             {contact
-              ? "Changes stay in Tutti. It never changes the contacts on your phone or on your computer."
+              ? "Changes stay in Tutti. The contacts on your devices stay the same."
               : (stays ??
                 `Tutti also adds this contact to your ${deviceBook()?.on}. The note stays in Tutti.`)}
-            {(contact || person) && " If you remove an address here, its messages stay in the chat."}
+            {person && !contact && " If you remove an address here, its messages stay in the chat."}
           </T>
           <ErrorText text={error} />
           {contact?.madeHere && (
             // The text is in line with the form, and not the edge of the button.
-            <View style={{ flexDirection: "row", marginLeft: -15 }}>
+            <View style={{ flexDirection: "row", marginLeft: -16 }}>
               <Button
                 kind="quiet"
                 danger

@@ -145,10 +145,11 @@ function Members(props: { team: Team; networks: Network[]; onChat?: (target: Cha
         }`}
       >
         <ErrorText text={error} />
-        <Card>
+        <Card strong>
           {team.members.map((m) => (
             <ListRow
               key={m.identityId}
+              height={56}
               left={<Avatar name={m.name} of={{ case: "personId", value: m.personId }} size={40} />}
               title={m.name}
               subtitle={mail ? m.address : [label(m.network), readable(m.address)].filter(Boolean).join(", ")}
@@ -315,6 +316,7 @@ function JoinSheet(props: { team: Team; person: PersonChat; networks: Network[];
       <OptionRow title="Network" subtitle={`Where ${person.title} gets the messages`}>
         <Select
           place
+          roomy
           label={`Network for ${person.title}`}
           value={network}
           onChange={setNetwork}
