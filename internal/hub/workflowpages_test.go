@@ -418,6 +418,39 @@ func TestTheAssistantDraftsAWorkflow(t *testing.T) {
 	wantCode(t, err, connect.CodeUnavailable)
 }
 
+func TestADraftCanUseADifferentModel(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	e.Receive("sms", "+33600000003", "Bob", "hi")
+	script(t, e, func(_, _ string) string { return "From the model in use" })
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	inUse := func() string {
+		for _, m := range Must(e.ListModels(ctx, &v1.ListModelsRequest{}))(t).Models {
+			if m.InUse {
+				return m.Id
+			}
+		}
+		return ""
+	}
+	before := inUse()
+	other := Must(e.SaveModel(ctx, &v1.SaveModelRequest{Model: &v1.Model{Name: "Other", BaseUrl: e.URL + "/fake/llm/v1", Model: "fake"}}))(t).Model
+	Must(e.UseModel(ctx, &v1.UseModelRequest{ModelId: before}))(t)
+	ask := func(model string) (*v1.DraftWorkflowResponse, error) {
+		return e.DraftWorkflow(ctx, &v1.DraftWorkflowRequest{ModelId: model, Talk: []*v1.AssistantMessage{{FromMe: true, Body: "hello"}}})
+	}
+	if r := Must(ask(other.Id))(t); r.Answer == "From the model in use" {
+		t.Errorf("the other model did not answer: %v", r)
+	}
+	if r := Must(ask(""))(t); r.Answer != "From the model in use" {
+		t.Errorf("the model in use did not answer: %v", r)
+	}
+	if now := inUse(); now != before {
+		t.Errorf("the model in use = %s, want %s", now, before)
+	}
+	_, err := ask("nothing")
+	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
 func TestTheWordsOfTheUserTurnTheProposalOn(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()

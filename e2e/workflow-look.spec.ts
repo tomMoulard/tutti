@@ -54,6 +54,11 @@ const box = async (at: Locator) => {
   return { ...b, right: b.x + b.width, bottom: b.y + b.height };
 };
 type Box = Awaited<ReturnType<typeof box>>;
+/** The page is ready when the button of the run log is an icon. */
+async function turnToPhone(page: Page) {
+  await page.setViewportSize(phone);
+  await expect(page.getByText("Run log", { exact: true })).toHaveCount(0);
+}
 const color = (at: Locator) => at.evaluate((e) => getComputedStyle(e).backgroundColor);
 
 test("a large screen starts a workflow in the editor, and a phone with the ideas", async ({ page, hub }) => {
@@ -64,7 +69,7 @@ test("a large screen starts a workflow in the editor, and a phone with the ideas
   await expect(page.getByRole("region", { name: "Step", exact: true })).toBeVisible();
   await button(page, "Back").click();
 
-  await page.setViewportSize(phone);
+  await turnToPhone(page);
   await button(page, "New workflow").click();
   const ideas = page.getByText("Or start from an idea");
   const said = page.getByRole("log", { name: "Conversation about the workflow" });
@@ -96,15 +101,22 @@ test("the send bar of a new workflow has a menu with the models", async ({ page,
   const assistant = button(page, "Ask the assistant. Change the model");
   await expect(assistant).toHaveAttribute("aria-haspopup", "menu");
   expect((await box(assistant)).height).toBeGreaterThanOrEqual(44);
+  const models = async () => (await hub.call("ListModels")).models as Json[];
+  const other = (await models()).find((m) => !m.inUse);
   await assistant.click();
   const menu = page.getByRole("menu", { name: "Model" });
-  const other = menu.locator('button[aria-pressed="false"], [role="button"][aria-pressed="false"]');
-  const name = (await other.textContent()) ?? "";
-  await other.click();
+  await expect(menu).toContainText("The model for this conversation");
+  await menu.getByRole("button", { name: other?.name, exact: true }).click();
   await expect(menu).toHaveCount(0);
-  await expect
-    .poll(async () => (await hub.call("ListModels")).models.find((m: Json) => m.inUse)?.name)
-    .toBe(name);
+  // The draft goes to this model, also after the way back to the ideas. All the rest of Tutti keeps its own.
+  for (const _ of ["first", "again"]) {
+    const asked = page.waitForRequest("**/DraftWorkflow");
+    await button(page, "Answer couriers").click();
+    expect((await asked).postDataJSON().modelId).toBe(other?.id);
+    await expect(page.getByRole("region", { name: "Workflow Answer couriers" })).toBeVisible();
+    await button(page, "Back").click();
+  }
+  expect((await models()).find((m) => m.inUse)?.id).not.toBe(other?.id);
 });
 
 test("a phone opens the newest run, with the other ones below it", async ({ page, hub }) => {
@@ -256,6 +268,44 @@ test("a change of a workflow is lost only after a question", async ({ page, hub 
   await expect(page.getByRole("switch", { name: "Meetings is on" })).toBeVisible();
 });
 
+test("the changes of the assistant are lost only after a question", async ({ page, hub }) => {
+  await addWorkflow(hub);
+  const { workflows } = await hub.call("ListWorkflows");
+  await page.route("**/DraftWorkflow", (route) =>
+    route.fulfill({ json: { answer: "Done.", workflow: { ...workflows[0], name: "Visits" } } }),
+  );
+  await page.setViewportSize(phone);
+  await openEditor(page);
+  // Without a change, the way back asks nothing.
+  await button(page, "Tell the assistant").click();
+  await button(page, "Back").click();
+  await button(page, "Tell the assistant").click();
+  await page.getByLabel("Ask the assistant", { exact: true }).fill("Call it Visits");
+  await button(page, "Send to the assistant").click();
+  const draft = page.getByRole("region", { name: "Workflow Visits" });
+  await expect(draft).toBeVisible();
+  await button(page, "Back").click();
+  await expect(dialog(page)).toContainText("The changes in this workflow are not saved.");
+  await button(page, "Stay").click();
+  await expect(draft).toBeVisible();
+  await button(page, "Back").click();
+  await button(page, "Leave").click();
+  await expect(draft).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Meetings", exact: true })).toBeVisible();
+});
+
+test("a large screen adds the wait as the first step of a workflow", async ({ page, hub }) => {
+  await addWorkflow(hub);
+  await page.setViewportSize(desktop);
+  await openEditor(page);
+  for (const part of ["AI: Write an answer", /^When: /]) {
+    await button(page, part).click();
+    await expect(button(page, "Wait for an answer")).toBeVisible();
+  }
+  await button(page, "Wait for an answer").click();
+  await expect(button(page, "Logic: Wait for their answer, 1 day")).toBeVisible();
+});
+
 test("the line of a workflow tells its steps, and its row has no color under the pointer", async ({
   page,
   hub,
@@ -339,9 +389,9 @@ test("the headers, the run, and the list of the runs have the sizes of the mocku
   expect(next.y - first.y).toBeCloseTo(59, 0);
   await button(page, "Back").click();
 
-  await page.setViewportSize(phone);
+  await turnToPhone(page);
   const large = page.getByRole("heading", { name: "Workflows", exact: true });
-  expect((await box(large)).y).toBeCloseTo(4, 0);
+  await expect.poll(async () => (await box(large)).y).toBeCloseTo(4, 0);
   expect((await box(page.getByText("1 on, 0 off"))).y).toBeCloseTo(38, 0);
   expect((await box(page.getByText("Waiting for you", { exact: true }))).y).toBeCloseTo(77, 0);
   const icons = [button(page, "Run log").locator("svg"), button(page, "New workflow").locator("svg")];
