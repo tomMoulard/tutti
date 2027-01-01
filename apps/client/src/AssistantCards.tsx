@@ -111,6 +111,7 @@ export function Summary(
         {waits.length > 0 && (
           <View style={{ alignItems: "flex-start", paddingTop: 10, paddingHorizontal: 16, paddingBottom: 8 }}>
             <Button
+              flat
               space="roomy"
               kind="solid"
               label={`Draft ${waits.length === 1 ? "1 reply" : `${waits.length} replies`}`}
@@ -224,7 +225,7 @@ export function MessagesToCheck(props: Known & { message: AssistantMessage; batc
       return next;
     });
   const choice = (label: string, state: BatchState) => (
-    <Button space="roomy" label={label} disabled={busy} onPress={() => void run(() => decide(state))} />
+    <Button flat space="roomy" label={label} disabled={busy} onPress={() => void run(() => decide(state))} />
   );
   return (
     <ManyChats label="Messages to check">
@@ -259,6 +260,7 @@ export function MessagesToCheck(props: Known & { message: AssistantMessage; batc
             {choice("Do not send", BatchState.DROPPED)}
             {choice("Keep as drafts", BatchState.KEPT)}
             <Button
+              flat
               space="roomy"
               kind="solid"
               waits
@@ -396,6 +398,7 @@ function Decided(props: {
             </T>
           </View>
           <Button
+            flat
             space="roomy"
             label="Retry"
             hint={`Retry the message to ${chat?.title ?? ""}`}

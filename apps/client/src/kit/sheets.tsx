@@ -210,7 +210,12 @@ export function Sheet(props: {
   const [height, setHeight] = useState<number>();
   const shown = more && phone && height !== undefined ? lineRoom + height + end.last : undefined;
   return (
-    <SheetFrame title={props.title} width={props.width ?? 480} corner={corners.sheet} onClose={props.onClose}>
+    <SheetFrame
+      title={props.title}
+      width={props.width ?? 480}
+      corner={props.bare === "question" ? corners.dialog : corners.sheet}
+      onClose={props.onClose}
+    >
       {phone && !bare && !card && (
         <View
           style={{

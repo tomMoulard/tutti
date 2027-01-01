@@ -46,9 +46,9 @@ import {
 } from "./levels";
 import { Models } from "./Models";
 import { chatKey } from "./prefs";
-import { AddChat, withRule } from "./Rules";
+import { withRule } from "./Rules";
 import type { SetOptions } from "./Settings";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 
 /** What the assistant does when a message arrives: everywhere, for each network, and for each person. */
 export function AssistantOptions(props: {
@@ -103,7 +103,7 @@ export function AssistantOptions(props: {
             note="A draft waits in the chat until you send it. A reply is sent for you, and the assistant tells you. Its buttons work in every chat, whatever you choose here."
           >
             <ErrorText text={props.error} />
-            <Card>
+            <Card lineRoom>
               <LevelRow title="Everywhere" name="Assistant everywhere">
                 <Levels
                   name="Assistant everywhere"
@@ -112,7 +112,7 @@ export function AssistantOptions(props: {
                   options={everywhere}
                 />
               </LevelRow>
-              {networks.map((n) => (
+              {inOrder(networks, s.networkOrder).map((n) => (
                 <NetworkLevel key={n.id} network={n} settings={s} set={set} />
               ))}
             </Card>
@@ -137,6 +137,13 @@ export function AssistantOptions(props: {
       }
     />
   );
+}
+
+/** Slack comes after SMS on this page, until the user makes an own order. */
+function inOrder(networks: Network[], own: string[]): Network[] {
+  if (own.length > 0) return networks;
+  const first = ["whatsapp", "sms", "slack"];
+  return networks.toSorted((a, b) => Number(first.includes(b.id)) - Number(first.includes(a.id)));
 }
 
 function NetworkLevel(props: { network: Network; settings: Settings; set: SetOptions }) {
@@ -164,8 +171,12 @@ function Exceptions(props: { settings: Settings; chats: Chat[] }) {
   return (
     <Section title="Exceptions for people">
       <ErrorText text={error} />
-      {own.length > 0 && (
-        <Card>
+      {own.length === 0 ? (
+        <T size={14} muted>
+          Add one from the options of a chat.
+        </T>
+      ) : (
+        <Card lineRoom>
           {own.map((c) => {
             const name = `Assistant for ${c.title}`;
             const isTeam = c.target.case === "teamId";
@@ -200,10 +211,6 @@ function Exceptions(props: { settings: Settings; chats: Chat[] }) {
           })}
         </Card>
       )}
-      <AddChat
-        chats={props.chats.filter((c) => !own.includes(c))}
-        onChat={(c) => void change(c, { assistant: AssistantLevel.OFF })}
-      />
       {edited && (
         <ExceptionSheet
           chat={edited}
@@ -263,11 +270,12 @@ function Limits(props: {
 }) {
   const t = useTheme();
   const { assistant: a, change } = props;
+  const low = sizes.row - 1; // The line of the card is a part of the row.
   return (
     <Section title="It always asks you before it">
-      <Card>
-        <ListRow title="Shares a code or a password" right={<Check color={t.ink} />} />
-        <ListRow title="Talks about money" right={<Check color={t.ink} />} />
+      <Card lineRoom>
+        <ListRow height={low} title="Shares a code or a password" right={<Check color={t.ink} />} />
+        <ListRow height={low} title="Talks about money" right={<Check color={t.ink} />} />
         <SwitchRow
           title="Writes to someone new"
           on={!a.allowNewPeople}
@@ -283,10 +291,10 @@ function Limits(props: {
   );
 }
 
-/** Two columns, or one below the other when the page is narrow. */
 /** The space between two sections of this page. */
 export const assistantGap = (phone: boolean) => (phone ? 20 : 28);
 
+/** Two columns, or one below the other when the page is narrow. */
 function Columns(props: { left: ReactNode; right: ReactNode }) {
   const gap = assistantGap(useWindowDimensions().width < 600);
   return (

@@ -789,7 +789,7 @@ export function SettingsPage(props: {
         onBack={tab === "fonts" && phone ? toLook : props.onBack}
         reset={
           tab === "fonts" && !phone ? (
-            <Button space="roomy" kind="quiet" label="Back to Appearance" onPress={toLook} />
+            <Button flat small space="narrow" kind="quiet" label="Back to Appearance" onPress={toLook} />
           ) : (
             (all || resetsPage) && (
               <>

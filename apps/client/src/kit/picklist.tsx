@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
-import { Check, Search } from "../icons";
+import { Check, type Icon, Search } from "../icons";
 import { sizes, spaces, useTheme } from "../theme";
 import { Field } from "./fields";
 import { MenuRow } from "./menus";
@@ -71,6 +71,8 @@ export function PickItem(props: {
 
 const pickHeight = 56;
 
+const GraySearch: Icon = (props) => <Search {...props} color={useTheme().muted} />;
+
 /** The rows that a list draws first. More of them come near its end. */
 const atOnce = 60;
 
@@ -109,7 +111,7 @@ export function PickList(props: {
       <Field
         label={props.search}
         hideLabel
-        icon={Search}
+        icon={props.card ? Search : GraySearch}
         low={!props.card && !props.alone}
         placeholder={props.search}
         value={search}
@@ -161,7 +163,11 @@ export function PickList(props: {
           if (props.alone) return <PickItem key={r.id} high {...row} />;
           return (
             <View key={r.id} style={!r.style && { marginTop: 2, marginBottom: props.card ? 2 : 0 }}>
-              <MenuRow {...row} height={r.style || (!props.card && r.detail) ? 60 : undefined} />
+              <MenuRow
+                {...row}
+                pale={!props.card}
+                height={r.style || (!props.card && r.detail) ? 60 : undefined}
+              />
             </View>
           );
         })}

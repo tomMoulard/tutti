@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useState } from "react";
-import { Linking } from "react-native";
+import { Linking, View } from "react-native";
 import { api, useAction } from "./api";
 import type { ListLocalModelsResponse, Model } from "./gen/tutti/v1/tutti_pb";
 import { Button, ErrorText, Field, PickList, Sheet, SheetButtons, SwitchRow } from "./kit";
@@ -107,37 +107,39 @@ export function ModelSheet(props: {
     const empty = isLocal ? !url.trim() : !hasKey;
     return (
       <Sheet title={`Connect ${isLocal ? "a local model" : provider.name}`} step="1 of 2" onClose={onClose}>
-        {isLocal && (
+        <View style={{ gap: 16, paddingTop: 2 }}>
+          {isLocal && (
+            <Field
+              label="API address"
+              placeholder={local.baseUrl}
+              autoCapitalize="none"
+              value={url}
+              onChangeText={(value) => {
+                setUrl(value);
+                setAnswer(undefined);
+              }}
+              note="Any server that speaks the OpenAI format: Ollama, LM Studio, vLLM."
+            />
+          )}
           <Field
-            label="API address"
-            placeholder={local.baseUrl}
-            autoCapitalize="none"
-            value={url}
+            label="API key"
+            placeholder={keyHint(isLocal, saved)}
+            secureTextEntry
+            value={key}
             onChangeText={(value) => {
-              setUrl(value);
+              setKey(value);
               setAnswer(undefined);
             }}
-            note="Any server that speaks the OpenAI format: Ollama, LM Studio, vLLM."
+            onSubmitEditing={() => !empty && !checking && void goNext()}
+            note={
+              isLocal
+                ? "Stays on your Tutti server."
+                : `Create it in your ${provider.name} account. It stays on your Tutti server.`
+            }
           />
-        )}
-        <Field
-          label="API key"
-          placeholder={keyHint(isLocal, saved)}
-          secureTextEntry
-          value={key}
-          onChangeText={(value) => {
-            setKey(value);
-            setAnswer(undefined);
-          }}
-          onSubmitEditing={() => !empty && !checking && void goNext()}
-          note={
-            isLocal
-              ? "Stays on your Tutti server."
-              : `Create it in your ${provider.name} account. It stays on your Tutti server.`
-          }
-        />
-        <ErrorText text={problem} />
-        <ErrorText text={error} />
+          <ErrorText text={problem} />
+          <ErrorText text={error} />
+        </View>
         <SheetButtons apart>
           {saved && (
             <Button

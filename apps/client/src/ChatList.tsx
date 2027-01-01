@@ -332,13 +332,6 @@ function RailBadge(props: { value: number; failed?: boolean }) {
   );
 }
 
-/** The icon of a search field. */
-const SearchMark: Icon = (props) => (
-  <View style={{ marginRight: 2 }}>
-    <Search {...props} />
-  </View>
-);
-
 /** Tells if the text of the search field and the keys have a place side by side. */
 function keysFit(keys: string, listWidth: number, t: Theme): boolean {
   const caps = keyLabels(keys).reduce((sum, k) => sum + Math.max(30, 20 + 7 * k.length), 0);
@@ -636,7 +629,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             label="Find a chat"
             hideLabel
             pale
-            icon={SearchMark}
+            icon={Search}
             placeholder="Search people and messages"
             value={search}
             onChangeText={setSearch}

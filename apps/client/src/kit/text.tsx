@@ -89,7 +89,7 @@ export function ErrorText(props: {
     );
   return props.text ? (
     <View role="alert">
-      <T danger size={sizes.text.small}>
+      <T danger size={sizes.text.second}>
         {props.text}
       </T>
     </View>

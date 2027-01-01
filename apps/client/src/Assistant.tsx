@@ -7,20 +7,7 @@ import { api, useAction } from "./api";
 import { pickFiles, uploadedId, useOneUpload } from "./files";
 import type { AssistantMessage, Chat, Network, Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Settings as SettingsIcon } from "./icons";
-import {
-  Button,
-  Card,
-  Chip,
-  ChipRow,
-  ErrorText,
-  Header,
-  IconButton,
-  Row,
-  Separator,
-  Sheet,
-  SheetButtons,
-  T,
-} from "./kit";
+import { Button, Card, Chip, ChipRow, ErrorText, Header, IconButton, Row, Separator, T } from "./kit";
 import { usesChat } from "./levels";
 import { useModels } from "./Models";
 import { firstName, names } from "./names";
@@ -151,7 +138,6 @@ export function AssistantPage(props: {
           </View>
         )}
         <View role="log" aria-label="Conversation with the assistant" style={{ gap: 14 }}>
-          {messages.length > 0 && <ClearTalk />}
           {approvals(first)}
           {rows.map(({ message: m, waits }, i) => (
             <Fragment key={m.id}>
@@ -234,36 +220,6 @@ export function AssistantPage(props: {
         onAsk={ask}
       />
     </View>
-  );
-}
-
-/** Removes all the messages of the conversation, after a question. */
-function ClearTalk() {
-  const [asks, setAsks] = useState(false);
-  const { run, error, busy } = useAction();
-  return (
-    <>
-      <View style={{ alignItems: "center", marginTop: -14 }}>
-        <Button kind="quiet" small label="Clear the conversation" onPress={() => setAsks(true)} />
-      </View>
-      {asks && (
-        <Sheet title="Clear the conversation?" onClose={() => setAsks(false)}>
-          <T>Your questions and the answers of the assistant go. Your chats stay as they are.</T>
-          <ErrorText text={error} />
-          <SheetButtons>
-            <Button label="Cancel" onPress={() => setAsks(false)} />
-            <Button
-              kind="danger"
-              label="Clear"
-              disabled={busy}
-              onPress={() =>
-                void run(() => api.clearAssistantMessages({})).then((ok) => ok && setAsks(false))
-              }
-            />
-          </SheetButtons>
-        </Sheet>
-      )}
-    </>
   );
 }
 

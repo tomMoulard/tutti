@@ -273,9 +273,7 @@ function GroupCard(props: {
             <ListRow
               key={p.identityId}
               height={44}
-              left={
-                <Avatar name={p.name} of={{ case: "personId", value: p.personId }} size={32} letters={12} />
-              }
+              left={<Avatar name={p.name} of={{ case: "personId", value: p.personId }} size={32} />}
               title={p.name}
               right={
                 !known.chat &&

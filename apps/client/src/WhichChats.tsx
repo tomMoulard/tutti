@@ -64,10 +64,12 @@ export function WhichChats(props: {
           <Button
             kind="quiet"
             small
+            flat
+            space="narrow"
             label={all ? "Choose none" : "Choose all"}
             onPress={() => props.onChange(new Set(all ? chats.map(idOf) : []))}
           />
-          <Button kind="quiet" small label="Done" onPress={props.onClose} />
+          <Button kind="quiet" small flat space="narrow" label="Done" onPress={props.onClose} />
         </View>
         {chats.map((c) => (
           <Tap

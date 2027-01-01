@@ -484,6 +484,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Narrow">
             <Button space="narrow" label="Retry" onPress={nothing} />
           </Shown>
+          <Shown name="Without a line around it">
+            <Button flat space="narrow" kind="quiet" label="Done" onPress={nothing} />
+          </Shown>
           <Shown name="Small">
             <Button small label="Add" onPress={nothing} />
           </Shown>

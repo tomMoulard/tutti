@@ -134,6 +134,8 @@ export function MenuRow(props: {
   selected?: boolean;
   /** On a page. A selected row looks like the open chat of the list. */
   onPage?: boolean;
+  /** A selected row is as gray as the one below the mouse. */
+  pale?: boolean;
   /** As selected, but the row shows it with what is at its left. */
   checked?: boolean;
   /** Red, for an end or a deletion. */
@@ -147,7 +149,7 @@ export function MenuRow(props: {
   return (
     <Tap
       label={props.hint ?? props.label}
-      kind={onPage ? "list" : "plain"}
+      kind={onPage ? "list" : props.pale ? "row" : "plain"}
       corner="control"
       // In a menu, the check alone shows the choice.
       selected={onPage && props.selected}

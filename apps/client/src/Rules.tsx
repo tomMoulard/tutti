@@ -773,7 +773,7 @@ function personText(c: Chat, networks: Network[]): string {
 }
 
 /** A menu with all the other chats. */
-export function AddChat(props: { chats: Chat[]; onChat: (c: Chat) => void }) {
+function AddChat(props: { chats: Chat[]; onChat: (c: Chat) => void }) {
   return (
     <Row>
       <Select

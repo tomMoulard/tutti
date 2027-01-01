@@ -59,7 +59,7 @@ export function Models(props: {
     <Section title="Model" note="The model reads the messages you allow. Nothing else leaves Tutti.">
       <ErrorText text={error} />
       {known && (localModels.data || localModels.error) && (
-        <Card>
+        <Card lineRoom>
           {rowsOf(models).map(({ provider, name, saved }) => {
             const empty = noModel.get(provider);
             const loads = provider === local && name === local.name ? progress : undefined;

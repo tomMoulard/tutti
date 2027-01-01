@@ -1,7 +1,21 @@
 import { create } from "@bufbuild/protobuf";
+import { useState } from "react";
+import { api, useAction } from "./api";
 import { Calendars } from "./Calendars";
 import { type AssistantSettings, AssistantSettingsSchema, type Settings } from "./gen/tutti/v1/tutti_pb";
-import { Card, OptionRow, Section, Select, SwitchRow } from "./kit";
+import {
+  Button,
+  Card,
+  ErrorText,
+  ListRow,
+  OptionRow,
+  Section,
+  Select,
+  Sheet,
+  SheetButtons,
+  SwitchRow,
+  T,
+} from "./kit";
 import { dailyLimit, withAssistant } from "./levels";
 import type { SetOptions } from "./Settings";
 
@@ -30,9 +44,42 @@ export function AssistantDetails(props: { settings: Settings; set: SetOptions })
                 .map((n) => ({ label: String(n), value: n }))}
             />
           </OptionRow>
+          <ClearTalk />
         </Card>
       </Section>
       <Calendars read={a.readCalendar} onRead={(readCalendar) => change({ readCalendar })} />
+    </>
+  );
+}
+
+/** Removes all the messages of the conversation with the assistant, after a question. */
+function ClearTalk() {
+  const [asks, setAsks] = useState(false);
+  const { run, error, busy } = useAction();
+  const close = () => setAsks(false);
+  return (
+    <>
+      <ListRow
+        deletes
+        title="Clear the conversation"
+        subtitle="Your questions and the answers of the assistant."
+        onPress={() => setAsks(true)}
+      />
+      {asks && (
+        <Sheet title="Clear the conversation?" onClose={close}>
+          <T>Your questions and the answers of the assistant go. Your chats stay as they are.</T>
+          <ErrorText text={error} />
+          <SheetButtons>
+            <Button label="Cancel" onPress={close} />
+            <Button
+              kind="danger"
+              label="Clear"
+              disabled={busy}
+              onPress={() => void run(() => api.clearAssistantMessages({})).then((ok) => ok && close())}
+            />
+          </SheetButtons>
+        </Sheet>
+      )}
     </>
   );
 }

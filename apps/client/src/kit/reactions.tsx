@@ -111,7 +111,6 @@ function PersonLine(props: {
         of={props.personId ? { case: "personId", value: props.personId } : undefined}
         short={props.short}
         size={32}
-        letters={12}
       />
       <T weight="medium" lines={1} style={{ flex: 1, minWidth: 0 }}>
         {props.name}

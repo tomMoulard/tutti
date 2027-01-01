@@ -12,6 +12,9 @@ function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
+/** The letters of a photo that stands alone are never smaller than 12 pixels. */
+const lettersIn = (size: number) => (size < 32 ? size * 0.3 : Math.max(12, size * 0.3));
+
 /**
  * A circle for a person, and a rounded square for a team. It has the initials
  * when there is no photo, or until the photo loads.
@@ -25,7 +28,7 @@ export function Avatar(props: {
   /** In place of the first letters. */
   short?: string;
   size?: number;
-  /** The size of the letters in pixels, where the circle is too small for its usual ones. */
+  /** The size of the letters in pixels, where the usual one does not fit. */
   letters?: number;
   group?: boolean;
   /** It is on the color of a selected row, which is almost the one of its circle. */
@@ -57,7 +60,7 @@ export function Avatar(props: {
       {url && !props.short ? (
         <Image source={{ uri: url }} resizeMode="cover" style={{ width: size, height: size }} />
       ) : (
-        <T size={(props.letters ?? size * 0.3) / t.scale} bold>
+        <T size={(props.letters ?? lettersIn(size)) / t.scale} bold>
           {props.short ?? initials(props.name)}
         </T>
       )}

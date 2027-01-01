@@ -1083,7 +1083,7 @@ export function Composer(props: {
             />
           </View>
           <ChipRow side={pad}>
-            {changes.map((c) => (
+            {(phone ? changes.slice(0, 3) : changes).map((c) => (
               <Chip key={c} label={c} selected={false} onPress={() => draft(c)} />
             ))}
           </ChipRow>

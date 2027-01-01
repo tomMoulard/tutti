@@ -219,6 +219,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Logs: errors problem",
     "Sort messages by topic: assistant",
     "Messages in a day: assistant limit",
+    "Clear the conversation: assistant delete questions answers",
     "The assistant can use my free and busy times: calendar",
     "Keep a copy on this device: offline",
     "Open Tutti with the passphrase only: lock fingerprint face",

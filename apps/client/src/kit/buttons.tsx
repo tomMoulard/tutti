@@ -37,6 +37,8 @@ export function Button(props: {
   strong?: boolean;
   /** Less or more space at its sides than the usual one. "link" is for a button that continues a text. */
   space?: "link" | "tight" | "near" | "narrow" | "snug" | "roomy" | "wide";
+  /** Without the line around it, which takes one pixel at each side. */
+  flat?: boolean;
   /** A solid button that is gray until it can start, with the color of its text. */
   waits?: boolean;
   height?: number;
@@ -100,7 +102,7 @@ export function Button(props: {
         // A deletion stays red until it can start.
         opacity: disabled && red ? 0.4 : 1,
         borderRadius: height >= 48 ? corners.bar : corners.control,
-        borderWidth: kind === "inside" ? 0 : 1,
+        borderWidth: kind === "inside" || props.flat ? 0 : 1,
         borderColor: props.open
           ? t.ink
           : gray
