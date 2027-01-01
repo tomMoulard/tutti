@@ -129,6 +129,43 @@ test("a reminder tells its team, or the person of its chat", async ({ page, hub 
   await expect(reminders.getByText("Chat with Bob", { exact: true })).toBeVisible();
 });
 
+test("an email tells its people and its subject below its text", async ({ page, hub }) => {
+  const subject = "Lease for rue Oberkampf";
+  const from = { network: "email", fromAddress: "ines@example.com", fromName: "Inès Carrel" };
+  await hub.call("Receive", { ...from, subject, body: "Here is the lease." });
+  const email = lines(page).filter({ hasText: "Here is the lease." });
+  await expect(email.getByText("Here is the lease.", { exact: true })).toBeVisible();
+  await expect(email.getByText(`In Inès Carrel: ${subject}`, { exact: true })).toBeVisible();
+  await expect(email.getByText(subject)).toHaveCount(1);
+});
+
+test("a failed message is red, and not strong", async ({ page, hub }, info) => {
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: Json) => c.title === "Carol Diaz");
+  await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+  await hub.call("SendMessage", { personId, network: "slack", body: "Hello" });
+  const failed = lines(page).filter({ hasText: "Not sent: Hello" });
+  await expect(failed.getByRole("button")).toHaveAccessibleName("Carol Diaz, Not sent: Hello");
+  await expect(failed.getByText("Carol Diaz", { exact: true })).toHaveCSS("font-family", /_medium/);
+  await expect(failed.getByText("Not sent: Hello")).toHaveCSS("font-family", /_regular/);
+  await expect(failed.getByText("1", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("failed.png") });
+});
+
+test("the mark and the boxes of the activity are small", async ({ page }) => {
+  const size = async (l: Locator) => {
+    const { width, height } = await boxOf(l);
+    return [Math.round(width), height];
+  };
+  const mark = lines(page).filter({ hasText: "in the train" }).getByText("1", { exact: true }).locator("..");
+  expect(await size(mark)).toEqual([17, 16]);
+  const all = page.getByRole("checkbox", { name: "Select all" });
+  expect(await size(all.locator("> *").first())).toEqual([18, 18]);
+  const box = page.getByRole("checkbox", { name: /^Select Bob Chen/ }).locator("> :last-child > *");
+  expect(await size(box)).toEqual([20, 20]);
+  await expect(box).toHaveCSS("border-radius", "2.5px");
+});
+
 test("only the line that the user opened is marked", async ({ page, hub }) => {
   const thread = lines(page).filter({ hasText: "Is the title" }).first();
   await hub.call("Receive", { network: "slack", fromAddress: "U0CAROL", body: "One more line" });

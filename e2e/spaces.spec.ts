@@ -231,6 +231,7 @@ test("the search page looks in the open space, in the other one, or in both", as
   await page.setViewportSize({ width: 1360, height: 860 });
   await expect(page.getByText("1 more in Work")).toBeVisible();
   await page.screenshot({ path: info.outputPath("search.png") });
+  await expect(button(page, "Show both")).toHaveCSS("padding-left", "9px");
   await button(page, "Show both").click();
   await expect(where.getByRole("button", { name: "Both" })).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, "Show both")).toBeHidden();

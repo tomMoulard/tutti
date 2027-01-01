@@ -155,6 +155,7 @@ test.describe("the gallery of the parts", () => {
       ["soft, rest", "14px"],
       ["light, rest", "16px"],
       ["Less space at its sides", "9px"],
+      ["Beside the name of an app", "14px"],
       ["More space at its sides", "16px"],
     ] as const)
       await expect(state(page, "Button", name).getByRole("button")).toHaveCSS("padding-left", side);
@@ -175,7 +176,16 @@ test.describe("the gallery of the parts", () => {
       "background-color",
       "rgb(54, 56, 60)",
     );
-    expect(await height(state(page, "CheckBox", "On").locator("> :first-child"))).toBe(24);
+    for (const [name, size] of [
+      ["On", 24],
+      ["In a card", 22],
+      ["In a form", 20],
+      ["For all the rows", 18],
+    ] as const)
+      expect(await height(state(page, "CheckBox", name).locator("> :first-child > :first-child"))).toBe(size);
+    expect(
+      await height(state(page, "Badge", "Low, at the end of a line").locator("> :first-child > *")),
+    ).toBe(16);
     const sizeOf = async (of: Locator) => [(await of.boundingBox())?.width, await height(of)];
     expect(await sizeOf(state(page, "Switch", "On").getByRole("switch"))).toEqual([48, 28]);
     expect(await height(state(page, "CheckRow", "High").getByRole("checkbox"))).toBe(64);

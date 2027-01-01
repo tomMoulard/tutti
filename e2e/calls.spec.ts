@@ -150,7 +150,12 @@ test("a video call has mute and video, and the sheet shows the last network", as
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   await button(page, "Call").click();
   // The simulated phone has no video.
-  await expect(page.getByRole("dialog", { name: "Call Bob" })).toContainText("Inside Tutti");
+  const sheet = page.getByRole("dialog", { name: "Call Bob" });
+  await expect(sheet).toContainText("Inside Tutti");
+  await expect(sheet.getByText("Call", { exact: true }).first().locator("..")).toHaveCSS(
+    "padding-left",
+    "14px",
+  );
   await expect(button(page, "Video call with Phone")).toHaveCount(0);
   await button(page, "Call with Phone").click();
   await expect(bar(page).getByRole("button", { name: "Mute" })).toBeVisible();

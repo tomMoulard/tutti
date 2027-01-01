@@ -48,10 +48,14 @@ test("the search shows people, messages and files, with their numbers", async ({
   await button(page, "All 2").click();
   await expect(results(page, "Messages")).toBeVisible();
 
-  // The accents do not count, and a filter finds no people.
+  // The name of a person finds her messages and her files too. The accents do not count.
   await field(page).fill("INES");
-  await expect(tabs(page)).toHaveText("All 1People 1Messages 0Files 0");
+  await expect(tabs(page)).toHaveText("All 4People 1Messages 1Files 2");
   await expect(results(page, "People").locator('[role="mark"]')).toHaveText("Inès");
+  await expect(results(page, "Messages").locator('[role="mark"]')).toHaveText("Inès");
+  await expect(results(page, "Files").locator('[role="mark"]')).toHaveText(["Inès", "Inès"]);
+  await page.screenshot({ path: info.outputPath("name.png") });
+  // A filter finds no people.
   await field(page).fill("from:ines since:yesterday");
   await expect(tabs(page)).toHaveText("All 3People 0Messages 1Files 2");
   await field(page).fill("notes");
@@ -85,6 +89,8 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
   const nothing = page.getByText(`Tutti searched the messages on your server, back to ${year}.`);
   await expect(page.getByText("Nothing has “zebra”")).toBeVisible();
   await expect(nothing).toHaveText(/\d\.$/);
+  for (const name of ["Clear the search", "Ask the assistant"])
+    await expect(button(page, name)).toHaveCSS("padding-left", "14px");
   await button(page, "Clear the search").click();
   await expect(field(page)).toHaveValue("");
   await expect(field(page)).toBeFocused();
@@ -237,6 +243,17 @@ test("the results tell the team, the subject, and what the user wrote", async ({
   await expect(field(page)).toBeFocused();
 });
 
+test("an email has its subject only in the title of the result", async ({ page, hub }) => {
+  await hub.call("Receive", { ...ines, subject: "Floor plans", body: "Until Monday." });
+  await openSearch(page);
+  await field(page).fill("floor");
+  const email = results(page, "Messages").getByRole("listitem");
+  await expect(email.getByText("Inès Carrel, Floor plans", { exact: true })).toBeVisible();
+  await expect(email.getByText("Until Monday.", { exact: true })).toBeVisible();
+  await expect(email.locator('[role="mark"]')).toHaveText("Floor");
+  expect((await email.boundingBox())?.height).toBe(60);
+});
+
 test("a hidden chat leaves the results when it closes", async ({ page, hub }) => {
   await hub.call("SetPassphrase", { new: "open sesame" });
   const { chats } = await hub.call("ListChats");
@@ -250,7 +267,8 @@ test("a hidden chat leaves the results when it closes", async ({ page, hub }) =>
   await button(page, "Show hidden chats").click();
   await page.getByRole("dialog").getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await page.keyboard.press("Enter");
-  await expect(tabs(page)).toHaveText("All 1People 1Messages 0Files 0");
+  await expect(results(page, "People")).toContainText("Bob Chen");
+  await expect(results(page, "Messages")).toContainText("Bob Chen");
   await field(page).fill("train");
   await expect(results(page, "Messages")).toContainText("Bob Chen");
   await button(page, "Lock now").click();

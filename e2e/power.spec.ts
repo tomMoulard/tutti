@@ -84,7 +84,7 @@ test("the page of the shortcuts has groups, sets of keys, and the conflicts", as
   await expect(keysOf(page, "Calls")).toBeVisible();
   await button(page, /^All \d+$/).click();
 
-  // Two commands can share a key, and both tell it.
+  // Two commands can share a key, and the first one tells it.
   await expect(keysOf(page, "Archive")).toContainText("E is also React. Pick another key.");
   await changeKeys(page, "Archive");
   await expect(keysOf(page, "Archive")).toHaveText("ArchivePress the new keysCancel");
@@ -94,7 +94,7 @@ test("the page of the shortcuts has groups, sets of keys, and the conflicts", as
   await changeKeys(page, "Archive");
   await page.keyboard.press("e");
   await expect(keysOf(page, "Archive")).toContainText("E is also React. Pick another key.");
-  await expect(keysOf(page, "React")).toContainText("E is also Archive. Pick another key.");
+  await expect(keysOf(page, "React")).not.toContainText("Pick another key.");
   await page.screenshot({ path: info.outputPath("shortcuts.png") });
 
   // The filters take all the digits, and nothing else.
@@ -253,6 +253,7 @@ test("the palette has the networks of a person, and what the user can do", async
   await expect(sam.getByRole("button", { name: "Send by SMS" })).toContainText("Ctrl2");
   await expect(sam.getByRole("button", { name: /^Call by/ })).toContainText("CtrlShiftC");
   await expect(sam.getByRole("button", { name: "Archive this chat" })).toContainText("E");
+  await expect(palette(page)).toHaveCSS("box-shadow", "none");
   await page.screenshot({ path: info.outputPath("palette.png") });
   // The keys of a row work while the palette is open.
   await page.keyboard.press("ControlOrMeta+2");
@@ -524,6 +525,12 @@ test("the keys of Tutti are the start keys, and a choice of the user wins", asyn
   }
   // The mouse tells the second keys.
   await expect(keysOf(page, "Threads").locator("[title]")).toHaveAttribute("title", "Alt D does the same.");
+  // The signs come from the font of the device, and the words do not.
+  const key = (of: string) => keysOf(page, "Send later").getByText(of, { exact: true });
+  await expect(key("↵")).toHaveCSS("font-family", "system-ui");
+  await expect(key("Shift")).toHaveCSS("font-family", /_medium/);
+  expect((await keysOf(page, "Send later").boundingBox())?.height).toBe(61);
+  await expect(button(page, /^All \d+$/)).toHaveCSS("padding-left", "16px");
   const size = await button(page, "Change the keys of Pin").boundingBox();
   expect(size?.width).toBeCloseTo(76, 0);
   expect(size?.height).toBe(44);
