@@ -326,6 +326,7 @@ test.describe("with a finger", () => {
   });
 
   test("the gestures on a message", async ({ page, context, hub }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await quotesInChat(hub);
     await hub.call("Receive", {
       network: "whatsapp",
@@ -357,9 +358,13 @@ test.describe("with a finger", () => {
     // With a finger: a browser that makes a fling of a quick swipe must not lose the tap after it.
     await button(page, "Close").tap();
     await expect(page.getByRole("dialog", { name: "Forward" })).toHaveCount(0);
-    await swipe([330, 300, 240, 180, 120, 70]);
+    await swipe([330, 300, 270, 230, 190]);
     await expect(button(page, "Tomorrow morning")).toBeVisible();
     await button(page, "Close").click();
+    await swipe([330, 300, 240, 180, 120, 70]);
+    await expect(messages(page).getByText("copied", { exact: true })).toBeVisible();
+    // The message is at its place again before the next finger.
+    await expect.poll(async () => (await text.boundingBox())?.x).toBe(box.x);
     await touch(cdp, [[{ x: box.x + 10, y: box.y + 8 }]], 700);
     await expect(page.getByRole("dialog", { name: "Message" })).toBeVisible();
     await button(page, "Close").click();
@@ -505,8 +510,8 @@ test.describe("with a finger", () => {
     await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
     await swipe(500, right);
     await expect(list(page)).toBeVisible();
-    // To the left, the message goes back too. Two quick taps would start a call.
-    await change(hub, { chatDoubleTap: "CHAT_ACTION_NONE" });
+    // To the left, the message goes back too with this option. Two quick taps would start a call.
+    await change(hub, { chatDoubleTap: "CHAT_ACTION_NONE", messageSwipeLeft: "MESSAGE_ACTION_BACK" });
     const left = [300, 285, 260, 220, 170];
     for (const y of [250, 500, 640]) {
       await openVic();

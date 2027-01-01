@@ -90,7 +90,23 @@ func (s *server) push(u ...tg.UpdateClass) {
 	s.mu.Lock()
 	h := s.handler
 	s.mu.Unlock()
-	go func() { _ = h.Handle(context.Background(), &tg.Updates{Updates: u, Users: users()}) }()
+	var news tg.Updates
+	if err := s.carry(&tg.Updates{Updates: u, Users: users()}, &news); err != nil {
+		panic(err)
+	}
+	go func() { _ = h.Handle(context.Background(), &news) }()
+}
+
+// carry copies a value as the network does, so that the connector never shares
+// a message with the server. An encoder writes the flags of its value.
+func (s *server) carry(from bin.Encoder, to bin.Decoder) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b bin.Buffer
+	if err := from.Encode(&b); err != nil {
+		return err
+	}
+	return to.Decode(&b)
 }
 
 func (s *server) Invoke(_ context.Context, in bin.Encoder, out bin.Decoder) error {
@@ -98,11 +114,7 @@ func (s *server) Invoke(_ context.Context, in bin.Encoder, out bin.Decoder) erro
 	if err != nil {
 		return err
 	}
-	var b bin.Buffer
-	if err := answer.Encode(&b); err != nil {
-		return err
-	}
-	return out.Decode(&b)
+	return s.carry(answer, out)
 }
 
 func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {

@@ -123,6 +123,7 @@ test.describe("on an Android phone", () => {
     await button(page, "Continue").click();
     await expect(dialog(page).getByRole("status")).toContainText("SMS works on this phone");
     await button(page, "Done").click();
+    await leaveFirstScreen(page);
     await openNetwork(page, "SMS");
     await expect(page.getByRole("group", { name: "Pixel 8" })).toBeVisible();
     await button(page, "Back").click();

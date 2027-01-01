@@ -4,6 +4,8 @@ import { button, dialog, expect, type Hub, test } from "./hub.ts";
 // The pages of a workflow: a new one with the assistant, the list on a phone, what
 // the LLM can read, a test with an old message, and a run that stops or continues.
 const phone = { width: 390, height: 844 };
+// A test gives an answer in place of the hub, and the service worker would go around it.
+test.use({ serviceWorkers: "block" });
 const bob = { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen" };
 
 async function addModel(hub: Hub, url = "/fake/llm/v1") {
