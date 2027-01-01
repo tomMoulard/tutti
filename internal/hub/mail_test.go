@@ -91,7 +91,7 @@ func TestMailWithManyPeople(t *testing.T) {
 		t.Errorf("mail team = %v", m)
 	}
 	for _, m := range c.Teams[0].Members {
-		if m.Outside != (m.Address == camille.Address) || m.New {
+		if m.Outside != (m.Address == camille.Address) || m.New || m.JoinedAt != nil {
 			t.Errorf("member = %v", m)
 		}
 	}
@@ -250,7 +250,7 @@ func TestPeopleJoinAndLeaveAMail(t *testing.T) {
 		t.Errorf("the answer has no question: %v", m)
 	}
 	last := func() *v1.TeamMember { m := team().Members; return m[len(m)-1] }
-	if m := last(); m.Name != paul.Name || !m.New || !m.Outside || m.AddedBy != camille.Name {
+	if m := last(); m.Name != paul.Name || !m.New || !m.Outside || m.AddedBy != camille.Name || m.JoinedAt == nil {
 		t.Errorf("new member = %v", m)
 	}
 

@@ -168,6 +168,33 @@ func TestNewMailWithOnlyAFile(t *testing.T) {
 	}
 }
 
+// An answer to only the person who asked has no other mark. A different person
+// alone is one of some people.
+func TestMailToOnePerson(t *testing.T) {
+	t.Parallel()
+	e, ctx := startMail(t), t.Context()
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille, paul}}, ines)
+	team := mailChats(t, e)[0].GetTeamId()
+	send := func(replyTo string, to *v1.FakeContact) *v1.Message {
+		r := &v1.SendTeamMessageRequest{TeamId: team, Body: "Is it true?", ReplyTo: replyTo, Receivers: []*v1.Receiver{{Address: to.Address}}}
+		return byID(t, e, Must(e.SendTeamMessage(ctx, r))(t).MessageId)
+	}
+	check := func(name string, m *v1.Message, onlySome bool) {
+		t.Helper()
+		if m.OnlyPersonId == "" || m.OnlySome != onlySome {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	check("to the sender", send("", ines), false)
+	check("to a different person", send("", camille), true)
+	lastSent(t, e, 2)
+
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", ReplyTo: lastSent(t, e, 2).ExternalId, Body: "Yes.", To: []*v1.FakeContact{ines, paul}}, camille)
+	messages := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages
+	yes := messages[len(messages)-1]
+	check("to the author of the question", send(yes.Id, camille), false)
+}
+
 func TestMailToSomeOfThePeople(t *testing.T) {
 	t.Parallel()
 	e, ctx := startMail(t), t.Context()

@@ -186,6 +186,46 @@ test("the user changes who gets a reply", async ({ page, hub }) => {
   await expect(line(page)).toContainText("Everyone in this email");
 });
 
+test("a reply to one person who did not ask names this person, and not the other ones", async ({
+  page,
+  hub,
+}) => {
+  await openLease(page, hub);
+  await line(page).click();
+  await people(page).getByRole("group", { name: "Inès Carrel" }).getByRole("button", { name: "Out" }).click();
+  await people(page).getByRole("button", { name: "Done" }).click();
+  await expect(line(page)).toHaveAccessibleName(
+    "This reply goes to Camille. Inès does not get it. Change people",
+  );
+  await text(page).fill("Is it your flat?");
+  await button(page, "Send by email to Camille").click();
+  const sent = messages(page).getByRole("article").filter({ hasText: "Is it your flat?" });
+  await expect(sent.getByText("Camille got this", { exact: true })).toBeVisible();
+  await expect(sent).not.toContainText("does not see it");
+  await expect(sent.getByRole("link")).toHaveCount(0);
+  await expect.poll(() => lastSent(hub)).toEqual(["Is it your flat?", camille.address, camille.address]);
+});
+
+test("a person who joins an email later does not change the private replies of before", async ({
+  page,
+  hub,
+}) => {
+  const replyTo = await openLease(page, hub);
+  const sendToInes = async (body: string) => {
+    await button(page, "Reply to only Inès").click();
+    await text(page).fill(body);
+    await text(page).press("Enter");
+    return messages(page).getByRole("article").filter({ hasText: body });
+  };
+  const before = await sendToInes("Before Paul");
+  await expect(before).toContainText(". Camille does not see it. Also");
+  await receive(hub, camille, { subject: "Lease", body: "I add Paul.", replyTo, to: [ines], copy: [paul] });
+  await expect(messages(page)).toContainText("Camille added Paul Girard");
+  const after = await sendToInes("After Paul");
+  await expect(after).toContainText(". Camille and Paul do not see it. Also");
+  await expect(before).toContainText(". Camille does not see it. Also");
+});
+
 test("the list of a reply offers the first person of the chats, before the user types", async ({
   page,
   hub,
@@ -488,6 +528,7 @@ test("the list of a large email opens with a press", async ({ page, hub }) => {
     name: `Guest${i} Martin`,
     address: `g${i}@x.example`,
   }));
+  await page.setViewportSize({ width: 1360, height: 960 });
   await receive(hub, ines, { subject: "Offsite", body: "Who comes?", copy: crowd });
   await page.getByRole("button", { name: /Offsite/ }).click();
   await line(page).click();
@@ -495,6 +536,7 @@ test("the list of a large email opens with a press", async ({ page, hub }) => {
   await expect(last).toHaveCount(0);
   await expect(people(page)).toContainText("and 4 more people in copy");
   await people(page).getByRole("button", { name: "Show 4 more people" }).click();
+  await expect.poll(async () => (await people(page).boundingBox())?.height).toBe(560);
   await last.getByRole("button", { name: "Out" }).click();
   await expect(line(page)).toContainText("Guest8 does not get it");
 });
@@ -510,6 +552,22 @@ test("the menu of an email shows the complete address of each account", async ({
   const hidden = (e: Element) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
   expect(await address.evaluate(hidden)).toEqual([0, 0]);
   await page.screenshot({ path: info.outputPath("addresses.png") });
+});
+
+test("a long title of an email leaves its arrow complete on a phone", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await receive(
+    hub,
+    { address: "priya@northlight.example", name: "Priya Raman Chandrasekhar" },
+    {
+      subject: "Offsite",
+      body: "Who comes?",
+      copy: [ines, camille, paul],
+    },
+  );
+  await page.getByRole("button", { name: /Offsite/ }).click();
+  const arrow = page.getByRole("heading", { name: /^Priya Raman/ }).locator("xpath=following-sibling::*");
+  await expect.poll(async () => (await arrow.boundingBox())?.width).toBe(16);
 });
 
 test("an email to one person continues a discussion, or starts one", async ({ page, hub }, info) => {

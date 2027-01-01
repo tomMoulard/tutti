@@ -50,6 +50,47 @@ async function useAssistant(hub: Hub) {
   });
 }
 
+test("with one account, the icon alone tells the discussion of an email", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "email",
+    fromAddress: "ines@carrel.example",
+    fromName: "Inès Carrel",
+    body: "Hello",
+  });
+  await page.getByRole("button", { name: /^Inès Carrel, / }).click();
+  await expect(messages(page)).toContainText("Hello");
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: Json) => c.title === "Inès Carrel");
+  for (const subject of ["Floor plans", "Moving day"])
+    await hub.call("SendMessage", { personId, network: "email", newEmail: true, subject, body: "Hello" });
+  await expect(place(page)).toHaveAttribute("title", "Email. In Moving day, to Inès");
+  await expect(place(page)).toHaveText("");
+  const [icon, send] = [await place(page).boundingBox(), await box(page, "Send by Email")];
+  expect(icon?.y).toBe(send.y);
+
+  await place(page).click();
+  await page.getByRole("button", { name: /^In Floor plans, to Inès/ }).click();
+  await expect(place(page)).toHaveAccessibleName("Send by Email. In Floor plans, to Inès. Change");
+  await text(page).fill("I prefer the second plan.");
+  await text(page).press("Enter");
+  await expect
+    .poll(async () => (await hub.call("ListSent")).messages?.at(-1))
+    .toMatchObject({ body: "I prefer the second plan.", subject: "Floor plans" });
+});
+
+test("the bar keeps its edge while the user writes", async ({ page }) => {
+  await openMerged(page, "Sam Rivera");
+  const edge = () =>
+    text(page).evaluate((el) => {
+      const { borderColor, boxShadow } = getComputedStyle(el.parentElement as HTMLElement);
+      return { borderColor, boxShadow };
+    });
+  const rest = await edge();
+  await text(page).click();
+  await expect(text(page)).toBeFocused();
+  expect(await edge()).toEqual(rest);
+});
+
 test("the icon says where the message goes, and words come only when it is not enough", async ({
   page,
   hub,
