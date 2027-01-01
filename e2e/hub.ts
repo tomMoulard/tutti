@@ -495,7 +495,7 @@ export async function openMore(message: Locator) {
 
 /** Opens the sheet with all the actions of a message. */
 export async function openActions(message: Locator) {
-  await (await openMore(message)).getByRole("button", { name: "All actions" }).click();
+  await message.click({ button: "right" });
   const sheet = message.page().getByRole("dialog", { name: "Message", exact: true });
   await expect(sheet).toBeVisible();
   return sheet;

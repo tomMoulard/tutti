@@ -141,14 +141,14 @@ test("a line stands above the new messages until the user answers", async ({ pag
   const say = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
   const line = messages(page).getByRole("separator", { name: /^New messages start here/ });
   await row(page, "Bob Chen").click();
-  // The day has its own line above it, also when the first new message starts the day.
-  await expect(line).toHaveText("1 new");
+  // The first new message starts the day, so one line tells both.
   const day = messages(page).getByText("Today", { exact: true });
-  const [above, below] = [await day.boundingBox(), await line.boundingBox()];
-  expect(above?.y).toBeLessThan(below?.y ?? 0);
+  await expect(line).toHaveText("TodayNew");
+  await expect(day).toHaveCount(1);
   await page.getByLabel("Message", { exact: true }).fill("Hello");
   await button(page, "Send by SMS").click();
   await expect(line).toHaveCount(0);
+  await expect(day).toBeVisible();
 
   await row(page, "Carol Diaz").click();
   await say("One");

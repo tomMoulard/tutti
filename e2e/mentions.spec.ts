@@ -179,14 +179,13 @@ test("a mention has a name, and it tells the user in a muted chat", async ({ pag
   const me = messages(page).getByText("@Tom", { exact: true });
   await expect(me).toBeVisible();
   await expect(messages(page)).not.toContainText("@111");
-  // The name of the user is stronger, and no name has the color of the next message.
-  const back = (text: string) =>
-    messages(page)
-      .getByText(text, { exact: true })
-      .first()
-      .evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(await back("@Tom")).not.toBe(await back("@Zoé Martin"));
-  for (const text of ["@Tom", "@Zoé Martin"]) expect(await back(text)).not.toContain("255, 221, 51");
+  for (const text of ["@Tom", "@Zoé Martin"]) {
+    const name = messages(page).getByText(text, { exact: true }).first();
+    await expect(name).toHaveCSS("text-decoration-line", "underline");
+    await expect(name).toHaveCSS("text-underline-offset", "3px");
+    await expect(name).toHaveCSS("font-family", /semibold/i);
+    await expect(name).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
   await page.screenshot({ path: info.outputPath("received.png") });
   await button(page, "Chats").click();
   await openSettings(page, "Notifications");

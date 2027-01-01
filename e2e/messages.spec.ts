@@ -53,6 +53,9 @@ test("a search finds each emoji, and the list keeps the frequent ones", async ({
   const menu = page.getByRole("menu", { name: "Emoji" });
   await expect(menu.getByRole("group", { name: "You use these often" })).toHaveCount(0);
   const search = menu.getByLabel("Search emojis");
+  const field = search.locator("..");
+  await expect(field).toHaveCSS("border-top-color", "rgb(228, 228, 226)");
+  await expect(field.locator("svg")).toHaveAttribute("stroke", "#5F6165");
   await search.fill("no such thing");
   await expect(menu).toContainText("No emoji has this name.");
   await search.fill("giraffe");
@@ -846,13 +849,7 @@ test("the menu and the reactions of the toolbar open at the message", async ({ p
   await open(page, "Carol Diaz");
   const mockups = bubble(page, "I pushed the new mockups");
   const menu = await openMore(mockups);
-  await expect(menu.getByRole("button")).toHaveText([
-    "Pin",
-    "Copy the text",
-    "Mark as unread",
-    "All actions",
-    "Delete",
-  ]);
+  await expect(menu.getByRole("button")).toHaveText(["Pin", "Copy the text", "Mark as unread", "Delete"]);
   expect((await box(menu)).width).toBe(200);
   expect((await box(menu.getByRole("button", { name: "Pin" }))).height).toBe(44);
   await expect(mockups.getByRole("toolbar")).toBeVisible();
@@ -868,6 +865,74 @@ test("the menu and the reactions of the toolbar open at the message", async ({ p
   await strip.getByRole("button", { name: "🎉" }).click();
   await expect(strip).toHaveCount(0);
   await expect(button(page, "🎉, You. See who reacted")).toBeVisible();
+});
+
+test("a right click opens all the actions, and a selected text keeps the menu of the browser", async ({
+  page,
+}) => {
+  await open(page, "Carol Diaz");
+  const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+  const text = messages(page).getByText("I pushed the new mockups");
+  await text.click({ button: "right" });
+  await expect(sheet).toBeVisible();
+  expect(await page.evaluate(() => String(getSelection()))).toBe("");
+  await page.keyboard.press("Escape");
+
+  await text.selectText();
+  await text.click({ button: "right" });
+  await expect(sheet).toHaveCount(0);
+});
+
+test("an own message makes the later messages of the other person unread", async ({ page, hub }) => {
+  const say = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+  await open(page, "Bob Chen");
+  await write(page, "On my way");
+  const mine = bubble(page, "On my way");
+  await expect((await openMore(mine)).getByRole("button")).toHaveText(["Pin", "Copy the text", "Delete"]);
+  await page.keyboard.press("Escape");
+
+  await say("Good");
+  await say("I wait at the door");
+  await expect(bubble(page, "I wait at the door")).toBeVisible();
+  await (await openMore(mine)).getByRole("button", { name: "Mark as unread" }).click();
+  const line = messages(page).getByRole("separator", { name: /^New messages start here/ });
+  await expect(line).toHaveText("2 new");
+  expect((await box(line)).y).toBeLessThan((await box(mine)).y);
+  expect((await box(line)).y).toBeGreaterThan((await box(bubble(page, "I am in the train"))).y);
+  await expect(page.getByRole("button", { name: row("Bob Chen") })).toHaveAccessibleName(/, 2 unread$/);
+});
+
+test("the message below the new line shows its sender again", async ({ page, hub }, info) => {
+  const say = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+  await open(page, "Bob Chen");
+  await say("One");
+  await expect(bubble(page, "One")).toBeVisible();
+  const photo = (text: string) => bubble(page, text).getByRole("button", { name: "Add a photo of Bob Chen" });
+  await expect(photo("One")).toHaveCount(0);
+  const inList = page.getByRole("button", { name: row("Bob Chen") });
+  await expect(inList).toHaveAccessibleName(/SMS$/);
+  await open(page, "Carol Diaz");
+  await say("Two");
+  await say("Three");
+  await expect(inList).toHaveAccessibleName(/, 2 unread$/);
+  await inList.click();
+  await expect(photo("Two")).toBeVisible();
+  await expect(photo("Three")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("line.png") });
+});
+
+test("the bar of an action stands in the middle above the message field", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await open(page, "Carol Diaz");
+  await (await openMore(bubble(page, "I pushed the new mockups")))
+    .getByRole("button", { name: "Pin" })
+    .click();
+  const bar = page.getByRole("status").filter({ hasText: "Pinned in this chat" });
+  await page.screenshot({ path: info.outputPath("bar.png") });
+  const { x, y, width, height } = await box(bar);
+  expect(x + width / 2).toBeCloseTo(680, 0);
+  expect(y + height).toBeCloseTo(820, 0);
+  expect(height).toBeCloseTo(50, 0);
 });
 
 test("one press reminds you tomorrow at 08:00, and the next one changes it", async ({ page, hub }) => {

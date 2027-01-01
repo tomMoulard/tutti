@@ -301,6 +301,12 @@ test("a failed message has two buttons, and its menu has the other networks", as
   await expect(button(page, "Retry by SMS")).toHaveText("Retry");
   await expect(button(page, "Send by Telegram instead")).toHaveText("Send");
   await expect(button(page, "Send by WhatsApp instead")).toHaveCount(0);
+  // A later message leaves, and the list still tells the one that did not.
+  await hub.call("SetBehavior", { network: "sms" });
+  await page.getByLabel(field, { exact: true }).fill("See you");
+  await button(page, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:See you"]);
+  await expect(messages(page)).toContainText("See you");
   // A filter hides the message of Telegram, and changes no button.
   await button(page, "Show only SMS").click();
   await expect(messages(page)).not.toContainText("Me too");
@@ -321,7 +327,7 @@ test("a failed message has two buttons, and its menu has the other networks", as
   await page.setViewportSize({ width: 1280, height: 720 });
   await openActions(failed);
   await button(page, "Send by WhatsApp instead").click();
-  await expect.poll(hub.sent).toEqual(["whatsapp:on my way"]);
+  await expect.poll(hub.sent).toEqual(["sms:See you", "whatsapp:on my way"]);
 });
 
 test("the icons of the header filter by network", async ({ page }) => {

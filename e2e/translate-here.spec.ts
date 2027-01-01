@@ -84,7 +84,11 @@ test("the first message in a language asks before the download, and then all hav
   await expect(message(page, "See you tomorrow")).not.toContainText("Translated");
   expect(files).toHaveLength(6);
 
-  await message(page, french).getByRole("button", { name: "Show original" }).click();
+  const about = await message(page, french).getByText("Translated from French").boundingBox();
+  const original = message(page, french).getByText("Show original", { exact: true });
+  const space = ((await original.boundingBox())?.x ?? 0) - (about?.x ?? 0) - (about?.width ?? 0);
+  expect(space).toBeCloseTo(12, 0);
+  await original.click();
   await expect(message(page, french)).not.toContainText("[fr-en]");
   await message(page, french).getByRole("button", { name: "Translate", exact: true }).click();
   await expect(message(page, french)).toContainText("[fr-en]");
