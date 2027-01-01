@@ -192,7 +192,7 @@ export function useMailReply(
         ? `All ${list.length}: ${firsts(list.slice(0, 2)).join(", ")} and ${list.length - 2} more`
         : list.length > 3
           ? `${list.length} people: ${firsts(list.slice(0, 2)).join(", ")} and ${list.length - 2} more`
-          : list.length === 1 && everyone.length > 1
+          : list.length === 1 && list[0]?.address === only?.[0]?.address
             ? `Only ${firsts(list)[0]}`
             : names(firsts(list));
   const why = !list
@@ -439,10 +439,9 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
           </Tap>
         )}
       </View>
-      <View style={{ gap: 2 }}>
+      <View>
         <Field
           hideLabel
-          low
           label="Add a name or an address"
           placeholder="Add a name or an address"
           icon={Plus}
@@ -496,8 +495,15 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
   const { x, y, width, height } = props.anchor;
   const anchor = { x: x - 5, y: y - 7, width, height: height + 9 };
   return (
-    <Popover dialog anchor={anchor} label="Who gets this reply" width={500} onClose={props.onClose}>
-      <View style={{ paddingTop: 10, paddingBottom: 8, paddingHorizontal: 10, gap: 2 }}>
+    <Popover
+      dialog
+      anchor={anchor}
+      label="Who gets this reply"
+      width={500}
+      height={560}
+      onClose={props.onClose}
+    >
+      <View style={{ paddingTop: 10, paddingBottom: 8, paddingHorizontal: 10, gap: 6 }}>
         <T bold heading>
           Who gets this reply
         </T>

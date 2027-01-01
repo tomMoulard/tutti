@@ -656,7 +656,8 @@ message Message {
   // You deleted this message, and not its author.
   bool deleted_by_me = 2192;
   // True for your email that some of the people of the discussion did not get.
-  // receivers tells who got it.
+  // receivers tells who got it. An answer to only the person who asked has
+  // only_person_id and not this.
   bool only_some = 2210;
   // Set when the message is a poll, an event, or contacts. The body is then empty.
   Card card = 2290;
@@ -3343,6 +3344,8 @@ message TeamMember {
   // The name on the network. A mention writes it in the text, because the name
   // of a contact is private.
   string network_name = 19;
+  // When the person joined the email. Absent for the people of its start.
+  google.protobuf.Timestamp joined_at = 2980;
 }
 message PreviewTeamRequest {
   string name = 1;

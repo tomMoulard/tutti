@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const addTeamLeg = `-- name: AddTeamLeg :exec
@@ -346,7 +347,7 @@ func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]L
 }
 
 const listTeamMembers = `-- name: ListTeamMembers :many
-SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.display_name, i.network, i.address, coalesce(b.name, '')::text AS added_by,
+SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.display_name, i.network, i.address, coalesce(b.name, '')::text AS added_by, tm.added_at,
        (tm.added_at IS NOT NULL AND NOT EXISTS (
            SELECT 1 FROM message m WHERE m.team_id = tm.team_id AND m.sender_identity_id IS NULL AND NOT m.notice
              AND m.only_identity_id IS NULL AND m.scheduled_at IS NULL AND m.sent_at > tm.added_at
@@ -369,6 +370,7 @@ type ListTeamMembersRow struct {
 	Network     string
 	Address     string
 	AddedBy     string
+	AddedAt     *time.Time
 	IsNew       bool
 }
 
@@ -391,6 +393,7 @@ func (q *Queries) ListTeamMembers(ctx context.Context, ownerID string) ([]ListTe
 			&i.Network,
 			&i.Address,
 			&i.AddedBy,
+			&i.AddedAt,
 			&i.IsNew,
 		); err != nil {
 			return nil, err

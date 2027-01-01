@@ -1,5 +1,5 @@
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
-import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { timestampDate, timestampFromDate, timestampMs } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
 import {
   type ComponentRef,
@@ -42,6 +42,7 @@ import {
   type Network,
   NetworkSchema,
   type Team,
+  type TeamMember,
   TeamSchema,
   type Topic,
   TopicSchema,
@@ -279,6 +280,10 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
 /** True when the two show the user at the same point of the map. */
 const samePosition = (a?: Message, b?: Message) =>
   a?.id === b?.id && a?.place?.latitude === b?.place?.latitude && a?.place?.longitude === b?.place?.longitude;
+
+/** Tells if a person was in the email when this message left. */
+const wasThere = (who: TeamMember, m: Message) =>
+  !who.joinedAt || (m.sentAt !== undefined && timestampMs(who.joinedAt) <= timestampMs(m.sentAt));
 
 /** Messages in one group have the same sender and place, and are close in time. */
 function sameGroup(a: Message | undefined, b: Message | undefined, minutes: number): boolean {
@@ -905,7 +910,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const onlyName = firstName(m.receivers[0]?.name ?? "");
   const gotIt = state(m) === undefined && !m.held && !m.scheduledAt;
   const unseen = (props.mail?.members ?? [])
-    .filter((x) => x.personId !== m.onlyPersonId)
+    .filter((x) => x.personId !== m.onlyPersonId && wasThere(x, m))
     .map((x) => firstName(x.name));
   const writer = mine ? undefined : props.mail?.members.find((x) => x.address === m.senderAddress);
   const stranger = writer?.new;
@@ -1194,7 +1199,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         >
           {!oneLine && title}
           {(m.onlyPersonId !== "" || m.onlySome) && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 4 }}>
               <Lock size={16} color={t.ink} />
               <T size={13} bold>
                 {m.onlySome ? whoGot(m) : `Only ${onlyName}`} {gotIt ? "got" : m.onlySome ? "get" : "gets"}{" "}
@@ -1447,7 +1452,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   </T>
                 )}
                 {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, places[0] ?? "")}.`}
-                {m.onlyPersonId !== "" && !m.deleted && (
+                {m.onlyPersonId !== "" && !m.deleted && !(props.mail && m.onlySome) && (
                   <>
                     .{" "}
                     {props.mail

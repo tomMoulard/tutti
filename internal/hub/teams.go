@@ -98,7 +98,7 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		}
 		t.Members = append(t.Members, &tuttiv1.TeamMember{
 			PersonId: m.PersonID, Name: m.Name, Network: m.Network, Address: m.Address, IdentityId: m.IdentityID, NetworkName: m.DisplayName,
-			Outside: t.Mail != nil && core.IsOutside(own[m.TeamID], m.Address), New: m.IsNew, AddedBy: m.AddedBy,
+			Outside: t.Mail != nil && core.IsOutside(own[m.TeamID], m.Address), New: m.IsNew, AddedBy: m.AddedBy, JoinedAt: timestamp(m.AddedAt),
 		})
 		people[m.TeamID] = append(people[m.TeamID], m.PersonID)
 	}

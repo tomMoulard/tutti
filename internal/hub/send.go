@@ -390,17 +390,19 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 	if d.msg.Mentions, err = h.checkMentions(ctx, teamID, legs, o.body, o.mentions); err != nil {
 		return draft{}, err
 	}
+	var asker string
 	e, err := h.prepare(ctx, &d, o, h.anyThreads(legs), func(q *tuttiv1.Message, _ string) error {
 		if q.TeamId != teamID {
 			return invalid("the answer must be in the same team as the question")
 		}
+		asker = q.SenderAddress
 		return nil
 	})
 	if err != nil {
 		return draft{}, err
 	}
 	e.tag = team.Tag
-	if err := h.addMailReceivers(ctx, &d, team, o.receivers); err != nil {
+	if err := h.addMailReceivers(ctx, &d, team, asker, o.receivers); err != nil {
 		return draft{}, err
 	}
 	for _, leg := range legs {
