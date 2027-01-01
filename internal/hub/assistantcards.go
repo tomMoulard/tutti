@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -335,14 +336,15 @@ func (h *Hub) fillStatus(ctx context.Context, messageID string, b *tuttiv1.Batch
 	if b.State != tuttiv1.BatchState_BATCH_STATE_SENT {
 		return nil
 	}
+	inChats, err := h.batchMessages(ctx, messageID, b.Messages)
+	if err != nil {
+		return err
+	}
 	for _, m := range b.Messages {
 		if !m.Selected {
 			continue
 		}
-		sent, err := h.batchMessage(ctx, messageID, m)
-		if err != nil {
-			return err
-		}
+		sent := inChats[m.Id]
 		switch {
 		case sent != nil:
 			m.Status, m.Error = leftAs(sent)
@@ -358,18 +360,30 @@ func (h *Hub) fillStatus(ctx context.Context, messageID string, b *tuttiv1.Batch
 	return nil
 }
 
-// batchMessage returns the message in its chat, or nil when Tutti did not make
-// it.
-func (h *Hub) batchMessage(ctx context.Context, messageID string, m *tuttiv1.BatchMessage) (*tuttiv1.Message, error) {
-	id, err := h.sentBefore(ctx, batchClientID(messageID, m))
-	if err != nil || id == "" {
+// batchMessages returns the messages of a batch as they are in their chats, by
+// their ID in the batch. One that Tutti did not make is not in the result.
+func (h *Hub) batchMessages(ctx context.Context, messageID string, batch []*tuttiv1.BatchMessage) (map[string]*tuttiv1.Message, error) {
+	inBatch := make(map[string]string, len(batch))
+	for _, m := range batch {
+		inBatch[batchClientID(messageID, m)] = m.Id
+	}
+	rows, err := h.q.FindMessagesByClientIDs(ctx, db.FindMessagesByClientIDsParams{
+		OwnerID: h.ownerID, ClientIds: slices.Collect(maps.Keys(inBatch)),
+	})
+	if err != nil {
 		return nil, err
 	}
-	list, err := h.loadMessages(ctx, []string{id})
-	if err != nil || len(list) == 0 {
-		return nil, err
+	ids := make([]string, len(rows))
+	batchID := make(map[string]string, len(rows))
+	for i, r := range rows {
+		ids[i], batchID[r.ID] = r.ID, inBatch[r.ClientID]
 	}
-	return list[0], nil
+	list, err := h.loadMessages(ctx, ids)
+	out := make(map[string]*tuttiv1.Message, len(list))
+	for _, m := range list {
+		out[batchID[m.Id]] = m
+	}
+	return out, err
 }
 
 // leftAs returns the state of a message with one delivery or more. One that
@@ -524,10 +538,11 @@ func (h *Hub) RetryBatchMessage(ctx context.Context, r *tuttiv1.RetryBatchMessag
 	if err != nil {
 		return nil, err
 	}
-	sent, err := h.batchMessage(ctx, r.AssistantMessageId, failed)
+	inChats, err := h.batchMessages(ctx, r.AssistantMessageId, []*tuttiv1.BatchMessage{failed})
 	if err != nil {
 		return nil, err
 	}
+	sent := inChats[failed.Id]
 	if sent == nil {
 		return &tuttiv1.RetryBatchMessageResponse{}, h.sendOfBatch(ctx, chats, r.AssistantMessageId, failed)
 	}

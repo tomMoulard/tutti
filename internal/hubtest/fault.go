@@ -111,12 +111,14 @@ func WithFault(ctx context.Context, at int) context.Context {
 // the others hold, and the hub stops.
 func EachFault(t *testing.T, prepare func() func(ctx context.Context) error, hidden ...string) {
 	t.Helper()
+	var names []string
 	for at := 1; at < 300; at++ {
 		call := prepare()
 		f := &fault{at: at}
 		err := call(context.WithValue(t.Context(), faultKey{}, f))
 		f.mu.Lock()
 		sql, committed, second := f.sql, f.committed, f.second
+		names = f.names
 		f.mu.Unlock()
 		if sql == "" {
 			if err != nil {
@@ -131,7 +133,7 @@ func EachFault(t *testing.T, prepare func() func(ctx context.Context) error, hid
 			t.Errorf("query %d (%s) failed, and the call gave no error", at, sql)
 		}
 	}
-	t.Error("the call never ends")
+	t.Errorf("the call never ends, with these queries: %v", names)
 }
 
 // Counted returns a context that counts the queries of its calls, and the

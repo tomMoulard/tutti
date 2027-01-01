@@ -708,6 +708,41 @@ func (q *Queries) FindMessageByExternalID(ctx context.Context, arg FindMessageBy
 	return i, err
 }
 
+const findMessagesByClientIDs = `-- name: FindMessagesByClientIDs :many
+SELECT id, client_id::text AS client_id FROM message
+WHERE owner_id = $1 AND client_id = ANY($2::text[])
+`
+
+type FindMessagesByClientIDsParams struct {
+	OwnerID   string
+	ClientIds []string
+}
+
+type FindMessagesByClientIDsRow struct {
+	ID       string
+	ClientID string
+}
+
+func (q *Queries) FindMessagesByClientIDs(ctx context.Context, arg FindMessagesByClientIDsParams) ([]FindMessagesByClientIDsRow, error) {
+	rows, err := q.db.Query(ctx, findMessagesByClientIDs, arg.OwnerID, arg.ClientIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindMessagesByClientIDsRow{}
+	for rows.Next() {
+		var i FindMessagesByClientIDsRow
+		if err := rows.Scan(&i.ID, &i.ClientID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findQuotedMessage = `-- name: FindQuotedMessage :one
 (SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
  WHERE m.owner_id = $1 AND m.conversation_id = $2 AND m.sent_at <= $3 AND NOT m.notice

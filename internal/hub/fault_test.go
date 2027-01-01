@@ -402,7 +402,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 				sendBatch(t, w.Env, batch)
 				w.Eventually("a failed message", failed)
 			}
-			return run1(h.RetryBatchMessage, retryOf(batch, batch.Batch.Messages[0]))
+			return run1(h.RetryBatchMessage, retryOf(batch, batchOn(t, w.Env, "whatsapp")))
 		},
 		"RetryDelivery": func() func(context.Context) error {
 			return run1(h.RetryDelivery, &v1.RetryDeliveryRequest{DeliveryId: w.failed(false)})

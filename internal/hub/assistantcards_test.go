@@ -399,3 +399,28 @@ func TestCardsHideTheClosedChats(t *testing.T) {
 	Must(e.DecideBatch(ctx, send))(t)
 	e.Eventually("only the open chat got it", func() bool { return slices.Equal(e.Sent(), []string{"slack:Hi Carol. I am late."}) })
 }
+
+// A batch can have a message for each chat, so its messages load together.
+func TestBatchLoadsItsMessagesOneTime(t *testing.T) {
+	t.Parallel()
+	e, ctx := startAssistant(t), t.Context()
+	for _, address := range []string{"+33600000011", "+33600000012", "+33600000013"} {
+		receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: address, FromName: "Alice " + address, Body: "hello"})
+	}
+	m := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
+	if n := len(m.Batch.Messages); n != 3 {
+		t.Fatalf("%d messages in the batch", n)
+	}
+	sendBatch(t, e, m)
+	e.Eventually("all left", func() bool { return len(e.Sent()) == 3 })
+	counted, ran := QueryNames(ctx)
+	if _, err := e.Hub.ListAssistantMessages(counted, &v1.ListAssistantMessagesRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := ran("FindMessagesByClientIDs"); n != 1 {
+		t.Errorf("the search for the sent messages ran %d times", n)
+	}
+	if n := ran("GetMessages"); n != 1 {
+		t.Errorf("the load of the messages ran %d times", n)
+	}
+}

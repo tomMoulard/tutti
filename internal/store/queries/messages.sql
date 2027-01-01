@@ -35,6 +35,10 @@ SELECT EXISTS (
 -- name: FindMessageByClientID :one
 SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 
+-- name: FindMessagesByClientIDs :many
+SELECT id, client_id::text AS client_id FROM message
+WHERE owner_id = @owner_id AND client_id = ANY(@client_ids::text[]);
+
 -- name: EditMessage :one
 -- A message that Tutti sent has its network ID in the delivery. A change of the
 -- network applies to it only when it left in one conversation and with its own
