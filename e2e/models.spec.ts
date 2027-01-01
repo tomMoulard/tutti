@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, openSettings, test } from "./hub.ts";
 
 // The three providers of a model, and the two steps of the sheet.
@@ -6,6 +6,12 @@ import { button, expect, openSettings, test } from "./hub.ts";
 const sheet = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
 const row = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const openAIModels = ["gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "text-old", "gpt-6.1-sol", "gpt-6-terra"];
+
+const box = async (at: Locator) => {
+  const b = await at.boundingBox();
+  if (!b) throw new Error("it is not on the screen");
+  return b;
+};
 
 /** The answer of the endpoint, because a test asks no company. */
 const answerWith = (page: Page, answer: () => { status: number; json: object }) =>
@@ -52,8 +58,17 @@ test("a key opens the list of the models, and the sheet saves only at the end", 
     "GPT-6 TerraFrom OpenAI",
   ]);
   await expect(list.getByRole("button", { name: "GPT-6.1 Terra" })).toHaveAttribute("aria-pressed", "true");
-  expect((await list.boundingBox())?.height).toBe(312);
-  expect((await list.getByRole("button").first().boundingBox())?.height).toBe(60);
+  // The sizes of the mockup, from the top of the sheet.
+  const top = (await box(second)).y;
+  const at = async (place: Locator) => {
+    const { y, height } = await box(place);
+    return [y - top, height];
+  };
+  expect(await at(second.getByLabel("Search models").locator(".."))).toEqual([66, 44]);
+  expect(await at(list)).toEqual([122, 314]);
+  expect(await at(list.getByRole("button").nth(0))).toEqual([125, 60]);
+  expect(await at(list.getByRole("button").nth(1))).toEqual([187, 60]);
+  expect(await at(second.getByText("Write a draft when a message arrives"))).toEqual([450, 22]);
   await page.screenshot({ path: info.outputPath("models.png") });
   await second.getByLabel("Search models").fill("zebra");
   await expect(second.getByRole("status")).toHaveText("No model looks like “zebra”.");
@@ -132,24 +147,25 @@ test("a local model needs an address, and an old model stays until the user chan
 test("the page of the assistant ends with its exceptions and its stop", async ({ page, hub }, info) => {
   await openSettings(page, "Assistant");
   await expect(page.getByRole("switch", { name: "Sends more than 20 messages a day" })).toBeVisible();
-  const box = async (name: string) => {
-    const b = await button(page, name).boundingBox();
-    if (!b) throw new Error(name);
-    return b;
-  };
-  const stop = await box("Stop the assistant");
-  expect(stop.y).toBeGreaterThan((await box("Local model: Set up")).y);
+  const stop = await box(button(page, "Stop the assistant"));
+  expect(stop.y).toBeGreaterThan((await box(button(page, "Local model: Set up"))).y);
   for (const moved of ["Sort messages by topic", "Calendar", "Clear the conversation"]) {
     await expect(page.getByText(moved, { exact: true })).toHaveCount(0);
   }
   const choices = button(page, "Assistant everywhere: Do nothing").locator("..");
   expect((await choices.boundingBox())?.height).toBe(46);
-  expect((await box("Assistant everywhere: Do nothing")).height).toBe(40);
+  expect((await box(button(page, "Assistant everywhere: Do nothing"))).height).toBe(40);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(hub.url);
   await openSettings(page, "Assistant");
   expect((await choices.boundingBox())?.width).toBeCloseTo(323, 0);
+  const section = (name: string) => box(page.getByRole("heading", { name, exact: true }).locator("../../.."));
+  const people = await section("Exceptions for people");
+  const limits = await section("It always asks you before it");
+  const model = await section("Model");
+  expect(limits.y - people.y - people.height).toBeCloseTo(20, 0);
+  expect(model.y - limits.y - limits.height).toBeCloseTo(20, 0);
   await expect(page.getByText("Model, permissions and limits")).toHaveCount(0);
   await expect(button(page, "Reset this page")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("phone.png") });

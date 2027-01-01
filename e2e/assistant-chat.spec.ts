@@ -80,6 +80,25 @@ test("the messages leave one by one, and a failed one waits for a retry", async 
   expect(await hub.sent()).toHaveLength(2);
 });
 
+test("a message shows the account that sends it, when a network has many", async ({ page, hub }) => {
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+  const receive = (network: string, fromName: string) =>
+    hub.call("Receive", {
+      network,
+      fromAddress: `${fromName.toLowerCase()}@garden.example`,
+      fromName,
+      body: "When do you arrive?",
+    });
+  await receive("email:me@northlight.example", "Priya");
+  await receive("sms", "Jonas");
+  await open(page);
+  await ask(page, "Tell Priya and Jonas I am late");
+  await expect(batch(page)).toContainText("Email, me@northlight.example");
+  await expect(batch(page).getByText("SMS", { exact: true })).toBeVisible();
+  await button(page, "Send 2 messages").click();
+  await expect(batch(page)).toContainText("Sent, me@northlight.example");
+});
+
 test("the messages stay as drafts, or nothing leaves", async ({ page, hub }) => {
   await open(page);
   await ask(page, "Tell Bob and Carol I am late");

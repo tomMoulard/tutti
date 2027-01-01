@@ -261,9 +261,13 @@ test("the user gives an address to the webhooks, and a token to an agent", async
 
   await page.getByRole("switch", { name: "API", exact: true }).click();
   await page.getByRole("switch", { name: "Command line" }).click();
+  const sort = page.getByRole("switch", { name: "Sort messages by topic" });
+  await sort.click();
+  await expect.poll(async () => (await settings(hub)).assistant?.noTopicSort).toBe(true);
   await expect.poll(() => settings(hub)).toMatchObject({ noApi: true, noCommandLine: true, mcp: true });
   await button(page, "Reset this page").click();
   await expect(button(page, "Reset this page")).toHaveCount(0);
+  await expect(sort).toBeChecked();
   await button(page, "Open the logs").click();
   await expect(dialog(page).getByRole("log")).toContainText("INFO");
 });

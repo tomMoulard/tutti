@@ -251,8 +251,13 @@ test.describe("a draft that the assistant writes when a message arrives", () => 
     await write(hub, "Can we meet?");
     await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
     expect(await hub.sent()).toEqual([]);
+    await expect(button(page, "Another draft")).toHaveAttribute(
+      "title",
+      "Draft by the assistant. Write another",
+    );
     await button(page, "Clear the draft").click();
     await expect(text(page)).toHaveValue("");
+    await expect(button(page, "Draft a reply")).not.toHaveAttribute("title", /./);
     await expect.poll(() => waits(hub)).toBe(0);
 
     await write(hub, "At noon?");
