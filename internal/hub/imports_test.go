@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,16 +58,49 @@ func TestImportTellsItsProgressAndCanPause(t *testing.T) {
 	}
 }
 
-// holdImport makes the import wait at the end of the chat of an address, while
-// a transaction has the lock 1.
+// holdImport makes the import wait at the end of the chat with the number 2,
+// while a transaction has the lock 1. The chat with the number 3 fails.
 const holdImport = `
 CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-    IF EXISTS (SELECT 1 FROM identity WHERE id = NEW.identity_id AND address = '+33600000002') THEN
-        PERFORM pg_advisory_xact_lock(1);
-    END IF;
+    CASE (SELECT address FROM identity WHERE id = NEW.identity_id)
+        WHEN '+33600000002' THEN PERFORM pg_advisory_xact_lock(1);
+        WHEN '+33600000003' THEN RAISE 'the network is busy';
+        ELSE
+    END CASE;
     RETURN NEW;
 END $$;
 CREATE TRIGGER hold BEFORE UPDATE OF older_done ON conversation FOR EACH ROW EXECUTE FUNCTION hold()`
+
+// hold starts holdImport, and returns the end of the wait.
+func hold(ctx context.Context, t *testing.T, e *Env) (goOn func()) {
+	t.Helper()
+	Must(e.Pool.Exec(ctx, holdImport))(t)
+	held := Must(e.Pool.Begin(ctx))(t)
+	Must(held.Exec(ctx, "SELECT pg_advisory_xact_lock(1)"))(t)
+	goOn = sync.OnceFunc(func() { _ = held.Rollback(context.WithoutCancel(ctx)) })
+	t.Cleanup(goOn)
+	return goOn
+}
+
+func TestFailedChatTellsNoTime(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	e.Receive("sms", "+33600000002", "Bob", "new")
+	e.Receive("sms", "+33600000003", "Zoe", "newer")
+	older(t, e, "+33600000002", "old", 100)
+	older(t, e, "+33600000003", "old", 100)
+	goOn := hold(ctx, t, e)
+	rules(ctx, t, e, "sms", &v1.NetworkRules{ImportDays: 365})
+	e.Eventually("the second chat", func() bool {
+		return count(t, e, `SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`) == 1
+	})
+	if n := importOf(ctx, t, e, "sms"); n.ChatsDone != 0 || n.MinutesLeft != 0 {
+		t.Errorf("after a failed chat: %v", n)
+	}
+	goOn()
+	e.Eventually("the end of the import", func() bool { return importOf(ctx, t, e, "sms").State == importDone })
+}
 
 func TestImportTellsTheTimeAndTheSpaceThatAreLeft(t *testing.T) {
 	t.Parallel()
@@ -82,10 +116,7 @@ func TestImportTellsTheTimeAndTheSpaceThatAreLeft(t *testing.T) {
 		t.Errorf("no space at the start: %v", r)
 	}
 
-	Must(e.Pool.Exec(ctx, holdImport))(t)
-	held := Must(e.Pool.Begin(ctx))(t)
-	defer held.Rollback(context.WithoutCancel(ctx)) //nolint:errcheck // The test ended it already.
-	Must(held.Exec(ctx, "SELECT pg_advisory_xact_lock(1)"))(t)
+	goOn := hold(ctx, t, e)
 	setOptions(ctx, t, e, func(s *v1.Settings) {
 		s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 365}}
 	})
@@ -99,9 +130,7 @@ func TestImportTellsTheTimeAndTheSpaceThatAreLeft(t *testing.T) {
 		t.Errorf("after one chat: %v", r)
 	}
 
-	if err := held.Rollback(ctx); err != nil {
-		t.Fatal(err)
-	}
+	goOn()
 	e.Eventually("the end of the import", func() bool { return importOf(ctx, t, e, "sms").State == importDone })
 	if n := importOf(ctx, t, e, "sms"); n.MinutesLeft != 0 || n.MessagesAbout != 4 {
 		t.Errorf("at the end: %v", n)

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AddAccount, wayOf } from "./Accounts";
+import { LogOut } from "./AppLock";
 import { api } from "./api";
 import { Contacts } from "./Contacts";
 import { type Account, AccountState, type Network } from "./gen/tutti/v1/tutti_pb";
@@ -25,7 +26,12 @@ async function fillSpaces(networks: OneNetwork[], usualSpaceOf: SpaceName) {
 }
 
 /** The first screen: each network connects in its row, and gets its space there. */
-export function FirstSteps(props: { networks: Network[]; onDone: () => void }) {
+export function FirstSteps(props: {
+  networks: Network[];
+  /** Nothing else is on the page, so the settings are not there. */
+  alone: boolean;
+  onDone: () => void;
+}) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const accounts = useAccounts();
@@ -85,6 +91,7 @@ export function FirstSteps(props: { networks: Network[]; onDone: () => void }) {
             ))}
           </Card>
           {all.some((a) => !a.simulated && isConnected(a)) && <Contacts onlyQuestion />}
+          {props.alone && !done && <LogOut />}
         </View>
       </ScrollView>
       {done && <StartBar connected={connected} onStart={finish} />}

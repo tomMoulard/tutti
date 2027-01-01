@@ -25,24 +25,33 @@ func (q *Queries) ClearNewChats(ctx context.Context, arg ClearNewChatsParams) er
 }
 
 const countImported = `-- name: CountImported :many
-SELECT c.network, count(DISTINCT c.id)::integer AS chats, count(m.id)::integer AS messages, coalesce(min(m.sent_at), now())::timestamptz AS oldest,
-       (count(DISTINCT c.id) FILTER (WHERE c.id <> ALL ($1::text[])))::integer AS chats_done,
-       (count(m.id) FILTER (WHERE c.id <> ALL ($1::text[])))::integer AS messages_done,
-       coalesce(sum(pg_column_size(m.*) + coalesce(files.bytes, 0)), 0)::bigint AS bytes
-FROM conversation c
-LEFT JOIN identity peer ON peer.id = c.identity_id
-LEFT JOIN message m ON m.conversation_id = c.id AND m.deleted_at IS NULL AND NOT m.notice
-LEFT JOIN LATERAL (
-    SELECT sum(octet_length(b.data)) AS bytes FROM attachment a JOIN blob b ON b.id = a.blob_id WHERE a.message_id = m.id
-) files ON true
-WHERE c.owner_id = $2 AND c.account_id = ANY ($3::text[])
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($4::text[])
-GROUP BY c.network
+WITH file AS (
+    SELECT a.message_id, sum(octet_length(b.data)) AS bytes
+    FROM attachment a JOIN blob b ON b.id = a.blob_id
+    WHERE a.owner_id = $1
+    GROUP BY a.message_id
+), chat AS (
+    SELECT c.network, c.id <> ALL ($2::text[]) AS done, count(m.id) AS messages, min(m.sent_at) AS oldest,
+           sum(pg_column_size(m.*) + coalesce(file.bytes, 0)) AS bytes
+    FROM conversation c
+    LEFT JOIN identity peer ON peer.id = c.identity_id
+    LEFT JOIN message m ON m.conversation_id = c.id AND m.deleted_at IS NULL AND NOT m.notice
+    LEFT JOIN file ON file.message_id = m.id
+    WHERE c.owner_id = $1 AND c.account_id = ANY ($3::text[])
+      AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($4::text[])
+    GROUP BY c.id
+)
+SELECT network, count(*)::integer AS chats, sum(messages)::integer AS messages, coalesce(min(oldest), now())::timestamptz AS oldest,
+       (count(*) FILTER (WHERE done))::integer AS chats_done,
+       coalesce(sum(messages) FILTER (WHERE done), 0)::integer AS messages_done,
+       coalesce(sum(bytes), 0)::bigint AS bytes
+FROM chat
+GROUP BY network
 `
 
 type CountImportedParams struct {
-	LeftIds  []string
 	OwnerID  string
+	LeftIds  []string
 	Accounts []string
 	Hidden   []string
 }
@@ -58,11 +67,13 @@ type CountImportedRow struct {
 }
 
 // What Tutti has of some accounts, without the hidden chats. A chat can have no
-// message yet. The conversations of left_ids miss a part of their period.
+// message yet. The conversations of left_ids miss a part of their period. An
+// import asks for this all the time, so it reads the files one time together,
+// and not for each message.
 func (q *Queries) CountImported(ctx context.Context, arg CountImportedParams) ([]CountImportedRow, error) {
 	rows, err := q.db.Query(ctx, countImported,
-		arg.LeftIds,
 		arg.OwnerID,
+		arg.LeftIds,
 		arg.Accounts,
 		arg.Hidden,
 	)

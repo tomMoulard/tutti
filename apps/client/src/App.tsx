@@ -213,8 +213,7 @@ function Main(props: {
     loadedFiles.current = files;
     void loadChats();
   }, [files, loadChats]);
-  const old = useImports();
-  const { imports } = old;
+  const { imports, bytes } = useImports();
   const { data: workflows } = useWorkflows();
   const { data: activity } = useLive(
     "activity-count",
@@ -559,6 +558,7 @@ function Main(props: {
       {place === "chats" && open?.case === "teamId" && <TeamChat key={key} teamId={open.value} {...common} />}
       {firstNetwork && (
         <FirstSteps
+          alone={first === "alone"}
           networks={nets}
           onDone={() => {
             setFirst(undefined);
@@ -567,7 +567,9 @@ function Main(props: {
           }}
         />
       )}
-      {place === "import" && <ImportPage {...old} settings={options} onBack={backToChats} />}
+      {place === "import" && (
+        <ImportPage imports={imports} bytes={bytes} settings={options} onBack={backToChats} />
+      )}
       {place === "chats" && !open && !firstNetwork && (
         <Welcome title="Select a chat" text="Each chat holds one person, on all the networks." />
       )}

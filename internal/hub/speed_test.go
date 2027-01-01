@@ -222,3 +222,27 @@ func TestFasterQueriesGiveTheSameRows(t *testing.T) {
 		t.Errorf("%d suggestions need %d queries, and %d needs %d", many, queries, one, same)
 	}
 }
+
+// Each open window counts the messages again and again during an import.
+func TestCountOfAnImportLooksForNoFileOfEachMessage(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	first, _ := receive(t, e, carol("hello"))
+	Must(e.Pool.Exec(ctx, `INSERT INTO message (id, owner_id, conversation_id, sender_identity_id, body, sent_at)
+		SELECT 'copy' || n, owner_id, conversation_id, sender_identity_id, body, sent_at FROM message, generate_series(1, 500) n WHERE id = $1`, first))(t)
+	account := accountOf(t, e, "slack", "")
+
+	tx := Must(e.Pool.Begin(ctx))(t) // Postgres counts the scans of one transaction.
+	defer tx.Rollback(ctx)           //nolint:errcheck // The test changes nothing.
+	rows := Must(db.New(tx).CountImported(ctx, db.CountImportedParams{OwnerID: "me", Accounts: []string{account}, Hidden: []string{}, LeftIds: []string{}}))(t)
+	if len(rows) != 1 || rows[0].Messages != 501 || rows[0].MessagesDone != 501 {
+		t.Errorf("rows = %v", rows)
+	}
+	var scans int
+	if err := tx.QueryRow(ctx, "SELECT seq_scan + idx_scan FROM pg_stat_xact_user_tables WHERE relname = 'attachment'").Scan(&scans); err != nil {
+		t.Fatal(err)
+	}
+	if scans > 10 {
+		t.Errorf("%d scans of the files for 501 messages", scans)
+	}
+}

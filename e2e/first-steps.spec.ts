@@ -64,8 +64,12 @@ test.describe("a new user", () => {
       // Nothing else is on the page, until the user opens Tutti.
       await expect(button(page, "Settings")).toHaveCount(0);
       await expect(page.getByLabel("Find a chat")).toHaveCount(0);
+      await button(page, "Log out").click();
+      await expect(page.getByRole("dialog", { name: "Log out of Tutti?" })).toBeVisible();
+      await button(page, "Cancel").click();
       await connectZulip(page, server);
       await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(button(page, "Log out")).toHaveCount(0);
       await expect(page.getByRole("heading", { name: "Add another, or start" })).toBeVisible();
       await expect(page.getByText("1 network", { exact: true })).toBeVisible();
       // Zulip is for work, until the user says something different.

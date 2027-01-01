@@ -112,72 +112,96 @@ func (h *Hub) importEnded(x *link, days int32, start time.Time) bool {
 	return quiet || time.Since(start) >= importEnd
 }
 
-func (h *Hub) importPaused(ctx context.Context) (bool, error) {
+// period is what the user wants of the old messages of an account.
+type period struct {
+	days   int32
+	first  time.Time
+	keeps  oldTimes
+	paused bool
+}
+
+func (h *Hub) periodOf(ctx context.Context, x *link) (w period, err error) {
+	if w.days, w.first, err = h.readBack(ctx, x); err != nil {
+		return w, err
+	}
 	s, err := h.options(ctx)
-	return s.GetPauseImport(), err
+	if err != nil {
+		return w, err
+	}
+	w.paused = s.PauseImport
+	w.keeps, err = h.oldTimes(ctx, nil)
+	return w, err
+}
+
+// misses tells that the network can have messages of the period before a place.
+func (w period) misses(p db.ListOlderPlacesRow) bool {
+	return w.days > 0 && p.OlderAt.After(w.first) && wanted(w.keeps, p)
 }
 
 // importRound reads each chat until the first day of the period. It returns the
-// period, and true when a chat must get a new try. The user can pause the import
-// or make the period shorter at any time, so it reads the options again after
-// each page.
+// period, and true when a chat must get a new try.
 func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (days int32, left bool, err error) {
-	days, first, err := h.readBack(ctx, x)
-	if err != nil || days == 0 {
+	w, err := h.periodOf(ctx, x)
+	if err != nil || w.days == 0 {
 		return 0, false, err
 	}
-	if days == usualDays {
-		return days, false, nil // The connector gives them by itself.
+	if w.days == usualDays {
+		return w.days, false, nil // The connector gives them by itself.
 	}
-	if paused, err := h.importPaused(ctx); err != nil || paused {
-		return days, paused, err
-	}
-	old, err := h.oldTimes(ctx, nil)
-	if err != nil {
-		return 0, false, err
+	if w.paused {
+		return w.days, true, nil
 	}
 	places, err := h.q.ListOlderPlaces(ctx, db.ListOlderPlacesParams{OwnerID: h.ownerID, Accounts: []string{x.accountID}, Networks: []string{}, TeamIds: []string{}})
 	if err != nil {
 		return 0, false, err
 	}
-	isLeft := func(p db.ListOlderPlacesRow) bool {
-		return days > 0 && p.OlderAt.After(first) && wanted(old, p) && tries[p.ID] < maxImportTries
-	}
+	places = slices.DeleteFunc(places, func(p db.ListOlderPlacesRow) bool {
+		return !w.misses(p) || tries[p.ID] >= maxImportTries
+	})
 	start, chats := time.Now(), 0
 	defer h.links.setChatTime(x, 0) // A pause between two rounds is not work.
 	for _, p := range places {
-		if !isLeft(p) {
-			continue
+		complete, err := h.importChat(ctx, x, p, &w)
+		switch {
+		case err != nil:
+			return 0, false, err
+		case complete:
+			chats++
+			h.links.setChatTime(x, time.Since(start)/time.Duration(chats))
+		case w.paused:
+			return w.days, true, nil
+		default:
+			tries[p.ID]++
+			left = left || tries[p.ID] < maxImportTries
 		}
-		for isLeft(p) {
-			if paused, err := h.importPaused(ctx); err != nil || paused {
-				return days, paused, err
-			}
-			next, _, err := h.readOlder(ctx, x, p)
-			if err != nil {
-				slogWarn("import the old messages of a chat", x, err)
-				tries[p.ID]++
-				left = left || tries[p.ID] < maxImportTries
-				break
-			}
-			if !sleep(ctx, importPause) {
-				return 0, false, ctx.Err()
-			}
-			if days, first, err = h.readBack(ctx, x); err != nil {
-				return 0, false, err
-			}
-			if old, err = h.oldTimes(ctx, nil); err != nil {
-				return 0, false, err
-			}
-			if next == nil {
-				break
-			}
-			p.OlderID, p.OlderAt = next.ID, next.At
-		}
-		chats++
-		h.links.setChatTime(x, time.Since(start)/time.Duration(chats))
 	}
-	return days, left, nil
+	return w.days, left, nil
+}
+
+// importChat reads one chat until the first day of the period. It returns false
+// when the user pauses the import, or when the network fails. The user can
+// change the period at any time, so it reads w again before each page.
+func (h *Hub) importChat(ctx context.Context, x *link, p db.ListOlderPlacesRow, w *period) (complete bool, err error) {
+	for {
+		if *w, err = h.periodOf(ctx, x); err != nil || w.paused {
+			return false, err
+		}
+		if !w.misses(p) {
+			return true, nil
+		}
+		next, _, err := h.readOlder(ctx, x, p)
+		if err != nil {
+			slogWarn("import the old messages of a chat", x, err)
+			return false, nil
+		}
+		if !sleep(ctx, importPause) {
+			return false, ctx.Err()
+		}
+		if next == nil {
+			return true, nil
+		}
+		p.OlderID, p.OlderAt = next.ID, next.At
+	}
 }
 
 // sleep returns false when ctx ends first.

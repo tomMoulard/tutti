@@ -142,8 +142,6 @@ function LockScreen(props: {
   onDone: () => void;
 }) {
   const t = useTheme();
-  const user = lastUser();
-  const [leaves, setLeaves] = useState(false);
   const options = props.settings.settings;
   // A button of a notification waits until the screen is open.
   const onTarget = (target: string) => {
@@ -199,17 +197,26 @@ function LockScreen(props: {
           <View style={{ gap: 14 }}>
             <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
           </View>
-          <View style={{ alignItems: "center", gap: 2 }}>
-            {user && (
-              <T size={14} muted lines={1}>
-                {`Logged in as ${user.name}`}
-              </T>
-            )}
-            <Button kind="quiet" label="Log out" onPress={() => setLeaves(true)} />
-          </View>
+          <LogOut />
         </View>
-        {leaves && <LogOutSheet onClose={() => setLeaves(false)} />}
       </ScrollView>
+    </View>
+  );
+}
+
+/** Who is logged in, and the way out of a screen without the settings. */
+export function LogOut() {
+  const user = lastUser();
+  const [leaves, setLeaves] = useState(false);
+  return (
+    <View style={{ alignItems: "center", gap: 2 }}>
+      {user && (
+        <T size={14} muted lines={1}>
+          {`Logged in as ${user.name}`}
+        </T>
+      )}
+      <Button kind="quiet" label="Log out" onPress={() => setLeaves(true)} />
+      {leaves && <LogOutSheet onClose={() => setLeaves(false)} />}
     </View>
   );
 }
