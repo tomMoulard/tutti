@@ -354,13 +354,17 @@ SELECT x.thread_id::text AS thread_id, x.id FROM (
 ORDER BY x.thread_id, x.sent_at DESC, x.id DESC;
 
 -- name: SearchMessages :many
+-- A word can be in the text, in the name of the chat, or in the name of the
+-- sender. In one chat, the names are in each message, so they do not count.
 -- Each row also has the number of all the results.
 SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN person p ON p.id = peer.person_id AND m.team_id IS NULL
+LEFT JOIN team t ON t.id = m.team_id
 WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND fold_text(m.body) ILIKE ALL (@patterns::text[])
+  AND fold_text(concat_ws(E'\n', m.body, CASE WHEN cardinality(@only_chats::text[]) = 0 THEN concat_ws(E'\n', t.name, p.name, i.display_name) END)) ILIKE ALL (@patterns::text[])
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
   AND (@from_name::text = '' OR fold_text(i.display_name) ILIKE @from_name::text)
@@ -374,14 +378,24 @@ ORDER BY m.sent_at DESC, m.id DESC LIMIT @max_rows;
 
 -- name: SearchMessagesByWord :many
 -- The same search, for a word of three characters or more. It starts from the
--- messages that the index of the text finds for this word, and not from each
--- message of the owner.
+-- messages that the indexes find for this word, and not from each message of the
+-- owner. Each list of names is an array, because only then an index can use it.
 SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN person p ON p.id = peer.person_id AND m.team_id IS NULL
+LEFT JOIN team t ON t.id = m.team_id
 WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND fold_text(m.body) ILIKE @word::text AND fold_text(m.body) ILIKE ALL (@patterns::text[])
+  AND (fold_text(m.body) ILIKE @word::text
+       OR m.sender_identity_id = ANY (ARRAY(
+           SELECT x.id FROM identity x WHERE x.owner_id = @owner_id AND fold_text(x.display_name) ILIKE @word::text))
+       OR m.conversation_id = ANY (ARRAY(
+           SELECT x.id FROM conversation x JOIN identity xi ON xi.id = x.identity_id JOIN person xp ON xp.id = xi.person_id
+           WHERE xp.owner_id = @owner_id AND fold_text(xp.name) ILIKE @word::text))
+       OR m.team_id = ANY (ARRAY(
+           SELECT x.id FROM team x WHERE x.owner_id = @owner_id AND fold_text(x.name) ILIKE @word::text)))
+  AND fold_text(concat_ws(E'\n', m.body, CASE WHEN cardinality(@only_chats::text[]) = 0 THEN concat_ws(E'\n', t.name, p.name, i.display_name) END)) ILIKE ALL (@patterns::text[])
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
   AND (@from_name::text = '' OR fold_text(i.display_name) ILIKE @from_name::text)
@@ -394,15 +408,18 @@ WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL
 ORDER BY m.sent_at DESC, m.id DESC LIMIT @max_rows;
 
 -- name: SearchFiles :many
--- The files with the words in their name. A recording has no name of its own,
--- and a file that opens one time opens only in its chat.
+-- The files with the words in their name, or in the names of SearchMessages. A
+-- recording has no name of its own, and a file that opens one time opens only in
+-- its chat.
 SELECT a.id, a.message_id::text AS message_id, (count(*) OVER ())::integer AS total FROM attachment a
 JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN person p ON p.id = peer.person_id AND m.team_id IS NULL
+LEFT JOIN team t ON t.id = m.team_id
 WHERE a.owner_id = @owner_id AND NOT a.voice AND NOT a.once AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND fold_text(a.name) ILIKE ALL (@patterns::text[])
+  AND fold_text(concat_ws(E'\n', a.name, CASE WHEN cardinality(@only_chats::text[]) = 0 THEN concat_ws(E'\n', t.name, p.name, i.display_name) END)) ILIKE ALL (@patterns::text[])
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
   AND (@from_name::text = '' OR fold_text(i.display_name) ILIKE @from_name::text)

@@ -3499,21 +3499,24 @@ JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN person p ON p.id = peer.person_id AND m.team_id IS NULL
+LEFT JOIN team t ON t.id = m.team_id
 WHERE a.owner_id = $1 AND NOT a.voice AND NOT a.once AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND fold_text(a.name) ILIKE ALL ($2::text[])
-  AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
-  AND (NOT $4::boolean OR m.sender_identity_id IS NULL)
-  AND ($5::text = '' OR fold_text(i.display_name) ILIKE $5::text)
-  AND m.sent_at >= $6::timestamptz
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($7::text[])
-  AND NOT coalesce(c.account_id, '') = ANY ($8::text[])
-  AND (cardinality($9::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
-       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($9::text[])))
+  AND fold_text(concat_ws(E'\n', a.name, CASE WHEN cardinality($2::text[]) = 0 THEN concat_ws(E'\n', t.name, p.name, i.display_name) END)) ILIKE ALL ($3::text[])
+  AND (cardinality($4::text[]) = 0 OR c.network = ANY ($4::text[]))
+  AND (NOT $5::boolean OR m.sender_identity_id IS NULL)
+  AND ($6::text = '' OR fold_text(i.display_name) ILIKE $6::text)
+  AND m.sent_at >= $7::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
+  AND NOT coalesce(c.account_id, '') = ANY ($9::text[])
+  AND (cardinality($2::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($2::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($2::text[])))
 ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT $10
 `
 
 type SearchFilesParams struct {
 	OwnerID   string
+	OnlyChats []string
 	Patterns  []string
 	Networks  []string
 	FromMe    bool
@@ -3521,7 +3524,6 @@ type SearchFilesParams struct {
 	Since     time.Time
 	Hidden    []string
 	Closed    []string
-	OnlyChats []string
 	MaxRows   int32
 }
 
@@ -3531,11 +3533,13 @@ type SearchFilesRow struct {
 	Total     int32
 }
 
-// The files with the words in their name. A recording has no name of its own,
-// and a file that opens one time opens only in its chat.
+// The files with the words in their name, or in the names of SearchMessages. A
+// recording has no name of its own, and a file that opens one time opens only in
+// its chat.
 func (q *Queries) SearchFiles(ctx context.Context, arg SearchFilesParams) ([]SearchFilesRow, error) {
 	rows, err := q.db.Query(ctx, searchFiles,
 		arg.OwnerID,
+		arg.OnlyChats,
 		arg.Patterns,
 		arg.Networks,
 		arg.FromMe,
@@ -3543,7 +3547,6 @@ func (q *Queries) SearchFiles(ctx context.Context, arg SearchFilesParams) ([]Sea
 		arg.Since,
 		arg.Hidden,
 		arg.Closed,
-		arg.OnlyChats,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -3569,22 +3572,25 @@ SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN person p ON p.id = peer.person_id AND m.team_id IS NULL
+LEFT JOIN team t ON t.id = m.team_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND fold_text(m.body) ILIKE ALL ($2::text[])
-  AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
-  AND (NOT $4::boolean OR m.sender_identity_id IS NULL)
-  AND ($5::text = '' OR fold_text(i.display_name) ILIKE $5::text)
-  AND (NOT $6::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
-  AND m.sent_at >= $7::timestamptz
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
-  AND NOT coalesce(c.account_id, '') = ANY ($9::text[])
-  AND (cardinality($10::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($10::text[])
-       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($10::text[])))
+  AND fold_text(concat_ws(E'\n', m.body, CASE WHEN cardinality($2::text[]) = 0 THEN concat_ws(E'\n', t.name, p.name, i.display_name) END)) ILIKE ALL ($3::text[])
+  AND (cardinality($4::text[]) = 0 OR c.network = ANY ($4::text[]))
+  AND (NOT $5::boolean OR m.sender_identity_id IS NULL)
+  AND ($6::text = '' OR fold_text(i.display_name) ILIKE $6::text)
+  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND m.sent_at >= $8::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
+  AND NOT coalesce(c.account_id, '') = ANY ($10::text[])
+  AND (cardinality($2::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($2::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($2::text[])))
 ORDER BY m.sent_at DESC, m.id DESC LIMIT $11
 `
 
 type SearchMessagesParams struct {
 	OwnerID   string
+	OnlyChats []string
 	Patterns  []string
 	Networks  []string
 	FromMe    bool
@@ -3593,7 +3599,6 @@ type SearchMessagesParams struct {
 	Since     time.Time
 	Hidden    []string
 	Closed    []string
-	OnlyChats []string
 	MaxRows   int32
 }
 
@@ -3602,10 +3607,13 @@ type SearchMessagesRow struct {
 	Total int32
 }
 
+// A word can be in the text, in the name of the chat, or in the name of the
+// sender. In one chat, the names are in each message, so they do not count.
 // Each row also has the number of all the results.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.OwnerID,
+		arg.OnlyChats,
 		arg.Patterns,
 		arg.Networks,
 		arg.FromMe,
@@ -3614,7 +3622,6 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 		arg.Since,
 		arg.Hidden,
 		arg.Closed,
-		arg.OnlyChats,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -3640,23 +3647,34 @@ SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN person p ON p.id = peer.person_id AND m.team_id IS NULL
+LEFT JOIN team t ON t.id = m.team_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND fold_text(m.body) ILIKE $2::text AND fold_text(m.body) ILIKE ALL ($3::text[])
-  AND (cardinality($4::text[]) = 0 OR c.network = ANY ($4::text[]))
-  AND (NOT $5::boolean OR m.sender_identity_id IS NULL)
-  AND ($6::text = '' OR fold_text(i.display_name) ILIKE $6::text)
-  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
-  AND m.sent_at >= $8::timestamptz
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
-  AND NOT coalesce(c.account_id, '') = ANY ($10::text[])
-  AND (cardinality($11::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($11::text[])
-       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($11::text[])))
+  AND (fold_text(m.body) ILIKE $2::text
+       OR m.sender_identity_id = ANY (ARRAY(
+           SELECT x.id FROM identity x WHERE x.owner_id = $1 AND fold_text(x.display_name) ILIKE $2::text))
+       OR m.conversation_id = ANY (ARRAY(
+           SELECT x.id FROM conversation x JOIN identity xi ON xi.id = x.identity_id JOIN person xp ON xp.id = xi.person_id
+           WHERE xp.owner_id = $1 AND fold_text(xp.name) ILIKE $2::text))
+       OR m.team_id = ANY (ARRAY(
+           SELECT x.id FROM team x WHERE x.owner_id = $1 AND fold_text(x.name) ILIKE $2::text)))
+  AND fold_text(concat_ws(E'\n', m.body, CASE WHEN cardinality($3::text[]) = 0 THEN concat_ws(E'\n', t.name, p.name, i.display_name) END)) ILIKE ALL ($4::text[])
+  AND (cardinality($5::text[]) = 0 OR c.network = ANY ($5::text[]))
+  AND (NOT $6::boolean OR m.sender_identity_id IS NULL)
+  AND ($7::text = '' OR fold_text(i.display_name) ILIKE $7::text)
+  AND (NOT $8::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND m.sent_at >= $9::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($10::text[])
+  AND NOT coalesce(c.account_id, '') = ANY ($11::text[])
+  AND (cardinality($3::text[]) = 0 OR coalesce(m.team_id, peer.person_id, '') = ANY ($3::text[])
+       OR m.only_identity_id IN (SELECT id FROM identity WHERE person_id = ANY ($3::text[])))
 ORDER BY m.sent_at DESC, m.id DESC LIMIT $12
 `
 
 type SearchMessagesByWordParams struct {
 	OwnerID   string
 	Word      string
+	OnlyChats []string
 	Patterns  []string
 	Networks  []string
 	FromMe    bool
@@ -3665,7 +3683,6 @@ type SearchMessagesByWordParams struct {
 	Since     time.Time
 	Hidden    []string
 	Closed    []string
-	OnlyChats []string
 	MaxRows   int32
 }
 
@@ -3675,12 +3692,13 @@ type SearchMessagesByWordRow struct {
 }
 
 // The same search, for a word of three characters or more. It starts from the
-// messages that the index of the text finds for this word, and not from each
-// message of the owner.
+// messages that the indexes find for this word, and not from each message of the
+// owner. Each list of names is an array, because only then an index can use it.
 func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesByWordParams) ([]SearchMessagesByWordRow, error) {
 	rows, err := q.db.Query(ctx, searchMessagesByWord,
 		arg.OwnerID,
 		arg.Word,
+		arg.OnlyChats,
 		arg.Patterns,
 		arg.Networks,
 		arg.FromMe,
@@ -3689,7 +3707,6 @@ func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesBy
 		arg.Since,
 		arg.Hidden,
 		arg.Closed,
-		arg.OnlyChats,
 		arg.MaxRows,
 	)
 	if err != nil {

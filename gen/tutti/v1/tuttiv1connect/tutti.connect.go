@@ -616,8 +616,9 @@ type TuttiServiceClient interface {
 	FollowThread(context.Context, *v1.FollowThreadRequest) (*v1.FollowThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
-	// SearchMessages reads the text and the names of the files of all the chats
-	// that are not hidden.
+	// SearchMessages reads the text, the names of the files, and the names of the
+	// people and of the teams in all the chats that are not hidden. In one chat,
+	// it reads no name of a person or of a team.
 	SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error)
 	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
 	MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error)
@@ -3899,8 +3900,9 @@ type TuttiServiceHandler interface {
 	FollowThread(context.Context, *v1.FollowThreadRequest) (*v1.FollowThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
-	// SearchMessages reads the text and the names of the files of all the chats
-	// that are not hidden.
+	// SearchMessages reads the text, the names of the files, and the names of the
+	// people and of the teams in all the chats that are not hidden. In one chat,
+	// it reads no name of a person or of a team.
 	SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error)
 	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
 	MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error)

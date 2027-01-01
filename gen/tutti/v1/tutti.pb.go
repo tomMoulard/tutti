@@ -20815,7 +20815,9 @@ type Activity struct {
 	// The person of name, or empty when you did it.
 	SenderId string `protobuf:"bytes,220,opt,name=sender_id,json=senderId,proto3" json:"sender_id,omitempty"`
 	// How long a missed call rang.
-	RangSeconds   int32 `protobuf:"varint,260,opt,name=rang_seconds,json=rangSeconds,proto3" json:"rang_seconds,omitempty"`
+	RangSeconds int32 `protobuf:"varint,260,opt,name=rang_seconds,json=rangSeconds,proto3" json:"rang_seconds,omitempty"`
+	// The subject of an email, whose title has the people, or the topic of a stream.
+	Subject       string `protobuf:"bytes,3030,opt,name=subject,proto3" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20957,6 +20959,13 @@ func (x *Activity) GetRangSeconds() int32 {
 		return x.RangSeconds
 	}
 	return 0
+}
+
+func (x *Activity) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
 }
 
 type isActivity_Chat interface {
@@ -35608,7 +35617,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"filesTotal\x12\x15\n" +
 	"\x05words\x18\xe3\x03 \x03(\tR\x05words\x123\n" +
 	"\x06oldest\x18\xe4\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x06oldest\x12\x1d\n" +
-	"\timporting\x18\xe5\x03 \x03(\tR\timporting\"\xa1\x03\n" +
+	"\timporting\x18\xe5\x03 \x03(\tR\timporting\"\xbc\x03\n" +
 	"\bActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.tutti.v1.ActivityKindR\x04kind\x12\x12\n" +
@@ -35624,7 +35633,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05title\x18\v \x01(\tR\x05title\x12\x1b\n" +
 	"\tthread_id\x18\f \x01(\tR\bthreadId\x12\x1c\n" +
 	"\tsender_id\x18\xdc\x01 \x01(\tR\bsenderId\x12\"\n" +
-	"\frang_seconds\x18\x84\x02 \x01(\x05R\vrangSecondsB\x06\n" +
+	"\frang_seconds\x18\x84\x02 \x01(\x05R\vrangSeconds\x12\x19\n" +
+	"\asubject\x18\xd6\x17 \x01(\tR\asubjectB\x06\n" +
 	"\x04chatJ\x06\b\x80\x14\x10\x81\x14\"\x94\x01\n" +
 	"\x13ListActivityRequest\x12,\n" +
 	"\x05kinds\x18\x01 \x03(\x0e2\x16.tutti.v1.ActivityKindR\x05kinds\x12\x1f\n" +

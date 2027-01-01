@@ -316,15 +316,20 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	if err != nil {
 		return nil, err
 	}
+	teams, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.ListActivityResponse{}
 	for _, a := range rows {
 		item := &tuttiv1.Activity{
 			Id: a.ID, Kind: activityKinds[a.Kind], Name: a.Name, Body: a.Body, Emoji: a.Emoji, Network: a.Network,
 			Unread: a.Unread, At: timestamppb.New(a.CreatedAt), Title: a.Title, ThreadId: a.ThreadID, SenderId: a.SenderID,
-			RangSeconds: a.RangSeconds,
+			RangSeconds: a.RangSeconds, Subject: a.Subject,
 		}
 		if a.TeamID != nil {
 			item.Chat = &tuttiv1.Activity_TeamId{TeamId: *a.TeamID}
+			item.Title = teams.title([]string{*a.TeamID})
 		} else {
 			item.Chat = &tuttiv1.Activity_PersonId{PersonId: a.PersonID}
 		}

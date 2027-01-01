@@ -169,6 +169,7 @@ WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'reaction' AND
 -- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.body, '') ELSE '' END)::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
+       (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.subject, '') ELSE '' END)::text AS subject,
        -- Your message in a team is on many networks. A reaction to it has the one of its person.
        coalesce(c.network, k.network, i.network, '')::text AS network,
        coalesce(peer.person_id, ki.person_id, '')::text AS person_id,

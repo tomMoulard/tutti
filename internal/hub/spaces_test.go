@@ -195,9 +195,9 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	if _, err := e.MarkChatsRead(ctx, &v1.MarkChatsReadRequest{TeamIds: []string{team}, Until: timestamppb.Now()}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("MarkChatsRead in Work: error = %v", err)
 	}
-	// The search of all the spaces is a question of the user.
+	// The search of all the spaces is a question of the user. Two of the messages are from "plum twin".
 	all := Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "plum", AllSpaces: true}))(t)
-	if len(all.Messages) != 3 {
+	if len(all.Messages) != 5 {
 		t.Errorf("all the spaces have %d messages", len(all.Messages))
 	}
 	here := Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t)
@@ -207,7 +207,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	}
 	// The same for one space that is not open.
 	other := Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "plum", SpaceId: private.Id}))(t)
-	if len(other.Messages) != 3 {
+	if len(other.Messages) != 5 {
 		t.Errorf("Private has %d messages", len(other.Messages))
 	}
 	if chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{SpaceId: private.Id}))(t); chats.SpaceId != private.Id || len(chats.Chats) == 0 {

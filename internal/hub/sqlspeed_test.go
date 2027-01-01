@@ -172,6 +172,7 @@ func TestSearchLoadsAllResultsTogether(t *testing.T) {
 	for q, want := range map[string]string{
 		"train": "Carol,Alice", "tr": "Carol,Alice", "TRAIN ni": "Alice", "ni train": "Alice", "ticket": "", "train has:file": "",
 		"train from:car": "Carol", "train network:whatsapp": "Alice", "train plane": "", "has:file": "Bob", "100% tra": "", "tr_in": "",
+		"alice": "Alice", "al": "Alice", "carol which": "Carol", "which carol": "Carol", "carol nine": "",
 	} {
 		if got := search(q); got != want {
 			t.Errorf("%q found %q, want %q", q, got, want)
@@ -181,6 +182,7 @@ func TestSearchLoadsAllResultsTogether(t *testing.T) {
 	for q, want := range map[string]string{
 		"train": ticket, "tr": ticket, "ticket TR": ticket, "train has:file": ticket, "from:bob": ticket, "network:sms": ticket,
 		"leaves": "", "ticket from:carol": "", "ticket network:slack": "", "ticket from:me": "", "since:today": ticket, "ticket since:2999": "",
+		"bob": ticket, "bo": ticket, "bob ticket": ticket, "bob plan": "", "alice": "",
 	} {
 		if got := files(q); got != want {
 			t.Errorf("%q found the files %q, want %q", q, got, want)

@@ -139,6 +139,42 @@ func TestSearchNeverCountsAClosedHiddenChat(t *testing.T) {
 	}
 }
 
+// The user looks for a person or a team, and finds what is in their chats.
+func TestSearchFindsTheNamesOfAChat(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	group := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "Studio", Members: []*v1.FakeContact{
+		{Address: "U0CAROL", Name: "Carol"}, {Address: "U0DAN", Name: "Dan"},
+	}}))(t).GroupId
+	receive(t, e, carol("alone"))
+	m := carol("in the team")
+	m.GroupId = group
+	receive(t, e, m)
+	receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0DAN", GroupId: group, Body: "me too"})
+	person := personOf(t, e, "Carol")
+	left(t, e, Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "slack", Body: "my answer"}))(t).MessageId)
+	for q, want := range map[string]string{
+		"carol":        "my answer|in the team|alone", // Also what the user wrote to her.
+		"studio":       "me too|in the team",
+		"carol studio": "in the team",
+		"from:me caro": "my answer",
+	} {
+		var got []string
+		for _, f := range Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: q}))(t).Messages {
+			got = append(got, f.Message.Body)
+		}
+		if strings.Join(got, "|") != want {
+			t.Errorf("%q found %q, want %q", q, got, want)
+		}
+	}
+	// In one chat, the name is in each message, so it finds nothing.
+	for _, q := range []string{"carol", "ca"} {
+		if r := Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: q, PersonId: person}))(t); r.MessagesTotal != 0 {
+			t.Errorf("%q in one chat found %v", q, r.Messages)
+		}
+	}
+}
+
 func TestChatHasTheNumberOfItsMembers(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

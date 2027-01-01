@@ -117,8 +117,9 @@ service TuttiService {
   rpc FollowThread(FollowThreadRequest) returns (FollowThreadResponse);
   // ListThreads gives the threads where you wrote, the newest first.
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
-  // SearchMessages reads the text and the names of the files of all the chats
-  // that are not hidden.
+  // SearchMessages reads the text, the names of the files, and the names of the
+  // people and of the teams in all the chats that are not hidden. In one chat,
+  // it reads no name of a person or of a team.
   rpc SearchMessages(SearchMessagesRequest) returns (SearchMessagesResponse);
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
   rpc MarkActivityRead(MarkActivityReadRequest) returns (MarkActivityReadResponse);
@@ -3003,7 +3004,9 @@ message Activity {
   string sender_id = 220;
   // How long a missed call rang.
   int32 rang_seconds = 260;
-  reserved 2560; // The people of an email. Its subject is the title.
+  // The subject of an email, whose title has the people, or the topic of a stream.
+  string subject = 3030;
+  reserved 2560;
 }
 message ListActivityRequest {
   // Empty means all.

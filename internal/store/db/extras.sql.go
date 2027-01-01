@@ -569,6 +569,7 @@ func (q *Queries) GetTopEmoji(ctx context.Context, ownerID string) ([]string, er
 const listActivity = `-- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.body, '') ELSE '' END)::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
+       (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.subject, '') ELSE '' END)::text AS subject,
        -- Your message in a team is on many networks. A reaction to it has the one of its person.
        coalesce(c.network, k.network, i.network, '')::text AS network,
        coalesce(peer.person_id, ki.person_id, '')::text AS person_id,
@@ -617,6 +618,7 @@ type ListActivityRow struct {
 	Body        string
 	TeamID      *string
 	ThreadID    string
+	Subject     string
 	Network     string
 	PersonID    string
 	RangSeconds int32
@@ -652,6 +654,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 			&i.Body,
 			&i.TeamID,
 			&i.ThreadID,
+			&i.Subject,
 			&i.Network,
 			&i.PersonID,
 			&i.RangSeconds,
