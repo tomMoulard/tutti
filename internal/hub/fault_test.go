@@ -419,6 +419,11 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"CreateTeam": func() func(context.Context) error {
 			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}, AcceptRelay: true})
 		},
+		"CreateTeam again": func() func(context.Context) error {
+			r := &v1.CreateTeamRequest{Name: "Again", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.alice}}, ClientId: time.Now().String()}
+			Must(h.CreateTeam(ctx, r))(t)
+			return run1(h.CreateTeam, r)
+		},
 		"CreateTeam as a group": func() func(context.Context) error {
 			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "Group", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.alice}}})
 		},

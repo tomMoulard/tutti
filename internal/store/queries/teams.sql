@@ -1,5 +1,8 @@
 -- name: CreateTeam :exec
-INSERT INTO team (id, owner_id, name, mode, tag) VALUES ($1, $2, $3, $4, $5);
+INSERT INTO team (id, owner_id, name, mode, tag, client_id) VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: FindTeamByClientID :one
+SELECT id FROM team WHERE owner_id = $1 AND client_id = $2;
 
 -- name: GetTeam :one
 SELECT * FROM team WHERE owner_id = $1 AND id = $2;

@@ -97,7 +97,7 @@ import {
   useBubble,
   useBubbleColors,
 } from "./kit";
-import { LinkCard } from "./LinkCard";
+import { LinkCard, useLinkPreview, withoutLink } from "./LinkCard";
 import { useUser } from "./Login";
 import { Backdrop, Written } from "./look";
 import { MentionCard } from "./MentionCard";
@@ -804,6 +804,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   };
   const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
   const [emoji, setEmoji] = useState("");
+  const link = useLinkPreview(m);
   const oldCode = useOldCode(m);
   const over = useOver(m);
   // An edit makes the translation of the user wrong.
@@ -898,7 +899,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // A translation keeps the empty line below the subject, or it has no subject.
   const end = shown ? body.indexOf("\n\n") : m.subject.length;
   const subject = withSubject && end > 0 ? body.slice(0, end) : newSubject;
-  const text = withSubject && subject ? body.slice(end).trim() : body;
+  const text = withoutLink(withSubject && subject ? body.slice(end).trim() : body, link.preview);
   // The names have their places in the original only.
   const mentions = shown ? [] : m.mentions;
   const onlyName = firstName(m.receivers[0]?.name ?? "");
@@ -1224,7 +1225,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 }}
               />
             )}
-            {!m.deleted && !m.held && <LinkCard message={m} />}
+            <LinkCard {...link} />
             {(m.body !== "" || m.deleted || m.attachments.length === 0) && (
               <MessageBox
                 kind={kind}

@@ -75,6 +75,9 @@ test("a link shows its page, and the option turns it off", async ({ page, hub })
   await expect(card).toBeVisible();
   await expect(card).toBeInViewport();
   expect((await card.boundingBox())?.height).toBeCloseTo(179, 0);
+  // The card has the page, so the text below it does not repeat the address.
+  await expect(messages(page)).toContainText("Look:");
+  await expect(messages(page)).not.toContainText("/fake/page");
   // The page comes before the text.
   const top = async (at: Locator) => (await at.boundingBox())?.y ?? 0;
   expect(await top(card)).toBeLessThan(await top(messages(page).getByText("Look:")));

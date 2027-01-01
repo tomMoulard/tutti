@@ -2,6 +2,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { region } from "./device";
+import { newClientId } from "./drafts";
 import {
   ChangeKind,
   type Chat,
@@ -79,7 +80,7 @@ export function MentionCard(
   const content = () => {
     if (!data) return <ErrorText text={error} />;
     if (view.case === "write")
-      return <FirstMessage to={view.to} message={m} known={knows} networks={networks} />;
+      return <FirstMessage to={view.to} accounts={data.accounts} known={knows} networks={networks} />;
     if (view.case === "person") return person(view.person);
     if (isGroup)
       return (
@@ -332,43 +333,48 @@ function workspaceOf(networks: Network[], m: Message): string {
 /** The first message to the people of a card. Its send makes the chat, and nothing before it. */
 function FirstMessage(props: {
   to: TeamMember[];
-  message: Message;
+  /** Your account on each network. */
+  accounts: GetMentionResponse["accounts"];
   known: (p: TeamMember) => Known;
   networks: Network[];
 }) {
-  const { to, message: m, networks } = props;
+  const { to, accounts, networks } = props;
   const [one] = to;
   const [text, setText] = useState("");
   const [focus, setFocus] = useState(false);
   const [sent, setSent] = useState(false);
   const { run, error, busy } = useAction();
-  // A second try never makes a second chat, and never sends a second message.
-  const once = useRef({ clientId: crypto.randomUUID(), teamId: "" }).current;
+  // An answer can be lost, so a second try has the same IDs. A changed text is a new message.
+  const teamClientId = useRef(newClientId()).current;
+  const tried = useRef({ body: "", clientId: "" });
   if (!one) return null;
   const { network } = one;
   const label = networkLabel(networks, network);
   const alone = to.length === 1;
   const who = alone ? one.name : names(to.map((p) => firstName(p.name)));
   const identity = props.known(one).identities.find((i) => i.id === one.identityId);
+  const accountId = accounts[network] ?? "";
   const from = accountName(
     networks.find((n) => n.id === network),
-    m.accountId,
+    accountId,
   );
   const body = text.trim();
-  const send = () =>
-    void run(async () => {
-      if (alone) {
-        const accountId = m.network === network ? m.accountId : "";
-        return api.sendMessage({ personId: one.personId, network, accountId, body, clientId: once.clientId });
-      }
-      if (!once.teamId) {
-        // The name can leave, so it has no name of the address book.
-        const name = names(to.map((p) => firstName(p.networkName || p.name)));
-        const members = to.map((p) => ({ personId: p.personId, network }));
-        once.teamId = (await api.createTeam({ name, members })).team?.id ?? "";
-      }
-      return api.sendTeamMessage({ teamId: once.teamId, body, clientId: once.clientId });
-    }).then((ok) => ok && setSent(true));
+  const makeTeam = async () => {
+    // The name can leave, so it has no name of the address book.
+    const name = names(to.map((p) => firstName(p.networkName || p.name)));
+    const members = to.map((p) => ({ personId: p.personId, network }));
+    const { team } = await api.createTeam({ name, members, accountId, clientId: teamClientId });
+    return team?.id;
+  };
+  const send = () => {
+    if (tried.current.body !== body) tried.current = { body, clientId: newClientId() };
+    const { clientId } = tried.current;
+    void run(async () =>
+      alone
+        ? api.sendMessage({ personId: one.personId, network, accountId, body, clientId })
+        : api.sendTeamMessage({ teamId: await makeTeam(), body, clientId }),
+    ).then((ok) => ok && setSent(true));
+  };
   if (sent)
     return (
       <View

@@ -661,6 +661,8 @@ test("each message that a part of a team missed has one quiet button", async ({ 
   await expect(bubble(page, "the van").getByRole("alert")).toHaveCount(0);
   const retry = bubble(page, "the van").getByRole("button", { name: /^Retry for Bob Chen by SMS\./ });
   await expect(retry).toHaveText("Retry for Bob");
+  // The icon tells the network of the retry.
+  await expect(retry.locator("svg")).toHaveCount(1);
   await expect(retry).toHaveAccessibleName(/Your phone has no signal\.$/);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

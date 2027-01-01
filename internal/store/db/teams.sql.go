@@ -41,15 +41,16 @@ func (q *Queries) AddTeamMember(ctx context.Context, arg AddTeamMemberParams) er
 }
 
 const createTeam = `-- name: CreateTeam :exec
-INSERT INTO team (id, owner_id, name, mode, tag) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO team (id, owner_id, name, mode, tag, client_id) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateTeamParams struct {
-	ID      string
-	OwnerID string
-	Name    string
-	Mode    string
-	Tag     string
+	ID       string
+	OwnerID  string
+	Name     string
+	Mode     string
+	Tag      string
+	ClientID *string
 }
 
 func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
@@ -59,6 +60,7 @@ func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
 		arg.Name,
 		arg.Mode,
 		arg.Tag,
+		arg.ClientID,
 	)
 	return err
 }
@@ -92,8 +94,24 @@ func (q *Queries) DeleteTeamLegs(ctx context.Context, arg DeleteTeamLegsParams) 
 	return err
 }
 
+const findTeamByClientID = `-- name: FindTeamByClientID :one
+SELECT id FROM team WHERE owner_id = $1 AND client_id = $2
+`
+
+type FindTeamByClientIDParams struct {
+	OwnerID  string
+	ClientID *string
+}
+
+func (q *Queries) FindTeamByClientID(ctx context.Context, arg FindTeamByClientIDParams) (string, error) {
+	row := q.db.QueryRow(ctx, findTeamByClientID, arg.OwnerID, arg.ClientID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getTeam = `-- name: GetTeam :one
-SELECT id, owner_id, name, mode, tag, created_at, members_known FROM team WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, name, mode, tag, created_at, members_known, client_id FROM team WHERE owner_id = $1 AND id = $2
 `
 
 type GetTeamParams struct {
@@ -112,6 +130,7 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 		&i.Tag,
 		&i.CreatedAt,
 		&i.MembersKnown,
+		&i.ClientID,
 	)
 	return i, err
 }
@@ -442,7 +461,7 @@ func (q *Queries) ListTeamTags(ctx context.Context, ownerID string) ([]string, e
 }
 
 const listTeams = `-- name: ListTeams :many
-SELECT id, owner_id, name, mode, tag, created_at, members_known FROM team WHERE owner_id = $1 ORDER BY id
+SELECT id, owner_id, name, mode, tag, created_at, members_known, client_id FROM team WHERE owner_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListTeams(ctx context.Context, ownerID string) ([]Team, error) {
@@ -462,6 +481,7 @@ func (q *Queries) ListTeams(ctx context.Context, ownerID string) ([]Team, error)
 			&i.Tag,
 			&i.CreatedAt,
 			&i.MembersKnown,
+			&i.ClientID,
 		); err != nil {
 			return nil, err
 		}
@@ -474,7 +494,7 @@ func (q *Queries) ListTeams(ctx context.Context, ownerID string) ([]Team, error)
 }
 
 const listTeamsOfConversation = `-- name: ListTeamsOfConversation :many
-SELECT t.id, t.owner_id, t.name, t.mode, t.tag, t.created_at, t.members_known FROM team_leg l JOIN team t ON t.id = l.team_id
+SELECT t.id, t.owner_id, t.name, t.mode, t.tag, t.created_at, t.members_known, t.client_id FROM team_leg l JOIN team t ON t.id = l.team_id
 WHERE l.owner_id = $1 AND l.conversation_id = $2
 `
 
@@ -500,6 +520,7 @@ func (q *Queries) ListTeamsOfConversation(ctx context.Context, arg ListTeamsOfCo
 			&i.Tag,
 			&i.CreatedAt,
 			&i.MembersKnown,
+			&i.ClientID,
 		); err != nil {
 			return nil, err
 		}

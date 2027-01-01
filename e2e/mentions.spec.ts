@@ -269,9 +269,9 @@ test("a name in a thread opens the person, and the own name opens the members", 
 });
 
 /** A channel of Slack whose last message names a person, a stranger, a group, everyone, and the user. */
-async function channel(hub: Hub) {
+async function channel(hub: Hub, network = "slack") {
   const create = async (title: string, members: object[]) =>
-    (await hub.call("CreateGroup", { network: "slack", title, members })).groupId as string;
+    (await hub.call("CreateGroup", { network, title, members })).groupId as string;
   const noor = { address: "U0NOOR", name: "Noor Haddad" };
   const theo = { address: "U0THEO", name: "Theo Okafor" };
   const jonas = { address: "U0JONAS", name: "Jonas Weber" };
@@ -281,7 +281,7 @@ async function channel(hub: Hub) {
   const body = "@Theo @Jonas @movers @channel @Tom the van comes";
   const at = (word: string, who: object) => ({ start: body.indexOf(word), length: word.length, ...who });
   await hub.call("Receive", {
-    network: "slack",
+    network,
     groupId,
     fromAddress: "U0NOOR",
     fromName: "Noor Haddad",
@@ -388,4 +388,86 @@ test("on a phone, the card of a name comes from the bottom", async ({ page, hub 
       return box && [box.x, box.width, box.y + box.height];
     })
     .toEqual([0, 390, 844]);
+});
+
+/** Loses the first answer of a method after the hub did its work. */
+async function loseAnswer(page: Page, method: string) {
+  let calls = 0;
+  await page.route(`**/${method}`, async (r) => {
+    if (calls++ > 0) return r.continue();
+    await r.fetch();
+    await r.abort();
+  });
+}
+
+test("a card writes from the account of its chat, and says so", async ({ page, hub }) => {
+  const globex = "slack:me@globex.example";
+  await hub.call("AddAccount", { network: "slack", address: "me@globex.example" });
+  // The latest message with Theo uses the first account.
+  await channel(hub, globex);
+  await open(page, "#studio");
+  const write = card(page, "New message");
+  const sendFrom = async (text: string, result: string) => {
+    await expect(write).toContainText("From me@globex.example");
+    await write.getByLabel("Message").fill(text);
+    await write.getByRole("button", { name: "Send by Slack" }).click();
+    await expect(write).toContainText(result);
+    await expect.poll(async () => (await last(hub, globex)).body).toBe(text);
+    await write.getByRole("button", { name: "Close" }).click();
+  };
+  await press(page, "@movers");
+  await card(page, "Group").getByRole("button", { name: "New chat with these 3" }).click();
+  await sendFrom("At 08:00", "Sent to 3 people");
+
+  // A message that you wrote to a team has no account of its own.
+  await field(page).fill("@Theo Okafor bring tape");
+  await field(page).press("Enter");
+  const mine = messages(page).getByRole("article").filter({ hasText: "bring tape" });
+  await mine.getByText("@Theo Okafor", { exact: true }).click();
+  await card(page, "Person").getByRole("button", { name: "Send a message from here" }).click();
+  await sendFrom("Only for you", "Sent to Theo Okafor");
+});
+
+test("a changed text after a lost answer is a new message, and the same text is not", async ({
+  page,
+  hub,
+}) => {
+  await channel(hub);
+  await open(page, "#studio");
+  await loseAnswer(page, "SendMessage");
+  await press(page, "@Jonas Weber");
+  await card(page, "Person").getByRole("button", { name: "Send a message" }).click();
+  const write = card(page, "New message");
+  const send = async (text: string) => {
+    await write.getByLabel("Message").fill(text);
+    await write.getByRole("button", { name: "Send by Slack" }).click();
+  };
+  await send("Meet at 5");
+  await expect(write.getByRole("alert")).toBeVisible();
+  await send("Meet at 6");
+  await expect(write).toContainText("Sent to Jonas Weber");
+  await expect.poll(hub.sent).toEqual(["slack:Meet at 5", "slack:Meet at 6"]);
+});
+
+test("a lost answer makes no second chat and no second message", async ({ page, hub }) => {
+  await channel(hub);
+  await open(page, "#studio");
+  await loseAnswer(page, "CreateTeam");
+  await loseAnswer(page, "SendTeamMessage");
+  const teams = async () => (await hub.call("ListChats")).chats.filter((c: Json) => c.teamId).length;
+  const before = await teams();
+  await press(page, "@movers");
+  await card(page, "Group").getByRole("button", { name: "New chat with these 3" }).click();
+  const write = card(page, "New message");
+  await write.getByLabel("Message").fill("At 08:00");
+  const send = write.getByRole("button", { name: "Send by Slack" });
+  for (const _ of ["the chat", "the message"]) {
+    await send.click();
+    await expect(write.getByRole("alert")).toBeVisible();
+    await expect(send).toBeEnabled();
+  }
+  await send.click();
+  await expect(write).toContainText("Sent to 3 people");
+  expect(await teams()).toBe(before + 1);
+  expect(await hub.sent()).toEqual(["slack:At 08:00"]);
 });

@@ -355,6 +355,23 @@ func (q *Queries) GetTopic(ctx context.Context, arg GetTopicParams) (Topic, erro
 	return i, err
 }
 
+const hasIdentity = `-- name: HasIdentity :one
+SELECT EXISTS (SELECT 1 FROM identity WHERE owner_id = $1 AND network = $2 AND address = $3)
+`
+
+type HasIdentityParams struct {
+	OwnerID string
+	Network string
+	Address string
+}
+
+func (q *Queries) HasIdentity(ctx context.Context, arg HasIdentityParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasIdentity, arg.OwnerID, arg.Network, arg.Address)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAccountLogins = `-- name: ListAccountLogins :many
 SELECT id, owner_id, network, login, address, name, new_chats, last_sync, imported_days FROM account WHERE owner_id = $1 AND login IS NOT NULL ORDER BY id
 `

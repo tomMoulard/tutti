@@ -50,6 +50,9 @@ RETURNING *;
 -- name: FindIdentity :one
 SELECT * FROM identity WHERE owner_id = $1 AND network = $2 AND address = $3;
 
+-- name: HasIdentity :one
+SELECT EXISTS (SELECT 1 FROM identity WHERE owner_id = $1 AND network = $2 AND address = $3);
+
 -- name: FillIdentityContact :exec
 UPDATE identity
 SET phone = CASE WHEN phone = '' THEN @phone::text ELSE phone END,

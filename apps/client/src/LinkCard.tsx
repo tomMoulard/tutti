@@ -38,7 +38,8 @@ function load(messageId: string) {
 
 const address = /https?:\/\/\S/i;
 /** True when a message has a link that Tutti can show. An email has too many of them. */
-export const hasLink = (m: Message) => m.network !== "email" && address.test(m.body);
+export const hasLink = (m: Message) =>
+  m.network !== "email" && !m.deleted && !m.held && !m.notice && address.test(m.body);
 
 /** The first address of a text. FindLink in internal/core/link.go has the same rules for its end. */
 export function firstLink(text: string): string {
@@ -73,9 +74,16 @@ export function useLinkPreview(message: Message) {
   return { place, preview, wanted };
 }
 
+/** A text without the address at its end, when the card above it has the page. */
+export function withoutLink(text: string, preview: LinkPreview | undefined): string {
+  if (!preview?.url || !text.endsWith(preview.url)) return text;
+  // A message that is only an address keeps it, because the user acts on its bubble.
+  return text.slice(0, -preview.url.length).trimEnd() || text;
+}
+
 /** The page of the first link, above its message. */
-export function LinkCard(props: { message: Message }) {
-  const { place, preview, wanted } = useLinkPreview(props.message);
+export function LinkCard(props: ReturnType<typeof useLinkPreview>) {
+  const { place, preview, wanted } = props;
   if (!wanted) return null;
   return (
     // Before the page is here, it takes no space above the text.

@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -306,5 +307,72 @@ func TestACopyTellsItsPeople(t *testing.T) {
 	}
 	if people["slack"] != 2 || people["whatsapp"] != 1 || people["sms"] != 1 {
 		t.Errorf("people = %v", people)
+	}
+}
+
+// The card of a name shows the account that its message leaves from.
+func TestAMessageToANameLeavesFromTheAccountOfTheChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	const globex = "slack:me@globex.example"
+	Must(e.Fake.AddAccount(ctx, &v1.AddAccountRequest{Network: "slack", Address: "me@globex.example"}))(t)
+	account := accountOf(t, e, "slack", "me@globex.example")
+	people := []*v1.FakeContact{{Address: "U0CAROL", Name: "Carol"}, {Address: "U0SAM", Name: "Sam"}}
+	group := func(title string) string {
+		return Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: globex, Title: title, Members: people}))(t).GroupId
+	}
+	movers, studio := group("movers"), group("#studio")
+	id, _ := receive(t, e, &v1.ReceiveRequest{Network: globex, FromAddress: "U0CAROL", GroupId: studio, Body: "@movers", Mentions: []*v1.FakeMention{{GroupId: movers, Length: 7}}})
+	mine := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: chatOf(t, e, "#studio").GetTeamId(), Body: "@movers", Mentions: []*v1.Mention{{Length: 7, GroupId: movers}}}))(t).MessageId
+	// The latest message with Carol uses the first account.
+	e.Receive("slack", "U0CAROL", "Carol", "hi")
+
+	var named *v1.GetMentionResponse
+	for _, message := range []string{id, mine} {
+		named = Must(e.GetMention(ctx, &v1.GetMentionRequest{MessageId: message}))(t)
+		if got := named.Accounts["slack"]; got != account {
+			t.Errorf("account = %q, want %q", got, account)
+		}
+	}
+	r := &v1.CreateTeamRequest{Name: "Carol and Sam", AccountId: named.Accounts["slack"], ClientId: "once"}
+	for _, p := range named.People {
+		r.Members = append(r.Members, &v1.TeamMemberInput{PersonId: p.PersonId, Network: p.Network})
+	}
+	team := Must(e.CreateTeam(ctx, r))(t).Team.Id
+	if again := Must(e.CreateTeam(ctx, r))(t).Team.Id; again != team {
+		t.Errorf("the second try made the team %q, and the first one %q", again, team)
+	}
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "hello"}))(t)
+	e.Eventually("the message", func() bool { return sentTo(t, e, globex).GetBody() == "hello" })
+}
+
+// The list of the chats has the new persons of a group only after this event.
+func TestNewPersonsOfAGroupAreAnEvent(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	members := []*v1.FakeContact{{Address: "U0CAROL", Name: "Carol"}}
+	studio := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "#studio", Members: members}))(t).GroupId
+	movers := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "movers", Members: append(members, &v1.FakeContact{Address: "U0SAM", Name: "Sam"})}))(t).GroupId
+	id, _ := receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: studio, Body: "@movers", Mentions: []*v1.FakeMention{{GroupId: movers, Length: 7}}})
+	// events tells how many changes of the persons one look at the group makes.
+	events := func() (n int) {
+		listen, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		stream := Must(e.Subscribe(listen, &v1.SubscribeRequest{}))(t)
+		for looked := false; stream.Receive(); {
+			if looked && stream.Msg().Kind == v1.ChangeKind_CHANGE_KIND_DIRECTORY {
+				n++
+			}
+			if !looked {
+				looked = true
+				Must(e.GetMention(ctx, &v1.GetMentionRequest{MessageId: id}))(t)
+			}
+		}
+		return n
+	}
+	if first, second := events(), events(); first != 1 || second != 0 {
+		t.Errorf("events = %d, then %d, want 1, then 0", first, second)
 	}
 }

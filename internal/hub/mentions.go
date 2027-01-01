@@ -223,7 +223,16 @@ func (h *Hub) GetMention(ctx context.Context, r *tuttiv1.GetMentionRequest) (*tu
 	if i < 0 {
 		return nil, invalid("the message has no name at this place")
 	}
-	switch name := m.Mentions[i]; {
+	res, err := h.named(ctx, m, m.Mentions[i])
+	if err != nil || len(res.People) == 0 {
+		return res, err
+	}
+	res.Accounts, err = h.accountsFor(ctx, m, res.People[0].PersonId)
+	return res, err
+}
+
+func (h *Hub) named(ctx context.Context, m located, name *tuttiv1.Mention) (*tuttiv1.GetMentionResponse, error) {
+	switch {
 	case name.Everyone:
 		return h.everyoneIn(ctx, m)
 	case name.GroupId != "":
@@ -233,6 +242,27 @@ func (h *Hub) GetMention(ctx context.Context, r *tuttiv1.GetMentionRequest) (*tu
 		return &tuttiv1.GetMentionResponse{People: people, Count: 1}, err
 	}
 	return &tuttiv1.GetMentionResponse{}, nil
+}
+
+// accountsFor returns the account of each network for a message to the people
+// that a message names. An address can be unknown to a different account, so the
+// accounts of the chat come first.
+func (h *Hub) accountsFor(ctx context.Context, m located, personID string) (map[string]string, error) {
+	accounts, err := h.lastAccounts(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: m.TeamId})
+	if err != nil {
+		return nil, err
+	}
+	for _, leg := range legs {
+		accounts[leg.Network] = leg.AccountID
+	}
+	if m.AccountId != "" {
+		accounts[m.Network] = m.AccountId
+	}
+	return accounts, nil
 }
 
 // everyoneIn returns the members of the team of a message.
@@ -272,9 +302,14 @@ func (h *Hub) peopleOfGroup(ctx context.Context, m located, group string) (*tutt
 	if err != nil {
 		return nil, refusedBy(x.network, err)
 	}
-	ids := make([]string, len(members))
+	ids, isNew := make([]string, len(members)), false
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		for i, c := range members {
+			known, err := q.HasIdentity(ctx, db.HasIdentityParams{OwnerID: h.ownerID, Network: x.network, Address: c.Address})
+			if err != nil {
+				return err
+			}
+			isNew = isNew || !known
 			identity, err := h.findIdentity(onTx(ctx, tx), q, x.network, c)
 			if err != nil {
 				return err
@@ -285,6 +320,9 @@ func (h *Hub) peopleOfGroup(ctx context.Context, m located, group string) (*tutt
 	})
 	if err != nil {
 		return nil, err
+	}
+	if isNew {
+		h.bus.directory()
 	}
 	res.Count = int32(count) //nolint:gosec // The network counts the members.
 	res.People, err = h.namedPeople(ctx, ids)

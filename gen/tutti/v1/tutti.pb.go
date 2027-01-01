@@ -19150,7 +19150,10 @@ type GetMentionResponse struct {
 	// Tutti does not know.
 	People []*TeamMember `protobuf:"bytes,1,rep,name=people,proto3" json:"people,omitempty"`
 	// All the members, with you. 0 when the network does not tell them.
-	Count         int32 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	Count int32 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	// Your account for a message to these people, for each network. It is the one
+	// of the chat with the name.
+	Accounts      map[string]string `protobuf:"bytes,3,rep,name=accounts,proto3" json:"accounts,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19197,6 +19200,13 @@ func (x *GetMentionResponse) GetCount() int32 {
 		return x.Count
 	}
 	return 0
+}
+
+func (x *GetMentionResponse) GetAccounts() map[string]string {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
 }
 
 type ListReceiptsRequest struct {
@@ -24838,7 +24848,12 @@ type CreateTeamRequest struct {
 	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Members []*TeamMemberInput     `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
 	// Must be true for a relay team. Show the preview to the user first.
-	AcceptRelay   bool `protobuf:"varint,3,opt,name=accept_relay,json=acceptRelay,proto3" json:"accept_relay,omitempty"`
+	AcceptRelay bool `protobuf:"varint,3,opt,name=accept_relay,json=acceptRelay,proto3" json:"accept_relay,omitempty"`
+	// Optional. A second request with the same value returns the first team.
+	ClientId string `protobuf:"bytes,2700,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Optional. Your account for a team on one network. Empty means the account of
+	// your latest message with the first member.
+	AccountId     string `protobuf:"bytes,2701,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -24892,6 +24907,20 @@ func (x *CreateTeamRequest) GetAcceptRelay() bool {
 		return x.AcceptRelay
 	}
 	return false
+}
+
+func (x *CreateTeamRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *CreateTeamRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
 }
 
 type CreateTeamResponse struct {
@@ -34692,10 +34721,14 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x11GetMentionRequest\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x14\n" +
-	"\x05start\x18\x02 \x01(\x05R\x05start\"X\n" +
+	"\x05start\x18\x02 \x01(\x05R\x05start\"\xdd\x01\n" +
 	"\x12GetMentionResponse\x12,\n" +
 	"\x06people\x18\x01 \x03(\v2\x14.tutti.v1.TeamMemberR\x06people\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x05R\x05count\"4\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x12F\n" +
+	"\baccounts\x18\x03 \x03(\v2*.tutti.v1.GetMentionResponse.AccountsEntryR\baccounts\x1a;\n" +
+	"\rAccountsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"4\n" +
 	"\x13ListReceiptsRequest\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\"E\n" +
@@ -35067,11 +35100,14 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"TeamNotice\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x12\n" +
-	"\x04body\x18\x03 \x01(\tR\x04body\"\x7f\n" +
+	"\x04body\x18\x03 \x01(\tR\x04body\"\xbd\x01\n" +
 	"\x11CreateTeamRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x123\n" +
 	"\amembers\x18\x02 \x03(\v2\x19.tutti.v1.TeamMemberInputR\amembers\x12!\n" +
-	"\faccept_relay\x18\x03 \x01(\bR\vacceptRelay\"8\n" +
+	"\faccept_relay\x18\x03 \x01(\bR\vacceptRelay\x12\x1c\n" +
+	"\tclient_id\x18\x8c\x15 \x01(\tR\bclientId\x12\x1e\n" +
+	"\n" +
+	"account_id\x18\x8d\x15 \x01(\tR\taccountId\"8\n" +
 	"\x12CreateTeamResponse\x12\"\n" +
 	"\x04team\x18\x01 \x01(\v2\x0e.tutti.v1.TeamR\x04team\"\xab\x03\n" +
 	"\x04Team\x12\x0e\n" +
@@ -36159,7 +36195,7 @@ func file_tutti_v1_tutti_proto_rawDescGZIP() []byte {
 }
 
 var file_tutti_v1_tutti_proto_enumTypes = make([]protoimpl.EnumInfo, 46)
-var file_tutti_v1_tutti_proto_msgTypes = make([]protoimpl.MessageInfo, 483)
+var file_tutti_v1_tutti_proto_msgTypes = make([]protoimpl.MessageInfo, 484)
 var file_tutti_v1_tutti_proto_goTypes = []any{
 	(EventWay)(0),                          // 0: tutti.v1.EventWay
 	(LiveWay)(0),                           // 1: tutti.v1.LiveWay
@@ -36689,9 +36725,10 @@ var file_tutti_v1_tutti_proto_goTypes = []any{
 	nil,                                    // 525: tutti.v1.Settings.SectionOrdersEntry
 	nil,                                    // 526: tutti.v1.NotificationSettings.WaysEntry
 	nil,                                    // 527: tutti.v1.GetPersonChatResponse.DefaultAccountsEntry
-	nil,                                    // 528: tutti.v1.ListThreadsResponse.NetworksEntry
-	(*timestamppb.Timestamp)(nil),          // 529: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),            // 530: google.protobuf.Duration
+	nil,                                    // 528: tutti.v1.GetMentionResponse.AccountsEntry
+	nil,                                    // 529: tutti.v1.ListThreadsResponse.NetworksEntry
+	(*timestamppb.Timestamp)(nil),          // 530: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 531: google.protobuf.Duration
 }
 var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	46,  // 0: tutti.v1.Network.accounts:type_name -> tutti.v1.OwnAccount
@@ -36699,27 +36736,27 @@ var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	0,   // 2: tutti.v1.Network.event_way:type_name -> tutti.v1.EventWay
 	50,  // 3: tutti.v1.Person.identities:type_name -> tutti.v1.Identity
 	2,   // 4: tutti.v1.Delivery.status:type_name -> tutti.v1.DeliveryStatus
-	529, // 5: tutti.v1.Delivery.read_at:type_name -> google.protobuf.Timestamp
-	529, // 6: tutti.v1.Delivery.sent_at:type_name -> google.protobuf.Timestamp
-	529, // 7: tutti.v1.Delivery.received_at:type_name -> google.protobuf.Timestamp
-	529, // 8: tutti.v1.Delivery.waits_since:type_name -> google.protobuf.Timestamp
-	529, // 9: tutti.v1.Delivery.next_try_at:type_name -> google.protobuf.Timestamp
-	529, // 10: tutti.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
+	530, // 5: tutti.v1.Delivery.read_at:type_name -> google.protobuf.Timestamp
+	530, // 6: tutti.v1.Delivery.sent_at:type_name -> google.protobuf.Timestamp
+	530, // 7: tutti.v1.Delivery.received_at:type_name -> google.protobuf.Timestamp
+	530, // 8: tutti.v1.Delivery.waits_since:type_name -> google.protobuf.Timestamp
+	530, // 9: tutti.v1.Delivery.next_try_at:type_name -> google.protobuf.Timestamp
+	530, // 10: tutti.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
 	54,  // 11: tutti.v1.Message.deliveries:type_name -> tutti.v1.Delivery
-	529, // 12: tutti.v1.Message.scheduled_at:type_name -> google.protobuf.Timestamp
+	530, // 12: tutti.v1.Message.scheduled_at:type_name -> google.protobuf.Timestamp
 	68,  // 13: tutti.v1.Message.attachments:type_name -> tutti.v1.Attachment
 	69,  // 14: tutti.v1.Message.reactions:type_name -> tutti.v1.Reaction
 	71,  // 15: tutti.v1.Message.reply_to:type_name -> tutti.v1.Quote
 	72,  // 16: tutti.v1.Message.thread:type_name -> tutti.v1.ThreadSummary
-	529, // 17: tutti.v1.Message.read_at:type_name -> google.protobuf.Timestamp
-	529, // 18: tutti.v1.Message.remind_at:type_name -> google.protobuf.Timestamp
+	530, // 17: tutti.v1.Message.read_at:type_name -> google.protobuf.Timestamp
+	530, // 18: tutti.v1.Message.remind_at:type_name -> google.protobuf.Timestamp
 	67,  // 19: tutti.v1.Message.translation:type_name -> tutti.v1.Translation
-	529, // 20: tutti.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
+	530, // 20: tutti.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
 	65,  // 21: tutti.v1.Message.receivers:type_name -> tutti.v1.Receiver
 	66,  // 22: tutti.v1.Message.mentions:type_name -> tutti.v1.Mention
 	64,  // 23: tutti.v1.Message.login_code:type_name -> tutti.v1.LoginCode
-	529, // 24: tutti.v1.Message.expires_at:type_name -> google.protobuf.Timestamp
-	529, // 25: tutti.v1.Message.received_at:type_name -> google.protobuf.Timestamp
+	530, // 24: tutti.v1.Message.expires_at:type_name -> google.protobuf.Timestamp
+	530, // 25: tutti.v1.Message.received_at:type_name -> google.protobuf.Timestamp
 	62,  // 26: tutti.v1.Message.place:type_name -> tutti.v1.Place
 	63,  // 27: tutti.v1.Message.live:type_name -> tutti.v1.Live
 	61,  // 28: tutti.v1.Message.copies:type_name -> tutti.v1.MessageCopy
@@ -36728,20 +36765,20 @@ var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	58,  // 31: tutti.v1.Card.event:type_name -> tutti.v1.PlannedEvent
 	59,  // 32: tutti.v1.Card.contacts:type_name -> tutti.v1.SharedContact
 	60,  // 33: tutti.v1.Card.choices:type_name -> tutti.v1.CardChoice
-	529, // 34: tutti.v1.PlannedEvent.start:type_name -> google.protobuf.Timestamp
+	530, // 34: tutti.v1.PlannedEvent.start:type_name -> google.protobuf.Timestamp
 	70,  // 35: tutti.v1.CardChoice.people:type_name -> tutti.v1.Reactor
-	529, // 36: tutti.v1.Live.ends_at:type_name -> google.protobuf.Timestamp
-	529, // 37: tutti.v1.Live.ended_at:type_name -> google.protobuf.Timestamp
-	529, // 38: tutti.v1.Live.seen_at:type_name -> google.protobuf.Timestamp
-	529, // 39: tutti.v1.LoginCode.valid_until:type_name -> google.protobuf.Timestamp
+	530, // 36: tutti.v1.Live.ends_at:type_name -> google.protobuf.Timestamp
+	530, // 37: tutti.v1.Live.ended_at:type_name -> google.protobuf.Timestamp
+	530, // 38: tutti.v1.Live.seen_at:type_name -> google.protobuf.Timestamp
+	530, // 39: tutti.v1.LoginCode.valid_until:type_name -> google.protobuf.Timestamp
 	3,   // 40: tutti.v1.Attachment.clear:type_name -> tutti.v1.Clear
-	529, // 41: tutti.v1.Attachment.link_ends_at:type_name -> google.protobuf.Timestamp
+	530, // 41: tutti.v1.Attachment.link_ends_at:type_name -> google.protobuf.Timestamp
 	70,  // 42: tutti.v1.Reaction.people:type_name -> tutti.v1.Reactor
-	529, // 43: tutti.v1.ThreadSummary.last_at:type_name -> google.protobuf.Timestamp
+	530, // 43: tutti.v1.ThreadSummary.last_at:type_name -> google.protobuf.Timestamp
 	47,  // 44: tutti.v1.ListNetworksResponse.networks:type_name -> tutti.v1.Network
 	4,   // 45: tutti.v1.Account.state:type_name -> tutti.v1.AccountState
 	85,  // 46: tutti.v1.Account.login_form:type_name -> tutti.v1.LoginForm
-	529, // 47: tutti.v1.Account.last_sync:type_name -> google.protobuf.Timestamp
+	530, // 47: tutti.v1.Account.last_sync:type_name -> google.protobuf.Timestamp
 	75,  // 48: tutti.v1.ListAccountsResponse.accounts:type_name -> tutti.v1.Account
 	79,  // 49: tutti.v1.ConnectAccountRequest.email:type_name -> tutti.v1.EmailLogin
 	80,  // 50: tutti.v1.ConnectAccountRequest.telegram:type_name -> tutti.v1.TelegramLogin
@@ -36753,20 +36790,20 @@ var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	522, // 56: tutti.v1.LoginForm.fields:type_name -> tutti.v1.LoginForm.Field
 	84,  // 57: tutti.v1.LoginForm.window:type_name -> tutti.v1.LoginWindow
 	5,   // 58: tutti.v1.ConnectAccountResponse.next:type_name -> tutti.v1.LoginStep
-	529, // 59: tutti.v1.Chat.last_at:type_name -> google.protobuf.Timestamp
+	530, // 59: tutti.v1.Chat.last_at:type_name -> google.protobuf.Timestamp
 	96,  // 60: tutti.v1.Chat.flags:type_name -> tutti.v1.ChatFlags
 	97,  // 61: tutti.v1.Chat.options:type_name -> tutti.v1.ChatOptions
 	50,  // 62: tutti.v1.Chat.identities:type_name -> tutti.v1.Identity
-	529, // 63: tutti.v1.Chat.last_file_at:type_name -> google.protobuf.Timestamp
+	530, // 63: tutti.v1.Chat.last_file_at:type_name -> google.protobuf.Timestamp
 	93,  // 64: tutti.v1.ListChatsResponse.chats:type_name -> tutti.v1.Chat
 	6,   // 65: tutti.v1.ChatOptions.assistant:type_name -> tutti.v1.AssistantLevel
 	98,  // 66: tutti.v1.ChatOptions.background:type_name -> tutti.v1.Background
 	19,  // 67: tutti.v1.ChatOptions.save_files:type_name -> tutti.v1.SaveFiles
-	529, // 68: tutti.v1.ChatOptions.muted_until:type_name -> google.protobuf.Timestamp
+	530, // 68: tutti.v1.ChatOptions.muted_until:type_name -> google.protobuf.Timestamp
 	97,  // 69: tutti.v1.SetChatOptionsRequest.options:type_name -> tutti.v1.ChatOptions
 	106, // 70: tutti.v1.Space.hours:type_name -> tutti.v1.SpaceHours
-	529, // 71: tutti.v1.SpaceSwitch.at:type_name -> google.protobuf.Timestamp
-	529, // 72: tutti.v1.SpaceSwitch.quiet_until:type_name -> google.protobuf.Timestamp
+	530, // 71: tutti.v1.SpaceSwitch.at:type_name -> google.protobuf.Timestamp
+	530, // 72: tutti.v1.SpaceSwitch.quiet_until:type_name -> google.protobuf.Timestamp
 	105, // 73: tutti.v1.ListSpacesResponse.spaces:type_name -> tutti.v1.Space
 	110, // 74: tutti.v1.ListSpacesResponse.not_sent:type_name -> tutti.v1.NotSent
 	107, // 75: tutti.v1.ListSpacesResponse.switched:type_name -> tutti.v1.SpaceSwitch
@@ -36827,9 +36864,9 @@ var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	18,  // 130: tutti.v1.Settings.viewer_double_tap_video:type_name -> tutti.v1.ViewerAction
 	18,  // 131: tutti.v1.Settings.viewer_swipe_down:type_name -> tutti.v1.ViewerAction
 	18,  // 132: tutti.v1.Settings.viewer_hold:type_name -> tutti.v1.ViewerAction
-	529, // 133: tutti.v1.WordRule.until:type_name -> google.protobuf.Timestamp
+	530, // 133: tutti.v1.WordRule.until:type_name -> google.protobuf.Timestamp
 	526, // 134: tutti.v1.NotificationSettings.ways:type_name -> tutti.v1.NotificationSettings.WaysEntry
-	529, // 135: tutti.v1.NotificationSettings.paused_until:type_name -> google.protobuf.Timestamp
+	530, // 135: tutti.v1.NotificationSettings.paused_until:type_name -> google.protobuf.Timestamp
 	137, // 136: tutti.v1.NotificationSettings.quiet:type_name -> tutti.v1.QuietHours
 	135, // 137: tutti.v1.NotificationSettings.word_rules:type_name -> tutti.v1.WordRule
 	30,  // 138: tutti.v1.NotificationSettings.sound:type_name -> tutti.v1.NotifySound
@@ -36839,29 +36876,29 @@ var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	6,   // 142: tutti.v1.NetworkRules.assistant:type_name -> tutti.v1.AssistantLevel
 	19,  // 143: tutti.v1.NetworkRules.save_files:type_name -> tutti.v1.SaveFiles
 	141, // 144: tutti.v1.GetStorageRequest.check:type_name -> tutti.v1.KeepRule
-	529, // 145: tutti.v1.GetServerResponse.started_at:type_name -> google.protobuf.Timestamp
+	530, // 145: tutti.v1.GetServerResponse.started_at:type_name -> google.protobuf.Timestamp
 	147, // 146: tutti.v1.GetServerResponse.updates:type_name -> tutti.v1.AutomaticUpdates
-	529, // 147: tutti.v1.AutomaticUpdates.updated_at:type_name -> google.protobuf.Timestamp
+	530, // 147: tutti.v1.AutomaticUpdates.updated_at:type_name -> google.protobuf.Timestamp
 	132, // 148: tutti.v1.GetSettingsResponse.settings:type_name -> tutti.v1.Settings
-	529, // 149: tutti.v1.GetSettingsResponse.passphrase_set_at:type_name -> google.protobuf.Timestamp
+	530, // 149: tutti.v1.GetSettingsResponse.passphrase_set_at:type_name -> google.protobuf.Timestamp
 	132, // 150: tutti.v1.UpdateSettingsRequest.settings:type_name -> tutti.v1.Settings
-	529, // 151: tutti.v1.SettingsVersion.until:type_name -> google.protobuf.Timestamp
+	530, // 151: tutti.v1.SettingsVersion.until:type_name -> google.protobuf.Timestamp
 	132, // 152: tutti.v1.SettingsVersion.settings:type_name -> tutti.v1.Settings
 	152, // 153: tutti.v1.ListSettingsVersionsResponse.versions:type_name -> tutti.v1.SettingsVersion
 	155, // 154: tutti.v1.ListProfilesResponse.profiles:type_name -> tutti.v1.Profile
 	155, // 155: tutti.v1.SaveProfileRequest.profile:type_name -> tutti.v1.Profile
 	155, // 156: tutti.v1.SaveProfileResponse.profile:type_name -> tutti.v1.Profile
-	529, // 157: tutti.v1.Webhook.last_at:type_name -> google.protobuf.Timestamp
+	530, // 157: tutti.v1.Webhook.last_at:type_name -> google.protobuf.Timestamp
 	164, // 158: tutti.v1.ListWebhooksResponse.webhooks:type_name -> tutti.v1.Webhook
 	164, // 159: tutti.v1.SaveWebhookRequest.webhook:type_name -> tutti.v1.Webhook
 	164, // 160: tutti.v1.SaveWebhookResponse.webhook:type_name -> tutti.v1.Webhook
-	529, // 161: tutti.v1.Agent.added_at:type_name -> google.protobuf.Timestamp
-	529, // 162: tutti.v1.Agent.seen_at:type_name -> google.protobuf.Timestamp
+	530, // 161: tutti.v1.Agent.added_at:type_name -> google.protobuf.Timestamp
+	530, // 162: tutti.v1.Agent.seen_at:type_name -> google.protobuf.Timestamp
 	171, // 163: tutti.v1.ListAgentsResponse.agents:type_name -> tutti.v1.Agent
 	171, // 164: tutti.v1.AddAgentResponse.agent:type_name -> tutti.v1.Agent
-	529, // 165: tutti.v1.LogLine.at:type_name -> google.protobuf.Timestamp
+	530, // 165: tutti.v1.LogLine.at:type_name -> google.protobuf.Timestamp
 	178, // 166: tutti.v1.ListLogsResponse.lines:type_name -> tutti.v1.LogLine
-	529, // 167: tutti.v1.PushDevice.last_seen:type_name -> google.protobuf.Timestamp
+	530, // 167: tutti.v1.PushDevice.last_seen:type_name -> google.protobuf.Timestamp
 	189, // 168: tutti.v1.ListPushDevicesResponse.devices:type_name -> tutti.v1.PushDevice
 	51,  // 169: tutti.v1.GetPersonChatResponse.person:type_name -> tutti.v1.Person
 	55,  // 170: tutti.v1.GetPersonChatResponse.messages:type_name -> tutti.v1.Message
@@ -36875,550 +36912,551 @@ var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	207, // 178: tutti.v1.GetPersonChatResponse.timers:type_name -> tutti.v1.ChatTimer
 	206, // 179: tutti.v1.GetPersonChatResponse.elsewhere:type_name -> tutti.v1.ChatElsewhere
 	202, // 180: tutti.v1.GetPersonChatResponse.mail_threads:type_name -> tutti.v1.MailThread
-	529, // 181: tutti.v1.GetChatFactsResponse.first_at:type_name -> google.protobuf.Timestamp
+	530, // 181: tutti.v1.GetChatFactsResponse.first_at:type_name -> google.protobuf.Timestamp
 	205, // 182: tutti.v1.GetChatFactsResponse.spaces:type_name -> tutti.v1.ChatSpace
 	212, // 183: tutti.v1.ListBlockedResponse.people:type_name -> tutti.v1.BlockedPerson
-	529, // 184: tutti.v1.Presence.last_seen:type_name -> google.protobuf.Timestamp
+	530, // 184: tutti.v1.Presence.last_seen:type_name -> google.protobuf.Timestamp
 	215, // 185: tutti.v1.GetPresenceResponse.presences:type_name -> tutti.v1.Presence
 	219, // 186: tutti.v1.GetProfileResponse.profile:type_name -> tutti.v1.OwnProfile
-	529, // 187: tutti.v1.SendMessageRequest.send_at:type_name -> google.protobuf.Timestamp
+	530, // 187: tutti.v1.SendMessageRequest.send_at:type_name -> google.protobuf.Timestamp
 	62,  // 188: tutti.v1.SendMessageRequest.place:type_name -> tutti.v1.Place
 	56,  // 189: tutti.v1.SendMessageRequest.card:type_name -> tutti.v1.Card
-	529, // 190: tutti.v1.UpdateScheduledRequest.send_at:type_name -> google.protobuf.Timestamp
+	530, // 190: tutti.v1.UpdateScheduledRequest.send_at:type_name -> google.protobuf.Timestamp
 	235, // 191: tutti.v1.ForwardMessageRequest.targets:type_name -> tutti.v1.ForwardTarget
 	238, // 192: tutti.v1.ForwardMessageResponse.other_space:type_name -> tutti.v1.OtherSpace
 	245, // 193: tutti.v1.FindGifsResponse.gifs:type_name -> tutti.v1.Gif
-	529, // 194: tutti.v1.MarkChatsReadRequest.until:type_name -> google.protobuf.Timestamp
-	529, // 195: tutti.v1.SetReminderRequest.at:type_name -> google.protobuf.Timestamp
+	530, // 194: tutti.v1.MarkChatsReadRequest.until:type_name -> google.protobuf.Timestamp
+	530, // 195: tutti.v1.SetReminderRequest.at:type_name -> google.protobuf.Timestamp
 	302, // 196: tutti.v1.ListStarredMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
-	529, // 197: tutti.v1.DeleteMessageResponse.undo_until:type_name -> google.protobuf.Timestamp
+	530, // 197: tutti.v1.DeleteMessageResponse.undo_until:type_name -> google.protobuf.Timestamp
 	274, // 198: tutti.v1.ListDeviceFilesResponse.speech:type_name -> tutti.v1.DeviceFile
 	274, // 199: tutti.v1.ListDeviceFilesResponse.translation:type_name -> tutti.v1.DeviceFile
 	32,  // 200: tutti.v1.Font.kind:type_name -> tutti.v1.FontKind
 	275, // 201: tutti.v1.ListFontsResponse.fonts:type_name -> tutti.v1.Font
 	376, // 202: tutti.v1.GetMentionResponse.people:type_name -> tutti.v1.TeamMember
-	286, // 203: tutti.v1.ListReceiptsResponse.receipts:type_name -> tutti.v1.Receipt
-	2,   // 204: tutti.v1.Receipt.status:type_name -> tutti.v1.DeliveryStatus
-	529, // 205: tutti.v1.Receipt.sent_at:type_name -> google.protobuf.Timestamp
-	529, // 206: tutti.v1.Receipt.received_at:type_name -> google.protobuf.Timestamp
-	529, // 207: tutti.v1.Receipt.read_at:type_name -> google.protobuf.Timestamp
-	290, // 208: tutti.v1.GetLinkPreviewResponse.preview:type_name -> tutti.v1.LinkPreview
-	55,  // 209: tutti.v1.GetThreadResponse.messages:type_name -> tutti.v1.Message
-	293, // 210: tutti.v1.ListThreadsResponse.threads:type_name -> tutti.v1.GetThreadResponse
-	528, // 211: tutti.v1.ListThreadsResponse.networks:type_name -> tutti.v1.ListThreadsResponse.NetworksEntry
-	55,  // 212: tutti.v1.ListFilesResponse.messages:type_name -> tutti.v1.Message
-	300, // 213: tutti.v1.ListImportsResponse.imports:type_name -> tutti.v1.NetworkImport
-	33,  // 214: tutti.v1.NetworkImport.state:type_name -> tutti.v1.ImportState
-	529, // 215: tutti.v1.NetworkImport.oldest:type_name -> google.protobuf.Timestamp
-	55,  // 216: tutti.v1.FoundMessage.message:type_name -> tutti.v1.Message
-	302, // 217: tutti.v1.FoundFile.found:type_name -> tutti.v1.FoundMessage
-	302, // 218: tutti.v1.SearchMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
-	303, // 219: tutti.v1.SearchMessagesResponse.files:type_name -> tutti.v1.FoundFile
-	529, // 220: tutti.v1.SearchMessagesResponse.oldest:type_name -> google.protobuf.Timestamp
-	34,  // 221: tutti.v1.Activity.kind:type_name -> tutti.v1.ActivityKind
-	529, // 222: tutti.v1.Activity.at:type_name -> google.protobuf.Timestamp
-	34,  // 223: tutti.v1.ListActivityRequest.kinds:type_name -> tutti.v1.ActivityKind
-	305, // 224: tutti.v1.ListActivityResponse.items:type_name -> tutti.v1.Activity
-	52,  // 225: tutti.v1.ListTopicsResponse.topics:type_name -> tutti.v1.Topic
-	52,  // 226: tutti.v1.CreateTopicResponse.topic:type_name -> tutti.v1.Topic
-	320, // 227: tutti.v1.ListPersonTopicsResponse.topics:type_name -> tutti.v1.PersonTopic
-	52,  // 228: tutti.v1.PersonTopic.topic:type_name -> tutti.v1.Topic
-	51,  // 229: tutti.v1.MergeSuggestion.keep:type_name -> tutti.v1.Person
-	51,  // 230: tutti.v1.MergeSuggestion.merge:type_name -> tutti.v1.Person
-	327, // 231: tutti.v1.ListMergeSuggestionsResponse.suggestions:type_name -> tutti.v1.MergeSuggestion
-	201, // 232: tutti.v1.PreviewMergeResponse.chat:type_name -> tutti.v1.GetPersonChatResponse
-	336, // 233: tutti.v1.ListMergesResponse.merges:type_name -> tutti.v1.Merge
-	529, // 234: tutti.v1.GetContactsResponse.imported_at:type_name -> google.protobuf.Timestamp
-	345, // 235: tutti.v1.GetContactsResponse.imports:type_name -> tutti.v1.ContactImport
-	35,  // 236: tutti.v1.ContactImport.source:type_name -> tutti.v1.ContactSource
-	529, // 237: tutti.v1.ContactImport.at:type_name -> google.protobuf.Timestamp
-	35,  // 238: tutti.v1.ImportContactsRequest.source:type_name -> tutti.v1.ContactSource
-	346, // 239: tutti.v1.ImportContactsRequest.contacts:type_name -> tutti.v1.ImportedContact
-	349, // 240: tutti.v1.ImportContactPhotosRequest.photos:type_name -> tutti.v1.ContactPhoto
-	354, // 241: tutti.v1.ListContactsResponse.contacts:type_name -> tutti.v1.Contact
-	354, // 242: tutti.v1.SaveContactRequest.contact:type_name -> tutti.v1.Contact
-	354, // 243: tutti.v1.SaveContactResponse.contact:type_name -> tutti.v1.Contact
-	529, // 244: tutti.v1.CameraRollPhoto.received_at:type_name -> google.protobuf.Timestamp
-	363, // 245: tutti.v1.ListCameraRollResponse.photos:type_name -> tutti.v1.CameraRollPhoto
-	361, // 246: tutti.v1.ListPhotosResponse.photos:type_name -> tutti.v1.ChatPhoto
-	367, // 247: tutti.v1.GetPhotosResponse.photos:type_name -> tutti.v1.Photo
-	370, // 248: tutti.v1.ListPhotoChoicesResponse.choices:type_name -> tutti.v1.PhotoChoice
-	375, // 249: tutti.v1.PreviewTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
-	36,  // 250: tutti.v1.PreviewTeamResponse.mode:type_name -> tutti.v1.TeamMode
-	376, // 251: tutti.v1.PreviewTeamResponse.members:type_name -> tutti.v1.TeamMember
-	379, // 252: tutti.v1.PreviewTeamResponse.notices:type_name -> tutti.v1.TeamNotice
-	375, // 253: tutti.v1.CreateTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
-	382, // 254: tutti.v1.CreateTeamResponse.team:type_name -> tutti.v1.Team
-	36,  // 255: tutti.v1.Team.mode:type_name -> tutti.v1.TeamMode
-	376, // 256: tutti.v1.Team.members:type_name -> tutti.v1.TeamMember
-	385, // 257: tutti.v1.Team.mail:type_name -> tutti.v1.MailTeam
-	529, // 258: tutti.v1.Team.created_at:type_name -> google.protobuf.Timestamp
-	375, // 259: tutti.v1.ChangeTeamRequest.add:type_name -> tutti.v1.TeamMemberInput
-	382, // 260: tutti.v1.ChangeTeamResponse.team:type_name -> tutti.v1.Team
-	379, // 261: tutti.v1.ChangeTeamResponse.notices:type_name -> tutti.v1.TeamNotice
-	65,  // 262: tutti.v1.MailTeam.everyone:type_name -> tutti.v1.Receiver
-	65,  // 263: tutti.v1.MailTeam.you:type_name -> tutti.v1.Receiver
-	382, // 264: tutti.v1.GetTeamChatResponse.teams:type_name -> tutti.v1.Team
-	55,  // 265: tutti.v1.GetTeamChatResponse.messages:type_name -> tutti.v1.Message
-	55,  // 266: tutti.v1.GetTeamChatResponse.scheduled:type_name -> tutti.v1.Message
-	55,  // 267: tutti.v1.GetTeamChatResponse.pinned:type_name -> tutti.v1.Message
-	207, // 268: tutti.v1.GetTeamChatResponse.timers:type_name -> tutti.v1.ChatTimer
-	529, // 269: tutti.v1.SendTeamMessageRequest.send_at:type_name -> google.protobuf.Timestamp
-	65,  // 270: tutti.v1.SendTeamMessageRequest.receivers:type_name -> tutti.v1.Receiver
-	66,  // 271: tutti.v1.SendTeamMessageRequest.mentions:type_name -> tutti.v1.Mention
-	62,  // 272: tutti.v1.SendTeamMessageRequest.place:type_name -> tutti.v1.Place
-	56,  // 273: tutti.v1.SendTeamMessageRequest.card:type_name -> tutti.v1.Card
-	37,  // 274: tutti.v1.Call.state:type_name -> tutti.v1.CallState
-	529, // 275: tutti.v1.Call.started_at:type_name -> google.protobuf.Timestamp
-	529, // 276: tutti.v1.Call.connected_at:type_name -> google.protobuf.Timestamp
-	529, // 277: tutti.v1.Call.ended_at:type_name -> google.protobuf.Timestamp
-	393, // 278: tutti.v1.StartCallResponse.call:type_name -> tutti.v1.Call
-	393, // 279: tutti.v1.GetCallResponse.call:type_name -> tutti.v1.Call
-	393, // 280: tutti.v1.ListActiveCallsResponse.calls:type_name -> tutti.v1.Call
-	393, // 281: tutti.v1.PastCall.call:type_name -> tutti.v1.Call
-	392, // 282: tutti.v1.PastCall.back:type_name -> tutti.v1.CallOption
-	406, // 283: tutti.v1.ListCallsResponse.calls:type_name -> tutti.v1.PastCall
-	409, // 284: tutti.v1.ListModelsResponse.models:type_name -> tutti.v1.Model
-	409, // 285: tutti.v1.SaveModelRequest.model:type_name -> tutti.v1.Model
-	409, // 286: tutti.v1.SaveModelResponse.model:type_name -> tutti.v1.Model
-	422, // 287: tutti.v1.ListLocalModelsResponse.models:type_name -> tutti.v1.LocalModel
-	425, // 288: tutti.v1.ListLocalModelsResponse.download:type_name -> tutti.v1.LocalModelDownload
-	430, // 289: tutti.v1.ListCalendarsResponse.calendars:type_name -> tutti.v1.Calendar
-	430, // 290: tutti.v1.AddCalendarResponse.calendar:type_name -> tutti.v1.Calendar
-	529, // 291: tutti.v1.Event.start:type_name -> google.protobuf.Timestamp
-	529, // 292: tutti.v1.Event.end:type_name -> google.protobuf.Timestamp
-	437, // 293: tutti.v1.ListEventsResponse.events:type_name -> tutti.v1.Event
-	38,  // 294: tutti.v1.GetDigestRequest.period:type_name -> tutti.v1.DigestPeriod
-	55,  // 295: tutti.v1.DigestItem.message:type_name -> tutti.v1.Message
-	529, // 296: tutti.v1.DigestItem.due:type_name -> google.protobuf.Timestamp
-	443, // 297: tutti.v1.GetDigestResponse.waiting:type_name -> tutti.v1.DigestItem
-	443, // 298: tutti.v1.GetDigestResponse.promised:type_name -> tutti.v1.DigestItem
-	445, // 299: tutti.v1.AskAboutFileRequest.files:type_name -> tutti.v1.FileToRead
-	446, // 300: tutti.v1.AskAboutFileRequest.earlier:type_name -> tutti.v1.FileQuestion
-	529, // 301: tutti.v1.AssistantMessage.at:type_name -> google.protobuf.Timestamp
-	68,  // 302: tutti.v1.AssistantMessage.file:type_name -> tutti.v1.Attachment
-	453, // 303: tutti.v1.ListAssistantMessagesResponse.messages:type_name -> tutti.v1.AssistantMessage
-	40,  // 304: tutti.v1.WorkflowStep.kind:type_name -> tutti.v1.StepKind
-	459, // 305: tutti.v1.WorkflowStep.yes_steps:type_name -> tutti.v1.WorkflowStep
-	459, // 306: tutti.v1.WorkflowStep.no_steps:type_name -> tutti.v1.WorkflowStep
-	459, // 307: tutti.v1.WorkflowStep.steps:type_name -> tutti.v1.WorkflowStep
-	530, // 308: tutti.v1.WorkflowStep.wait:type_name -> google.protobuf.Duration
-	39,  // 309: tutti.v1.WorkflowPlan.trigger:type_name -> tutti.v1.TriggerKind
-	530, // 310: tutti.v1.WorkflowPlan.no_answer_after:type_name -> google.protobuf.Duration
-	459, // 311: tutti.v1.WorkflowPlan.steps:type_name -> tutti.v1.WorkflowStep
-	41,  // 312: tutti.v1.WorkflowPlan.result:type_name -> tutti.v1.WorkflowResult
-	458, // 313: tutti.v1.WorkflowPlan.at:type_name -> tutti.v1.SetTime
-	42,  // 314: tutti.v1.WorkflowPlan.on_failure:type_name -> tutti.v1.OnFailure
-	43,  // 315: tutti.v1.RunStep.status:type_name -> tutti.v1.StepStatus
-	529, // 316: tutti.v1.RunStep.since:type_name -> google.protobuf.Timestamp
-	467, // 317: tutti.v1.ListRunsResponse.runs:type_name -> tutti.v1.WorkflowRun
-	530, // 318: tutti.v1.Workflow.min_interval:type_name -> google.protobuf.Duration
-	530, // 319: tutti.v1.Workflow.max_interval:type_name -> google.protobuf.Duration
-	529, // 320: tutti.v1.Workflow.next_run_at:type_name -> google.protobuf.Timestamp
-	467, // 321: tutti.v1.Workflow.recent_runs:type_name -> tutti.v1.WorkflowRun
-	460, // 322: tutti.v1.Workflow.plan:type_name -> tutti.v1.WorkflowPlan
-	44,  // 323: tutti.v1.WorkflowRun.status:type_name -> tutti.v1.RunStatus
-	529, // 324: tutti.v1.WorkflowRun.created_at:type_name -> google.protobuf.Timestamp
-	461, // 325: tutti.v1.WorkflowRun.steps:type_name -> tutti.v1.RunStep
-	50,  // 326: tutti.v1.WorkflowRun.to:type_name -> tutti.v1.Identity
-	50,  // 327: tutti.v1.WorkflowRun.source_from:type_name -> tutti.v1.Identity
-	529, // 328: tutti.v1.WorkflowRun.source_at:type_name -> google.protobuf.Timestamp
-	68,  // 329: tutti.v1.WorkflowRun.file:type_name -> tutti.v1.Attachment
-	392, // 330: tutti.v1.WorkflowRun.call:type_name -> tutti.v1.CallOption
-	466, // 331: tutti.v1.ListWorkflowsResponse.workflows:type_name -> tutti.v1.Workflow
-	467, // 332: tutti.v1.ListWorkflowsResponse.waiting:type_name -> tutti.v1.WorkflowRun
-	467, // 333: tutti.v1.ListWorkflowsResponse.drafts:type_name -> tutti.v1.WorkflowRun
-	466, // 334: tutti.v1.SaveWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
-	466, // 335: tutti.v1.SaveWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
-	467, // 336: tutti.v1.RunWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
-	466, // 337: tutti.v1.TestWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
-	467, // 338: tutti.v1.TestWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
-	466, // 339: tutti.v1.ListTestMessagesRequest.workflow:type_name -> tutti.v1.Workflow
-	55,  // 340: tutti.v1.ListTestMessagesResponse.messages:type_name -> tutti.v1.Message
-	453, // 341: tutti.v1.DraftWorkflowRequest.talk:type_name -> tutti.v1.AssistantMessage
-	466, // 342: tutti.v1.DraftWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
-	466, // 343: tutti.v1.DraftWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
-	529, // 344: tutti.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
-	529, // 345: tutti.v1.Passkey.used_at:type_name -> google.protobuf.Timestamp
-	492, // 346: tutti.v1.ListPasskeysResponse.passkeys:type_name -> tutti.v1.Passkey
-	529, // 347: tutti.v1.Notification.at:type_name -> google.protobuf.Timestamp
-	45,  // 348: tutti.v1.SubscribeResponse.kind:type_name -> tutti.v1.ChangeKind
-	505, // 349: tutti.v1.SubscribeResponse.notification:type_name -> tutti.v1.Notification
-	508, // 350: tutti.v1.SubscribeResponse.typing:type_name -> tutti.v1.Typing
-	215, // 351: tutti.v1.SubscribeResponse.presence:type_name -> tutti.v1.Presence
-	62,  // 352: tutti.v1.FindPlacesRequest.near:type_name -> tutti.v1.Place
-	62,  // 353: tutti.v1.FindPlacesResponse.places:type_name -> tutti.v1.Place
-	62,  // 354: tutti.v1.LookAroundResponse.here:type_name -> tutti.v1.Place
-	62,  // 355: tutti.v1.LookAroundResponse.near:type_name -> tutti.v1.Place
-	62,  // 356: tutti.v1.MoveLiveRequest.place:type_name -> tutti.v1.Place
-	519, // 357: tutti.v1.ListLiveResponse.shares:type_name -> tutti.v1.LiveShare
-	529, // 358: tutti.v1.LiveShare.ends_at:type_name -> google.protobuf.Timestamp
-	139, // 359: tutti.v1.Settings.NetworkRulesEntry.value:type_name -> tutti.v1.NetworkRules
-	28,  // 360: tutti.v1.Settings.SectionOrdersEntry.value:type_name -> tutti.v1.ChatOrder
-	134, // 361: tutti.v1.NotificationSettings.WaysEntry.value:type_name -> tutti.v1.NotifyWay
-	73,  // 362: tutti.v1.TuttiService.ListNetworks:input_type -> tutti.v1.ListNetworksRequest
-	76,  // 363: tutti.v1.TuttiService.ListAccounts:input_type -> tutti.v1.ListAccountsRequest
-	81,  // 364: tutti.v1.TuttiService.ConnectAccount:input_type -> tutti.v1.ConnectAccountRequest
-	87,  // 365: tutti.v1.TuttiService.DisconnectAccount:input_type -> tutti.v1.DisconnectAccountRequest
-	89,  // 366: tutti.v1.TuttiService.UpdateAccount:input_type -> tutti.v1.UpdateAccountRequest
-	91,  // 367: tutti.v1.TuttiService.RetryAccount:input_type -> tutti.v1.RetryAccountRequest
-	94,  // 368: tutti.v1.TuttiService.ListChats:input_type -> tutti.v1.ListChatsRequest
-	48,  // 369: tutti.v1.TuttiService.StartChat:input_type -> tutti.v1.StartChatRequest
-	200, // 370: tutti.v1.TuttiService.GetPersonChat:input_type -> tutti.v1.GetPersonChatRequest
-	203, // 371: tutti.v1.TuttiService.GetChatFacts:input_type -> tutti.v1.GetChatFactsRequest
-	223, // 372: tutti.v1.TuttiService.SendMessage:input_type -> tutti.v1.SendMessageRequest
-	231, // 373: tutti.v1.TuttiService.RetryDelivery:input_type -> tutti.v1.RetryDeliveryRequest
-	233, // 374: tutti.v1.TuttiService.ResendDelivery:input_type -> tutti.v1.ResendDeliveryRequest
-	236, // 375: tutti.v1.TuttiService.ForwardMessage:input_type -> tutti.v1.ForwardMessageRequest
-	239, // 376: tutti.v1.TuttiService.SetReaction:input_type -> tutti.v1.SetReactionRequest
-	241, // 377: tutti.v1.TuttiService.AnswerCard:input_type -> tutti.v1.AnswerCardRequest
-	252, // 378: tutti.v1.TuttiService.SetReminder:input_type -> tutti.v1.SetReminderRequest
-	254, // 379: tutti.v1.TuttiService.PinMessage:input_type -> tutti.v1.PinMessageRequest
-	256, // 380: tutti.v1.TuttiService.StarMessage:input_type -> tutti.v1.StarMessageRequest
-	260, // 381: tutti.v1.TuttiService.ListStarredMessages:input_type -> tutti.v1.ListStarredMessagesRequest
-	262, // 382: tutti.v1.TuttiService.EditMessage:input_type -> tutti.v1.EditMessageRequest
-	264, // 383: tutti.v1.TuttiService.DeleteMessage:input_type -> tutti.v1.DeleteMessageRequest
-	266, // 384: tutti.v1.TuttiService.UndoDelete:input_type -> tutti.v1.UndoDeleteRequest
-	268, // 385: tutti.v1.TuttiService.TranslateMessage:input_type -> tutti.v1.TranslateMessageRequest
-	270, // 386: tutti.v1.TuttiService.TranscribeFile:input_type -> tutti.v1.TranscribeFileRequest
-	272, // 387: tutti.v1.TuttiService.ListDeviceFiles:input_type -> tutti.v1.ListDeviceFilesRequest
-	276, // 388: tutti.v1.TuttiService.ListFonts:input_type -> tutti.v1.ListFontsRequest
-	278, // 389: tutti.v1.TuttiService.AddFont:input_type -> tutti.v1.AddFontRequest
-	280, // 390: tutti.v1.TuttiService.DeleteFont:input_type -> tutti.v1.DeleteFontRequest
-	246, // 391: tutti.v1.TuttiService.MarkRead:input_type -> tutti.v1.MarkReadRequest
-	248, // 392: tutti.v1.TuttiService.MarkChatsRead:input_type -> tutti.v1.MarkChatsReadRequest
-	250, // 393: tutti.v1.TuttiService.MarkUnread:input_type -> tutti.v1.MarkUnreadRequest
-	287, // 394: tutti.v1.TuttiService.SetTyping:input_type -> tutti.v1.SetTypingRequest
-	208, // 395: tutti.v1.TuttiService.SetTimer:input_type -> tutti.v1.SetTimerRequest
-	210, // 396: tutti.v1.TuttiService.SetBlocked:input_type -> tutti.v1.SetBlockedRequest
-	213, // 397: tutti.v1.TuttiService.ListBlocked:input_type -> tutti.v1.ListBlockedRequest
-	216, // 398: tutti.v1.TuttiService.GetPresence:input_type -> tutti.v1.GetPresenceRequest
-	218, // 399: tutti.v1.TuttiService.GetProfile:input_type -> tutti.v1.GetProfileRequest
-	221, // 400: tutti.v1.TuttiService.SetProfile:input_type -> tutti.v1.SetProfileRequest
-	282, // 401: tutti.v1.TuttiService.GetMention:input_type -> tutti.v1.GetMentionRequest
-	284, // 402: tutti.v1.TuttiService.ListReceipts:input_type -> tutti.v1.ListReceiptsRequest
-	289, // 403: tutti.v1.TuttiService.GetLinkPreview:input_type -> tutti.v1.GetLinkPreviewRequest
-	296, // 404: tutti.v1.TuttiService.ListFiles:input_type -> tutti.v1.ListFilesRequest
-	292, // 405: tutti.v1.TuttiService.GetThread:input_type -> tutti.v1.GetThreadRequest
-	258, // 406: tutti.v1.TuttiService.FollowThread:input_type -> tutti.v1.FollowThreadRequest
-	294, // 407: tutti.v1.TuttiService.ListThreads:input_type -> tutti.v1.ListThreadsRequest
-	301, // 408: tutti.v1.TuttiService.SearchMessages:input_type -> tutti.v1.SearchMessagesRequest
-	306, // 409: tutti.v1.TuttiService.ListActivity:input_type -> tutti.v1.ListActivityRequest
-	308, // 410: tutti.v1.TuttiService.MarkActivityRead:input_type -> tutti.v1.MarkActivityReadRequest
-	225, // 411: tutti.v1.TuttiService.UpdateScheduled:input_type -> tutti.v1.UpdateScheduledRequest
-	227, // 412: tutti.v1.TuttiService.CancelScheduled:input_type -> tutti.v1.CancelScheduledRequest
-	229, // 413: tutti.v1.TuttiService.DropWaiting:input_type -> tutti.v1.DropWaitingRequest
-	310, // 414: tutti.v1.TuttiService.ListTopics:input_type -> tutti.v1.ListTopicsRequest
-	312, // 415: tutti.v1.TuttiService.CreateTopic:input_type -> tutti.v1.CreateTopicRequest
-	314, // 416: tutti.v1.TuttiService.SetTopicRule:input_type -> tutti.v1.SetTopicRuleRequest
-	316, // 417: tutti.v1.TuttiService.SetMessageTopic:input_type -> tutti.v1.SetMessageTopicRequest
-	318, // 418: tutti.v1.TuttiService.ListPersonTopics:input_type -> tutti.v1.ListPersonTopicsRequest
-	321, // 419: tutti.v1.TuttiService.SortTopics:input_type -> tutti.v1.SortTopicsRequest
-	323, // 420: tutti.v1.TuttiService.RenameTopic:input_type -> tutti.v1.RenameTopicRequest
-	325, // 421: tutti.v1.TuttiService.MergeTopics:input_type -> tutti.v1.MergeTopicsRequest
-	328, // 422: tutti.v1.TuttiService.ListMergeSuggestions:input_type -> tutti.v1.ListMergeSuggestionsRequest
-	330, // 423: tutti.v1.TuttiService.DismissMergeSuggestion:input_type -> tutti.v1.DismissMergeSuggestionRequest
-	332, // 424: tutti.v1.TuttiService.MergePersons:input_type -> tutti.v1.MergePersonsRequest
-	334, // 425: tutti.v1.TuttiService.PreviewMerge:input_type -> tutti.v1.PreviewMergeRequest
-	337, // 426: tutti.v1.TuttiService.ListMerges:input_type -> tutti.v1.ListMergesRequest
-	339, // 427: tutti.v1.TuttiService.UndoMerge:input_type -> tutti.v1.UndoMergeRequest
-	341, // 428: tutti.v1.TuttiService.SplitPerson:input_type -> tutti.v1.SplitPersonRequest
-	343, // 429: tutti.v1.TuttiService.GetContacts:input_type -> tutti.v1.GetContactsRequest
-	347, // 430: tutti.v1.TuttiService.ImportContacts:input_type -> tutti.v1.ImportContactsRequest
-	350, // 431: tutti.v1.TuttiService.ImportContactPhotos:input_type -> tutti.v1.ImportContactPhotosRequest
-	352, // 432: tutti.v1.TuttiService.DeleteContacts:input_type -> tutti.v1.DeleteContactsRequest
-	355, // 433: tutti.v1.TuttiService.ListContacts:input_type -> tutti.v1.ListContactsRequest
-	357, // 434: tutti.v1.TuttiService.SaveContact:input_type -> tutti.v1.SaveContactRequest
-	359, // 435: tutti.v1.TuttiService.DeleteContact:input_type -> tutti.v1.DeleteContactRequest
-	365, // 436: tutti.v1.TuttiService.ListPhotos:input_type -> tutti.v1.ListPhotosRequest
-	368, // 437: tutti.v1.TuttiService.GetPhotos:input_type -> tutti.v1.GetPhotosRequest
-	362, // 438: tutti.v1.TuttiService.ListCameraRoll:input_type -> tutti.v1.ListCameraRollRequest
-	371, // 439: tutti.v1.TuttiService.ListPhotoChoices:input_type -> tutti.v1.ListPhotoChoicesRequest
-	373, // 440: tutti.v1.TuttiService.SetPhoto:input_type -> tutti.v1.SetPhotoRequest
-	377, // 441: tutti.v1.TuttiService.PreviewTeam:input_type -> tutti.v1.PreviewTeamRequest
-	380, // 442: tutti.v1.TuttiService.CreateTeam:input_type -> tutti.v1.CreateTeamRequest
-	383, // 443: tutti.v1.TuttiService.ChangeTeam:input_type -> tutti.v1.ChangeTeamRequest
-	386, // 444: tutti.v1.TuttiService.GetTeamChat:input_type -> tutti.v1.GetTeamChatRequest
-	388, // 445: tutti.v1.TuttiService.LoadOlderMessages:input_type -> tutti.v1.LoadOlderMessagesRequest
-	298, // 446: tutti.v1.TuttiService.ListImports:input_type -> tutti.v1.ListImportsRequest
-	390, // 447: tutti.v1.TuttiService.SendTeamMessage:input_type -> tutti.v1.SendTeamMessageRequest
-	509, // 448: tutti.v1.TuttiService.FindPlaces:input_type -> tutti.v1.FindPlacesRequest
-	243, // 449: tutti.v1.TuttiService.FindGifs:input_type -> tutti.v1.FindGifsRequest
-	511, // 450: tutti.v1.TuttiService.LookAround:input_type -> tutti.v1.LookAroundRequest
-	513, // 451: tutti.v1.TuttiService.MoveLive:input_type -> tutti.v1.MoveLiveRequest
-	515, // 452: tutti.v1.TuttiService.StopLive:input_type -> tutti.v1.StopLiveRequest
-	517, // 453: tutti.v1.TuttiService.ListLive:input_type -> tutti.v1.ListLiveRequest
-	394, // 454: tutti.v1.TuttiService.StartCall:input_type -> tutti.v1.StartCallRequest
-	396, // 455: tutti.v1.TuttiService.AnswerCall:input_type -> tutti.v1.AnswerCallRequest
-	398, // 456: tutti.v1.TuttiService.EndCall:input_type -> tutti.v1.EndCallRequest
-	400, // 457: tutti.v1.TuttiService.GetCall:input_type -> tutti.v1.GetCallRequest
-	402, // 458: tutti.v1.TuttiService.ListActiveCalls:input_type -> tutti.v1.ListActiveCallsRequest
-	404, // 459: tutti.v1.TuttiService.UpdateCall:input_type -> tutti.v1.UpdateCallRequest
-	407, // 460: tutti.v1.TuttiService.ListCalls:input_type -> tutti.v1.ListCallsRequest
-	410, // 461: tutti.v1.TuttiService.ListModels:input_type -> tutti.v1.ListModelsRequest
-	412, // 462: tutti.v1.TuttiService.ListEndpointModels:input_type -> tutti.v1.ListEndpointModelsRequest
-	414, // 463: tutti.v1.TuttiService.SaveModel:input_type -> tutti.v1.SaveModelRequest
-	416, // 464: tutti.v1.TuttiService.DeleteModel:input_type -> tutti.v1.DeleteModelRequest
-	418, // 465: tutti.v1.TuttiService.UseModel:input_type -> tutti.v1.UseModelRequest
-	420, // 466: tutti.v1.TuttiService.TestModel:input_type -> tutti.v1.TestModelRequest
-	423, // 467: tutti.v1.TuttiService.ListLocalModels:input_type -> tutti.v1.ListLocalModelsRequest
-	426, // 468: tutti.v1.TuttiService.DownloadLocalModel:input_type -> tutti.v1.DownloadLocalModelRequest
-	428, // 469: tutti.v1.TuttiService.StopLocalModelDownload:input_type -> tutti.v1.StopLocalModelDownloadRequest
-	431, // 470: tutti.v1.TuttiService.ListCalendars:input_type -> tutti.v1.ListCalendarsRequest
-	433, // 471: tutti.v1.TuttiService.AddCalendar:input_type -> tutti.v1.AddCalendarRequest
-	435, // 472: tutti.v1.TuttiService.DeleteCalendar:input_type -> tutti.v1.DeleteCalendarRequest
-	438, // 473: tutti.v1.TuttiService.ListEvents:input_type -> tutti.v1.ListEventsRequest
-	440, // 474: tutti.v1.TuttiService.AnalyzeChat:input_type -> tutti.v1.AnalyzeChatRequest
-	442, // 475: tutti.v1.TuttiService.GetDigest:input_type -> tutti.v1.GetDigestRequest
-	447, // 476: tutti.v1.TuttiService.AskAboutFile:input_type -> tutti.v1.AskAboutFileRequest
-	449, // 477: tutti.v1.TuttiService.DraftReply:input_type -> tutti.v1.DraftReplyRequest
-	451, // 478: tutti.v1.TuttiService.AskAssistant:input_type -> tutti.v1.AskAssistantRequest
-	454, // 479: tutti.v1.TuttiService.ListAssistantMessages:input_type -> tutti.v1.ListAssistantMessagesRequest
-	456, // 480: tutti.v1.TuttiService.ClearAssistantMessages:input_type -> tutti.v1.ClearAssistantMessagesRequest
-	462, // 481: tutti.v1.TuttiService.ListRuns:input_type -> tutti.v1.ListRunsRequest
-	464, // 482: tutti.v1.TuttiService.StopWorkflows:input_type -> tutti.v1.StopWorkflowsRequest
-	468, // 483: tutti.v1.TuttiService.ListWorkflows:input_type -> tutti.v1.ListWorkflowsRequest
-	472, // 484: tutti.v1.TuttiService.SaveWorkflow:input_type -> tutti.v1.SaveWorkflowRequest
-	474, // 485: tutti.v1.TuttiService.DeleteWorkflow:input_type -> tutti.v1.DeleteWorkflowRequest
-	476, // 486: tutti.v1.TuttiService.RunWorkflow:input_type -> tutti.v1.RunWorkflowRequest
-	480, // 487: tutti.v1.TuttiService.TestWorkflow:input_type -> tutti.v1.TestWorkflowRequest
-	482, // 488: tutti.v1.TuttiService.ListTestMessages:input_type -> tutti.v1.ListTestMessagesRequest
-	484, // 489: tutti.v1.TuttiService.DraftWorkflow:input_type -> tutti.v1.DraftWorkflowRequest
-	470, // 490: tutti.v1.TuttiService.TakeDraft:input_type -> tutti.v1.TakeDraftRequest
-	478, // 491: tutti.v1.TuttiService.ApproveRun:input_type -> tutti.v1.ApproveRunRequest
-	490, // 492: tutti.v1.TuttiService.DismissRun:input_type -> tutti.v1.DismissRunRequest
-	486, // 493: tutti.v1.TuttiService.StopRun:input_type -> tutti.v1.StopRunRequest
-	488, // 494: tutti.v1.TuttiService.RetryRun:input_type -> tutti.v1.RetryRunRequest
-	140, // 495: tutti.v1.TuttiService.GetStorage:input_type -> tutti.v1.GetStorageRequest
-	143, // 496: tutti.v1.TuttiService.CleanUpFiles:input_type -> tutti.v1.CleanUpFilesRequest
-	145, // 497: tutti.v1.TuttiService.GetServer:input_type -> tutti.v1.GetServerRequest
-	148, // 498: tutti.v1.TuttiService.GetSettings:input_type -> tutti.v1.GetSettingsRequest
-	150, // 499: tutti.v1.TuttiService.UpdateSettings:input_type -> tutti.v1.UpdateSettingsRequest
-	181, // 500: tutti.v1.TuttiService.SetTimeZone:input_type -> tutti.v1.SetTimeZoneRequest
-	153, // 501: tutti.v1.TuttiService.ListSettingsVersions:input_type -> tutti.v1.ListSettingsVersionsRequest
-	156, // 502: tutti.v1.TuttiService.ListProfiles:input_type -> tutti.v1.ListProfilesRequest
-	158, // 503: tutti.v1.TuttiService.SaveProfile:input_type -> tutti.v1.SaveProfileRequest
-	160, // 504: tutti.v1.TuttiService.DeleteProfile:input_type -> tutti.v1.DeleteProfileRequest
-	162, // 505: tutti.v1.TuttiService.UseProfile:input_type -> tutti.v1.UseProfileRequest
-	165, // 506: tutti.v1.TuttiService.ListWebhooks:input_type -> tutti.v1.ListWebhooksRequest
-	167, // 507: tutti.v1.TuttiService.SaveWebhook:input_type -> tutti.v1.SaveWebhookRequest
-	169, // 508: tutti.v1.TuttiService.DeleteWebhook:input_type -> tutti.v1.DeleteWebhookRequest
-	172, // 509: tutti.v1.TuttiService.ListAgents:input_type -> tutti.v1.ListAgentsRequest
-	174, // 510: tutti.v1.TuttiService.AddAgent:input_type -> tutti.v1.AddAgentRequest
-	176, // 511: tutti.v1.TuttiService.RemoveAgent:input_type -> tutti.v1.RemoveAgentRequest
-	179, // 512: tutti.v1.TuttiService.ListLogs:input_type -> tutti.v1.ListLogsRequest
-	183, // 513: tutti.v1.TuttiService.GetPushKey:input_type -> tutti.v1.GetPushKeyRequest
-	185, // 514: tutti.v1.TuttiService.SavePush:input_type -> tutti.v1.SavePushRequest
-	187, // 515: tutti.v1.TuttiService.RemovePush:input_type -> tutti.v1.RemovePushRequest
-	190, // 516: tutti.v1.TuttiService.ListPushDevices:input_type -> tutti.v1.ListPushDevicesRequest
-	192, // 517: tutti.v1.TuttiService.TestPush:input_type -> tutti.v1.TestPushRequest
-	108, // 518: tutti.v1.TuttiService.ListSpaces:input_type -> tutti.v1.ListSpacesRequest
-	111, // 519: tutti.v1.TuttiService.SaveSpace:input_type -> tutti.v1.SaveSpaceRequest
-	113, // 520: tutti.v1.TuttiService.DeleteSpace:input_type -> tutti.v1.DeleteSpaceRequest
-	115, // 521: tutti.v1.TuttiService.OpenSpace:input_type -> tutti.v1.OpenSpaceRequest
-	128, // 522: tutti.v1.TuttiService.SetChatFlags:input_type -> tutti.v1.SetChatFlagsRequest
-	103, // 523: tutti.v1.TuttiService.SetChatOptions:input_type -> tutti.v1.SetChatOptionsRequest
-	118, // 524: tutti.v1.TuttiService.ListSections:input_type -> tutti.v1.ListSectionsRequest
-	120, // 525: tutti.v1.TuttiService.SaveSection:input_type -> tutti.v1.SaveSectionRequest
-	122, // 526: tutti.v1.TuttiService.DeleteSection:input_type -> tutti.v1.DeleteSectionRequest
-	124, // 527: tutti.v1.TuttiService.OrderSections:input_type -> tutti.v1.OrderSectionsRequest
-	126, // 528: tutti.v1.TuttiService.SetChatSection:input_type -> tutti.v1.SetChatSectionRequest
-	493, // 529: tutti.v1.TuttiService.ListPasskeys:input_type -> tutti.v1.ListPasskeysRequest
-	495, // 530: tutti.v1.TuttiService.StartPasskey:input_type -> tutti.v1.StartPasskeyRequest
-	497, // 531: tutti.v1.TuttiService.FinishPasskey:input_type -> tutti.v1.FinishPasskeyRequest
-	499, // 532: tutti.v1.TuttiService.DeletePasskey:input_type -> tutti.v1.DeletePasskeyRequest
-	501, // 533: tutti.v1.TuttiService.StartPasskeyUnlock:input_type -> tutti.v1.StartPasskeyUnlockRequest
-	503, // 534: tutti.v1.TuttiService.FinishPasskeyUnlock:input_type -> tutti.v1.FinishPasskeyUnlockRequest
-	194, // 535: tutti.v1.TuttiService.SetPassphrase:input_type -> tutti.v1.SetPassphraseRequest
-	196, // 536: tutti.v1.TuttiService.Unlock:input_type -> tutti.v1.UnlockRequest
-	198, // 537: tutti.v1.TuttiService.Lock:input_type -> tutti.v1.LockRequest
-	506, // 538: tutti.v1.TuttiService.Subscribe:input_type -> tutti.v1.SubscribeRequest
-	99,  // 539: tutti.v1.TuttiService.GetPicture:input_type -> tutti.v1.GetPictureRequest
-	101, // 540: tutti.v1.TuttiService.GivePicture:input_type -> tutti.v1.GivePictureRequest
-	74,  // 541: tutti.v1.TuttiService.ListNetworks:output_type -> tutti.v1.ListNetworksResponse
-	77,  // 542: tutti.v1.TuttiService.ListAccounts:output_type -> tutti.v1.ListAccountsResponse
-	86,  // 543: tutti.v1.TuttiService.ConnectAccount:output_type -> tutti.v1.ConnectAccountResponse
-	88,  // 544: tutti.v1.TuttiService.DisconnectAccount:output_type -> tutti.v1.DisconnectAccountResponse
-	90,  // 545: tutti.v1.TuttiService.UpdateAccount:output_type -> tutti.v1.UpdateAccountResponse
-	92,  // 546: tutti.v1.TuttiService.RetryAccount:output_type -> tutti.v1.RetryAccountResponse
-	95,  // 547: tutti.v1.TuttiService.ListChats:output_type -> tutti.v1.ListChatsResponse
-	49,  // 548: tutti.v1.TuttiService.StartChat:output_type -> tutti.v1.StartChatResponse
-	201, // 549: tutti.v1.TuttiService.GetPersonChat:output_type -> tutti.v1.GetPersonChatResponse
-	204, // 550: tutti.v1.TuttiService.GetChatFacts:output_type -> tutti.v1.GetChatFactsResponse
-	224, // 551: tutti.v1.TuttiService.SendMessage:output_type -> tutti.v1.SendMessageResponse
-	232, // 552: tutti.v1.TuttiService.RetryDelivery:output_type -> tutti.v1.RetryDeliveryResponse
-	234, // 553: tutti.v1.TuttiService.ResendDelivery:output_type -> tutti.v1.ResendDeliveryResponse
-	237, // 554: tutti.v1.TuttiService.ForwardMessage:output_type -> tutti.v1.ForwardMessageResponse
-	240, // 555: tutti.v1.TuttiService.SetReaction:output_type -> tutti.v1.SetReactionResponse
-	242, // 556: tutti.v1.TuttiService.AnswerCard:output_type -> tutti.v1.AnswerCardResponse
-	253, // 557: tutti.v1.TuttiService.SetReminder:output_type -> tutti.v1.SetReminderResponse
-	255, // 558: tutti.v1.TuttiService.PinMessage:output_type -> tutti.v1.PinMessageResponse
-	257, // 559: tutti.v1.TuttiService.StarMessage:output_type -> tutti.v1.StarMessageResponse
-	261, // 560: tutti.v1.TuttiService.ListStarredMessages:output_type -> tutti.v1.ListStarredMessagesResponse
-	263, // 561: tutti.v1.TuttiService.EditMessage:output_type -> tutti.v1.EditMessageResponse
-	265, // 562: tutti.v1.TuttiService.DeleteMessage:output_type -> tutti.v1.DeleteMessageResponse
-	267, // 563: tutti.v1.TuttiService.UndoDelete:output_type -> tutti.v1.UndoDeleteResponse
-	269, // 564: tutti.v1.TuttiService.TranslateMessage:output_type -> tutti.v1.TranslateMessageResponse
-	271, // 565: tutti.v1.TuttiService.TranscribeFile:output_type -> tutti.v1.TranscribeFileResponse
-	273, // 566: tutti.v1.TuttiService.ListDeviceFiles:output_type -> tutti.v1.ListDeviceFilesResponse
-	277, // 567: tutti.v1.TuttiService.ListFonts:output_type -> tutti.v1.ListFontsResponse
-	279, // 568: tutti.v1.TuttiService.AddFont:output_type -> tutti.v1.AddFontResponse
-	281, // 569: tutti.v1.TuttiService.DeleteFont:output_type -> tutti.v1.DeleteFontResponse
-	247, // 570: tutti.v1.TuttiService.MarkRead:output_type -> tutti.v1.MarkReadResponse
-	249, // 571: tutti.v1.TuttiService.MarkChatsRead:output_type -> tutti.v1.MarkChatsReadResponse
-	251, // 572: tutti.v1.TuttiService.MarkUnread:output_type -> tutti.v1.MarkUnreadResponse
-	288, // 573: tutti.v1.TuttiService.SetTyping:output_type -> tutti.v1.SetTypingResponse
-	209, // 574: tutti.v1.TuttiService.SetTimer:output_type -> tutti.v1.SetTimerResponse
-	211, // 575: tutti.v1.TuttiService.SetBlocked:output_type -> tutti.v1.SetBlockedResponse
-	214, // 576: tutti.v1.TuttiService.ListBlocked:output_type -> tutti.v1.ListBlockedResponse
-	217, // 577: tutti.v1.TuttiService.GetPresence:output_type -> tutti.v1.GetPresenceResponse
-	220, // 578: tutti.v1.TuttiService.GetProfile:output_type -> tutti.v1.GetProfileResponse
-	222, // 579: tutti.v1.TuttiService.SetProfile:output_type -> tutti.v1.SetProfileResponse
-	283, // 580: tutti.v1.TuttiService.GetMention:output_type -> tutti.v1.GetMentionResponse
-	285, // 581: tutti.v1.TuttiService.ListReceipts:output_type -> tutti.v1.ListReceiptsResponse
-	291, // 582: tutti.v1.TuttiService.GetLinkPreview:output_type -> tutti.v1.GetLinkPreviewResponse
-	297, // 583: tutti.v1.TuttiService.ListFiles:output_type -> tutti.v1.ListFilesResponse
-	293, // 584: tutti.v1.TuttiService.GetThread:output_type -> tutti.v1.GetThreadResponse
-	259, // 585: tutti.v1.TuttiService.FollowThread:output_type -> tutti.v1.FollowThreadResponse
-	295, // 586: tutti.v1.TuttiService.ListThreads:output_type -> tutti.v1.ListThreadsResponse
-	304, // 587: tutti.v1.TuttiService.SearchMessages:output_type -> tutti.v1.SearchMessagesResponse
-	307, // 588: tutti.v1.TuttiService.ListActivity:output_type -> tutti.v1.ListActivityResponse
-	309, // 589: tutti.v1.TuttiService.MarkActivityRead:output_type -> tutti.v1.MarkActivityReadResponse
-	226, // 590: tutti.v1.TuttiService.UpdateScheduled:output_type -> tutti.v1.UpdateScheduledResponse
-	228, // 591: tutti.v1.TuttiService.CancelScheduled:output_type -> tutti.v1.CancelScheduledResponse
-	230, // 592: tutti.v1.TuttiService.DropWaiting:output_type -> tutti.v1.DropWaitingResponse
-	311, // 593: tutti.v1.TuttiService.ListTopics:output_type -> tutti.v1.ListTopicsResponse
-	313, // 594: tutti.v1.TuttiService.CreateTopic:output_type -> tutti.v1.CreateTopicResponse
-	315, // 595: tutti.v1.TuttiService.SetTopicRule:output_type -> tutti.v1.SetTopicRuleResponse
-	317, // 596: tutti.v1.TuttiService.SetMessageTopic:output_type -> tutti.v1.SetMessageTopicResponse
-	319, // 597: tutti.v1.TuttiService.ListPersonTopics:output_type -> tutti.v1.ListPersonTopicsResponse
-	322, // 598: tutti.v1.TuttiService.SortTopics:output_type -> tutti.v1.SortTopicsResponse
-	324, // 599: tutti.v1.TuttiService.RenameTopic:output_type -> tutti.v1.RenameTopicResponse
-	326, // 600: tutti.v1.TuttiService.MergeTopics:output_type -> tutti.v1.MergeTopicsResponse
-	329, // 601: tutti.v1.TuttiService.ListMergeSuggestions:output_type -> tutti.v1.ListMergeSuggestionsResponse
-	331, // 602: tutti.v1.TuttiService.DismissMergeSuggestion:output_type -> tutti.v1.DismissMergeSuggestionResponse
-	333, // 603: tutti.v1.TuttiService.MergePersons:output_type -> tutti.v1.MergePersonsResponse
-	335, // 604: tutti.v1.TuttiService.PreviewMerge:output_type -> tutti.v1.PreviewMergeResponse
-	338, // 605: tutti.v1.TuttiService.ListMerges:output_type -> tutti.v1.ListMergesResponse
-	340, // 606: tutti.v1.TuttiService.UndoMerge:output_type -> tutti.v1.UndoMergeResponse
-	342, // 607: tutti.v1.TuttiService.SplitPerson:output_type -> tutti.v1.SplitPersonResponse
-	344, // 608: tutti.v1.TuttiService.GetContacts:output_type -> tutti.v1.GetContactsResponse
-	348, // 609: tutti.v1.TuttiService.ImportContacts:output_type -> tutti.v1.ImportContactsResponse
-	351, // 610: tutti.v1.TuttiService.ImportContactPhotos:output_type -> tutti.v1.ImportContactPhotosResponse
-	353, // 611: tutti.v1.TuttiService.DeleteContacts:output_type -> tutti.v1.DeleteContactsResponse
-	356, // 612: tutti.v1.TuttiService.ListContacts:output_type -> tutti.v1.ListContactsResponse
-	358, // 613: tutti.v1.TuttiService.SaveContact:output_type -> tutti.v1.SaveContactResponse
-	360, // 614: tutti.v1.TuttiService.DeleteContact:output_type -> tutti.v1.DeleteContactResponse
-	366, // 615: tutti.v1.TuttiService.ListPhotos:output_type -> tutti.v1.ListPhotosResponse
-	369, // 616: tutti.v1.TuttiService.GetPhotos:output_type -> tutti.v1.GetPhotosResponse
-	364, // 617: tutti.v1.TuttiService.ListCameraRoll:output_type -> tutti.v1.ListCameraRollResponse
-	372, // 618: tutti.v1.TuttiService.ListPhotoChoices:output_type -> tutti.v1.ListPhotoChoicesResponse
-	374, // 619: tutti.v1.TuttiService.SetPhoto:output_type -> tutti.v1.SetPhotoResponse
-	378, // 620: tutti.v1.TuttiService.PreviewTeam:output_type -> tutti.v1.PreviewTeamResponse
-	381, // 621: tutti.v1.TuttiService.CreateTeam:output_type -> tutti.v1.CreateTeamResponse
-	384, // 622: tutti.v1.TuttiService.ChangeTeam:output_type -> tutti.v1.ChangeTeamResponse
-	387, // 623: tutti.v1.TuttiService.GetTeamChat:output_type -> tutti.v1.GetTeamChatResponse
-	389, // 624: tutti.v1.TuttiService.LoadOlderMessages:output_type -> tutti.v1.LoadOlderMessagesResponse
-	299, // 625: tutti.v1.TuttiService.ListImports:output_type -> tutti.v1.ListImportsResponse
-	391, // 626: tutti.v1.TuttiService.SendTeamMessage:output_type -> tutti.v1.SendTeamMessageResponse
-	510, // 627: tutti.v1.TuttiService.FindPlaces:output_type -> tutti.v1.FindPlacesResponse
-	244, // 628: tutti.v1.TuttiService.FindGifs:output_type -> tutti.v1.FindGifsResponse
-	512, // 629: tutti.v1.TuttiService.LookAround:output_type -> tutti.v1.LookAroundResponse
-	514, // 630: tutti.v1.TuttiService.MoveLive:output_type -> tutti.v1.MoveLiveResponse
-	516, // 631: tutti.v1.TuttiService.StopLive:output_type -> tutti.v1.StopLiveResponse
-	518, // 632: tutti.v1.TuttiService.ListLive:output_type -> tutti.v1.ListLiveResponse
-	395, // 633: tutti.v1.TuttiService.StartCall:output_type -> tutti.v1.StartCallResponse
-	397, // 634: tutti.v1.TuttiService.AnswerCall:output_type -> tutti.v1.AnswerCallResponse
-	399, // 635: tutti.v1.TuttiService.EndCall:output_type -> tutti.v1.EndCallResponse
-	401, // 636: tutti.v1.TuttiService.GetCall:output_type -> tutti.v1.GetCallResponse
-	403, // 637: tutti.v1.TuttiService.ListActiveCalls:output_type -> tutti.v1.ListActiveCallsResponse
-	405, // 638: tutti.v1.TuttiService.UpdateCall:output_type -> tutti.v1.UpdateCallResponse
-	408, // 639: tutti.v1.TuttiService.ListCalls:output_type -> tutti.v1.ListCallsResponse
-	411, // 640: tutti.v1.TuttiService.ListModels:output_type -> tutti.v1.ListModelsResponse
-	413, // 641: tutti.v1.TuttiService.ListEndpointModels:output_type -> tutti.v1.ListEndpointModelsResponse
-	415, // 642: tutti.v1.TuttiService.SaveModel:output_type -> tutti.v1.SaveModelResponse
-	417, // 643: tutti.v1.TuttiService.DeleteModel:output_type -> tutti.v1.DeleteModelResponse
-	419, // 644: tutti.v1.TuttiService.UseModel:output_type -> tutti.v1.UseModelResponse
-	421, // 645: tutti.v1.TuttiService.TestModel:output_type -> tutti.v1.TestModelResponse
-	424, // 646: tutti.v1.TuttiService.ListLocalModels:output_type -> tutti.v1.ListLocalModelsResponse
-	427, // 647: tutti.v1.TuttiService.DownloadLocalModel:output_type -> tutti.v1.DownloadLocalModelResponse
-	429, // 648: tutti.v1.TuttiService.StopLocalModelDownload:output_type -> tutti.v1.StopLocalModelDownloadResponse
-	432, // 649: tutti.v1.TuttiService.ListCalendars:output_type -> tutti.v1.ListCalendarsResponse
-	434, // 650: tutti.v1.TuttiService.AddCalendar:output_type -> tutti.v1.AddCalendarResponse
-	436, // 651: tutti.v1.TuttiService.DeleteCalendar:output_type -> tutti.v1.DeleteCalendarResponse
-	439, // 652: tutti.v1.TuttiService.ListEvents:output_type -> tutti.v1.ListEventsResponse
-	441, // 653: tutti.v1.TuttiService.AnalyzeChat:output_type -> tutti.v1.AnalyzeChatResponse
-	444, // 654: tutti.v1.TuttiService.GetDigest:output_type -> tutti.v1.GetDigestResponse
-	448, // 655: tutti.v1.TuttiService.AskAboutFile:output_type -> tutti.v1.AskAboutFileResponse
-	450, // 656: tutti.v1.TuttiService.DraftReply:output_type -> tutti.v1.DraftReplyResponse
-	452, // 657: tutti.v1.TuttiService.AskAssistant:output_type -> tutti.v1.AskAssistantResponse
-	455, // 658: tutti.v1.TuttiService.ListAssistantMessages:output_type -> tutti.v1.ListAssistantMessagesResponse
-	457, // 659: tutti.v1.TuttiService.ClearAssistantMessages:output_type -> tutti.v1.ClearAssistantMessagesResponse
-	463, // 660: tutti.v1.TuttiService.ListRuns:output_type -> tutti.v1.ListRunsResponse
-	465, // 661: tutti.v1.TuttiService.StopWorkflows:output_type -> tutti.v1.StopWorkflowsResponse
-	469, // 662: tutti.v1.TuttiService.ListWorkflows:output_type -> tutti.v1.ListWorkflowsResponse
-	473, // 663: tutti.v1.TuttiService.SaveWorkflow:output_type -> tutti.v1.SaveWorkflowResponse
-	475, // 664: tutti.v1.TuttiService.DeleteWorkflow:output_type -> tutti.v1.DeleteWorkflowResponse
-	477, // 665: tutti.v1.TuttiService.RunWorkflow:output_type -> tutti.v1.RunWorkflowResponse
-	481, // 666: tutti.v1.TuttiService.TestWorkflow:output_type -> tutti.v1.TestWorkflowResponse
-	483, // 667: tutti.v1.TuttiService.ListTestMessages:output_type -> tutti.v1.ListTestMessagesResponse
-	485, // 668: tutti.v1.TuttiService.DraftWorkflow:output_type -> tutti.v1.DraftWorkflowResponse
-	471, // 669: tutti.v1.TuttiService.TakeDraft:output_type -> tutti.v1.TakeDraftResponse
-	479, // 670: tutti.v1.TuttiService.ApproveRun:output_type -> tutti.v1.ApproveRunResponse
-	491, // 671: tutti.v1.TuttiService.DismissRun:output_type -> tutti.v1.DismissRunResponse
-	487, // 672: tutti.v1.TuttiService.StopRun:output_type -> tutti.v1.StopRunResponse
-	489, // 673: tutti.v1.TuttiService.RetryRun:output_type -> tutti.v1.RetryRunResponse
-	142, // 674: tutti.v1.TuttiService.GetStorage:output_type -> tutti.v1.GetStorageResponse
-	144, // 675: tutti.v1.TuttiService.CleanUpFiles:output_type -> tutti.v1.CleanUpFilesResponse
-	146, // 676: tutti.v1.TuttiService.GetServer:output_type -> tutti.v1.GetServerResponse
-	149, // 677: tutti.v1.TuttiService.GetSettings:output_type -> tutti.v1.GetSettingsResponse
-	151, // 678: tutti.v1.TuttiService.UpdateSettings:output_type -> tutti.v1.UpdateSettingsResponse
-	182, // 679: tutti.v1.TuttiService.SetTimeZone:output_type -> tutti.v1.SetTimeZoneResponse
-	154, // 680: tutti.v1.TuttiService.ListSettingsVersions:output_type -> tutti.v1.ListSettingsVersionsResponse
-	157, // 681: tutti.v1.TuttiService.ListProfiles:output_type -> tutti.v1.ListProfilesResponse
-	159, // 682: tutti.v1.TuttiService.SaveProfile:output_type -> tutti.v1.SaveProfileResponse
-	161, // 683: tutti.v1.TuttiService.DeleteProfile:output_type -> tutti.v1.DeleteProfileResponse
-	163, // 684: tutti.v1.TuttiService.UseProfile:output_type -> tutti.v1.UseProfileResponse
-	166, // 685: tutti.v1.TuttiService.ListWebhooks:output_type -> tutti.v1.ListWebhooksResponse
-	168, // 686: tutti.v1.TuttiService.SaveWebhook:output_type -> tutti.v1.SaveWebhookResponse
-	170, // 687: tutti.v1.TuttiService.DeleteWebhook:output_type -> tutti.v1.DeleteWebhookResponse
-	173, // 688: tutti.v1.TuttiService.ListAgents:output_type -> tutti.v1.ListAgentsResponse
-	175, // 689: tutti.v1.TuttiService.AddAgent:output_type -> tutti.v1.AddAgentResponse
-	177, // 690: tutti.v1.TuttiService.RemoveAgent:output_type -> tutti.v1.RemoveAgentResponse
-	180, // 691: tutti.v1.TuttiService.ListLogs:output_type -> tutti.v1.ListLogsResponse
-	184, // 692: tutti.v1.TuttiService.GetPushKey:output_type -> tutti.v1.GetPushKeyResponse
-	186, // 693: tutti.v1.TuttiService.SavePush:output_type -> tutti.v1.SavePushResponse
-	188, // 694: tutti.v1.TuttiService.RemovePush:output_type -> tutti.v1.RemovePushResponse
-	191, // 695: tutti.v1.TuttiService.ListPushDevices:output_type -> tutti.v1.ListPushDevicesResponse
-	193, // 696: tutti.v1.TuttiService.TestPush:output_type -> tutti.v1.TestPushResponse
-	109, // 697: tutti.v1.TuttiService.ListSpaces:output_type -> tutti.v1.ListSpacesResponse
-	112, // 698: tutti.v1.TuttiService.SaveSpace:output_type -> tutti.v1.SaveSpaceResponse
-	114, // 699: tutti.v1.TuttiService.DeleteSpace:output_type -> tutti.v1.DeleteSpaceResponse
-	116, // 700: tutti.v1.TuttiService.OpenSpace:output_type -> tutti.v1.OpenSpaceResponse
-	129, // 701: tutti.v1.TuttiService.SetChatFlags:output_type -> tutti.v1.SetChatFlagsResponse
-	104, // 702: tutti.v1.TuttiService.SetChatOptions:output_type -> tutti.v1.SetChatOptionsResponse
-	119, // 703: tutti.v1.TuttiService.ListSections:output_type -> tutti.v1.ListSectionsResponse
-	121, // 704: tutti.v1.TuttiService.SaveSection:output_type -> tutti.v1.SaveSectionResponse
-	123, // 705: tutti.v1.TuttiService.DeleteSection:output_type -> tutti.v1.DeleteSectionResponse
-	125, // 706: tutti.v1.TuttiService.OrderSections:output_type -> tutti.v1.OrderSectionsResponse
-	127, // 707: tutti.v1.TuttiService.SetChatSection:output_type -> tutti.v1.SetChatSectionResponse
-	494, // 708: tutti.v1.TuttiService.ListPasskeys:output_type -> tutti.v1.ListPasskeysResponse
-	496, // 709: tutti.v1.TuttiService.StartPasskey:output_type -> tutti.v1.StartPasskeyResponse
-	498, // 710: tutti.v1.TuttiService.FinishPasskey:output_type -> tutti.v1.FinishPasskeyResponse
-	500, // 711: tutti.v1.TuttiService.DeletePasskey:output_type -> tutti.v1.DeletePasskeyResponse
-	502, // 712: tutti.v1.TuttiService.StartPasskeyUnlock:output_type -> tutti.v1.StartPasskeyUnlockResponse
-	504, // 713: tutti.v1.TuttiService.FinishPasskeyUnlock:output_type -> tutti.v1.FinishPasskeyUnlockResponse
-	195, // 714: tutti.v1.TuttiService.SetPassphrase:output_type -> tutti.v1.SetPassphraseResponse
-	197, // 715: tutti.v1.TuttiService.Unlock:output_type -> tutti.v1.UnlockResponse
-	199, // 716: tutti.v1.TuttiService.Lock:output_type -> tutti.v1.LockResponse
-	507, // 717: tutti.v1.TuttiService.Subscribe:output_type -> tutti.v1.SubscribeResponse
-	100, // 718: tutti.v1.TuttiService.GetPicture:output_type -> tutti.v1.GetPictureResponse
-	102, // 719: tutti.v1.TuttiService.GivePicture:output_type -> tutti.v1.GivePictureResponse
-	541, // [541:720] is the sub-list for method output_type
-	362, // [362:541] is the sub-list for method input_type
-	362, // [362:362] is the sub-list for extension type_name
-	362, // [362:362] is the sub-list for extension extendee
-	0,   // [0:362] is the sub-list for field type_name
+	528, // 203: tutti.v1.GetMentionResponse.accounts:type_name -> tutti.v1.GetMentionResponse.AccountsEntry
+	286, // 204: tutti.v1.ListReceiptsResponse.receipts:type_name -> tutti.v1.Receipt
+	2,   // 205: tutti.v1.Receipt.status:type_name -> tutti.v1.DeliveryStatus
+	530, // 206: tutti.v1.Receipt.sent_at:type_name -> google.protobuf.Timestamp
+	530, // 207: tutti.v1.Receipt.received_at:type_name -> google.protobuf.Timestamp
+	530, // 208: tutti.v1.Receipt.read_at:type_name -> google.protobuf.Timestamp
+	290, // 209: tutti.v1.GetLinkPreviewResponse.preview:type_name -> tutti.v1.LinkPreview
+	55,  // 210: tutti.v1.GetThreadResponse.messages:type_name -> tutti.v1.Message
+	293, // 211: tutti.v1.ListThreadsResponse.threads:type_name -> tutti.v1.GetThreadResponse
+	529, // 212: tutti.v1.ListThreadsResponse.networks:type_name -> tutti.v1.ListThreadsResponse.NetworksEntry
+	55,  // 213: tutti.v1.ListFilesResponse.messages:type_name -> tutti.v1.Message
+	300, // 214: tutti.v1.ListImportsResponse.imports:type_name -> tutti.v1.NetworkImport
+	33,  // 215: tutti.v1.NetworkImport.state:type_name -> tutti.v1.ImportState
+	530, // 216: tutti.v1.NetworkImport.oldest:type_name -> google.protobuf.Timestamp
+	55,  // 217: tutti.v1.FoundMessage.message:type_name -> tutti.v1.Message
+	302, // 218: tutti.v1.FoundFile.found:type_name -> tutti.v1.FoundMessage
+	302, // 219: tutti.v1.SearchMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
+	303, // 220: tutti.v1.SearchMessagesResponse.files:type_name -> tutti.v1.FoundFile
+	530, // 221: tutti.v1.SearchMessagesResponse.oldest:type_name -> google.protobuf.Timestamp
+	34,  // 222: tutti.v1.Activity.kind:type_name -> tutti.v1.ActivityKind
+	530, // 223: tutti.v1.Activity.at:type_name -> google.protobuf.Timestamp
+	34,  // 224: tutti.v1.ListActivityRequest.kinds:type_name -> tutti.v1.ActivityKind
+	305, // 225: tutti.v1.ListActivityResponse.items:type_name -> tutti.v1.Activity
+	52,  // 226: tutti.v1.ListTopicsResponse.topics:type_name -> tutti.v1.Topic
+	52,  // 227: tutti.v1.CreateTopicResponse.topic:type_name -> tutti.v1.Topic
+	320, // 228: tutti.v1.ListPersonTopicsResponse.topics:type_name -> tutti.v1.PersonTopic
+	52,  // 229: tutti.v1.PersonTopic.topic:type_name -> tutti.v1.Topic
+	51,  // 230: tutti.v1.MergeSuggestion.keep:type_name -> tutti.v1.Person
+	51,  // 231: tutti.v1.MergeSuggestion.merge:type_name -> tutti.v1.Person
+	327, // 232: tutti.v1.ListMergeSuggestionsResponse.suggestions:type_name -> tutti.v1.MergeSuggestion
+	201, // 233: tutti.v1.PreviewMergeResponse.chat:type_name -> tutti.v1.GetPersonChatResponse
+	336, // 234: tutti.v1.ListMergesResponse.merges:type_name -> tutti.v1.Merge
+	530, // 235: tutti.v1.GetContactsResponse.imported_at:type_name -> google.protobuf.Timestamp
+	345, // 236: tutti.v1.GetContactsResponse.imports:type_name -> tutti.v1.ContactImport
+	35,  // 237: tutti.v1.ContactImport.source:type_name -> tutti.v1.ContactSource
+	530, // 238: tutti.v1.ContactImport.at:type_name -> google.protobuf.Timestamp
+	35,  // 239: tutti.v1.ImportContactsRequest.source:type_name -> tutti.v1.ContactSource
+	346, // 240: tutti.v1.ImportContactsRequest.contacts:type_name -> tutti.v1.ImportedContact
+	349, // 241: tutti.v1.ImportContactPhotosRequest.photos:type_name -> tutti.v1.ContactPhoto
+	354, // 242: tutti.v1.ListContactsResponse.contacts:type_name -> tutti.v1.Contact
+	354, // 243: tutti.v1.SaveContactRequest.contact:type_name -> tutti.v1.Contact
+	354, // 244: tutti.v1.SaveContactResponse.contact:type_name -> tutti.v1.Contact
+	530, // 245: tutti.v1.CameraRollPhoto.received_at:type_name -> google.protobuf.Timestamp
+	363, // 246: tutti.v1.ListCameraRollResponse.photos:type_name -> tutti.v1.CameraRollPhoto
+	361, // 247: tutti.v1.ListPhotosResponse.photos:type_name -> tutti.v1.ChatPhoto
+	367, // 248: tutti.v1.GetPhotosResponse.photos:type_name -> tutti.v1.Photo
+	370, // 249: tutti.v1.ListPhotoChoicesResponse.choices:type_name -> tutti.v1.PhotoChoice
+	375, // 250: tutti.v1.PreviewTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
+	36,  // 251: tutti.v1.PreviewTeamResponse.mode:type_name -> tutti.v1.TeamMode
+	376, // 252: tutti.v1.PreviewTeamResponse.members:type_name -> tutti.v1.TeamMember
+	379, // 253: tutti.v1.PreviewTeamResponse.notices:type_name -> tutti.v1.TeamNotice
+	375, // 254: tutti.v1.CreateTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
+	382, // 255: tutti.v1.CreateTeamResponse.team:type_name -> tutti.v1.Team
+	36,  // 256: tutti.v1.Team.mode:type_name -> tutti.v1.TeamMode
+	376, // 257: tutti.v1.Team.members:type_name -> tutti.v1.TeamMember
+	385, // 258: tutti.v1.Team.mail:type_name -> tutti.v1.MailTeam
+	530, // 259: tutti.v1.Team.created_at:type_name -> google.protobuf.Timestamp
+	375, // 260: tutti.v1.ChangeTeamRequest.add:type_name -> tutti.v1.TeamMemberInput
+	382, // 261: tutti.v1.ChangeTeamResponse.team:type_name -> tutti.v1.Team
+	379, // 262: tutti.v1.ChangeTeamResponse.notices:type_name -> tutti.v1.TeamNotice
+	65,  // 263: tutti.v1.MailTeam.everyone:type_name -> tutti.v1.Receiver
+	65,  // 264: tutti.v1.MailTeam.you:type_name -> tutti.v1.Receiver
+	382, // 265: tutti.v1.GetTeamChatResponse.teams:type_name -> tutti.v1.Team
+	55,  // 266: tutti.v1.GetTeamChatResponse.messages:type_name -> tutti.v1.Message
+	55,  // 267: tutti.v1.GetTeamChatResponse.scheduled:type_name -> tutti.v1.Message
+	55,  // 268: tutti.v1.GetTeamChatResponse.pinned:type_name -> tutti.v1.Message
+	207, // 269: tutti.v1.GetTeamChatResponse.timers:type_name -> tutti.v1.ChatTimer
+	530, // 270: tutti.v1.SendTeamMessageRequest.send_at:type_name -> google.protobuf.Timestamp
+	65,  // 271: tutti.v1.SendTeamMessageRequest.receivers:type_name -> tutti.v1.Receiver
+	66,  // 272: tutti.v1.SendTeamMessageRequest.mentions:type_name -> tutti.v1.Mention
+	62,  // 273: tutti.v1.SendTeamMessageRequest.place:type_name -> tutti.v1.Place
+	56,  // 274: tutti.v1.SendTeamMessageRequest.card:type_name -> tutti.v1.Card
+	37,  // 275: tutti.v1.Call.state:type_name -> tutti.v1.CallState
+	530, // 276: tutti.v1.Call.started_at:type_name -> google.protobuf.Timestamp
+	530, // 277: tutti.v1.Call.connected_at:type_name -> google.protobuf.Timestamp
+	530, // 278: tutti.v1.Call.ended_at:type_name -> google.protobuf.Timestamp
+	393, // 279: tutti.v1.StartCallResponse.call:type_name -> tutti.v1.Call
+	393, // 280: tutti.v1.GetCallResponse.call:type_name -> tutti.v1.Call
+	393, // 281: tutti.v1.ListActiveCallsResponse.calls:type_name -> tutti.v1.Call
+	393, // 282: tutti.v1.PastCall.call:type_name -> tutti.v1.Call
+	392, // 283: tutti.v1.PastCall.back:type_name -> tutti.v1.CallOption
+	406, // 284: tutti.v1.ListCallsResponse.calls:type_name -> tutti.v1.PastCall
+	409, // 285: tutti.v1.ListModelsResponse.models:type_name -> tutti.v1.Model
+	409, // 286: tutti.v1.SaveModelRequest.model:type_name -> tutti.v1.Model
+	409, // 287: tutti.v1.SaveModelResponse.model:type_name -> tutti.v1.Model
+	422, // 288: tutti.v1.ListLocalModelsResponse.models:type_name -> tutti.v1.LocalModel
+	425, // 289: tutti.v1.ListLocalModelsResponse.download:type_name -> tutti.v1.LocalModelDownload
+	430, // 290: tutti.v1.ListCalendarsResponse.calendars:type_name -> tutti.v1.Calendar
+	430, // 291: tutti.v1.AddCalendarResponse.calendar:type_name -> tutti.v1.Calendar
+	530, // 292: tutti.v1.Event.start:type_name -> google.protobuf.Timestamp
+	530, // 293: tutti.v1.Event.end:type_name -> google.protobuf.Timestamp
+	437, // 294: tutti.v1.ListEventsResponse.events:type_name -> tutti.v1.Event
+	38,  // 295: tutti.v1.GetDigestRequest.period:type_name -> tutti.v1.DigestPeriod
+	55,  // 296: tutti.v1.DigestItem.message:type_name -> tutti.v1.Message
+	530, // 297: tutti.v1.DigestItem.due:type_name -> google.protobuf.Timestamp
+	443, // 298: tutti.v1.GetDigestResponse.waiting:type_name -> tutti.v1.DigestItem
+	443, // 299: tutti.v1.GetDigestResponse.promised:type_name -> tutti.v1.DigestItem
+	445, // 300: tutti.v1.AskAboutFileRequest.files:type_name -> tutti.v1.FileToRead
+	446, // 301: tutti.v1.AskAboutFileRequest.earlier:type_name -> tutti.v1.FileQuestion
+	530, // 302: tutti.v1.AssistantMessage.at:type_name -> google.protobuf.Timestamp
+	68,  // 303: tutti.v1.AssistantMessage.file:type_name -> tutti.v1.Attachment
+	453, // 304: tutti.v1.ListAssistantMessagesResponse.messages:type_name -> tutti.v1.AssistantMessage
+	40,  // 305: tutti.v1.WorkflowStep.kind:type_name -> tutti.v1.StepKind
+	459, // 306: tutti.v1.WorkflowStep.yes_steps:type_name -> tutti.v1.WorkflowStep
+	459, // 307: tutti.v1.WorkflowStep.no_steps:type_name -> tutti.v1.WorkflowStep
+	459, // 308: tutti.v1.WorkflowStep.steps:type_name -> tutti.v1.WorkflowStep
+	531, // 309: tutti.v1.WorkflowStep.wait:type_name -> google.protobuf.Duration
+	39,  // 310: tutti.v1.WorkflowPlan.trigger:type_name -> tutti.v1.TriggerKind
+	531, // 311: tutti.v1.WorkflowPlan.no_answer_after:type_name -> google.protobuf.Duration
+	459, // 312: tutti.v1.WorkflowPlan.steps:type_name -> tutti.v1.WorkflowStep
+	41,  // 313: tutti.v1.WorkflowPlan.result:type_name -> tutti.v1.WorkflowResult
+	458, // 314: tutti.v1.WorkflowPlan.at:type_name -> tutti.v1.SetTime
+	42,  // 315: tutti.v1.WorkflowPlan.on_failure:type_name -> tutti.v1.OnFailure
+	43,  // 316: tutti.v1.RunStep.status:type_name -> tutti.v1.StepStatus
+	530, // 317: tutti.v1.RunStep.since:type_name -> google.protobuf.Timestamp
+	467, // 318: tutti.v1.ListRunsResponse.runs:type_name -> tutti.v1.WorkflowRun
+	531, // 319: tutti.v1.Workflow.min_interval:type_name -> google.protobuf.Duration
+	531, // 320: tutti.v1.Workflow.max_interval:type_name -> google.protobuf.Duration
+	530, // 321: tutti.v1.Workflow.next_run_at:type_name -> google.protobuf.Timestamp
+	467, // 322: tutti.v1.Workflow.recent_runs:type_name -> tutti.v1.WorkflowRun
+	460, // 323: tutti.v1.Workflow.plan:type_name -> tutti.v1.WorkflowPlan
+	44,  // 324: tutti.v1.WorkflowRun.status:type_name -> tutti.v1.RunStatus
+	530, // 325: tutti.v1.WorkflowRun.created_at:type_name -> google.protobuf.Timestamp
+	461, // 326: tutti.v1.WorkflowRun.steps:type_name -> tutti.v1.RunStep
+	50,  // 327: tutti.v1.WorkflowRun.to:type_name -> tutti.v1.Identity
+	50,  // 328: tutti.v1.WorkflowRun.source_from:type_name -> tutti.v1.Identity
+	530, // 329: tutti.v1.WorkflowRun.source_at:type_name -> google.protobuf.Timestamp
+	68,  // 330: tutti.v1.WorkflowRun.file:type_name -> tutti.v1.Attachment
+	392, // 331: tutti.v1.WorkflowRun.call:type_name -> tutti.v1.CallOption
+	466, // 332: tutti.v1.ListWorkflowsResponse.workflows:type_name -> tutti.v1.Workflow
+	467, // 333: tutti.v1.ListWorkflowsResponse.waiting:type_name -> tutti.v1.WorkflowRun
+	467, // 334: tutti.v1.ListWorkflowsResponse.drafts:type_name -> tutti.v1.WorkflowRun
+	466, // 335: tutti.v1.SaveWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
+	466, // 336: tutti.v1.SaveWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
+	467, // 337: tutti.v1.RunWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
+	466, // 338: tutti.v1.TestWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
+	467, // 339: tutti.v1.TestWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
+	466, // 340: tutti.v1.ListTestMessagesRequest.workflow:type_name -> tutti.v1.Workflow
+	55,  // 341: tutti.v1.ListTestMessagesResponse.messages:type_name -> tutti.v1.Message
+	453, // 342: tutti.v1.DraftWorkflowRequest.talk:type_name -> tutti.v1.AssistantMessage
+	466, // 343: tutti.v1.DraftWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
+	466, // 344: tutti.v1.DraftWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
+	530, // 345: tutti.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
+	530, // 346: tutti.v1.Passkey.used_at:type_name -> google.protobuf.Timestamp
+	492, // 347: tutti.v1.ListPasskeysResponse.passkeys:type_name -> tutti.v1.Passkey
+	530, // 348: tutti.v1.Notification.at:type_name -> google.protobuf.Timestamp
+	45,  // 349: tutti.v1.SubscribeResponse.kind:type_name -> tutti.v1.ChangeKind
+	505, // 350: tutti.v1.SubscribeResponse.notification:type_name -> tutti.v1.Notification
+	508, // 351: tutti.v1.SubscribeResponse.typing:type_name -> tutti.v1.Typing
+	215, // 352: tutti.v1.SubscribeResponse.presence:type_name -> tutti.v1.Presence
+	62,  // 353: tutti.v1.FindPlacesRequest.near:type_name -> tutti.v1.Place
+	62,  // 354: tutti.v1.FindPlacesResponse.places:type_name -> tutti.v1.Place
+	62,  // 355: tutti.v1.LookAroundResponse.here:type_name -> tutti.v1.Place
+	62,  // 356: tutti.v1.LookAroundResponse.near:type_name -> tutti.v1.Place
+	62,  // 357: tutti.v1.MoveLiveRequest.place:type_name -> tutti.v1.Place
+	519, // 358: tutti.v1.ListLiveResponse.shares:type_name -> tutti.v1.LiveShare
+	530, // 359: tutti.v1.LiveShare.ends_at:type_name -> google.protobuf.Timestamp
+	139, // 360: tutti.v1.Settings.NetworkRulesEntry.value:type_name -> tutti.v1.NetworkRules
+	28,  // 361: tutti.v1.Settings.SectionOrdersEntry.value:type_name -> tutti.v1.ChatOrder
+	134, // 362: tutti.v1.NotificationSettings.WaysEntry.value:type_name -> tutti.v1.NotifyWay
+	73,  // 363: tutti.v1.TuttiService.ListNetworks:input_type -> tutti.v1.ListNetworksRequest
+	76,  // 364: tutti.v1.TuttiService.ListAccounts:input_type -> tutti.v1.ListAccountsRequest
+	81,  // 365: tutti.v1.TuttiService.ConnectAccount:input_type -> tutti.v1.ConnectAccountRequest
+	87,  // 366: tutti.v1.TuttiService.DisconnectAccount:input_type -> tutti.v1.DisconnectAccountRequest
+	89,  // 367: tutti.v1.TuttiService.UpdateAccount:input_type -> tutti.v1.UpdateAccountRequest
+	91,  // 368: tutti.v1.TuttiService.RetryAccount:input_type -> tutti.v1.RetryAccountRequest
+	94,  // 369: tutti.v1.TuttiService.ListChats:input_type -> tutti.v1.ListChatsRequest
+	48,  // 370: tutti.v1.TuttiService.StartChat:input_type -> tutti.v1.StartChatRequest
+	200, // 371: tutti.v1.TuttiService.GetPersonChat:input_type -> tutti.v1.GetPersonChatRequest
+	203, // 372: tutti.v1.TuttiService.GetChatFacts:input_type -> tutti.v1.GetChatFactsRequest
+	223, // 373: tutti.v1.TuttiService.SendMessage:input_type -> tutti.v1.SendMessageRequest
+	231, // 374: tutti.v1.TuttiService.RetryDelivery:input_type -> tutti.v1.RetryDeliveryRequest
+	233, // 375: tutti.v1.TuttiService.ResendDelivery:input_type -> tutti.v1.ResendDeliveryRequest
+	236, // 376: tutti.v1.TuttiService.ForwardMessage:input_type -> tutti.v1.ForwardMessageRequest
+	239, // 377: tutti.v1.TuttiService.SetReaction:input_type -> tutti.v1.SetReactionRequest
+	241, // 378: tutti.v1.TuttiService.AnswerCard:input_type -> tutti.v1.AnswerCardRequest
+	252, // 379: tutti.v1.TuttiService.SetReminder:input_type -> tutti.v1.SetReminderRequest
+	254, // 380: tutti.v1.TuttiService.PinMessage:input_type -> tutti.v1.PinMessageRequest
+	256, // 381: tutti.v1.TuttiService.StarMessage:input_type -> tutti.v1.StarMessageRequest
+	260, // 382: tutti.v1.TuttiService.ListStarredMessages:input_type -> tutti.v1.ListStarredMessagesRequest
+	262, // 383: tutti.v1.TuttiService.EditMessage:input_type -> tutti.v1.EditMessageRequest
+	264, // 384: tutti.v1.TuttiService.DeleteMessage:input_type -> tutti.v1.DeleteMessageRequest
+	266, // 385: tutti.v1.TuttiService.UndoDelete:input_type -> tutti.v1.UndoDeleteRequest
+	268, // 386: tutti.v1.TuttiService.TranslateMessage:input_type -> tutti.v1.TranslateMessageRequest
+	270, // 387: tutti.v1.TuttiService.TranscribeFile:input_type -> tutti.v1.TranscribeFileRequest
+	272, // 388: tutti.v1.TuttiService.ListDeviceFiles:input_type -> tutti.v1.ListDeviceFilesRequest
+	276, // 389: tutti.v1.TuttiService.ListFonts:input_type -> tutti.v1.ListFontsRequest
+	278, // 390: tutti.v1.TuttiService.AddFont:input_type -> tutti.v1.AddFontRequest
+	280, // 391: tutti.v1.TuttiService.DeleteFont:input_type -> tutti.v1.DeleteFontRequest
+	246, // 392: tutti.v1.TuttiService.MarkRead:input_type -> tutti.v1.MarkReadRequest
+	248, // 393: tutti.v1.TuttiService.MarkChatsRead:input_type -> tutti.v1.MarkChatsReadRequest
+	250, // 394: tutti.v1.TuttiService.MarkUnread:input_type -> tutti.v1.MarkUnreadRequest
+	287, // 395: tutti.v1.TuttiService.SetTyping:input_type -> tutti.v1.SetTypingRequest
+	208, // 396: tutti.v1.TuttiService.SetTimer:input_type -> tutti.v1.SetTimerRequest
+	210, // 397: tutti.v1.TuttiService.SetBlocked:input_type -> tutti.v1.SetBlockedRequest
+	213, // 398: tutti.v1.TuttiService.ListBlocked:input_type -> tutti.v1.ListBlockedRequest
+	216, // 399: tutti.v1.TuttiService.GetPresence:input_type -> tutti.v1.GetPresenceRequest
+	218, // 400: tutti.v1.TuttiService.GetProfile:input_type -> tutti.v1.GetProfileRequest
+	221, // 401: tutti.v1.TuttiService.SetProfile:input_type -> tutti.v1.SetProfileRequest
+	282, // 402: tutti.v1.TuttiService.GetMention:input_type -> tutti.v1.GetMentionRequest
+	284, // 403: tutti.v1.TuttiService.ListReceipts:input_type -> tutti.v1.ListReceiptsRequest
+	289, // 404: tutti.v1.TuttiService.GetLinkPreview:input_type -> tutti.v1.GetLinkPreviewRequest
+	296, // 405: tutti.v1.TuttiService.ListFiles:input_type -> tutti.v1.ListFilesRequest
+	292, // 406: tutti.v1.TuttiService.GetThread:input_type -> tutti.v1.GetThreadRequest
+	258, // 407: tutti.v1.TuttiService.FollowThread:input_type -> tutti.v1.FollowThreadRequest
+	294, // 408: tutti.v1.TuttiService.ListThreads:input_type -> tutti.v1.ListThreadsRequest
+	301, // 409: tutti.v1.TuttiService.SearchMessages:input_type -> tutti.v1.SearchMessagesRequest
+	306, // 410: tutti.v1.TuttiService.ListActivity:input_type -> tutti.v1.ListActivityRequest
+	308, // 411: tutti.v1.TuttiService.MarkActivityRead:input_type -> tutti.v1.MarkActivityReadRequest
+	225, // 412: tutti.v1.TuttiService.UpdateScheduled:input_type -> tutti.v1.UpdateScheduledRequest
+	227, // 413: tutti.v1.TuttiService.CancelScheduled:input_type -> tutti.v1.CancelScheduledRequest
+	229, // 414: tutti.v1.TuttiService.DropWaiting:input_type -> tutti.v1.DropWaitingRequest
+	310, // 415: tutti.v1.TuttiService.ListTopics:input_type -> tutti.v1.ListTopicsRequest
+	312, // 416: tutti.v1.TuttiService.CreateTopic:input_type -> tutti.v1.CreateTopicRequest
+	314, // 417: tutti.v1.TuttiService.SetTopicRule:input_type -> tutti.v1.SetTopicRuleRequest
+	316, // 418: tutti.v1.TuttiService.SetMessageTopic:input_type -> tutti.v1.SetMessageTopicRequest
+	318, // 419: tutti.v1.TuttiService.ListPersonTopics:input_type -> tutti.v1.ListPersonTopicsRequest
+	321, // 420: tutti.v1.TuttiService.SortTopics:input_type -> tutti.v1.SortTopicsRequest
+	323, // 421: tutti.v1.TuttiService.RenameTopic:input_type -> tutti.v1.RenameTopicRequest
+	325, // 422: tutti.v1.TuttiService.MergeTopics:input_type -> tutti.v1.MergeTopicsRequest
+	328, // 423: tutti.v1.TuttiService.ListMergeSuggestions:input_type -> tutti.v1.ListMergeSuggestionsRequest
+	330, // 424: tutti.v1.TuttiService.DismissMergeSuggestion:input_type -> tutti.v1.DismissMergeSuggestionRequest
+	332, // 425: tutti.v1.TuttiService.MergePersons:input_type -> tutti.v1.MergePersonsRequest
+	334, // 426: tutti.v1.TuttiService.PreviewMerge:input_type -> tutti.v1.PreviewMergeRequest
+	337, // 427: tutti.v1.TuttiService.ListMerges:input_type -> tutti.v1.ListMergesRequest
+	339, // 428: tutti.v1.TuttiService.UndoMerge:input_type -> tutti.v1.UndoMergeRequest
+	341, // 429: tutti.v1.TuttiService.SplitPerson:input_type -> tutti.v1.SplitPersonRequest
+	343, // 430: tutti.v1.TuttiService.GetContacts:input_type -> tutti.v1.GetContactsRequest
+	347, // 431: tutti.v1.TuttiService.ImportContacts:input_type -> tutti.v1.ImportContactsRequest
+	350, // 432: tutti.v1.TuttiService.ImportContactPhotos:input_type -> tutti.v1.ImportContactPhotosRequest
+	352, // 433: tutti.v1.TuttiService.DeleteContacts:input_type -> tutti.v1.DeleteContactsRequest
+	355, // 434: tutti.v1.TuttiService.ListContacts:input_type -> tutti.v1.ListContactsRequest
+	357, // 435: tutti.v1.TuttiService.SaveContact:input_type -> tutti.v1.SaveContactRequest
+	359, // 436: tutti.v1.TuttiService.DeleteContact:input_type -> tutti.v1.DeleteContactRequest
+	365, // 437: tutti.v1.TuttiService.ListPhotos:input_type -> tutti.v1.ListPhotosRequest
+	368, // 438: tutti.v1.TuttiService.GetPhotos:input_type -> tutti.v1.GetPhotosRequest
+	362, // 439: tutti.v1.TuttiService.ListCameraRoll:input_type -> tutti.v1.ListCameraRollRequest
+	371, // 440: tutti.v1.TuttiService.ListPhotoChoices:input_type -> tutti.v1.ListPhotoChoicesRequest
+	373, // 441: tutti.v1.TuttiService.SetPhoto:input_type -> tutti.v1.SetPhotoRequest
+	377, // 442: tutti.v1.TuttiService.PreviewTeam:input_type -> tutti.v1.PreviewTeamRequest
+	380, // 443: tutti.v1.TuttiService.CreateTeam:input_type -> tutti.v1.CreateTeamRequest
+	383, // 444: tutti.v1.TuttiService.ChangeTeam:input_type -> tutti.v1.ChangeTeamRequest
+	386, // 445: tutti.v1.TuttiService.GetTeamChat:input_type -> tutti.v1.GetTeamChatRequest
+	388, // 446: tutti.v1.TuttiService.LoadOlderMessages:input_type -> tutti.v1.LoadOlderMessagesRequest
+	298, // 447: tutti.v1.TuttiService.ListImports:input_type -> tutti.v1.ListImportsRequest
+	390, // 448: tutti.v1.TuttiService.SendTeamMessage:input_type -> tutti.v1.SendTeamMessageRequest
+	509, // 449: tutti.v1.TuttiService.FindPlaces:input_type -> tutti.v1.FindPlacesRequest
+	243, // 450: tutti.v1.TuttiService.FindGifs:input_type -> tutti.v1.FindGifsRequest
+	511, // 451: tutti.v1.TuttiService.LookAround:input_type -> tutti.v1.LookAroundRequest
+	513, // 452: tutti.v1.TuttiService.MoveLive:input_type -> tutti.v1.MoveLiveRequest
+	515, // 453: tutti.v1.TuttiService.StopLive:input_type -> tutti.v1.StopLiveRequest
+	517, // 454: tutti.v1.TuttiService.ListLive:input_type -> tutti.v1.ListLiveRequest
+	394, // 455: tutti.v1.TuttiService.StartCall:input_type -> tutti.v1.StartCallRequest
+	396, // 456: tutti.v1.TuttiService.AnswerCall:input_type -> tutti.v1.AnswerCallRequest
+	398, // 457: tutti.v1.TuttiService.EndCall:input_type -> tutti.v1.EndCallRequest
+	400, // 458: tutti.v1.TuttiService.GetCall:input_type -> tutti.v1.GetCallRequest
+	402, // 459: tutti.v1.TuttiService.ListActiveCalls:input_type -> tutti.v1.ListActiveCallsRequest
+	404, // 460: tutti.v1.TuttiService.UpdateCall:input_type -> tutti.v1.UpdateCallRequest
+	407, // 461: tutti.v1.TuttiService.ListCalls:input_type -> tutti.v1.ListCallsRequest
+	410, // 462: tutti.v1.TuttiService.ListModels:input_type -> tutti.v1.ListModelsRequest
+	412, // 463: tutti.v1.TuttiService.ListEndpointModels:input_type -> tutti.v1.ListEndpointModelsRequest
+	414, // 464: tutti.v1.TuttiService.SaveModel:input_type -> tutti.v1.SaveModelRequest
+	416, // 465: tutti.v1.TuttiService.DeleteModel:input_type -> tutti.v1.DeleteModelRequest
+	418, // 466: tutti.v1.TuttiService.UseModel:input_type -> tutti.v1.UseModelRequest
+	420, // 467: tutti.v1.TuttiService.TestModel:input_type -> tutti.v1.TestModelRequest
+	423, // 468: tutti.v1.TuttiService.ListLocalModels:input_type -> tutti.v1.ListLocalModelsRequest
+	426, // 469: tutti.v1.TuttiService.DownloadLocalModel:input_type -> tutti.v1.DownloadLocalModelRequest
+	428, // 470: tutti.v1.TuttiService.StopLocalModelDownload:input_type -> tutti.v1.StopLocalModelDownloadRequest
+	431, // 471: tutti.v1.TuttiService.ListCalendars:input_type -> tutti.v1.ListCalendarsRequest
+	433, // 472: tutti.v1.TuttiService.AddCalendar:input_type -> tutti.v1.AddCalendarRequest
+	435, // 473: tutti.v1.TuttiService.DeleteCalendar:input_type -> tutti.v1.DeleteCalendarRequest
+	438, // 474: tutti.v1.TuttiService.ListEvents:input_type -> tutti.v1.ListEventsRequest
+	440, // 475: tutti.v1.TuttiService.AnalyzeChat:input_type -> tutti.v1.AnalyzeChatRequest
+	442, // 476: tutti.v1.TuttiService.GetDigest:input_type -> tutti.v1.GetDigestRequest
+	447, // 477: tutti.v1.TuttiService.AskAboutFile:input_type -> tutti.v1.AskAboutFileRequest
+	449, // 478: tutti.v1.TuttiService.DraftReply:input_type -> tutti.v1.DraftReplyRequest
+	451, // 479: tutti.v1.TuttiService.AskAssistant:input_type -> tutti.v1.AskAssistantRequest
+	454, // 480: tutti.v1.TuttiService.ListAssistantMessages:input_type -> tutti.v1.ListAssistantMessagesRequest
+	456, // 481: tutti.v1.TuttiService.ClearAssistantMessages:input_type -> tutti.v1.ClearAssistantMessagesRequest
+	462, // 482: tutti.v1.TuttiService.ListRuns:input_type -> tutti.v1.ListRunsRequest
+	464, // 483: tutti.v1.TuttiService.StopWorkflows:input_type -> tutti.v1.StopWorkflowsRequest
+	468, // 484: tutti.v1.TuttiService.ListWorkflows:input_type -> tutti.v1.ListWorkflowsRequest
+	472, // 485: tutti.v1.TuttiService.SaveWorkflow:input_type -> tutti.v1.SaveWorkflowRequest
+	474, // 486: tutti.v1.TuttiService.DeleteWorkflow:input_type -> tutti.v1.DeleteWorkflowRequest
+	476, // 487: tutti.v1.TuttiService.RunWorkflow:input_type -> tutti.v1.RunWorkflowRequest
+	480, // 488: tutti.v1.TuttiService.TestWorkflow:input_type -> tutti.v1.TestWorkflowRequest
+	482, // 489: tutti.v1.TuttiService.ListTestMessages:input_type -> tutti.v1.ListTestMessagesRequest
+	484, // 490: tutti.v1.TuttiService.DraftWorkflow:input_type -> tutti.v1.DraftWorkflowRequest
+	470, // 491: tutti.v1.TuttiService.TakeDraft:input_type -> tutti.v1.TakeDraftRequest
+	478, // 492: tutti.v1.TuttiService.ApproveRun:input_type -> tutti.v1.ApproveRunRequest
+	490, // 493: tutti.v1.TuttiService.DismissRun:input_type -> tutti.v1.DismissRunRequest
+	486, // 494: tutti.v1.TuttiService.StopRun:input_type -> tutti.v1.StopRunRequest
+	488, // 495: tutti.v1.TuttiService.RetryRun:input_type -> tutti.v1.RetryRunRequest
+	140, // 496: tutti.v1.TuttiService.GetStorage:input_type -> tutti.v1.GetStorageRequest
+	143, // 497: tutti.v1.TuttiService.CleanUpFiles:input_type -> tutti.v1.CleanUpFilesRequest
+	145, // 498: tutti.v1.TuttiService.GetServer:input_type -> tutti.v1.GetServerRequest
+	148, // 499: tutti.v1.TuttiService.GetSettings:input_type -> tutti.v1.GetSettingsRequest
+	150, // 500: tutti.v1.TuttiService.UpdateSettings:input_type -> tutti.v1.UpdateSettingsRequest
+	181, // 501: tutti.v1.TuttiService.SetTimeZone:input_type -> tutti.v1.SetTimeZoneRequest
+	153, // 502: tutti.v1.TuttiService.ListSettingsVersions:input_type -> tutti.v1.ListSettingsVersionsRequest
+	156, // 503: tutti.v1.TuttiService.ListProfiles:input_type -> tutti.v1.ListProfilesRequest
+	158, // 504: tutti.v1.TuttiService.SaveProfile:input_type -> tutti.v1.SaveProfileRequest
+	160, // 505: tutti.v1.TuttiService.DeleteProfile:input_type -> tutti.v1.DeleteProfileRequest
+	162, // 506: tutti.v1.TuttiService.UseProfile:input_type -> tutti.v1.UseProfileRequest
+	165, // 507: tutti.v1.TuttiService.ListWebhooks:input_type -> tutti.v1.ListWebhooksRequest
+	167, // 508: tutti.v1.TuttiService.SaveWebhook:input_type -> tutti.v1.SaveWebhookRequest
+	169, // 509: tutti.v1.TuttiService.DeleteWebhook:input_type -> tutti.v1.DeleteWebhookRequest
+	172, // 510: tutti.v1.TuttiService.ListAgents:input_type -> tutti.v1.ListAgentsRequest
+	174, // 511: tutti.v1.TuttiService.AddAgent:input_type -> tutti.v1.AddAgentRequest
+	176, // 512: tutti.v1.TuttiService.RemoveAgent:input_type -> tutti.v1.RemoveAgentRequest
+	179, // 513: tutti.v1.TuttiService.ListLogs:input_type -> tutti.v1.ListLogsRequest
+	183, // 514: tutti.v1.TuttiService.GetPushKey:input_type -> tutti.v1.GetPushKeyRequest
+	185, // 515: tutti.v1.TuttiService.SavePush:input_type -> tutti.v1.SavePushRequest
+	187, // 516: tutti.v1.TuttiService.RemovePush:input_type -> tutti.v1.RemovePushRequest
+	190, // 517: tutti.v1.TuttiService.ListPushDevices:input_type -> tutti.v1.ListPushDevicesRequest
+	192, // 518: tutti.v1.TuttiService.TestPush:input_type -> tutti.v1.TestPushRequest
+	108, // 519: tutti.v1.TuttiService.ListSpaces:input_type -> tutti.v1.ListSpacesRequest
+	111, // 520: tutti.v1.TuttiService.SaveSpace:input_type -> tutti.v1.SaveSpaceRequest
+	113, // 521: tutti.v1.TuttiService.DeleteSpace:input_type -> tutti.v1.DeleteSpaceRequest
+	115, // 522: tutti.v1.TuttiService.OpenSpace:input_type -> tutti.v1.OpenSpaceRequest
+	128, // 523: tutti.v1.TuttiService.SetChatFlags:input_type -> tutti.v1.SetChatFlagsRequest
+	103, // 524: tutti.v1.TuttiService.SetChatOptions:input_type -> tutti.v1.SetChatOptionsRequest
+	118, // 525: tutti.v1.TuttiService.ListSections:input_type -> tutti.v1.ListSectionsRequest
+	120, // 526: tutti.v1.TuttiService.SaveSection:input_type -> tutti.v1.SaveSectionRequest
+	122, // 527: tutti.v1.TuttiService.DeleteSection:input_type -> tutti.v1.DeleteSectionRequest
+	124, // 528: tutti.v1.TuttiService.OrderSections:input_type -> tutti.v1.OrderSectionsRequest
+	126, // 529: tutti.v1.TuttiService.SetChatSection:input_type -> tutti.v1.SetChatSectionRequest
+	493, // 530: tutti.v1.TuttiService.ListPasskeys:input_type -> tutti.v1.ListPasskeysRequest
+	495, // 531: tutti.v1.TuttiService.StartPasskey:input_type -> tutti.v1.StartPasskeyRequest
+	497, // 532: tutti.v1.TuttiService.FinishPasskey:input_type -> tutti.v1.FinishPasskeyRequest
+	499, // 533: tutti.v1.TuttiService.DeletePasskey:input_type -> tutti.v1.DeletePasskeyRequest
+	501, // 534: tutti.v1.TuttiService.StartPasskeyUnlock:input_type -> tutti.v1.StartPasskeyUnlockRequest
+	503, // 535: tutti.v1.TuttiService.FinishPasskeyUnlock:input_type -> tutti.v1.FinishPasskeyUnlockRequest
+	194, // 536: tutti.v1.TuttiService.SetPassphrase:input_type -> tutti.v1.SetPassphraseRequest
+	196, // 537: tutti.v1.TuttiService.Unlock:input_type -> tutti.v1.UnlockRequest
+	198, // 538: tutti.v1.TuttiService.Lock:input_type -> tutti.v1.LockRequest
+	506, // 539: tutti.v1.TuttiService.Subscribe:input_type -> tutti.v1.SubscribeRequest
+	99,  // 540: tutti.v1.TuttiService.GetPicture:input_type -> tutti.v1.GetPictureRequest
+	101, // 541: tutti.v1.TuttiService.GivePicture:input_type -> tutti.v1.GivePictureRequest
+	74,  // 542: tutti.v1.TuttiService.ListNetworks:output_type -> tutti.v1.ListNetworksResponse
+	77,  // 543: tutti.v1.TuttiService.ListAccounts:output_type -> tutti.v1.ListAccountsResponse
+	86,  // 544: tutti.v1.TuttiService.ConnectAccount:output_type -> tutti.v1.ConnectAccountResponse
+	88,  // 545: tutti.v1.TuttiService.DisconnectAccount:output_type -> tutti.v1.DisconnectAccountResponse
+	90,  // 546: tutti.v1.TuttiService.UpdateAccount:output_type -> tutti.v1.UpdateAccountResponse
+	92,  // 547: tutti.v1.TuttiService.RetryAccount:output_type -> tutti.v1.RetryAccountResponse
+	95,  // 548: tutti.v1.TuttiService.ListChats:output_type -> tutti.v1.ListChatsResponse
+	49,  // 549: tutti.v1.TuttiService.StartChat:output_type -> tutti.v1.StartChatResponse
+	201, // 550: tutti.v1.TuttiService.GetPersonChat:output_type -> tutti.v1.GetPersonChatResponse
+	204, // 551: tutti.v1.TuttiService.GetChatFacts:output_type -> tutti.v1.GetChatFactsResponse
+	224, // 552: tutti.v1.TuttiService.SendMessage:output_type -> tutti.v1.SendMessageResponse
+	232, // 553: tutti.v1.TuttiService.RetryDelivery:output_type -> tutti.v1.RetryDeliveryResponse
+	234, // 554: tutti.v1.TuttiService.ResendDelivery:output_type -> tutti.v1.ResendDeliveryResponse
+	237, // 555: tutti.v1.TuttiService.ForwardMessage:output_type -> tutti.v1.ForwardMessageResponse
+	240, // 556: tutti.v1.TuttiService.SetReaction:output_type -> tutti.v1.SetReactionResponse
+	242, // 557: tutti.v1.TuttiService.AnswerCard:output_type -> tutti.v1.AnswerCardResponse
+	253, // 558: tutti.v1.TuttiService.SetReminder:output_type -> tutti.v1.SetReminderResponse
+	255, // 559: tutti.v1.TuttiService.PinMessage:output_type -> tutti.v1.PinMessageResponse
+	257, // 560: tutti.v1.TuttiService.StarMessage:output_type -> tutti.v1.StarMessageResponse
+	261, // 561: tutti.v1.TuttiService.ListStarredMessages:output_type -> tutti.v1.ListStarredMessagesResponse
+	263, // 562: tutti.v1.TuttiService.EditMessage:output_type -> tutti.v1.EditMessageResponse
+	265, // 563: tutti.v1.TuttiService.DeleteMessage:output_type -> tutti.v1.DeleteMessageResponse
+	267, // 564: tutti.v1.TuttiService.UndoDelete:output_type -> tutti.v1.UndoDeleteResponse
+	269, // 565: tutti.v1.TuttiService.TranslateMessage:output_type -> tutti.v1.TranslateMessageResponse
+	271, // 566: tutti.v1.TuttiService.TranscribeFile:output_type -> tutti.v1.TranscribeFileResponse
+	273, // 567: tutti.v1.TuttiService.ListDeviceFiles:output_type -> tutti.v1.ListDeviceFilesResponse
+	277, // 568: tutti.v1.TuttiService.ListFonts:output_type -> tutti.v1.ListFontsResponse
+	279, // 569: tutti.v1.TuttiService.AddFont:output_type -> tutti.v1.AddFontResponse
+	281, // 570: tutti.v1.TuttiService.DeleteFont:output_type -> tutti.v1.DeleteFontResponse
+	247, // 571: tutti.v1.TuttiService.MarkRead:output_type -> tutti.v1.MarkReadResponse
+	249, // 572: tutti.v1.TuttiService.MarkChatsRead:output_type -> tutti.v1.MarkChatsReadResponse
+	251, // 573: tutti.v1.TuttiService.MarkUnread:output_type -> tutti.v1.MarkUnreadResponse
+	288, // 574: tutti.v1.TuttiService.SetTyping:output_type -> tutti.v1.SetTypingResponse
+	209, // 575: tutti.v1.TuttiService.SetTimer:output_type -> tutti.v1.SetTimerResponse
+	211, // 576: tutti.v1.TuttiService.SetBlocked:output_type -> tutti.v1.SetBlockedResponse
+	214, // 577: tutti.v1.TuttiService.ListBlocked:output_type -> tutti.v1.ListBlockedResponse
+	217, // 578: tutti.v1.TuttiService.GetPresence:output_type -> tutti.v1.GetPresenceResponse
+	220, // 579: tutti.v1.TuttiService.GetProfile:output_type -> tutti.v1.GetProfileResponse
+	222, // 580: tutti.v1.TuttiService.SetProfile:output_type -> tutti.v1.SetProfileResponse
+	283, // 581: tutti.v1.TuttiService.GetMention:output_type -> tutti.v1.GetMentionResponse
+	285, // 582: tutti.v1.TuttiService.ListReceipts:output_type -> tutti.v1.ListReceiptsResponse
+	291, // 583: tutti.v1.TuttiService.GetLinkPreview:output_type -> tutti.v1.GetLinkPreviewResponse
+	297, // 584: tutti.v1.TuttiService.ListFiles:output_type -> tutti.v1.ListFilesResponse
+	293, // 585: tutti.v1.TuttiService.GetThread:output_type -> tutti.v1.GetThreadResponse
+	259, // 586: tutti.v1.TuttiService.FollowThread:output_type -> tutti.v1.FollowThreadResponse
+	295, // 587: tutti.v1.TuttiService.ListThreads:output_type -> tutti.v1.ListThreadsResponse
+	304, // 588: tutti.v1.TuttiService.SearchMessages:output_type -> tutti.v1.SearchMessagesResponse
+	307, // 589: tutti.v1.TuttiService.ListActivity:output_type -> tutti.v1.ListActivityResponse
+	309, // 590: tutti.v1.TuttiService.MarkActivityRead:output_type -> tutti.v1.MarkActivityReadResponse
+	226, // 591: tutti.v1.TuttiService.UpdateScheduled:output_type -> tutti.v1.UpdateScheduledResponse
+	228, // 592: tutti.v1.TuttiService.CancelScheduled:output_type -> tutti.v1.CancelScheduledResponse
+	230, // 593: tutti.v1.TuttiService.DropWaiting:output_type -> tutti.v1.DropWaitingResponse
+	311, // 594: tutti.v1.TuttiService.ListTopics:output_type -> tutti.v1.ListTopicsResponse
+	313, // 595: tutti.v1.TuttiService.CreateTopic:output_type -> tutti.v1.CreateTopicResponse
+	315, // 596: tutti.v1.TuttiService.SetTopicRule:output_type -> tutti.v1.SetTopicRuleResponse
+	317, // 597: tutti.v1.TuttiService.SetMessageTopic:output_type -> tutti.v1.SetMessageTopicResponse
+	319, // 598: tutti.v1.TuttiService.ListPersonTopics:output_type -> tutti.v1.ListPersonTopicsResponse
+	322, // 599: tutti.v1.TuttiService.SortTopics:output_type -> tutti.v1.SortTopicsResponse
+	324, // 600: tutti.v1.TuttiService.RenameTopic:output_type -> tutti.v1.RenameTopicResponse
+	326, // 601: tutti.v1.TuttiService.MergeTopics:output_type -> tutti.v1.MergeTopicsResponse
+	329, // 602: tutti.v1.TuttiService.ListMergeSuggestions:output_type -> tutti.v1.ListMergeSuggestionsResponse
+	331, // 603: tutti.v1.TuttiService.DismissMergeSuggestion:output_type -> tutti.v1.DismissMergeSuggestionResponse
+	333, // 604: tutti.v1.TuttiService.MergePersons:output_type -> tutti.v1.MergePersonsResponse
+	335, // 605: tutti.v1.TuttiService.PreviewMerge:output_type -> tutti.v1.PreviewMergeResponse
+	338, // 606: tutti.v1.TuttiService.ListMerges:output_type -> tutti.v1.ListMergesResponse
+	340, // 607: tutti.v1.TuttiService.UndoMerge:output_type -> tutti.v1.UndoMergeResponse
+	342, // 608: tutti.v1.TuttiService.SplitPerson:output_type -> tutti.v1.SplitPersonResponse
+	344, // 609: tutti.v1.TuttiService.GetContacts:output_type -> tutti.v1.GetContactsResponse
+	348, // 610: tutti.v1.TuttiService.ImportContacts:output_type -> tutti.v1.ImportContactsResponse
+	351, // 611: tutti.v1.TuttiService.ImportContactPhotos:output_type -> tutti.v1.ImportContactPhotosResponse
+	353, // 612: tutti.v1.TuttiService.DeleteContacts:output_type -> tutti.v1.DeleteContactsResponse
+	356, // 613: tutti.v1.TuttiService.ListContacts:output_type -> tutti.v1.ListContactsResponse
+	358, // 614: tutti.v1.TuttiService.SaveContact:output_type -> tutti.v1.SaveContactResponse
+	360, // 615: tutti.v1.TuttiService.DeleteContact:output_type -> tutti.v1.DeleteContactResponse
+	366, // 616: tutti.v1.TuttiService.ListPhotos:output_type -> tutti.v1.ListPhotosResponse
+	369, // 617: tutti.v1.TuttiService.GetPhotos:output_type -> tutti.v1.GetPhotosResponse
+	364, // 618: tutti.v1.TuttiService.ListCameraRoll:output_type -> tutti.v1.ListCameraRollResponse
+	372, // 619: tutti.v1.TuttiService.ListPhotoChoices:output_type -> tutti.v1.ListPhotoChoicesResponse
+	374, // 620: tutti.v1.TuttiService.SetPhoto:output_type -> tutti.v1.SetPhotoResponse
+	378, // 621: tutti.v1.TuttiService.PreviewTeam:output_type -> tutti.v1.PreviewTeamResponse
+	381, // 622: tutti.v1.TuttiService.CreateTeam:output_type -> tutti.v1.CreateTeamResponse
+	384, // 623: tutti.v1.TuttiService.ChangeTeam:output_type -> tutti.v1.ChangeTeamResponse
+	387, // 624: tutti.v1.TuttiService.GetTeamChat:output_type -> tutti.v1.GetTeamChatResponse
+	389, // 625: tutti.v1.TuttiService.LoadOlderMessages:output_type -> tutti.v1.LoadOlderMessagesResponse
+	299, // 626: tutti.v1.TuttiService.ListImports:output_type -> tutti.v1.ListImportsResponse
+	391, // 627: tutti.v1.TuttiService.SendTeamMessage:output_type -> tutti.v1.SendTeamMessageResponse
+	510, // 628: tutti.v1.TuttiService.FindPlaces:output_type -> tutti.v1.FindPlacesResponse
+	244, // 629: tutti.v1.TuttiService.FindGifs:output_type -> tutti.v1.FindGifsResponse
+	512, // 630: tutti.v1.TuttiService.LookAround:output_type -> tutti.v1.LookAroundResponse
+	514, // 631: tutti.v1.TuttiService.MoveLive:output_type -> tutti.v1.MoveLiveResponse
+	516, // 632: tutti.v1.TuttiService.StopLive:output_type -> tutti.v1.StopLiveResponse
+	518, // 633: tutti.v1.TuttiService.ListLive:output_type -> tutti.v1.ListLiveResponse
+	395, // 634: tutti.v1.TuttiService.StartCall:output_type -> tutti.v1.StartCallResponse
+	397, // 635: tutti.v1.TuttiService.AnswerCall:output_type -> tutti.v1.AnswerCallResponse
+	399, // 636: tutti.v1.TuttiService.EndCall:output_type -> tutti.v1.EndCallResponse
+	401, // 637: tutti.v1.TuttiService.GetCall:output_type -> tutti.v1.GetCallResponse
+	403, // 638: tutti.v1.TuttiService.ListActiveCalls:output_type -> tutti.v1.ListActiveCallsResponse
+	405, // 639: tutti.v1.TuttiService.UpdateCall:output_type -> tutti.v1.UpdateCallResponse
+	408, // 640: tutti.v1.TuttiService.ListCalls:output_type -> tutti.v1.ListCallsResponse
+	411, // 641: tutti.v1.TuttiService.ListModels:output_type -> tutti.v1.ListModelsResponse
+	413, // 642: tutti.v1.TuttiService.ListEndpointModels:output_type -> tutti.v1.ListEndpointModelsResponse
+	415, // 643: tutti.v1.TuttiService.SaveModel:output_type -> tutti.v1.SaveModelResponse
+	417, // 644: tutti.v1.TuttiService.DeleteModel:output_type -> tutti.v1.DeleteModelResponse
+	419, // 645: tutti.v1.TuttiService.UseModel:output_type -> tutti.v1.UseModelResponse
+	421, // 646: tutti.v1.TuttiService.TestModel:output_type -> tutti.v1.TestModelResponse
+	424, // 647: tutti.v1.TuttiService.ListLocalModels:output_type -> tutti.v1.ListLocalModelsResponse
+	427, // 648: tutti.v1.TuttiService.DownloadLocalModel:output_type -> tutti.v1.DownloadLocalModelResponse
+	429, // 649: tutti.v1.TuttiService.StopLocalModelDownload:output_type -> tutti.v1.StopLocalModelDownloadResponse
+	432, // 650: tutti.v1.TuttiService.ListCalendars:output_type -> tutti.v1.ListCalendarsResponse
+	434, // 651: tutti.v1.TuttiService.AddCalendar:output_type -> tutti.v1.AddCalendarResponse
+	436, // 652: tutti.v1.TuttiService.DeleteCalendar:output_type -> tutti.v1.DeleteCalendarResponse
+	439, // 653: tutti.v1.TuttiService.ListEvents:output_type -> tutti.v1.ListEventsResponse
+	441, // 654: tutti.v1.TuttiService.AnalyzeChat:output_type -> tutti.v1.AnalyzeChatResponse
+	444, // 655: tutti.v1.TuttiService.GetDigest:output_type -> tutti.v1.GetDigestResponse
+	448, // 656: tutti.v1.TuttiService.AskAboutFile:output_type -> tutti.v1.AskAboutFileResponse
+	450, // 657: tutti.v1.TuttiService.DraftReply:output_type -> tutti.v1.DraftReplyResponse
+	452, // 658: tutti.v1.TuttiService.AskAssistant:output_type -> tutti.v1.AskAssistantResponse
+	455, // 659: tutti.v1.TuttiService.ListAssistantMessages:output_type -> tutti.v1.ListAssistantMessagesResponse
+	457, // 660: tutti.v1.TuttiService.ClearAssistantMessages:output_type -> tutti.v1.ClearAssistantMessagesResponse
+	463, // 661: tutti.v1.TuttiService.ListRuns:output_type -> tutti.v1.ListRunsResponse
+	465, // 662: tutti.v1.TuttiService.StopWorkflows:output_type -> tutti.v1.StopWorkflowsResponse
+	469, // 663: tutti.v1.TuttiService.ListWorkflows:output_type -> tutti.v1.ListWorkflowsResponse
+	473, // 664: tutti.v1.TuttiService.SaveWorkflow:output_type -> tutti.v1.SaveWorkflowResponse
+	475, // 665: tutti.v1.TuttiService.DeleteWorkflow:output_type -> tutti.v1.DeleteWorkflowResponse
+	477, // 666: tutti.v1.TuttiService.RunWorkflow:output_type -> tutti.v1.RunWorkflowResponse
+	481, // 667: tutti.v1.TuttiService.TestWorkflow:output_type -> tutti.v1.TestWorkflowResponse
+	483, // 668: tutti.v1.TuttiService.ListTestMessages:output_type -> tutti.v1.ListTestMessagesResponse
+	485, // 669: tutti.v1.TuttiService.DraftWorkflow:output_type -> tutti.v1.DraftWorkflowResponse
+	471, // 670: tutti.v1.TuttiService.TakeDraft:output_type -> tutti.v1.TakeDraftResponse
+	479, // 671: tutti.v1.TuttiService.ApproveRun:output_type -> tutti.v1.ApproveRunResponse
+	491, // 672: tutti.v1.TuttiService.DismissRun:output_type -> tutti.v1.DismissRunResponse
+	487, // 673: tutti.v1.TuttiService.StopRun:output_type -> tutti.v1.StopRunResponse
+	489, // 674: tutti.v1.TuttiService.RetryRun:output_type -> tutti.v1.RetryRunResponse
+	142, // 675: tutti.v1.TuttiService.GetStorage:output_type -> tutti.v1.GetStorageResponse
+	144, // 676: tutti.v1.TuttiService.CleanUpFiles:output_type -> tutti.v1.CleanUpFilesResponse
+	146, // 677: tutti.v1.TuttiService.GetServer:output_type -> tutti.v1.GetServerResponse
+	149, // 678: tutti.v1.TuttiService.GetSettings:output_type -> tutti.v1.GetSettingsResponse
+	151, // 679: tutti.v1.TuttiService.UpdateSettings:output_type -> tutti.v1.UpdateSettingsResponse
+	182, // 680: tutti.v1.TuttiService.SetTimeZone:output_type -> tutti.v1.SetTimeZoneResponse
+	154, // 681: tutti.v1.TuttiService.ListSettingsVersions:output_type -> tutti.v1.ListSettingsVersionsResponse
+	157, // 682: tutti.v1.TuttiService.ListProfiles:output_type -> tutti.v1.ListProfilesResponse
+	159, // 683: tutti.v1.TuttiService.SaveProfile:output_type -> tutti.v1.SaveProfileResponse
+	161, // 684: tutti.v1.TuttiService.DeleteProfile:output_type -> tutti.v1.DeleteProfileResponse
+	163, // 685: tutti.v1.TuttiService.UseProfile:output_type -> tutti.v1.UseProfileResponse
+	166, // 686: tutti.v1.TuttiService.ListWebhooks:output_type -> tutti.v1.ListWebhooksResponse
+	168, // 687: tutti.v1.TuttiService.SaveWebhook:output_type -> tutti.v1.SaveWebhookResponse
+	170, // 688: tutti.v1.TuttiService.DeleteWebhook:output_type -> tutti.v1.DeleteWebhookResponse
+	173, // 689: tutti.v1.TuttiService.ListAgents:output_type -> tutti.v1.ListAgentsResponse
+	175, // 690: tutti.v1.TuttiService.AddAgent:output_type -> tutti.v1.AddAgentResponse
+	177, // 691: tutti.v1.TuttiService.RemoveAgent:output_type -> tutti.v1.RemoveAgentResponse
+	180, // 692: tutti.v1.TuttiService.ListLogs:output_type -> tutti.v1.ListLogsResponse
+	184, // 693: tutti.v1.TuttiService.GetPushKey:output_type -> tutti.v1.GetPushKeyResponse
+	186, // 694: tutti.v1.TuttiService.SavePush:output_type -> tutti.v1.SavePushResponse
+	188, // 695: tutti.v1.TuttiService.RemovePush:output_type -> tutti.v1.RemovePushResponse
+	191, // 696: tutti.v1.TuttiService.ListPushDevices:output_type -> tutti.v1.ListPushDevicesResponse
+	193, // 697: tutti.v1.TuttiService.TestPush:output_type -> tutti.v1.TestPushResponse
+	109, // 698: tutti.v1.TuttiService.ListSpaces:output_type -> tutti.v1.ListSpacesResponse
+	112, // 699: tutti.v1.TuttiService.SaveSpace:output_type -> tutti.v1.SaveSpaceResponse
+	114, // 700: tutti.v1.TuttiService.DeleteSpace:output_type -> tutti.v1.DeleteSpaceResponse
+	116, // 701: tutti.v1.TuttiService.OpenSpace:output_type -> tutti.v1.OpenSpaceResponse
+	129, // 702: tutti.v1.TuttiService.SetChatFlags:output_type -> tutti.v1.SetChatFlagsResponse
+	104, // 703: tutti.v1.TuttiService.SetChatOptions:output_type -> tutti.v1.SetChatOptionsResponse
+	119, // 704: tutti.v1.TuttiService.ListSections:output_type -> tutti.v1.ListSectionsResponse
+	121, // 705: tutti.v1.TuttiService.SaveSection:output_type -> tutti.v1.SaveSectionResponse
+	123, // 706: tutti.v1.TuttiService.DeleteSection:output_type -> tutti.v1.DeleteSectionResponse
+	125, // 707: tutti.v1.TuttiService.OrderSections:output_type -> tutti.v1.OrderSectionsResponse
+	127, // 708: tutti.v1.TuttiService.SetChatSection:output_type -> tutti.v1.SetChatSectionResponse
+	494, // 709: tutti.v1.TuttiService.ListPasskeys:output_type -> tutti.v1.ListPasskeysResponse
+	496, // 710: tutti.v1.TuttiService.StartPasskey:output_type -> tutti.v1.StartPasskeyResponse
+	498, // 711: tutti.v1.TuttiService.FinishPasskey:output_type -> tutti.v1.FinishPasskeyResponse
+	500, // 712: tutti.v1.TuttiService.DeletePasskey:output_type -> tutti.v1.DeletePasskeyResponse
+	502, // 713: tutti.v1.TuttiService.StartPasskeyUnlock:output_type -> tutti.v1.StartPasskeyUnlockResponse
+	504, // 714: tutti.v1.TuttiService.FinishPasskeyUnlock:output_type -> tutti.v1.FinishPasskeyUnlockResponse
+	195, // 715: tutti.v1.TuttiService.SetPassphrase:output_type -> tutti.v1.SetPassphraseResponse
+	197, // 716: tutti.v1.TuttiService.Unlock:output_type -> tutti.v1.UnlockResponse
+	199, // 717: tutti.v1.TuttiService.Lock:output_type -> tutti.v1.LockResponse
+	507, // 718: tutti.v1.TuttiService.Subscribe:output_type -> tutti.v1.SubscribeResponse
+	100, // 719: tutti.v1.TuttiService.GetPicture:output_type -> tutti.v1.GetPictureResponse
+	102, // 720: tutti.v1.TuttiService.GivePicture:output_type -> tutti.v1.GivePictureResponse
+	542, // [542:721] is the sub-list for method output_type
+	363, // [363:542] is the sub-list for method input_type
+	363, // [363:363] is the sub-list for extension type_name
+	363, // [363:363] is the sub-list for extension extendee
+	0,   // [0:363] is the sub-list for field type_name
 }
 
 func init() { file_tutti_v1_tutti_proto_init() }
@@ -37521,7 +37559,7 @@ func file_tutti_v1_tutti_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tutti_v1_tutti_proto_rawDesc), len(file_tutti_v1_tutti_proto_rawDesc)),
 			NumEnums:      46,
-			NumMessages:   483,
+			NumMessages:   484,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

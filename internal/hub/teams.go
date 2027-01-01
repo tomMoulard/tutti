@@ -275,11 +275,16 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 	}
 	h.groupMu.Lock()
 	defer h.groupMu.Unlock()
+	if team, err := h.createdBefore(ctx, r.ClientId); err != nil || team != nil {
+		return &tuttiv1.CreateTeamResponse{Team: team}, err
+	}
+	// A lost connection must not leave a group on the network without its team.
+	ctx = context.WithoutCancel(ctx)
 	// The groups come first, because a network can refuse them.
 	external, from := make([]string, len(p.Legs)), make([]*link, len(p.Legs))
 	var created []string
 	for i, leg := range p.Legs {
-		x, err := h.pickLink(ctx, leg.Members[0].PersonID, leg.Network, "")
+		x, err := h.pickLink(ctx, leg.Members[0].PersonID, leg.Network, r.AccountId)
 		if err != nil {
 			return nil, err
 		}
@@ -306,7 +311,7 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 	}
 	teamID := newID()
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		err := q.CreateTeam(ctx, db.CreateTeamParams{ID: teamID, OwnerID: h.ownerID, Name: p.name, Mode: string(p.Mode), Tag: p.tag})
+		err := q.CreateTeam(ctx, db.CreateTeamParams{ID: teamID, OwnerID: h.ownerID, Name: p.name, Mode: string(p.Mode), Tag: p.tag, ClientID: optional(r.ClientId)})
 		if err != nil {
 			return err
 		}
@@ -348,4 +353,20 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 	h.bus.directory()
 	dir, err := h.loadTeams(ctx)
 	return &tuttiv1.CreateTeamResponse{Team: dir.teams[teamID]}, err
+}
+
+// createdBefore returns the team that already has this client ID, if there is one.
+func (h *Hub) createdBefore(ctx context.Context, clientID string) (*tuttiv1.Team, error) {
+	if clientID == "" {
+		return nil, nil
+	}
+	id, err := h.q.FindTeamByClientID(ctx, db.FindTeamByClientIDParams{OwnerID: h.ownerID, ClientID: &clientID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	dir, err := h.loadTeams(ctx)
+	return dir.teams[id], err
 }

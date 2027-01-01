@@ -2758,6 +2758,9 @@ message GetMentionResponse {
   repeated TeamMember people = 1;
   // All the members, with you. 0 when the network does not tell them.
   int32 count = 2;
+  // Your account for a message to these people, for each network. It is the one
+  // of the chat with the name.
+  map<string, string> accounts = 3;
 }
 message ListReceiptsRequest {
   // A message that you wrote.
@@ -3363,6 +3366,11 @@ message CreateTeamRequest {
   repeated TeamMemberInput members = 2;
   // Must be true for a relay team. Show the preview to the user first.
   bool accept_relay = 3;
+  // Optional. A second request with the same value returns the first team.
+  string client_id = 2700;
+  // Optional. Your account for a team on one network. Empty means the account of
+  // your latest message with the first member.
+  string account_id = 2701;
 }
 message CreateTeamResponse {
   Team team = 1;

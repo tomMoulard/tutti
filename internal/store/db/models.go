@@ -484,6 +484,7 @@ type Team struct {
 	Tag          string
 	CreatedAt    time.Time
 	MembersKnown bool
+	ClientID     *string
 }
 
 type TeamLeg struct {
