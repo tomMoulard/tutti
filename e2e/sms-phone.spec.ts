@@ -112,7 +112,7 @@ test.describe("on an Android phone", () => {
       .click();
     await button(page, /^\+33 6 00 00 00 01, SMS/).click();
     await page.getByRole("textbox", { name: /^Message/ }).fill("Yes");
-    await button(page, /^Send/).click();
+    await button(page, "Send by SMS").click();
     await expect.poll(() => phone.sent).toEqual(["+33600000001: Yes"]);
     await page.screenshot({ path: info.outputPath("chat.png") });
   });

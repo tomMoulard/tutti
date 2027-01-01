@@ -532,7 +532,7 @@ test("a phone number has spaces on each screen, and a message keeps its text", a
 
 test("a team shows the first names of its people", async ({ page }) => {
   await page.getByRole("button", { name: /^Climbing gear/ }).click();
-  await expect(page.getByText("Dan, Alice", { exact: true })).toBeVisible();
+  await expect(page.getByText("Telegram group. Dan, Alice and you", { exact: true })).toBeVisible();
 });
 
 test("a picture in a chat shows its middle part, and stays small", async ({ page, hub }) => {

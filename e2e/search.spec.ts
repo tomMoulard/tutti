@@ -177,7 +177,7 @@ test("the viewer goes past the files that the first tab shows", async ({ page, h
   await rows.last().getByRole("button").click();
   await expect(page.getByRole("dialog", { name: "Plan 3.txt" })).toBeVisible();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("dialog", { name: "Plan 2.txt" })).toContainText("Inès Carrel");
+  await expect(page.getByRole("dialog", { name: "Plan 2.txt" })).toContainText("Inès, today at");
   await button(page, "Open Plan 1.txt").click();
   await expect(page.getByRole("dialog", { name: "Plan 1.txt" })).toBeVisible();
   await button(page, "Back").click();

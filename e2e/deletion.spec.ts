@@ -209,6 +209,8 @@ test("in the style with lines, a deleted message has no empty line below it", as
   await toInes(page, hub, "18:00 works.");
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, messageLines: true } });
+  // The message moves with the new style, away from a mouse that came before.
+  await expect(bubble(page, "18:00 works.")).toContainText(/^You/);
   await startDelete(page, "18:00 works.");
   await ask(page).getByRole("button", { name: "Delete" }).click();
   const gone = bubble(page, "You deleted this message");

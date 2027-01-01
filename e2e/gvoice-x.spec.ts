@@ -30,7 +30,7 @@ test.describe("with the programs of Google Voice and X", () => {
     await expect(messages(page)).toContainText("You wrote: Hello Alice");
     await page.screenshot({ path: info.outputPath("chat.png") });
     await openNetwork(page, "Google Voice");
-    await disconnect(page, "+12025550100");
+    await disconnect(page, "+1 202 555 0100");
     await expect(button(page, "Google Voice. Not connected")).toBeVisible();
   });
 

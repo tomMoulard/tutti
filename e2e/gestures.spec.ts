@@ -417,7 +417,7 @@ test.describe("with a finger", () => {
       const viewer = page.getByRole("dialog", { name });
       const picture = viewer.getByRole("img", { name, exact: true });
       await expect(picture).toBeVisible();
-      await expect.poll(async () => Math.round((await picture.boundingBox())?.x ?? -1)).toBe(16);
+      await expect.poll(async () => Math.round((await picture.boundingBox())?.x ?? -1)).toBe(0);
     };
     const swipe = (...steps: number[]) =>
       touch(
