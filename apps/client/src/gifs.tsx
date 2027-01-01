@@ -123,7 +123,6 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
   return (
     <>
       <Field
-        low
         hideLabel
         icon={GraySearch}
         label="Search GIFs"

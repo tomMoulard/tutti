@@ -93,6 +93,7 @@ export function Field(
               minWidth: 0,
               color: disabled ? t.onDisabled : t.ink,
               paddingVertical: low ? 10 : 11,
+              paddingLeft: Mark ? 2 : 0,
             },
             large && { fontSize: 16 * t.scale },
             resizes && ({ resize: "vertical", paddingHorizontal: 14 } as TextStyle),

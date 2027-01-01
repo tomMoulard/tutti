@@ -239,7 +239,6 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
   return (
     <>
       <Field
-        low
         hideLabel
         icon={Search}
         label="Search a place or an address"

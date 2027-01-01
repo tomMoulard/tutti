@@ -134,7 +134,8 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
 
   const choices = data?.choices.filter((c) => !(file && c.id === own)) ?? [];
   const picked = chosen ?? data?.selected ?? "";
-  const keeps = follows ?? data?.keepUpToDate ?? true;
+  // The initials have no answer to this question, so a photo that comes after them starts with yes.
+  const keeps = follows ?? (!data?.selected || data.keepUpToDate);
   // Only a network and the address book can give a new photo.
   const canChange = choices.some((c) => c.id !== own);
   const changes = picked !== "" && picked !== own;
@@ -155,7 +156,7 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
     void run(() =>
       api.setPhoto({
         personId: person.id,
-        keepUpToDate: changes && keeps,
+        keepUpToDate: keeps,
         photo:
           picked === ""
             ? { case: "initials", value: true }
@@ -175,7 +176,7 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
   const line = phone && count === 4 ? 2 : count > (phone ? 3 : 4) ? 3 : count;
   const part = 1 / line;
   return (
-    <Sheet title="Contact photo" onClose={props.onClose}>
+    <Sheet page title="Contact photo" onClose={props.onClose}>
       <View style={{ alignItems: "center", gap: 10 }}>
         <Preview name={person.name} size={128} url={picked === own && file ? file.url : current} />
         <T size={14} muted>
@@ -237,10 +238,11 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
             subtitle={
               changes
                 ? `When ${person.name.split(" ")[0]} changes the photo`
-                : `${picked === own ? "Your photo stays" : "The initials stay"} as it is`
+                : picked === own
+                  ? "Your photo stays the same"
+                  : "The initials stay the same"
             }
-            on={changes && keeps}
-            disabled={!changes}
+            on={keeps}
             onChange={setFollows}
           />
         </Card>

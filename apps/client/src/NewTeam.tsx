@@ -232,20 +232,22 @@ function TeamPreview(props: {
         {answers.map(
           ([m, body]) =>
             m && (
-              <Bubble
-                key={body}
-                first
-                last
-                showSender
-                networks={props.networks}
-                message={message(MessageSchema, {
-                  network: m.network,
-                  body,
-                  senderName: m.name,
-                  senderPersonId: m.personId,
-                  translation: {},
-                })}
-              />
+              // The space that a time has below a message. The example has no time.
+              <View key={body} style={{ paddingBottom: 5 }}>
+                <Bubble
+                  first
+                  last
+                  showSender
+                  networks={props.networks}
+                  message={message(MessageSchema, {
+                    network: m.network,
+                    body,
+                    senderName: m.name,
+                    senderPersonId: m.personId,
+                    translation: {},
+                  })}
+                />
+              </View>
             ),
         )}
       </View>

@@ -24,11 +24,14 @@ export const placeName = (i: Identity | undefined) =>
 export function placeAtWork(i: Identity | undefined, n: Network | undefined): string {
   const [workspace = "", ...others] = new Set(n?.accounts.map((a) => a.workspace));
   if (!i || !workspace || others.length > 0) return "";
-  // People know each other by this name on Slack.
-  const isSlack = i.network === "slack";
-  const name = (!isSlack && i.email.split("@")[0]) || nameThere(i);
-  if (!name) return "";
-  return isSlack ? `@${name} in ${workspace}` : `${name}, ${workspace}`;
+  const name = nameThere(i);
+  if (i.network === "slack") {
+    // The address of Slack is often only a code. People then know each other by the name.
+    const handle = i.address.startsWith("@") ? i.address : name && `@${name}`;
+    return handle && `${handle} in ${workspace}`;
+  }
+  const short = i.email.split("@")[0] || name;
+  return short && `${short}, ${workspace}`;
 }
 
 /** The label of a network in a sentence. "Email" and "Phone" are words, and not names. */

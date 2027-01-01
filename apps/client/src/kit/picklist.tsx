@@ -34,6 +34,7 @@ export function PickItem(props: {
   const t = useTheme();
   return (
     <Tap
+      kind="list"
       label={props.hint ?? props.label}
       corner="control"
       aria-pressed={props.selected}
@@ -74,7 +75,7 @@ const pickHeight = 56;
 const atOnce = 60;
 
 /** The height of a long list that is alone in a sheet. */
-const aloneHeight = 440;
+const aloneHeight = { phone: 440, dialog: 480 };
 
 /** A long list with a search. The user selects one row or more. */
 export function PickList(props: {
@@ -96,6 +97,7 @@ export function PickList(props: {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const whole = phone && props.card;
+  const alone = aloneHeight[phone ? "phone" : "dialog"];
   const [search, setSearch] = useState("");
   const [most, setMost] = useState(atOnce);
   const text = search.trim().toLowerCase();
@@ -107,8 +109,8 @@ export function PickList(props: {
       <Field
         label={props.search}
         hideLabel
-        low={!props.card}
         icon={Search}
+        low={!props.card && !props.alone}
         placeholder={props.search}
         value={search}
         onChangeText={setSearch}
@@ -133,7 +135,7 @@ export function PickList(props: {
                 paddingHorizontal: 6,
               }
             : props.alone
-              ? { maxHeight: aloneHeight, minHeight: Math.min(aloneHeight, props.rows.length * pickHeight) }
+              ? { maxHeight: alone, minHeight: Math.min(alone, props.rows.length * pickHeight) }
               : {
                   // From one side of the sheet to the other. A search does not move the buttons below it.
                   height: 314,

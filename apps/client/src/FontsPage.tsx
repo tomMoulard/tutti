@@ -478,6 +478,7 @@ function ChatFontSheet(props: { value: string; onChange: (font: string) => void;
   return (
     <Sheet
       title="Font in this chat"
+      openFooter
       onClose={props.onClose}
       footer={<Button wide kind="solid" label="Done" onPress={props.onClose} />}
     >

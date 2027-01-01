@@ -135,7 +135,7 @@ export function MediaTile(props: {
       aria-label={props.label}
       onPress={props.onPress}
       style={({ pressed, hovered }) => ({
-        height: 92,
+        height: 94,
         borderRadius: corners.control,
         borderWidth: 1,
         borderColor: clear ? "transparent" : t.line,

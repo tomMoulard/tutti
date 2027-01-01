@@ -39,8 +39,7 @@ const included: Record<string, Record<Weight, FontSource>> = {
     semibold: AtkinsonHyperlegibleNext_600SemiBold,
   },
 };
-export const includedFonts = Object.keys(included);
-export const isIncluded = (name: string) => name === deviceFont || name in included;
+const isIncluded = (name: string) => name === deviceFont || name in included;
 
 const weights = { regular: "400", medium: "500", semibold: "600" } as const;
 /** The name of a font for the browser. Each font of the app has one for each weight. */

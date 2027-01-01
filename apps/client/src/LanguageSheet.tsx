@@ -55,7 +55,6 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
       <Field
         label="Search a language"
         hideLabel
-        low
         icon={Search}
         placeholder="Search a language"
         value={search}

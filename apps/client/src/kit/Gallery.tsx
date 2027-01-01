@@ -16,6 +16,7 @@ import {
   NoSignal,
   Pencil,
   Phone,
+  Pin,
   Plus,
   Search,
   Settings,
@@ -1400,6 +1401,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               {(close) => (
                 <Sheet title="Choose the model" step="2 of 2" onBack={close} onClose={close}>
                   <T>The arrow goes to the first step.</T>
+                </Sheet>
+              )}
+            </Opens>
+          </Shown>
+          <Shown name="A page of its own">
+            <Opens name="page">
+              {(close) => (
+                <Sheet page title="Chat options" onClose={close}>
+                  <TileButton label="Pin" icon={Pin} onPress={close} />
                 </Sheet>
               )}
             </Opens>

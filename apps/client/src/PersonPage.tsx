@@ -145,11 +145,16 @@ function usePlaces(identities: Identity[], next: string) {
     .toSorted((a, b) => at(a) - at(b))
     .map((identity): Place => ({ identity, apart: gone.find((c) => c.split === identity.id)?.personId }));
   const split = async (identity: Identity, from: string) => {
-    const { personId } = await api.splitPerson({ personId: from, identityId: identity.id });
     // The hub decides who keeps this page, so each address can be the one that leaves.
     // The row that the user pressed tells it.
-    const all = identities.map((i) => [i.id, { identity: i, split: identity.id, personId }]);
-    setCut((now) => ({ ...now, ...Object.fromEntries(all) }));
+    const mark = (personId: string) => {
+      const all = identities.map((i) => [i.id, { identity: i, split: identity.id, personId }]);
+      setCut((now) => ({ ...now, ...Object.fromEntries(all) }));
+    };
+    // The news of the split can arrive before its answer, and the row stays.
+    mark("");
+    const { personId } = await api.splitPerson({ personId: from, identityId: identity.id });
+    mark(personId);
   };
   return { places, split };
 }
@@ -171,8 +176,10 @@ function Addresses(props: { person: Person; data: GetPersonChatResponse; network
               label={word}
               hint={`${word} ${label}, ${placeName(i)}`}
               space="tight"
-              disabled={busy}
-              onPress={() => void run(change)}
+              // A disabled button loses the focus, and the same button has the way back.
+              onPress={() => {
+                if (!busy) void run(change);
+              }}
             />
           );
           return (
@@ -181,9 +188,11 @@ function Addresses(props: { person: Person; data: GetPersonChatResponse; network
               height={56}
               left={<Net network={i.network} />}
               title={label}
-              subtitle={apart ? "Its own chat now" : (i.blocked ? "Blocked. " : "") + placeName(i)}
+              subtitle={
+                apart !== undefined ? "Its own chat now" : (i.blocked ? "Blocked. " : "") + placeName(i)
+              }
               right={
-                apart ? (
+                apart !== undefined ? (
                   button("Join again", () =>
                     api.mergePersons({ keepPersonId: person.id, mergePersonId: apart }),
                   )

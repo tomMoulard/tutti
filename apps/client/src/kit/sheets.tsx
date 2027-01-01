@@ -139,6 +139,9 @@ const titles = {
 /** The size of the cross in a card. */
 const cardCross = 16;
 
+/** The space below the title of a sheet that is a page of its own. */
+const belowPageTitle = { dialog: 8, phone: 2 };
+
 /** The spaces at the end of a sheet: below its last part, and around its footer. */
 const ends = {
   dialog: {
@@ -166,6 +169,8 @@ export function Sheet(props: {
   text?: string;
   /** In gray after the title, for example "1 of 2". */
   step?: string;
+  /** It is a page of its own, for example all the options of a chat. */
+  page?: boolean;
   /** A phone shows no grabber and no cross. */
   bare?: "question" | "list";
   /** What a phone shows in place of the card beside a thing: it has a small title, and no grabber. */
@@ -192,6 +197,7 @@ export function Sheet(props: {
   const device = phone ? "phone" : "dialog";
   const card = phone && props.card;
   const title = titles[card ? "card" : (bare ?? device)];
+  const below = text ? title.text : props.page ? belowPageTitle[device] : title.bottom;
   const end = ends[device][!footer ? "none" : openFooter ? "open" : "lined"];
   const side = card ? 8 : phone ? 16 : 20;
   const [height, setHeight] = useState<number>();
@@ -218,7 +224,7 @@ export function Sheet(props: {
           paddingLeft: !props.onBack ? title.start : props.step ? 6 : 8,
           paddingRight: title.end,
           paddingTop: title.top,
-          paddingBottom: text ? title.text : title.bottom,
+          paddingBottom: below,
         }}
       >
         {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}

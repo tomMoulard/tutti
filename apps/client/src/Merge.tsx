@@ -258,7 +258,7 @@ export function MergeSheet(props: {
       .flatMap((e) => e.identities.map((i) => i.id)),
   );
   return (
-    <Sheet title={`Merge with ${person.name}`} width={wide ? 900 : undefined} onClose={props.onClose}>
+    <Sheet title={`Merge with ${person.name}`} width={wide ? 900 : undefined} page onClose={props.onClose}>
       <View
         style={{
           flexDirection: wide ? "row" : "column",
@@ -270,7 +270,6 @@ export function MergeSheet(props: {
           <Field
             label="Search a name, number or address"
             hideLabel
-            low
             pale
             icon={Search}
             placeholder="Search a name, number or address"

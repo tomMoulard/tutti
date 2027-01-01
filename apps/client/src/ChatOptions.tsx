@@ -58,7 +58,7 @@ export function ChatOptionsSheet(props: {
   const values = useChatValues(chat, props.networks, run);
   const [more, setMore] = useState(false);
   return (
-    <Sheet title="Chat options" onClose={props.onClose}>
+    <Sheet page title="Chat options" onClose={props.onClose}>
       {name && (
         <T weight="medium" lines={1}>
           {name}
