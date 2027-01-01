@@ -12,7 +12,6 @@ import {
   openActions,
   openMerged,
   sendWith,
-  stopWaiting,
   test,
   user,
 } from "./hub.ts";
@@ -406,18 +405,20 @@ test("shows the contacts that a person shared", async ({ page, hub }) => {
   await expect(card(page, "2 contacts")).toContainText("desk@hotel.example");
 });
 
-test("a poll that waits for the connection comes back in the pane", async ({ page, hub, context }) => {
+test("a poll that waits for the connection stops, and waits again", async ({ page, hub, context }) => {
   await chat(page, "Dan Okafor").click();
   await expectTarget(page, "Telegram");
   await context.setOffline(true);
   await page.keyboard.press("Alt+Shift+p");
   await writePoll(page, "Chess or go?", ["Chess", "Go"]);
   await button(page, "Send the poll by Telegram").click();
-  await stopWaiting(messages(page).getByRole("article").last(), "Poll: Chess or go?");
-  await expect(dialog(page).getByLabel("Question")).toHaveValue("Chess or go?");
-  await expect(dialog(page).getByLabel("Answer 2", { exact: true })).toHaveValue("Go");
+  await expect(messages(page)).toContainText("Poll: Chess or go?");
+  await button(page, "Do not send").click();
+  await expect(messages(page)).not.toContainText("Poll: Chess or go?");
+  await expect(dialog(page)).toHaveCount(0);
+  await button(page, "Undo, the message waits again").click();
   await context.setOffline(false);
-  expect(await hub.sent()).toEqual([]);
+  await expect.poll(hub.sent).toHaveLength(1);
 });
 
 test.describe("a server on the internet", () => {

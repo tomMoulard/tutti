@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Hub, type Json, messages, test } from "./hub.ts";
 
 const studio = [
@@ -146,6 +146,16 @@ test.describe("on a phone", () => {
       return box && [box.x, box.width, box.y + box.height];
     };
     await expect.poll(bottom).toEqual([0, 390, 844]);
+    // The title is small and near the edge, and the faces start close below it.
+    const from = async (at: Locator) => {
+      const [all, part] = [await card(page).boundingBox(), await at.boundingBox()];
+      return all && part && [part.x - all.x, part.y - all.y];
+    };
+    const title = card(page).getByRole("heading", { name: "Who reacted" });
+    await expect(title).toHaveCSS("font-size", "15px");
+    expect((await from(title))?.[0]).toBe(18);
+    expect(await from(button(page, "Close"))).toEqual([338, 8]);
+    expect((await from(card(page).getByText("TO", { exact: true })))?.[1]).toBeGreaterThan(58);
     await button(page, "Add your 🎉").tap();
     await expect(card(page)).toHaveCount(0);
     await expect(

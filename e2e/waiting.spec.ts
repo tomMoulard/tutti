@@ -10,7 +10,6 @@ import {
   openSettings,
   select,
   sendWith,
-  stopWaiting,
   test,
 } from "./hub.ts";
 
@@ -19,6 +18,9 @@ const row = (page: Page, name: string) =>
 const field = (page: Page) => page.getByLabel("Message", { exact: true });
 const waiting = (page: Page) => messages(page).getByRole("article", { name: /^You, waiting/ });
 const bar = (page: Page, title: string) => page.getByRole("status").filter({ hasText: title });
+const stop = (page: Page, text: string) =>
+  waiting(page).filter({ hasText: text }).getByRole("button", { name: "Do not send" }).click();
+const waitAgain = (page: Page) => button(page, "Undo, the message waits again").click();
 const outbox = (page: Page) => page.evaluate(() => localStorage.getItem("tutti-outbox"));
 
 /** Waits until the device can open Tutti without the hub. */
@@ -52,18 +54,14 @@ test("messages wait on the device, and leave by themselves in their order", asyn
     await expect(field(page)).toHaveValue("");
   }
   await expect(waiting(page)).toHaveCount(3);
-  await expect(waiting(page).first()).toContainText("Waits for a connection");
+  await expect(waiting(page).first()).toContainText("Waits on this computer. Goes by SMS.");
   await page.screenshot({ path: info.outputPath("waiting.png") });
 
-  // The text goes back to the field, and the other messages still wait after a new start.
-  await expect(
-    waiting(page)
-      .first()
-      .getByRole("button", { name: /send|Retry/ }),
-  ).toHaveCount(0);
-  await stopWaiting(waiting(page).filter({ hasText: "Second" }), "Second");
-  await expect(field(page)).toHaveValue("Second");
-  await field(page).fill("");
+  // The field stays empty, and the other messages still wait after a new start.
+  await stop(page, "Second");
+  await expect(field(page)).toHaveValue("");
+  await expect(field(page)).not.toBeFocused();
+  await expect(waiting(page)).toHaveCount(2);
   await page.reload();
   await row(page, "Bob Chen").click();
   await expect(waiting(page)).toHaveCount(2);
@@ -125,53 +123,47 @@ test("a file whose answer did not arrive leaves one time only", async ({ page, h
   await expect.poll(hub.sent).toHaveLength(1);
 });
 
-test("a stopped message that possibly left is a new one after each change", async ({ page, hub }) => {
-  const stop = async (text: string) => {
-    const mine = waiting(page);
-    await expect(mine).toContainText("Waits for a connection");
-    await mine.getByText(text).click();
-    const stops = page
-      .getByRole("menu", { name: "This message" })
-      .getByRole("button", { name: /^Do not send/ });
-    await expect(stops).toContainText("Your server possibly has it");
-    await stops.click();
-    await expect(waiting(page)).toHaveCount(0);
-  };
+test("a stopped message waits again at its old place, also from a different chat", async ({
+  page,
+  hub,
+  context,
+}) => {
+  await ready(page);
+  await row(page, "Bob Chen").click();
+  await context.setOffline(true);
+  await expect(bar(page, "This computer is offline")).toBeVisible();
+  for (const text of ["First", "Second"]) {
+    await field(page).fill(text);
+    await button(page, "Send by SMS").click();
+  }
+  await stop(page, "First");
+  await expect(waiting(page)).toHaveCount(1);
+  await row(page, "Carol Diaz").click();
+  await waitAgain(page);
+  await row(page, "Bob Chen").click();
+  await expect(waiting(page).first()).toContainText("First");
+  await expect(waiting(page)).toHaveCount(2);
+  await context.setOffline(false);
+  await expect.poll(hub.sent).toEqual(["sms:First", "sms:Second"]);
+});
+
+test("a stopped message that possibly left leaves one time only when it waits again", async ({
+  page,
+  hub,
+}) => {
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "WhatsApp");
   await loseAnswer(page, 100);
   await field(page).fill("Meet at 5");
   await button(page, "Send by WhatsApp").click();
-  await stop("Meet at 5");
-  // The draft knows it too, after the user looked at a different chat.
-  await row(page, "Carol Diaz").click();
-  await expect(field(page)).toHaveValue("");
-  await row(page, "Sam Rivera").click();
-  await expect(field(page)).toHaveValue("Meet at 5");
-  await field(page).fill("Meet at 6");
+  await expect(waiting(page)).toContainText("Your server possibly has it");
+  await stop(page, "Meet at 5");
+  await expect(waiting(page)).toHaveCount(0);
+  await waitAgain(page);
+  await expect(waiting(page)).toHaveCount(1);
   await page.unroute("**/SendMessage");
-  await button(page, "Send by WhatsApp").click();
-  await expect.poll(hub.sent).toEqual(["whatsapp:Meet at 5", "whatsapp:Meet at 6"]);
-
-  await loseAnswer(page, 100);
-  await field(page).fill("I am late");
-  await button(page, "Send by WhatsApp").click();
-  await stop("I am late");
-  await sendWith(page, "SMS");
-  await page.unroute("**/SendMessage");
-  await button(page, "Send by SMS").click();
-  await expect.poll(async () => (await hub.sent()).slice(2)).toEqual(["whatsapp:I am late", "sms:I am late"]);
-
-  await sendWith(page, "WhatsApp");
-  await attachFile(page, "plan.txt");
-  await dialog(page).getByLabel("Message", { exact: true }).fill("Look");
-  await loseAnswer(page, 100);
-  await button(page, "Send 1 file by WhatsApp").click();
-  await stop("Look");
-  await button(page, "Remove plan.txt").click();
-  await page.unroute("**/SendMessage");
-  await button(page, "Send by WhatsApp").click();
-  await expect.poll(async () => (await hub.sent()).slice(4)).toEqual(["whatsapp:Look", "whatsapp:Look"]);
+  await expect(waiting(page)).toHaveCount(0);
+  await expect.poll(hub.sent).toEqual(["whatsapp:Meet at 5"]);
 });
 
 test("a message that waited more than one hour asks before it leaves", async ({
@@ -199,7 +191,8 @@ test("a message that waited more than one hour asks before it leaves", async ({
   await expect(card.first()).toContainText("It waited 3 hours. It goes to Bob by SMS.");
   await page.screenshot({ path: info.outputPath("late.png") });
   await card.first().getByRole("button", { name: "Do not send" }).click();
-  await expect(field(page)).toHaveValue("Lunch?");
+  await expect(card).toHaveCount(1);
+  await expect(field(page)).toHaveValue("");
   expect(await hub.sent()).toEqual([]);
   await card.getByRole("button", { name: "Send it now" }).click();
   await expect.poll(hub.sent).toEqual(["sms:See you soon"]);
@@ -248,9 +241,11 @@ test("a team and a thread also keep their messages", async ({ page, hub, context
   await thread.getByLabel("Reply in this thread").fill("In the thread");
   await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const mine = thread.getByRole("article", { name: /^You, waiting/ });
-  await stopWaiting(mine, "In the thread");
-  await expect(thread.getByLabel("Reply in this thread")).toHaveValue("In the thread");
-  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
+  await expect(mine).toContainText("In the thread");
+  await mine.getByRole("button", { name: "Do not send" }).click();
+  await expect(mine).toHaveCount(0);
+  await expect(thread.getByLabel("Reply in this thread")).toHaveValue("");
+  await waitAgain(page);
   await expect(mine).toHaveCount(1);
   await context.setOffline(false);
   await expect.poll(async () => (await hub.sent()).join()).toContain("In the thread");
@@ -307,6 +302,12 @@ test("the bar tells that the server does not answer, and tries on demand", async
     /Last contact \d?\d:\d\d.*\. You can read what this computer has kept\./,
   );
   await page.screenshot({ path: info.outputPath("server.png") });
+  // On a phone, its text has two lines.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => (await bar(page, "Your server does not answer").boundingBox())?.height)
+    .toBe(74);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await silent.getByRole("button", { name: "Try now" }).click();
   await expect(bar(page, "Calling your server")).toContainText("127.0.0.1");
   await expect(silent).toBeVisible();

@@ -501,16 +501,6 @@ export async function openActions(message: Locator) {
   return sheet;
 }
 
-/** Stops a message that waits on the device. */
-export async function stopWaiting(message: Locator, text: string) {
-  await message.getByText(text, { exact: true }).click();
-  await message
-    .page()
-    .getByRole("menu", { name: "This message" })
-    .getByRole("button", { name: /^Do not send/ })
-    .click();
-}
-
 /** The button that tells where the next message goes, for one network or for each one. */
 export const nextMessage = (page: Page, label = ".*") =>
   page.getByRole("button", {

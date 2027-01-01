@@ -802,6 +802,21 @@ for (const [width, height, count] of [
     await expect(sheet.getByText(new RegExp(`^${name(second)}.*, ${name(first)}`))).toBeVisible();
     await expect(sheet.getByLabel("Add a message")).toBeInViewport({ ratio: 1 });
     await expect(sheet.getByRole("switch")).toBeInViewport({ ratio: 1 });
+    // The line between two rows has its own pixel.
+    const tops = await chats.evaluateAll((all) => all.map((x) => x.getBoundingClientRect().top));
+    expect((tops[1] ?? 0) - (tops[0] ?? 0)).toBe(61);
+    const search = sheet.getByLabel("Find a person or a team").locator("..");
+    expect((await box(search)).height).toBe(46);
+    await sheet.getByLabel("Find a person or a team").fill("bob");
+    await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
+    const network = sheet.getByRole("button", { name: "Network for Bob Chen" });
+    const edge = await box(network);
+    const [mark, arrow] = [
+      await box(network.locator("> *").first()),
+      await box(network.locator("svg").last()),
+    ];
+    expect(mark.x - edge.x).toBe(10.5);
+    expect(arrow.width).toBe(14);
     await page.screenshot({ path: info.outputPath("forward.png") });
   });
 
