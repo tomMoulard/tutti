@@ -80,7 +80,7 @@ export function SenderPhoto(props: {
   const t = useTheme();
   return (
     <View>
-      <Avatar name={props.name} of={props.of} size={sizes.avatar.message} />
+      <Avatar name={props.name} of={props.of} size={sizes.avatar.message} letters={12} />
       {props.network && (
         <View
           {...(props.onPoint && { dataSet: { reveal: "" } })}

@@ -71,6 +71,7 @@ export function TimeLeft(props: { message: Message; networks: Network[] }) {
   const [, draw] = useState(0);
   const left = (endOf(m) ?? 0) - Date.now();
   const last = left < 60_000;
+  const fresh = m.timerSeconds * 1000 - left < 60_000;
   useEffect(() => {
     const timer = setInterval(() => draw((n) => n + 1), last ? 1000 : 20_000);
     return () => clearInterval(timer);
@@ -81,7 +82,8 @@ export function TimeLeft(props: { message: Message; networks: Network[] }) {
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <Clock size={14} color={t.muted} />
       <T size={13} bold={last} muted={!last}>
-        {leftText(left)} left{m.keepsCopy && label ? ` on ${label}` : ""}
+        {fresh && !last ? timerText(m.timerSeconds) : leftText(left)} left
+        {m.keepsCopy && label ? ` on ${label}` : ""}
       </T>
     </View>
   );

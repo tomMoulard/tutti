@@ -34,7 +34,7 @@ export function VideoBar(props: { video: HTMLVideoElement }) {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        gap: 10,
         paddingTop: 8,
         paddingHorizontal: phone ? 12 : 20,
       }}

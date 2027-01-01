@@ -385,6 +385,7 @@ test.describe("on a phone", () => {
   });
 
   test("a video has its own bar, and goes ten seconds back or on", async ({ page, context, hub }, info) => {
+    await vic(hub, "A picture", png("one.png", await disc(page, "#2277AA", "#EEEEEE")));
     await vic(hub, "Look", await film());
     await open(page, "Vic");
     await button(page, "Open clip.webm").click();
@@ -400,7 +401,18 @@ test.describe("on a phone", () => {
     await expect(video).toHaveJSProperty("muted", true);
     await viewer.getByRole("button", { name: "Turn the sound on" }).click();
     await expect(video).toHaveJSProperty("muted", false);
-    await viewer.getByRole("slider", { name: "Position in the video" }).fill("0.2");
+    const sign = viewer.getByRole("button", { name: "Open clip.webm" }).locator("svg");
+    await expect(sign).toHaveAttribute("width", "22");
+    const slider = viewer.getByRole("slider", { name: "Position in the video" });
+    const box = async (part: Locator) => {
+      const { x = 0, width = 0 } = (await part.boundingBox()) ?? {};
+      return { start: x, end: x + width };
+    };
+    const sound = viewer.getByRole("button", { name: "Turn the sound off" });
+    const length = viewer.getByText(/^0:0\d$/).last();
+    expect((await box(length)).start - (await box(slider)).end).toBeCloseTo(10, 0);
+    expect((await box(sound)).start - (await box(length)).end).toBeCloseTo(10, 0);
+    await slider.fill("0.2");
     const cdp = await context.newCDPSession(page);
     const twice = async (x: number) => {
       await touch(cdp, [[{ x, y: 350 }]]);
@@ -408,6 +420,8 @@ test.describe("on a phone", () => {
     };
     await twice(320);
     await expect(viewer.getByRole("status")).toHaveText("10 seconds on");
+    // It stands on the video, and not at the edge of the screen.
+    expect((await box(viewer.getByRole("status"))).end).toBeCloseTo(390 * 0.86, 0);
     await expect(viewer.getByRole("status")).toHaveCount(0);
     await twice(60);
     await expect(viewer.getByRole("status")).toHaveText("10 seconds back");

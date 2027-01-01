@@ -24,7 +24,7 @@ import { ErrorText, T } from "./kit";
 import { longPages, NoPreview, PdfPages } from "./Preview";
 import { usePrefs } from "./prefs";
 import { takeMoves } from "./Swipe";
-import { useTheme } from "./theme";
+import { spaces, useTheme } from "./theme";
 import { skip } from "./VideoBar";
 import { atRest, moved, type Point, type Size, type Zoom, zoomed } from "./zoom";
 
@@ -382,17 +382,16 @@ function Skipped(props: { by: number }) {
       style={{
         position: "absolute",
         top: "50%",
-        [props.by < 0 ? "left" : "right"]: 24,
-        marginTop: -20,
-        paddingHorizontal: 14,
-        height: 40,
-        justifyContent: "center",
-        borderRadius: 20,
-        backgroundColor: "rgba(0, 0, 0, 0.7)",
+        [props.by < 0 ? "left" : "right"]: "14%",
+        marginTop: -22,
+        paddingVertical: 10,
+        paddingHorizontal: spaces.side,
+        borderRadius: 22,
+        backgroundColor: "rgba(24, 25, 27, 0.7)",
         pointerEvents: "none",
       }}
     >
-      <T size={14} weight="medium" color="#FFFFFF">
+      <T weight="medium" color="#FFFFFF">
         {props.by < 0 ? "10 seconds back" : "10 seconds on"}
       </T>
     </View>

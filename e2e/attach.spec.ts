@@ -366,6 +366,9 @@ test.describe("on a phone", () => {
       buffer: await photo(page, "image/jpeg"),
     });
     await expect(dialog(page)).toContainText("Photo, ");
+    const drawing = (name: string) => dialog(page).getByRole("button", { name, exact: true }).locator("path");
+    await expect(drawing("Camera")).toHaveAttribute("d", "M12.5 9L17 6.5v7L12.5 11");
+    await expect(drawing("GIF")).toHaveAttribute("d", "M4 5h12v10H4zM8.5 8.5l3.5 1.5-3.5 1.5z");
     await page.screenshot({ path: info.outputPath("sheet.png") });
   });
 });

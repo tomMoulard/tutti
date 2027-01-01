@@ -198,7 +198,7 @@ export function AskPanel(props: {
                 void ask();
               }
             }}
-            // This key closes the file, and the question with it.
+            // This key closes the questions, and the text with them.
             onKeyUp={(e) => e.nativeEvent.key === "Escape" && e.stopPropagation()}
             style={{ minHeight: 36, maxHeight: 160 }}
           />
@@ -214,10 +214,10 @@ export function AskPanel(props: {
           >
             <AssistantMark next />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <T size={14} weight="medium" lines={1}>
+              <T leading={1.3} size={14} weight="medium" lines={1}>
                 Ask the assistant
               </T>
-              <T size={13} muted lines={1}>
+              <T leading={1.3} size={13} muted lines={1}>
                 Not sent to {props.to ?? "the chat"}
               </T>
             </View>

@@ -2,9 +2,10 @@ import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { AskPanel, canAsk, type Turn } from "./AskFile";
 import { errorText } from "./api";
+import { useBack } from "./back";
 import { AlbumContext, aboutMessage, Cover, isSound, isVideo, save, type ViewerActions } from "./files";
 import { type Attachment, type Message, ViewerAction } from "./gen/tutti/v1/tutti_pb";
-import { Bot, Chats, Download, Forward, More, PlayFull, Reply } from "./icons";
+import { Bot, Chats, Download, Forward, More, PlayOver, Reply } from "./icons";
 import { ActionSheet, Button, ErrorText, FullScreen, Header, IconButton, Net, Row, T, Thumb } from "./kit";
 import { longPages } from "./Preview";
 import { usePrefs } from "./prefs";
@@ -112,6 +113,11 @@ function Viewer(
     if (next) props.setOpen(next.file.id);
   };
   const flip = () => setBare(!bare);
+  const asking = asks && a !== undefined && canAsk(a);
+  const hideQuestions = () => setAsks(false);
+  // One step back closes only what is newest on the screen.
+  const inside = bare ? flip : asking ? hideQuestions : undefined;
+  useBack(inside);
   /** Tells if the pages took the key. */
   const scrolled = (key: string) => {
     const by = pageKeys[key];
@@ -182,7 +188,7 @@ function Viewer(
   const answer = onReply && (
     <Button space="roomy" label="Reply with this" wide={phone} onPress={() => reply()} />
   );
-  const panel = asks && canAsk(a) && (
+  const panel = asking && (
     <AskPanel
       key={a.id}
       file={a}
@@ -191,7 +197,7 @@ function Viewer(
       turns={turns[a.id] ?? []}
       onTurn={(turn) => setTurns((old) => ({ ...old, [a.id]: [...(old[a.id] ?? []), turn] }))}
       onDraft={onReply && reply}
-      onClose={() => setAsks(false)}
+      onClose={hideQuestions}
     />
   );
   const { onShow } = props;
@@ -217,7 +223,7 @@ function Viewer(
   };
   const beside = width >= 1000;
   return (
-    <FullScreen title={a.name} onClose={bare ? flip : close}>
+    <FullScreen title={a.name} onClose={inside ?? close}>
       <View style={{ flex: 1, flexDirection: "row" }}>
         {/* The file keeps its place below a panel that covers it. */}
         <View style={{ flex: 1, minWidth: 0, display: panel && !beside && !bare ? "none" : "flex" }}>
@@ -364,7 +370,7 @@ function VideoSign() {
   const t = useTheme();
   return (
     <View style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center" }}>
-      <PlayFull color={t.ink} />
+      <PlayOver size={22} color={t.ink} />
     </View>
   );
 }

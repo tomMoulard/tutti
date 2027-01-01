@@ -4,7 +4,7 @@ import type { Extra } from "./AddToChat";
 import { onlyTouch } from "./device";
 import { canShrink, PendingFiles, pickFiles, type useUploads } from "./files";
 import { HasGifs } from "./gifs";
-import { Calendar, Camera, File as FileIcon, Gif, type Icon, MapPin, Picture, Poll, Send } from "./icons";
+import { Calendar, File as FileIcon, Gif, type Icon, MapPin, Picture, Poll, Send, Video } from "./icons";
 import { Button, Card, Field, IconButton, Sheet, SidePane, SwitchRow } from "./kit";
 import { usePrefs } from "./prefs";
 
@@ -144,7 +144,7 @@ export function AttachSheet(props: {
           <Button
             space="roomy"
             label="Camera"
-            icon={Camera}
+            icon={Video}
             onPress={() => pickFiles(addFiles, { only: "image/*", camera: true })}
           />
         )}

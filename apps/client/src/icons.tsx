@@ -4,14 +4,14 @@ import Svg, { Circle, Path, Rect } from "react-native-svg";
 export type Icon = (props: { size?: number; color: string; strokeWidth?: number }) => ReactElement;
 
 /** All the icons share one grid of 20 points and one line width. */
-function icon(shapes: ReactNode): Icon {
+function icon(shapes: ReactNode, full = false): Icon {
   return ({ size = 20, color, strokeWidth = 1.6 }) => (
     <Svg
       aria-hidden
       width={size}
       height={size}
       viewBox="0 0 20 20"
-      fill="none"
+      fill={full ? color : "none"}
       stroke={color}
       strokeWidth={strokeWidth}
       strokeLinecap="round"
@@ -137,7 +137,11 @@ export const Calls = path(
 export const Calendar = path("M4 5h12v11H4zM4 9h12M7 3v3M13 3v3");
 export const NoSignal = path("M3 7.5a10 10 0 0 1 14 0M5.5 10.5a6.5 6.5 0 0 1 9 0M10 14.5h.01M3 3l14 14");
 export const NoServer = path("M3 4.5h14v8.5H3zM7 16.5h6M10 13v3.5M8 7l4 4M12 7l-4 4");
-export const Gif = path("M3 5h14v10H3zM8 8.5H6.5a1.5 1.5 0 0 0 0 3H8V10M10.5 8.5v3M13 11.5v-3h2M13 10h1.5");
+export const Gif = path("M4 5h12v10H4zM8.5 8.5l3.5 1.5-3.5 1.5z");
+/** The same with its name, for the large tiles of a phone. */
+export const GifTile = path(
+  "M3 5h14v10H3zM8 8.5H6.5a1.5 1.5 0 0 0 0 3H8V10M10.5 8.5v3M13 11.5v-3h2M13 10h1.5",
+);
 export const Poll = path("M4 16V9M10 16V4M16 16v-5");
 export const AddToCalendar = icon(
   <>
@@ -301,8 +305,11 @@ export const Locate = icon(
     <Path d="M10 3v2M10 15v2M3 10h2M15 10h2" />
   </>,
 );
-export const Play = path("M7 4.5l8 5.5-8 5.5z");
-/** The same sign as a full shape, on a round button. */
+const playShape = "M7 4.5l8.5 5.5L7 15.5z";
+export const Play = path(playShape);
+/** The same sign as a full shape, on the small picture of a video. */
+export const PlayOver = icon(<Path d={playShape} />, true);
+/** A full shape without a line, on a round button. */
 export const PlayFull: Icon = ({ size = 20, color }) => (
   <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>
     <Path d="M7 4.5v11l9-5.5z" />

@@ -151,7 +151,13 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   await button(page, "Open Plan B.pdf").click();
   await button(page, "Ask about this file").click();
   const panel = page.getByRole("region", { name: "Ask about this file" });
-  await expect(panel).toContainText("Only you see this.");
+  const top = async (part: Locator) => (await part.boundingBox())?.y ?? 0;
+  const title = panel.getByRole("heading", { name: "Ask about this file" });
+  const note = panel.getByText("Only you see this.");
+  expect((await top(note)) - (await top(title))).toBe(24);
+  const target = panel.getByText("Ask the assistant", { exact: true });
+  const second = panel.getByText(/^Not sent to/);
+  expect((await top(second)) - (await top(target))).toBe(18);
   await expect(panel).toContainText("No questions about this file yet.");
   await expect(panel).toContainText("add a model in Settings");
   await hub.call("SaveModel", {
@@ -241,6 +247,11 @@ test("a PDF has the same gestures as a picture", async ({ page, hub }, info) => 
   await receive(hub, "Here are the plans", planA, planB);
   await openMerged(page, "Sam Rivera");
   await button(page, "Open Plan A.pdf").click();
+  // The small picture has the color of the page up to its edge.
+  const small = button(page, "Open Plan A.pdf").last();
+  const cover = small.locator("img").locator("../..");
+  await expect(cover).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  expect(await cover.boundingBox()).toMatchObject({ width: 80, height: 60 });
   const plan = page1(page, "Plan A.pdf");
   const reply = viewer(page, "Plan A.pdf").getByRole("button", { name: "Reply with this" });
   const width = async () => Math.round((await plan.boundingBox())?.width ?? 0);
@@ -361,9 +372,12 @@ test("Escape in a question keeps the file and the question", async ({ page, hub 
   await question.fill("How many rooms?");
   await question.press("Escape");
   await expect(question).toHaveValue("How many rooms?");
-  await viewer(page, "Plan A.pdf")
-    .getByRole("group", { name: /^Plan A/ })
-    .press("Escape");
+  // Outside the question, each Escape closes only what is newest.
+  const file = viewer(page, "Plan A.pdf").getByRole("group", { name: /^Plan A/ });
+  await file.press("Escape");
+  await expect(question).toHaveCount(0);
+  await expect(file).toBeVisible();
+  await file.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -590,6 +604,18 @@ test.describe("on a phone", () => {
     await page.screenshot({ path: info.outputPath("ask.png") });
     await button(page, "Close").tap();
     await expect(page1(page, "Plan B.pdf")).toBeVisible();
+
+    // The back button of the phone and the Escape key close only the questions.
+    const panel = page.getByRole("region", { name: "Ask about this file" });
+    const back = () =>
+      page.evaluate(() => (globalThis as unknown as { tuttiBack: () => boolean }).tuttiBack());
+    for (const close of [back, () => page.keyboard.press("Escape")]) {
+      await button(page, "Ask about this file").tap();
+      await expect(panel).toBeVisible();
+      await close();
+      await expect(panel).toHaveCount(0);
+      await expect(page1(page, "Plan B.pdf")).toBeVisible();
+    }
     await viewer(page, "Plan B.pdf").getByRole("button", { name: "Back" }).tap();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });

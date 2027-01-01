@@ -75,6 +75,8 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await expect(
     sheet.getByRole("group", { name: "Timer on Telegram" }).getByRole("button", { name: "1 day" }),
   ).toHaveAttribute("aria-pressed", "true");
+  const top = async (name: string) => (await sheet.getByRole("heading", { name }).boundingBox())?.y ?? 0;
+  expect((await top("Timer on Telegram")) - (await top("Messages that delete"))).toBeCloseTo(44.5, 0);
   await page.screenshot({ path: info.outputPath("sheet.png") });
   await button(page, "Done").click();
   expect(await signals(hub)).toContain("telegram timer direct:+33600000003 24h0m0s");
@@ -88,7 +90,7 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
 
   await page.getByLabel("Message", { exact: true }).fill("See you");
   await button(page, "Send by Telegram").click();
-  await expect(messages(page).getByRole("article").last()).toContainText(/2[34] h left/);
+  await expect(messages(page).getByRole("article").last()).toContainText("1 day left");
   await page.screenshot({ path: info.outputPath("chat.png") });
 
   // The option of this chat keeps the copy.
@@ -96,7 +98,7 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await sheet.getByRole("radio", { name: /^Keeps its copy/ }).click();
   await expect(sheet).toContainText("Telegram does not tell Bob that you keep them.");
   await button(page, "Done").click();
-  await expect(messages(page).getByRole("article").last()).toContainText(/2[34] h left on Telegram/);
+  await expect(messages(page).getByRole("article").last()).toContainText("1 day left on Telegram");
   await expect(strip(page)).toHaveAccessibleName(
     "Send by Telegram. +33 6 00 00 00 03. Deletes for Bob after 1 day. Change",
   );
@@ -148,8 +150,9 @@ test("each message has its own clock, and a phone shows all the words of the bar
   await timed(hub, "signal", "The key is under the blue pot.", day);
   await timed(hub, "signal", "Can you see the van?", 40);
   await row(page, "Bob Chen, .*Signal").click();
+  await expect(messages(page).getByText("BC", { exact: true }).first()).toHaveCSS("font-size", "12px");
   const clock = (body: string) => messages(page).getByRole("article").filter({ hasText: body });
-  await expect(clock("blue pot")).toContainText(/2[34] h left/);
+  await expect(clock("blue pot")).toContainText("1 day left");
   await expect(clock("the van")).toContainText(/\d s left/);
 
   await bar(page).click();
@@ -157,11 +160,21 @@ test("each message has its own clock, and a phone shows all the words of the bar
     .getByRole("radio", { name: /^Keeps its copy/ })
     .click();
   await page.screenshot({ path: info.outputPath("sheet.png") });
+  for (const choice of await dialog(page).getByRole("radio").all())
+    expect((await choice.boundingBox())?.height).toBe(60);
   await button(page, "Done").click();
   const title = page.getByText("Tutti keeps the messages that delete themselves");
   await expect(title).toBeVisible();
   expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("chat.png") });
+
+  // After the first minute, the clock counts the hours.
+  await hub.sql(
+    "UPDATE message SET expires_at = expires_at - interval '2 minutes' WHERE timer_seconds = 86400",
+  );
+  await page.reload();
+  await row(page, "Bob Chen, .*Signal").click();
+  await expect(clock("blue pot")).toContainText("23 h left");
 });
 
 test("a message goes away at the end of its time, or stays when the user wants it", async ({ page, hub }) => {

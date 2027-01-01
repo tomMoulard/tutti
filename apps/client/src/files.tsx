@@ -589,6 +589,9 @@ function VideoCover(props: { file: Attachment }) {
   });
 }
 
+/** The color of a page, which fills the box around it. */
+const paper = "#FFFFFF";
+
 /** It loads when it is on the screen. A PDF with a problem keeps the icon. */
 function PdfCover(props: { file: Attachment }) {
   const { id } = props.file;
@@ -614,7 +617,7 @@ function PdfCover(props: { file: Attachment }) {
     };
   }, [id]);
   return (
-    <View ref={place} style={{ flex: 1, padding: url ? 3 : 0 }}>
+    <View ref={place} style={{ flex: 1, backgroundColor: url && paper }}>
       {url ? (
         <Image source={{ uri: url }} resizeMode="contain" style={full} />
       ) : (

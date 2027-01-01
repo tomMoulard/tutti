@@ -335,7 +335,7 @@ export function ChoiceRows<V>(props: Choices<V>) {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: spaces.near,
-                minHeight: sizes.row - 1, // The line of the card is a part of the row.
+                minHeight: sizes.row,
                 paddingVertical: spaces.gap,
                 paddingHorizontal: spaces.side,
               }}

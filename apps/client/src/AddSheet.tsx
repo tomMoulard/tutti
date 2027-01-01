@@ -2,7 +2,7 @@ import { View } from "react-native";
 import type { Extra } from "./AddToChat";
 import { useExtras } from "./AttachSheet";
 import { pickFiles } from "./files";
-import { Camera, Clock, Draft, Emoji, File as FileIcon, type Icon, MapPin, Picture } from "./icons";
+import { Camera, Clock, Draft, Emoji, File as FileIcon, GifTile, type Icon, MapPin, Picture } from "./icons";
 import { Sheet, T, TileButton } from "./kit";
 
 type Tile = { label: string; icon: Icon; run: () => void };
@@ -37,7 +37,11 @@ export function AddSheet(props: {
         ]
       : []),
     { label: "Emoji", icon: Emoji, run: props.onEmoji },
-    ...extras.map((x) => ({ ...x, run: () => props.onExtra(x.id) })),
+    ...extras.map((x) => ({
+      label: x.label,
+      icon: x.id === "gif" ? GifTile : x.icon,
+      run: () => props.onExtra(x.id),
+    })),
     { label: "Location", icon: MapPin, run: props.onLocation },
     { label: "Later", icon: Clock, run: props.onLater },
     ...(onDraft ? [{ label: "Draft", icon: Draft, run: onDraft }] : []),
