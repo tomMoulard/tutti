@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { Agents, Logs, OwnCSS, Webhooks, webhooksText } from "./AdvancedSheets";
+import { AssistantDetails } from "./AssistantDetails";
 import { useLive } from "./api";
 import { ConfigEditor } from "./ConfigEditor";
 import { ChangeKind, type Chat, type Profile, ProfileSchema, type Settings } from "./gen/tutti/v1/tutti_pb";
@@ -32,6 +33,7 @@ export function AdvancedPage(props: Common & { chats: Chat[]; error?: string }) 
             <WebhooksRow />
           </Card>
         </Section>
+        <AssistantDetails {...props} />
       </Column>
     );
   return (
@@ -44,6 +46,7 @@ export function AdvancedPage(props: Common & { chats: Chat[]; error?: string }) 
         <Profiles />
         <Scripts {...props} />
         <UnderTheHood />
+        <AssistantDetails {...props} />
       </Column>
     </>
   );

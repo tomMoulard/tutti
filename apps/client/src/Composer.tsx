@@ -1022,6 +1022,8 @@ export function Composer(props: {
   const side = phone ? 12 : props.thread || target?.mail || target?.timer ? 16 : 28;
   // The buttons of the row are higher than wide, so that all of them fit on a phone.
   const width = phone ? 44 : 38;
+  // The buttons of a draft are nearer to each other, so that all of them fit on a phone.
+  const draftWidth = phone ? 40 : width;
   const lineHeight = Math.round(15 * t.scale * 1.45);
   const speaks = Boolean(voice && !records && voiceText);
   // On a phone, a chat with many people keeps the space for its messages.
@@ -1285,8 +1287,9 @@ export function Composer(props: {
                             ? "Another draft"
                             : "Draft a reply"
                       }
+                      tip={drafted ? "Draft by the assistant. Write another" : undefined}
                       icon={drafted ? Again : Draft}
-                      width={width}
+                      width={draftWidth}
                       disabled={drafting.busy || offline}
                       onPress={() => draft("")}
                     />
@@ -1294,15 +1297,22 @@ export function Composer(props: {
                   {onDraft && drafted && (
                     <IconButton
                       label="Change the draft"
+                      tip="Change the draft"
                       icon={Pencil}
-                      width={width}
+                      width={draftWidth}
                       active={change !== undefined}
                       disabled={drafting.busy}
                       onPress={() => setChange(change === undefined ? "" : undefined)}
                     />
                   )}
                   {drafted && (
-                    <IconButton label="Clear the draft" icon={Close} width={width} onPress={removeDraft} />
+                    <IconButton
+                      label="Clear the draft"
+                      tip="Clear the draft"
+                      icon={Close}
+                      width={draftWidth}
+                      onPress={removeDraft}
+                    />
                   )}
                   <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
                 </View>
@@ -1319,6 +1329,7 @@ export function Composer(props: {
               {canRecord() && !voice && !(phone && drafted) && target && (target.files || voiceText) && (
                 <IconButton
                   label="Record a voice message"
+                  tip="Record a voice message"
                   icon={Mic}
                   width={width}
                   onPress={() => setRecords(true)}

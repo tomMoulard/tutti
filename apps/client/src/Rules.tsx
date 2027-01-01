@@ -184,9 +184,14 @@ export const clearRules = (s: Settings) => ({
   }),
 });
 
-/** Resets the page of the assistant. A stop stays, and so do the exceptions for people. */
+/** Resets the page of the assistant. A stop stays, and so do the exceptions for people and the options of the page "Advanced". */
 export const clearAssistant = (s: Settings) => ({
-  assistant: create(AssistantSettingsSchema, { level: isStopped(s) ? AssistantLevel.OFF : undefined }),
+  assistant: create(AssistantSettingsSchema, {
+    level: isStopped(s) ? AssistantLevel.OFF : undefined,
+    readCalendar: s.assistant?.readCalendar,
+    noTopicSort: s.assistant?.noTopicSort,
+    maxMessagesADay: s.assistant?.maxMessagesADay,
+  }),
   networkRules: change(s, { assistant: AssistantLevel.UNSPECIFIED }),
 });
 

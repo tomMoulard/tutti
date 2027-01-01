@@ -1,8 +1,9 @@
+import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
 import { Cover, type Pending, PendingFiles } from "./files";
 import { type Attachment, ChangeKind } from "./gen/tutti/v1/tutti_pb";
-import { Picture, Send } from "./icons";
+import { PictureLine, Send } from "./icons";
 import { AssistantMark, Beside, BubbleText, ErrorText, IconButton, SendBox, SendField, T } from "./kit";
 import { usePrefs } from "./prefs";
 import { sizes, useTheme } from "./theme";
@@ -11,7 +12,8 @@ import type { Line } from "./workflow";
 // What the conversation with the assistant and the one about a new workflow share.
 
 export const useTalk = () =>
-  useLive("assistant", [ChangeKind.ASSISTANT], (hub) => hub.listAssistantMessages({}));
+  // A change of a chat can be the end of a message that the assistant sends.
+  useLive("assistant", [ChangeKind.ASSISTANT, ChangeKind.CHAT], (hub) => hub.listAssistantMessages({}));
 
 /** The place to write to the assistant. It is where the bar of a chat is, with the same outline. */
 export function AssistantBar(props: {
@@ -22,6 +24,10 @@ export function AssistantBar(props: {
   error: string;
   /** The picture that the next question is about. Without this, the bar takes no picture. */
   picture?: { file?: Pending; onSelect: () => void; onRemove: () => void; onRetry: () => void };
+  /** In the same column, above the place to write. */
+  above?: ReactNode;
+  /** At the left of the buttons, in place of where the text goes. */
+  start?: ReactNode;
   onAsk: (text: string) => void;
 }) {
   const t = useTheme();
@@ -29,19 +35,21 @@ export function AssistantBar(props: {
   const { enterIsSend } = usePrefs();
   const { text, busy, picture } = props;
   const line = Math.round(sizes.text.normal * t.scale * 1.45);
+  const ready = !busy && Boolean(text.trim() || picture?.file);
   const ask = () => {
-    if (!busy && (text.trim() || picture?.file)) props.onAsk(text);
+    if (ready) props.onAsk(text);
   };
   return (
     <View
       style={{
         paddingHorizontal: phone ? 12 : 28,
         paddingTop: 4,
-        paddingBottom: phone ? 28 : 20,
-        gap: 6,
+        paddingBottom: phone ? (props.start ? 24 : 28) : 20,
+        gap: props.start ? 8 : 6,
       }}
     >
       <ErrorText text={props.error} />
+      {props.above}
       <SendBox>
         {picture?.file && (
           <PendingFiles list={[picture.file]} onRemove={picture.onRemove} onRetry={picture.onRetry} />
@@ -59,30 +67,40 @@ export function AssistantBar(props: {
               ask();
             }
           }}
-          // On a large screen it has two lines, also before the first letter.
-          style={{ minHeight: (phone ? 1 : 2) * line + 14, lineHeight: line }}
+          // It has two lines, also before the first letter.
+          style={{ minHeight: (phone && !props.start ? 1 : 2) * line + 14, lineHeight: line }}
         />
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 10,
+            gap: props.start ? 4 : 10,
             padding: 6,
             paddingTop: 4,
-            paddingLeft: 14,
+            paddingLeft: props.start ? 6 : 14,
           }}
         >
-          {phone && picture ? <View style={{ flex: 1 }} /> : <ToAssistant />}
+          {props.start ? (
+            <View style={{ flex: 1, alignItems: "flex-start" }}>{props.start}</View>
+          ) : (
+            <ToAssistant />
+          )}
           {picture && (
-            <IconButton label="Add a picture" icon={Picture} disabled={busy} onPress={picture.onSelect} />
+            <IconButton
+              label="Add a picture"
+              tip="Add a picture"
+              icon={PictureLine}
+              disabled={busy}
+              onPress={picture.onSelect}
+            />
           )}
           <IconButton
             solid
-            strong
+            waits
             round
             label="Send to the assistant"
             icon={Send}
-            disabled={busy}
+            disabled={!ready}
             onPress={ask}
           />
         </View>

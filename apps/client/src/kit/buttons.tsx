@@ -35,12 +35,15 @@ export function Button(props: {
   strong?: boolean;
   /** Less or more space at its sides than the usual 14. */
   space?: "tight" | "narrow" | "roomy";
+  /** A solid button that is gray until it can start, with the color of its text. */
+  waits?: boolean;
   height?: number;
 }) {
   const t = useTheme();
   const { kind = "soft", disabled } = props;
   const red = kind === "danger";
-  const pale = disabled && !props.strong && !red;
+  const gray = disabled && props.waits;
+  const pale = disabled && !props.strong && !gray && !red;
   const look = {
     solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
     soft: { rest: t.soft, over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
@@ -88,16 +91,26 @@ export function Button(props: {
         opacity: disabled && red ? 0.4 : 1,
         borderRadius: height > sizes.touch ? corners.bar : corners.control,
         borderWidth: kind === "inside" ? 0 : 1,
-        borderColor: props.open ? t.ink : !pale ? look.edge : kind === "light" ? t.line : "transparent",
+        borderColor: props.open
+          ? t.ink
+          : gray
+            ? t.strong
+            : !pale
+              ? look.edge
+              : kind === "light"
+                ? t.line
+                : "transparent",
         backgroundColor: pale
           ? kind === "quiet"
             ? "transparent"
             : t.soft
-          : pressed
-            ? look.down
-            : hovered
-              ? look.over
-              : look.rest,
+          : gray
+            ? t.strong
+            : pressed
+              ? look.down
+              : hovered
+                ? look.over
+                : look.rest,
       })}
     >
       {Mark && <Mark size={props.iconSize} color={color} />}
@@ -183,6 +196,11 @@ export function TileButton(props: { label: string; icon: Icon; high?: boolean; o
   );
 }
 
+/** React Native has no "title". */
+const tipOn = (tip: string) => (el: unknown) => {
+  if (el) (el as HTMLElement).title = tip;
+};
+
 export function IconButton(props: {
   label: string;
   icon: Icon;
@@ -196,6 +214,8 @@ export function IconButton(props: {
   strong?: boolean;
   /** For a button beside the main one, or one of a pair. While it is disabled, its icon is as clear as before. */
   second?: boolean;
+  /** A solid button that is gray until it can start, with the color of its icon. */
+  waits?: boolean;
   /** Stays visible on a surface with the color of a solid button. */
   raised?: boolean;
   round?: boolean;
@@ -208,6 +228,8 @@ export function IconButton(props: {
   expanded?: boolean;
   /** Runs after a long press. */
   onHold?: () => void;
+  /** Shown below the pointer of a mouse. */
+  tip?: string;
 }) {
   const t = useTheme();
   const size = props.size ?? sizes.touch;
@@ -216,9 +238,10 @@ export function IconButton(props: {
   const solid = props.solid || raised;
   const rest = solid ? t.onMain : props.quiet || props.muted ? t.muted : t.ink;
   const pale = props.second ? t.ink : t.strong;
-  const iconColor = disabled && !strong ? pale : rest;
+  const iconColor = disabled && !strong && !props.waits ? pale : rest;
   return (
     <Touch
+      ref={props.tip ? tipOn(props.tip) : undefined}
       role="button"
       aria-label={props.label}
       aria-expanded={props.expanded}
@@ -233,7 +256,9 @@ export function IconButton(props: {
         justifyContent: "center",
         backgroundColor: solid
           ? disabled && !strong
-            ? t.soft
+            ? props.waits
+              ? t.strong
+              : t.soft
             : strong && pressed
               ? t.mainPressed
               : ((hovered || pressed) && !disabled) !== Boolean(raised)

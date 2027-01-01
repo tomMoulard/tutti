@@ -33,7 +33,7 @@ import {
   T,
 } from "./kit";
 import { languageNames } from "./languages";
-import { readsByItself } from "./levels";
+import { usesChat } from "./levels";
 import { names } from "./names";
 import type { Kept } from "./onDevice";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
@@ -227,10 +227,8 @@ export function LockOnLeaveRow(props: Common & { current: GetSettingsResponse })
 
 /** For example "All but 3". */
 function readable(s: Settings, chats: Chat[]): string {
-  const reads = (c: Chat) =>
-    (!c.flags?.hidden || s.assistantReadsHidden) && readsByItself(s, c.lastNetwork, c.options);
   const known = chats.filter((c) => c.lastAt);
-  const no = known.filter((c) => !reads(c)).length;
+  const no = known.filter((c) => !usesChat(s, c)).length;
   return no === known.length ? "None" : no === 0 ? "All" : `All but ${no}`;
 }
 

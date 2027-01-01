@@ -1293,7 +1293,12 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                         </T>
                       ) : (
                         text !== "" && (
-                          <Markdown body={text} color={color} mentions={mentions} code={m.loginCode?.text} />
+                          <Markdown
+                            body={text}
+                            color={color}
+                            mentions={mentions}
+                            code={oldCode ? undefined : m.loginCode?.text}
+                          />
                         )
                       )}
                     </View>

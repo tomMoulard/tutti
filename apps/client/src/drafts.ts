@@ -255,6 +255,15 @@ export function keepDraft(key: string, value?: Saved) {
   if ((old !== undefined) !== drafts.has(key)) for (const tell of watchers) tell();
 }
 
+/** Puts a text in the message field of a chat. It comes after the text that is there. */
+export function addToDraft(key: string, text: string, target: string) {
+  const old = drafts.get(key);
+  keepDraft(
+    key,
+    old ? { ...old, text: [old.text, text].filter(Boolean).join("\n") } : { text, files: [], picked: target },
+  );
+}
+
 /**
  * Tells which chats the list of the hub has, and which of them are hidden when
  * the hidden chats are open. The draft of a hidden chat leaves the disk, and so

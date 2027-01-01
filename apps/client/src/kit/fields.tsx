@@ -46,12 +46,14 @@ export function Field(
     large?: boolean;
     /** What is wrong with the text. */
     error?: string;
+    /** More about it, below the field. */
+    note?: string;
   },
 ) {
   const t = useTheme();
   const [active, setActive] = useState(false);
   const focus = useContext(ShownState) === "focus" || active;
-  const { hideLabel, style, icon: Mark, pale, right, low, large, error, ...rest } = props;
+  const { hideLabel, style, icon: Mark, pale, right, low, large, error, note, ...rest } = props;
   const disabled = props.editable === false;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
@@ -96,6 +98,11 @@ export function Field(
         />
         {right}
       </View>
+      {note && (
+        <T size={sizes.text.second} muted>
+          {note}
+        </T>
+      )}
       <ErrorText text={error} />
     </View>
   );
@@ -277,22 +284,26 @@ export function CheckLine(props: { label: string; on: boolean; onChange: (on: bo
 }
 
 /** The box of a list where you can select more than one row. */
-export function CheckBox(props: { on: boolean }) {
+export function CheckBox(props: {
+  on: boolean;
+  /** Beside a photo in a card of the assistant. */
+  small?: boolean;
+}) {
   const t = useTheme();
   return (
     <View
       style={{
-        width: 24,
-        height: 24,
-        borderRadius: 8,
+        width: props.small ? 22 : 24,
+        height: props.small ? 22 : 24,
+        borderRadius: props.small ? 7 : 8,
         borderWidth: 1.5,
-        borderColor: props.on ? t.ink : t.strong,
+        borderColor: props.on || props.small ? t.ink : t.strong,
         backgroundColor: props.on ? t.ink : t.surface,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      {props.on && <Check size={16} color={t.onInk} />}
+      {props.on && <Check size={props.small ? 14 : 16} color={t.onInk} />}
     </View>
   );
 }

@@ -48,12 +48,12 @@ import {
   Bell,
   Chats,
   Draft,
-  Fork,
   Gesture,
   Grid,
   Group,
   Hide,
   type Icon,
+  Join,
   Look as LookIcon,
   Person,
   Refresh,
@@ -216,7 +216,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         text: "Different values for each network",
         head: "Give a network or a person its own values",
         words: "language person undo quiet assistant",
-        icon: Fork,
+        icon: Join,
       },
       {
         id: "gestures",
@@ -725,7 +725,8 @@ export function SettingsPage(props: {
       />
     );
   const start = resets[tab];
-  const changed = start?.isChanged(s);
+  // The page of the assistant has only its title on a phone, and a computer resets it.
+  const changed = start?.isChanged(s) && !(phone && tab === "assistant");
   const all = tab === "advanced" && isAnyChanged(s);
   const commands = `${props.actions.length} commands`;
   const text =

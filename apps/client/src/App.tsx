@@ -636,6 +636,7 @@ function Main(props: {
           chats={chats}
           networks={nets}
           onBack={backToChats}
+          onOpen={openChat}
           onSettings={() => {
             go("settings");
             setTab("assistant");

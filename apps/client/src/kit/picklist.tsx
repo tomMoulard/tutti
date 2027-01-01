@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { ScrollView, type TextStyle, View } from "react-native";
+import { ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
 import { Search } from "../icons";
 import { useTheme } from "../theme";
 import { Field } from "./fields";
@@ -26,7 +26,7 @@ export function PickList(props: {
   rows: PickRow[];
   selected: string[];
   /** Shown when the search finds no row. */
-  none: string;
+  none: string | ((search: string) => string);
   onPick: (id: string) => void;
   /** Between the search and the list, for example a filter. */
   filter?: ReactNode;
@@ -34,6 +34,7 @@ export function PickList(props: {
   card?: boolean;
 }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   const [search, setSearch] = useState("");
   const [most, setMost] = useState(atOnce);
   const text = search.trim().toLowerCase();
@@ -61,7 +62,14 @@ export function PickList(props: {
           borderColor: t.line,
           ...(props.card
             ? { maxHeight: 514, borderWidth: 1, borderRadius: t.radius, paddingHorizontal: 6 }
-            : { maxHeight: 312, marginHorizontal: -12, borderTopWidth: 1, borderBottomWidth: 1 }),
+            : {
+                // From one side of the sheet to the other. A search does not move the buttons below it.
+                height: 312,
+                marginHorizontal: phone ? -16 : -20,
+                paddingHorizontal: phone ? 4 : 8,
+                borderTopWidth: 1,
+                borderBottomWidth: 1,
+              }),
         }}
       >
         {found.slice(0, most).map((r) => (
@@ -71,13 +79,14 @@ export function PickList(props: {
               detail={r.detail}
               labelStyle={r.style?.()}
               selected={props.selected.includes(r.id)}
+              height={!props.card && r.detail ? 60 : undefined}
               onPress={() => props.onPick(r.id)}
             />
           </View>
         ))}
         {found.length === 0 && (
           <View role="status" style={{ paddingVertical: 24, alignItems: "center" }}>
-            <T muted>{props.none}</T>
+            <T muted>{typeof props.none === "string" ? props.none : props.none(search.trim())}</T>
           </View>
         )}
       </ScrollView>

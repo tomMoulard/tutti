@@ -11,7 +11,10 @@ import { T } from "./text";
 export function Chip(props: {
   label: string;
   hint?: string;
-  selected: boolean;
+  /** Without this, the chip does something, and is not a choice. */
+  selected?: boolean;
+  /** Shows a complete sentence. */
+  long?: boolean;
   onPress: () => void;
   network?: string;
   icon?: Icon;
@@ -29,7 +32,8 @@ export function Chip(props: {
       onPress={props.onPress}
       style={({ pressed, hovered }) => ({
         minHeight: sizes.touch,
-        maxWidth: 260,
+        maxWidth: props.long ? undefined : 260,
+        flexShrink: props.long ? 0 : undefined,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
@@ -108,9 +112,15 @@ export function ListChip(props: { label: string; onRemove?: () => void }) {
  * Chips in one row. On a phone the row moves to the side, up to the edges of
  * the place around it, and `side` is the space there.
  */
-export function ChipRow(props: { side: number; gap?: number; children: ReactNode }) {
+export function ChipRow(props: {
+  side: number;
+  gap?: number;
+  /** One row on a large screen too, for a place that must keep its height. */
+  one?: boolean;
+  children: ReactNode;
+}) {
   const phone = useWindowDimensions().width < 600;
-  if (!phone)
+  if (!phone && !props.one)
     return (
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: props.gap ?? 8 }}>{props.children}</View>
     );
@@ -190,8 +200,8 @@ export function Segments<V>(props: {
    * not fit go to a second row.
    */
   side?: number;
-  /** Higher parts, for the main choice of a sheet or of a page. */
-  high?: boolean;
+  /** Higher parts, for the main choice of a sheet or of a page. "button" is as high as a button with its frame. */
+  high?: boolean | "button";
   disabled?: boolean;
   /** Uses the complete width. The parts are equal, but never smaller than their text. */
   fill?: boolean;
@@ -226,7 +236,7 @@ export function Segments<V>(props: {
               flexGrow: o.share ?? 1,
               flexShrink: 1,
               flexBasis: props.fill ? 0 : "auto",
-              minHeight: props.high ? sizes.touch : 38,
+              minHeight: props.high === "button" ? 40 : props.high ? sizes.touch : 38,
               minWidth: props.fill ? "auto" : below ? 34 : 0,
               paddingHorizontal: side,
               borderRadius: corners.inner,

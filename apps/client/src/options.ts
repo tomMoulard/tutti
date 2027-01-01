@@ -180,11 +180,9 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Suggest chats of the same person: merge duplicate",
   ],
   assistant: [
-    "The assistant can use my free and busy times: calendar",
     "Assistant everywhere: when a message arrives level draft reply nothing",
     "Writes to someone new: person",
-    "Sort messages by topic: assistant",
-    "Sends more messages a day: limit",
+    "Sends more than 20 messages a day: limit",
   ],
   privacy: [
     "Lock Tutti: time minutes",
@@ -218,6 +216,9 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "MCP server: agent token claude",
     "Your own CSS: style look",
     "Logs: errors problem",
+    "Sort messages by topic: assistant",
+    "Messages in a day: assistant limit",
+    "The assistant can use my free and busy times: calendar",
   ],
   version: [
     "Version of this device: number code",

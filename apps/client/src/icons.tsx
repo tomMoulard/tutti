@@ -350,6 +350,10 @@ export const Camera = icon(
     <Circle cx={10} cy={10.8} r={2.6} />
   </>,
 );
+/** The chats that the assistant reads. */
+export const ChatBox = path("M4 5h12v8H9l-3.5 3v-3H4z");
+/** A picture that the assistant reads. */
+export const PictureLine = path("M3.5 4.5h13v11h-13zM3.5 13l3.5-3.5 3 3 2.5-2.5 4 4M7 7.500v.01");
 export const Picture = icon(
   <>
     <Rect x={3} y={3.5} width={14} height={13} rx={2} />
@@ -385,6 +389,8 @@ export const Video = icon(
 );
 /** One line that divides into two. */
 export const Fork = path("M10 4v6l-5 6M10 10l5 6");
+/** Many ways become one. */
+export const Join = path("M4 4l6 6v6M16 4l-6 6");
 export const Refresh = path("M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3");
 export const Workflow = icon(
   <>

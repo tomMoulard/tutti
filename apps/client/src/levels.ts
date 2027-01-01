@@ -3,6 +3,7 @@ import {
   AssistantLevel,
   type AssistantSettings,
   AssistantSettingsSchema,
+  type Chat,
   type ChatOptions,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
@@ -27,6 +28,9 @@ export const shownLevel = (level: AssistantLevel) =>
 export const readsNote = (level?: AssistantLevel) =>
   level === AssistantLevel.DRAFT ? "It still reads for your questions" : undefined;
 
+/** The messages that the assistant sends in a day before it asks. */
+export const dailyLimit = (a: AssistantSettings) => a.maxMessagesADay || 20;
+
 export function levelEverywhere(s: Settings): AssistantLevel {
   const level = s.assistant?.level ?? AssistantLevel.UNSPECIFIED;
   return level === AssistantLevel.DRAFT ? AssistantLevel.UNSPECIFIED : level;
@@ -43,6 +47,10 @@ export function levelIn(s: Settings, network: string, chat?: ChatOptions): Assis
 /** True when the assistant knows the chat without a press on one of its buttons. */
 export const readsByItself = (s: Settings, network: string, chat?: ChatOptions) =>
   levelIn(s, network, chat) !== AssistantLevel.OFF;
+
+/** True when the assistant uses the chat to answer a question. */
+export const usesChat = (s: Settings, c: Chat) =>
+  (!c.flags?.hidden || s.assistantReadsHidden) && c.networks.some((n) => readsByItself(s, n, c.options));
 
 /** Writes a draft for each new message, or nothing. */
 export const withDrafts = (on: boolean) => withLevel(on ? AssistantLevel.ASK : AssistantLevel.UNSPECIFIED);

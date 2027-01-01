@@ -442,10 +442,12 @@ export function SwitchRow(props: {
   on: boolean;
   /** The option does nothing now. The subtitle tells why. */
   disabled?: boolean;
+  /** Outside a card. */
+  bare?: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
-    <OptionRow title={props.title} subtitle={props.subtitle} left={props.left}>
+    <OptionRow title={props.title} subtitle={props.subtitle} left={props.left} bare={props.bare}>
       <Switch label={props.title} on={props.on} disabled={props.disabled} onChange={props.onChange} />
     </OptionRow>
   );

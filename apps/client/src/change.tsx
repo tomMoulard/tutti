@@ -6,7 +6,7 @@ import { api, useAction, useLive } from "./api";
 import { wordsWithoutText } from "./cards";
 import { newClientId } from "./drafts";
 import { ChangeKind, type FoundMessage, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
-import { Close, Copy } from "./icons";
+import { Check, Close, Copy } from "./icons";
 import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./kit";
 import { names, senderOf } from "./names";
 import { spaced } from "./phone";
@@ -110,10 +110,10 @@ export function CodeButton(props: { message: Message }) {
   if (!code) return null;
   return (
     <View style={{ gap: 4 }}>
-      <Row>
+      <Row gap={12}>
         <Button
-          kind="solid"
-          icon={Copy}
+          kind={copied ? "light" : "solid"}
+          icon={copied ? Check : Copy}
           label={copied ? "Copied" : `Copy ${code.text}`}
           hint={copied ? `Copied. Copy ${code.text} again` : undefined}
           onPress={() =>

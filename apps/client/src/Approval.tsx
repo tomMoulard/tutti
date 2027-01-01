@@ -114,12 +114,14 @@ function CallApproval({ waits }: { waits: Waits }) {
   return (
     <WaitingCard waits={waits} title="call" error={error} content={<T>{r.body}</T>}>
       <Button
+        space="roomy"
         kind="quiet"
         label="Do not call"
         disabled={busy}
         onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
       />
       <Button
+        space="roomy"
         kind="solid"
         network={call.label === "Phone" ? "phone" : call.network}
         next
@@ -159,15 +161,17 @@ function MessageApproval(props: { waits: Waits; networks: Network[] }) {
   return (
     <WaitingCard waits={props.waits} title={r.source ? "answer" : "write to"} error={error} content={content}>
       <Button
+        space="roomy"
         kind="quiet"
         label="Do not send"
         disabled={busy}
         onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
       />
       {edited === undefined && !r.file?.voice && (
-        <Button label="Edit" disabled={busy} onPress={() => setEdited(body)} />
+        <Button space="roomy" label="Edit" disabled={busy} onPress={() => setEdited(body)} />
       )}
       <Button
+        space="roomy"
         kind="solid"
         network={network}
         next

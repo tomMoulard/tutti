@@ -12,7 +12,11 @@ import { T } from "./text";
  * The buttons at the end of a sheet, with the main one last. On a phone they are
  * below each other, and the main one is the first.
  */
-export function SheetButtons(props: { children: ReactNode }) {
+export function SheetButtons(props: {
+  /** More space above them, after a field with a note. */
+  apart?: boolean;
+  children: ReactNode;
+}) {
   const phone = useWindowDimensions().width < 600;
   return (
     <View
@@ -20,6 +24,7 @@ export function SheetButtons(props: { children: ReactNode }) {
         flexDirection: phone ? "column-reverse" : "row",
         justifyContent: "flex-end",
         gap: spaces.gap,
+        marginTop: props.apart ? 8 : 0,
       }}
     >
       {props.children}
@@ -151,6 +156,8 @@ export function Sheet(props: {
   title: string;
   /** What the title means, near it. */
   text?: string;
+  /** In gray after the title, for example "1 of 2". */
+  step?: string;
   /** A phone shows no grabber and no cross. */
   bare?: "question" | "list";
   /** Returns to what the sheet showed before. */
@@ -195,16 +202,23 @@ export function Sheet(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingLeft: props.onBack ? 8 : title.start,
+          paddingLeft: !props.onBack ? title.start : props.step ? 6 : 8,
           paddingRight: title.end,
           paddingTop: title.top,
           paddingBottom: text ? title.text : title.bottom,
         }}
       >
         {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
-        <T bold size={17} heading lines={1} style={{ flex: 1 }}>
-          {props.title}
-        </T>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spaces.gap }}>
+          <T bold size={17} heading lines={1} style={{ flexShrink: 1 }}>
+            {props.title}
+          </T>
+          {props.step && (
+            <T size={14} muted>
+              {props.step}
+            </T>
+          )}
+        </View>
         {!bare && <IconButton label="Close" icon={Close} onPress={props.onClose} />}
       </View>
       {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}

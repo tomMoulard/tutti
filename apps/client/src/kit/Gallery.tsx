@@ -459,6 +459,12 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Strong, disabled">
             <Button strong kind="solid" label="Unlock" disabled onPress={nothing} />
           </Shown>
+          <Shown name="Waits until it can start">
+            <Button waits kind="solid" label="Next" disabled onPress={nothing} />
+          </Shown>
+          <Shown name="Roomy">
+            <Button space="roomy" label="Keep as drafts" onPress={nothing} />
+          </Shown>
           <Shown name="Sends by a network">
             <Button kind="solid" network="sms" next label="Send by SMS" onPress={nothing} />
           </Shown>
@@ -507,6 +513,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Second, disabled">
             <IconButton icon={Forward} label="Send" solid second round disabled onPress={nothing} />
+          </Shown>
+          <Shown name="Waits until it can start, with a tip">
+            <IconButton icon={Forward} label="Ask" tip="Ask" solid waits round disabled onPress={nothing} />
           </Shown>
           <Shown name="Raised">
             <IconButton icon={Phone} label="Mute" raised onPress={nothing} />
@@ -628,6 +637,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Wide block">
             <Chip block="wide" label="Email 4" selected={false} onPress={nothing} />
           </Shown>
+          <Shown name="Does something, with a sentence" wide>
+            <Chip long label="Draft replies to all unread messages" onPress={nothing} />
+          </Shown>
         </>
       ),
       ListChip: () => (
@@ -641,13 +653,22 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       ChipRow: () => (
-        <Shown name="Filters" wide>
-          <ChipRow side={0} gap={6}>
-            {["All 9", "New 2", "Email 4", "Slack 2", "From quotes 2"].map((label, i) => (
-              <Chip key={label} block="wide" label={label} selected={i === 0} onPress={nothing} />
-            ))}
-          </ChipRow>
-        </Shown>
+        <>
+          <Shown name="Filters" wide>
+            <ChipRow side={0} gap={6}>
+              {["All 9", "New 2", "Email 4", "Slack 2", "From quotes 2"].map((label, i) => (
+                <Chip key={label} block="wide" label={label} selected={i === 0} onPress={nothing} />
+              ))}
+            </ChipRow>
+          </Shown>
+          <Shown name="One row" wide>
+            <ChipRow one side={0}>
+              {["What did I miss?", "Draft replies to all unread messages"].map((label) => (
+                <Chip key={label} long label={label} onPress={nothing} />
+              ))}
+            </ChipRow>
+          </Shown>
+        </>
       ),
       LineTab: () => (
         <>
@@ -678,6 +699,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="High, with equal parts" wide>
             <Segments fill high options={sizeOptions} value="small" onChange={nothing} />
           </Shown>
+          <Shown name="As high as a button">
+            <Segments high="button" options={sizeOptions} value="small" onChange={nothing} />
+          </Shown>
           <Shown name="More than one">
             <Segments options={sizeOptions} values={["small", "large"]} onChange={nothing} />
           </Shown>
@@ -701,6 +725,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Focus>
           <Shown name="Error" wide>
             <Field label="Phone number" defaultValue="+33 6 55 50" error="This number is too short." />
+          </Shown>
+          <Shown name="With a note" wide>
+            <Field label="API key" placeholder="Paste your key" note="It stays on your Tutti server." />
           </Shown>
           <Shown name="Disabled" wide>
             <Field label="Workspace" defaultValue="Northlight" editable={false} />
@@ -822,6 +849,10 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Off">
             <CheckBox on={false} />
+          </Shown>
+          <Shown name="Small">
+            <CheckBox small on />
+            <CheckBox small on={false} />
           </Shown>
         </>
       ),
@@ -1274,6 +1305,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       ),
       Sheet: () => (
         <>
+          <Shown name="The second of two steps">
+            <Opens name="step">
+              {(close) => (
+                <Sheet title="Choose the model" step="2 of 2" onBack={close} onClose={close}>
+                  <T>The arrow goes to the first step.</T>
+                </Sheet>
+              )}
+            </Opens>
+          </Shown>
           <Shown name="Without a grabber and a cross on a phone">
             <Opens name="question">
               {(close) => (
