@@ -3404,8 +3404,9 @@ message MailTeam {
   // The person who gets an answer to the sender only. When you started the
   // discussion, it is the person who wrote the last email.
   string only_address = 2440;
-  // You get only a copy.
-  bool copy_to_you = 2441;
+  // Your place in the discussion. Absent when no email names you, for example
+  // after a hidden copy.
+  Receiver you = 2441;
 }
 // All groups and teams with the same people are one chat, on any network.
 message GetTeamChatRequest {

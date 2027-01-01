@@ -125,7 +125,8 @@ type ReceiveRequest struct {
 	Files   []*FakeFile `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
 	// The network tells that the message mentions the owner.
 	Mentioned bool `protobuf:"varint,10,opt,name=mentioned,proto3" json:"mentioned,omitempty"`
-	// For an email with many people. You are always one of the receivers.
+	// For an email with many people. You are one of the receivers, or you get a
+	// hidden copy.
 	Subject  string         `protobuf:"bytes,11,opt,name=subject,proto3" json:"subject,omitempty"`
 	To       []*FakeContact `protobuf:"bytes,12,rep,name=to,proto3" json:"to,omitempty"`
 	Copy     []*FakeContact `protobuf:"bytes,13,rep,name=copy,proto3" json:"copy,omitempty"`
@@ -144,6 +145,7 @@ type ReceiveRequest struct {
 	QuoteAuthor string `protobuf:"bytes,2171,opt,name=quote_author,json=quoteAuthor,proto3" json:"quote_author,omitempty"`
 	// A poll, an event, or contacts in place of a text.
 	Card          *Card `protobuf:"bytes,2290,opt,name=card,proto3" json:"card,omitempty"`
+	HiddenCopy    bool  `protobuf:"varint,2440,opt,name=hidden_copy,json=hiddenCopy,proto3" json:"hidden_copy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -323,6 +325,13 @@ func (x *ReceiveRequest) GetCard() *Card {
 		return x.Card
 	}
 	return nil
+}
+
+func (x *ReceiveRequest) GetHiddenCopy() bool {
+	if x != nil {
+		return x.HiddenCopy
+	}
+	return false
 }
 
 // FakeMention is a person that a text names. The text can have a number there.
@@ -2548,7 +2557,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x11AddAccountRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"\x14\n" +
-	"\x12AddAccountResponse\"\xd0\x05\n" +
+	"\x12AddAccountResponse\"\xf2\x05\n" +
 	"\x0eReceiveRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12!\n" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1b\n" +
@@ -2574,7 +2583,9 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\n" +
 	"quote_body\x18\xfa\x10 \x01(\tR\tquoteBody\x12\"\n" +
 	"\fquote_author\x18\xfb\x10 \x01(\tR\vquoteAuthor\x12#\n" +
-	"\x04card\x18\xf2\x11 \x01(\v2\x0e.tutti.v1.CardR\x04card\"\x87\x01\n" +
+	"\x04card\x18\xf2\x11 \x01(\v2\x0e.tutti.v1.CardR\x04card\x12 \n" +
+	"\vhidden_copy\x18\x88\x13 \x01(\bR\n" +
+	"hiddenCopy\"\x87\x01\n" +
 	"\vFakeMention\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\bR\x05owner\x12\x1a\n" +

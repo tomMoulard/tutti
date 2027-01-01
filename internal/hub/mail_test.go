@@ -151,7 +151,7 @@ func TestPeopleOfAMailHaveItsOrder(t *testing.T) {
 		t.Helper()
 		c := mailChats(t, e)[0]
 		m := Must(e.GetTeamChat(t.Context(), &v1.GetTeamChatRequest{TeamId: c.GetTeamId()}))(t).Teams[0].Mail
-		if c.Title != title || m.SenderAddress != from || m.OnlyAddress != only || people(m.Everyone) != everyone || m.CopyToYou {
+		if c.Title != title || m.SenderAddress != from || m.OnlyAddress != only || people(m.Everyone) != everyone || m.You == nil || m.You.Copy {
 			t.Errorf("%s: %s, %v", step, c.Title, m)
 		}
 		return c.GetTeamId()
@@ -166,6 +166,17 @@ func TestPeopleOfAMailHaveItsOrder(t *testing.T) {
 	Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: id, Body: "Thank you all"}))(t)
 	lastSent(t, e, 1)
 	check("after an answer to the new person", "Priya Raman, Theo Okafor +3", priya.Address, priya.Address, everyone+", Paul Girard")
+}
+
+func TestHiddenCopyOfAMailNamesNoOwner(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here is the lease.", Copy: []*v1.FakeContact{camille}, HiddenCopy: true}, ines)
+	id := mailChats(t, e)[0].GetTeamId()
+	m := Must(e.GetTeamChat(t.Context(), &v1.GetTeamChatRequest{TeamId: id}))(t).Teams[0].Mail
+	if m.You != nil || people(m.Everyone) != "Inès Carrel, Camille Roy (copy)" {
+		t.Errorf("mail = %v", m)
+	}
 }
 
 func TestOwnerStartsAMail(t *testing.T) {

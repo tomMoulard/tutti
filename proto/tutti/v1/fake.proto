@@ -69,7 +69,8 @@ message ReceiveRequest {
   repeated FakeFile files = 9;
   // The network tells that the message mentions the owner.
   bool mentioned = 10;
-  // For an email with many people. You are always one of the receivers.
+  // For an email with many people. You are one of the receivers, or you get a
+  // hidden copy.
   string subject = 11;
   repeated FakeContact to = 12;
   repeated FakeContact copy = 13;
@@ -88,6 +89,7 @@ message ReceiveRequest {
   string quote_author = 2171;
   // A poll, an event, or contacts in place of a text.
   Card card = 2290;
+  bool hidden_copy = 2440;
 }
 // FakeMention is a person that a text names. The text can have a number there.
 message FakeMention {

@@ -638,10 +638,10 @@ func (n *Network) conversation(peer connector.Contact, groupID string) (connecto
 }
 
 // ReceiveMail simulates an email to the owner and to other people. The same
-// people are always the same conversation.
+// people are always the same conversation. The receivers of e have the owner, or
+// nobody when the owner gets a hidden copy.
 func (n *Network) ReceiveMail(from connector.Contact, to, copies []connector.Contact, e connector.MessageReceived) (connector.MessageReceived, error) {
 	members := []connector.Contact{n.remember(from)}
-	e.Receivers = []connector.Receiver{{}}
 	for i, c := range slices.Concat(to, copies) {
 		c = n.remember(c)
 		members = append(members, c)

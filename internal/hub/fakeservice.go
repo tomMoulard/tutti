@@ -103,6 +103,9 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 		if m.Subject = r.Subject; r.ReplyTo == "" {
 			m.Body = r.Subject + "\n\n" + r.Body
 		}
+		if !r.HiddenCopy {
+			m.Receivers = []connector.Receiver{{}}
+		}
 		e, err = n.ReceiveMail(from, fakeContacts(r.To), fakeContacts(r.Copy), m)
 	case r.DaysAgo > 0:
 		m.At = m.At.AddDate(0, 0, -int(r.DaysAgo))

@@ -144,6 +144,28 @@ test("the chips count the threads and show a part of them", async ({ page, hub }
   await expect(thread(page)).toContainText("Replies to Noor");
 });
 
+test("a private reply in an older email goes to the person who started that email", async ({ page, hub }) => {
+  await lease(hub);
+  await receive(hub, mails, {
+    fromAddress: "camille@agence.example",
+    fromName: "Camille Roy",
+    subject: "Keys of the flat",
+    to: [{ address: "ines@northlight.example", name: "Inès Carrel" }],
+    body: "Who has the keys?",
+  });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, mailReply: "MAIL_REPLY_SENDER" } });
+  await button(page, "Threads").click();
+  const card = page.getByRole("region", { name: "Thread in Camille Roy, Inès Carrel" });
+  await expect(card).toContainText("Clause 7 looks fine to me now.");
+  await expect(card).toContainText("Only Inès");
+  await card.getByLabel("Reply in this thread").fill("Between us");
+  await card.getByLabel("Reply in this thread").press("Enter");
+  await expect
+    .poll(async () => (await hub.call("ListSent")).messages?.at(-1))
+    .toMatchObject({ body: "Between us", to: ["ines@northlight.example"] });
+});
+
 test("an email with many people shows who gets the reply, and its title opens the chat", async ({
   page,
   hub,

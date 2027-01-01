@@ -185,7 +185,10 @@ test("the user changes who gets a reply", async ({ page, hub }) => {
   await expect(line(page)).toContainText("Everyone in this email");
 });
 
-test("the list of a reply offers the last person who wrote, before the user types", async ({ page, hub }) => {
+test("the list of a reply offers the first person of the chats, before the user types", async ({
+  page,
+  hub,
+}) => {
   await receive(hub, paul, { subject: "Keys", body: "I have the keys." });
   await openLease(page, hub);
   await line(page).click();
@@ -230,6 +233,33 @@ test("an email names the person who started it, and then a new person who answer
   });
   await expect(page.getByText("From Paul. To you, Priya and Theo. Copy Inès and Camille.")).toBeVisible();
   await expect(line(page)).toContainText("All 5: Paul, Priya and 3 more");
+});
+
+test("the line of an email in two accounts is about the newest one", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await expect(page.getByText("From Inès. To you. Copy Camille.")).toBeVisible();
+  await hub.call("AddAccount", { network: "email", address: "me@home.example" });
+  await receive(hub, camille, {
+    network: "email:me@home.example",
+    subject: "Keys",
+    body: "Who has them?",
+    to: [ines],
+  });
+  await expect(messages(page)).toContainText("Who has them?");
+  await expect(button(page, "Reply to only Camille")).toBeVisible();
+  await expect(page.getByText("From Camille. To you and Inès.")).toBeVisible();
+});
+
+test("the line of a hidden copy does not name the user", async ({ page, hub }) => {
+  await receive(hub, ines, {
+    subject: "Lease",
+    body: "Look.",
+    to: [paul],
+    copy: [camille],
+    hiddenCopy: true,
+  });
+  await page.getByRole("button", { name: /^Inès Carrel, .*: Lease/ }).click();
+  await expect(page.getByText("From Inès. To Paul. Copy Camille.")).toBeVisible();
 });
 
 test("the quote of an email shows its subject and its text", async ({ page, hub }) => {

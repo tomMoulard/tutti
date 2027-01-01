@@ -39,7 +39,7 @@ import {
 } from "./kit";
 import { Bubble, threadFailed } from "./Messages";
 import { useDrafts } from "./Models";
-import { PeopleAvatar, useMailReply } from "./mail";
+import { PeopleAvatar, senderOf, useMailReply } from "./mail";
 import { choicesOf } from "./mentions";
 import { firstName, firstNames, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
@@ -207,6 +207,7 @@ function useReply(thread: GetThreadResponse, networks: Network[]) {
     /** False while the team loads. */
     ready: !teamId || team !== undefined,
     replyTo: (answered ?? root)?.id ?? "",
+    sender: senderOf(thread.messages, team),
     // Teams with the same people are one chat, and the list of the chats names
     // it with its first team. The draft needs this name to know a hidden chat.
     chat: teams?.[0]?.id ?? thread.chat.value,
@@ -257,6 +258,7 @@ function ThreadComposer(props: {
           alsoIn: reply.canShowInChat && !repliesInChat ? thread.title : undefined,
           chat: reply.chat,
         }}
+        sender={reply.sender}
         onDraft={
           canDraft
             ? async (_, draft) => {
@@ -652,8 +654,8 @@ function ThreadCard(props: {
 
 /** The place of the message field, until the user presses it. */
 function ClosedField(props: { reply: ReturnType<typeof useReply>; onPress: () => void }) {
-  const { target } = props.reply;
-  const mail = useMailReply(target.mail, undefined, undefined, () => {});
+  const { target, sender } = props.reply;
+  const mail = useMailReply(target.mail, sender, undefined, () => {});
   const title = mail?.list ? `Reply to ${mail.who}` : mail ? "Reply" : sendLabel(target, "Reply");
   const note = mail ? mail.why : route(target);
   return (

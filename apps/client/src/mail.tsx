@@ -46,7 +46,7 @@ export function mailLine(mail: MailTeam): string {
   const sender = mail.everyone.find((r) => r.address === mail.senderAddress);
   const list = (copy: boolean) => {
     const some = firsts(mail.everyone.filter((r) => r !== sender && r.copy === copy));
-    const all = sender && mail.copyToYou === copy ? ["you", ...some] : some;
+    const all = sender && mail.you?.copy === copy ? ["you", ...some] : some;
     return all.length > 5 ? `${all.length} people` : names(all);
   };
   const [to, copy] = [list(false), list(true)];
@@ -148,14 +148,27 @@ const key = (list: Receiver[]) =>
     .toSorted()
     .join();
 
+/**
+ * The address of the person who gets an answer to the sender of a discussion
+ * only. The hub has the same rule for the last discussion of a team
+ * (core.MailPeople), and a team can have many.
+ */
+export function senderOf(discussion: Message[], team: Team | undefined) {
+  const [first] = discussion;
+  const last = discussion.findLast((m) => !m.fromMe);
+  const firstStays = team?.mail?.everyone.some((r) => r.address === first?.senderAddress);
+  const lastIsNew = team?.members.some((m) => m.new && m.address === last?.senderAddress);
+  return (firstStays && !lastIsNew ? first : last)?.senderAddress;
+}
+
 /** The people that the user selected for one email. */
 export type Chosen = { team: string; list: Receiver[] };
 
 /**
  * Who gets the next answer to an email. sender is the person of the message
- * that it answers, when the user selected one. The choice of the user lives with
- * the draft, so that a private answer does not go to everyone after the screen
- * starts again.
+ * that it answers, or of its thread. Without one, the last discussion decides.
+ * The choice of the user lives with the draft, so that a private answer does not
+ * go to everyone after the screen starts again.
  */
 export function useMailReply(
   team: Team | undefined,
@@ -383,7 +396,7 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
         (c.title.toLowerCase().includes(words) || c.email.includes(words)) &&
         !people.some((p) => p.address === c.email),
     )
-    // Before the user types, the last person who wrote is an example.
+    // Before the user types, the first person of the chat list is an example.
     .slice(0, words ? 4 : 1)
     .map((c) => ({ name: c.title, address: c.email, personId: c.target.value ?? "" }));
   const typed =

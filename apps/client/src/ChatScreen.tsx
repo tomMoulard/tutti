@@ -861,7 +861,8 @@ function TeamView(props: Common & { teamId: string }) {
   const placeOf = (m: Message) =>
     m.network ? label(m.network) : (places.find((x) => x.id === m.teamId)?.label ?? "");
   // An email has the names of its people. The other groups have their own name.
-  const mail = teams.length > 0 && teams.every((x) => x.mail) ? teams[0] : undefined;
+  const last = teams.find((x) => x.id === data?.defaultTeamId) ?? teams[0];
+  const mail = teams.every((x) => x.mail) ? last : undefined;
   const people = mail ? everyone : [];
   const peopleIds = people.map(
     (n) => teams.flatMap((x) => x.members).find((m) => m.name === n)?.personId ?? "",
