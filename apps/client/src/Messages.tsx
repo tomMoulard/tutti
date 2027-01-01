@@ -136,7 +136,7 @@ import { day, dayAt, dayKey, dayTime, onDate, time, timeInside, tomorrowMorning,
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
 import { offerUndo } from "./undo";
-import { LateCard, Outbox, type Stopped } from "./Waiting";
+import { LateCard, Outbox } from "./Waiting";
 
 export type Common = {
   networks: Network[];
@@ -179,8 +179,6 @@ export type Common = {
   onWriteName?: (name: string) => void;
   /** Opens a different chat. */
   onChat?: (target: Chat["target"]) => void;
-  /** Opens the member that a message names, by `Mention.identityId`. */
-  onName?: (identityId: string) => void;
 };
 
 // What the user does with a message. A bubble calls them, and never shows them.
@@ -194,7 +192,6 @@ const handlers = [
   "onThread",
   "onUndo",
   "onChat",
-  "onName",
   "onShareLive",
   "onWriteName",
 ] as const;
@@ -337,9 +334,8 @@ export function MessageList(
     older: { has: boolean; busy: boolean; load: () => void; fill: () => Promise<void> };
     /** Shows this message in place of the last one. A new object shows it again. */
     jump?: { id: string };
-    /** The messages that wait on this device, and what gets one that the user stops. */
+    /** The messages that wait on this device. */
     outbox: Kept[];
-    onStop: (x: Stopped) => void;
     /** The people who write now, below the last message. */
     writers?: ReactNode;
     /** Gets the last message that the user saw. */
@@ -626,7 +622,7 @@ export function MessageList(
                 <Bubble message={m} first last found={isFound(m)} today={today} {...common} />
               </View>
             ))}
-            <Outbox list={props.outbox} onStop={props.onStop} />
+            <Outbox list={props.outbox} />
           </View>
         </Album>
         <Missed missed={missed} networks={props.networks} />
@@ -1095,12 +1091,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         ))}
     </Card>
   );
-  const openName =
-    props.onName &&
-    ((who: string) => {
-      setSheet(false);
-      props.onName?.(who);
-    });
   const explain = m.authorDeleted && props.onKept ? () => props.onKept?.(m) : undefined;
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
@@ -1577,7 +1567,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               </Row>
               <T lines={4}>
                 {m.body ? (
-                  <ShowNames {...takeNames(m.body, m.mentions)} color={t.ink} onName={openName} />
+                  <NamePress value={setName}>
+                    <ShowNames {...takeNames(m.body, m.mentions)} color={t.ink} />
+                  </NamePress>
                 ) : (
                   summary(m)
                 )}
@@ -1647,7 +1639,13 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             message={m}
             networks={props.networks}
             onChat={props.onChat}
-            onWriteName={props.onWriteName}
+            onWriteName={
+              props.onWriteName &&
+              ((text) => {
+                setSheet(false);
+                props.onWriteName?.(text);
+              })
+            }
             onClose={() => setName(undefined)}
           />
         )}

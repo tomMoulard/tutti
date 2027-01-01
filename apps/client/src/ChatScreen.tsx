@@ -43,7 +43,7 @@ import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
-import { chatOfName, choicesOf, groupsIn } from "./mentions";
+import { choicesOf, groupsIn } from "./mentions";
 import { firstName, firstNames, names } from "./names";
 import { BelowBar, OfflineBar } from "./OfflineBar";
 import { sendOrWait, useOutbox } from "./outbox";
@@ -603,7 +603,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onMore={more}
             older={older}
             outbox={outbox}
-            onStop={(undo) => setPut({ undo })}
             writers={<TypingBubble chats={[personId]} person={{ id: personId, name }} />}
             networks={props.networks}
             topics={topics}
@@ -640,6 +639,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             }}
             onUndo={(message) => setPut({ undo: { message, target: undoneTarget(props.networks, message) } })}
             to={shortName}
+            onWriteName={(name) => setPut({ name })}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
             others={(m) => othersFor(mine, m, known.lastNetwork)}
           />
@@ -786,9 +786,6 @@ function TeamView(props: Common & { teamId: string }) {
     setSheet(undefined);
     setPage(to);
   };
-  /** Opens the chat of a member, or the page with all of them. */
-  const openNamed = (chat: Chat["target"]) =>
-    chat.case === "personId" ? props.onChat?.(chat) : openPage("about");
   // An email has no call.
   const canCall = teams.some((x) => !x.mail);
   useActions([
@@ -992,7 +989,7 @@ function TeamView(props: Common & { teamId: string }) {
             messageId={thread}
             networks={props.networks}
             put={threadPut}
-            onChat={openNamed}
+            onChat={props.onChat}
             onClose={() => setThread(undefined)}
           />
         )
@@ -1026,7 +1023,6 @@ function TeamView(props: Common & { teamId: string }) {
             onMore={more}
             older={older}
             outbox={outbox}
-            onStop={(undo) => setPut({ undo })}
             writers={
               <TypingBubble
                 chats={[teamId, ...teams.map((x) => x.id)]}
@@ -1037,7 +1033,6 @@ function TeamView(props: Common & { teamId: string }) {
             placeOf={places.length > 1 ? placeOf : undefined}
             mail={mail}
             onChat={props.onChat}
-            onName={(who) => openNamed(chatOfName(teams, who, { case: "teamId", value: teamId }))}
             showSender
             jump={jump}
             onSeen={filterKey === "" ? reading.seen : undefined}

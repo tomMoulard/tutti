@@ -54,13 +54,11 @@ export const waitsFor = (m: Message) =>
     (d) => d.waitsSince && (d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.FAILED),
   );
 
-export const waitsText = "Waits for a connection";
-
 /** Why a message is still in Tutti. Empty when it leaves now. */
 export function waitWords(m: Message): string {
   const next = waitsFor(m).find((d) => d.nextTryAt);
   if (next) return `Not sent yet. Tries again at ${time(next.nextTryAt)}`;
-  return waitsFor(m).length > 0 ? waitsText : "";
+  return waitsFor(m).length > 0 ? "Waits for a connection" : "";
 }
 
 /** True while the message is still in Tutti. */

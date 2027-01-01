@@ -49,7 +49,6 @@ export function useChatSearch(chats: Chat[], most = 8, openChat = "", chosen: Ch
       label="Find a person or a team"
       hideLabel
       pale
-      low
       icon={Search}
       placeholder="Search people and teams"
       value={search}
@@ -361,7 +360,7 @@ export function ForwardSheet(props: {
         />
       )}
       {field}
-      <Card>
+      <Card lineRoom>
         {shown.map((c) => {
           const key = chatKey(c);
           const on = to[key] !== undefined;

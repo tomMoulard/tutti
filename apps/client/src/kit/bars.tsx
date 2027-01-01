@@ -283,9 +283,11 @@ export function Notice(props: {
       {Mark && <Mark color={t.ink} />}
       {props.network && <Net network={props.network} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight={bar ? "semibold" : "medium"}>{props.title}</T>
+        <T near={bar} weight={bar ? "semibold" : "medium"}>
+          {props.title}
+        </T>
         {props.text && (
-          <T size={sizes.text.second} muted>
+          <T near={bar} size={sizes.text.second} muted>
             {props.text}
           </T>
         )}

@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import type { NamePick } from "./drafts";
-import type { Chat, Mention, Message, Network, Team } from "./gen/tutti/v1/tutti_pb";
+import type { Mention, Message, Network, Team } from "./gen/tutti/v1/tutti_pb";
 import { Group } from "./icons";
 import { type Anchor, Net, T, Tap } from "./kit";
 import { firstName } from "./names";
@@ -256,14 +256,7 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
 const area = 0xe000;
 const places = /([\ue000-\ue0ff])/;
 
-/** `who` is `Mention.identityId`. */
-export type Named = { text: string; me: boolean; who: string; start: number };
-
-/** The chat of the member that a message names, or the one of the team for everyone else. */
-export function chatOfName(teams: Team[], who: string, team: Chat["target"]): Chat["target"] {
-  const member = teams.flatMap((x) => x.members).find((x) => x.identityId === who);
-  return member ? { case: "personId", value: member.personId } : team;
-}
+export type Named = { text: string; me: boolean; start: number };
 
 /** A name that the user pressed, with its place on the screen. */
 export type PressedName = { text: string; start: number; anchor: Anchor };
@@ -281,12 +274,7 @@ export function takeNames(body: string, mentions: Mention[]): { text: string; na
   for (const m of mentions) {
     text += body.slice(from, m.start) + String.fromCharCode(area + names.length);
     from = m.start + m.length;
-    names.push({
-      text: body.slice(m.start, from),
-      me: m.me || m.everyone,
-      who: m.identityId,
-      start: m.start,
-    });
+    names.push({ text: body.slice(m.start, from), me: m.me || m.everyone, start: m.start });
   }
   return { text: text + body.slice(from), names };
 }
@@ -305,16 +293,10 @@ const placeOn = (e: GestureResponderEvent): Anchor => {
   return { x, y, width, height };
 };
 
-/** A text with its names. The name of the user is stronger. */
-export function ShowNames(props: {
-  text: string;
-  names: Named[];
-  color: string;
-  /** Makes each name a button. */
-  onName?: (who: string) => void;
-}) {
+/** A text with its names. The name of the user is stronger. Each one is a button when `NamePress` is around it. */
+export function ShowNames(props: { text: string; names: Named[]; color: string }) {
   const { shortMentions } = usePrefs();
-  const { color, onName } = props;
+  const { color } = props;
   const press = useContext(Press);
   return props.text.split(places).map((s, i) => {
     const name = props.names[s.charCodeAt(0) - area];
@@ -325,15 +307,8 @@ export function ShowNames(props: {
           <T
             bold
             color={color}
-            onPress={
-              onName
-                ? () => onName(name.who)
-                : press && ((e) => press({ text: name.text, start: name.start, anchor: placeOn(e) }))
-            }
-            style={{
-              ...underlined,
-              ...(name.me && !onName && { borderRadius: 5, backgroundColor: `${color}3D` }),
-            }}
+            onPress={press && ((e) => press({ text: name.text, start: name.start, anchor: placeOn(e) }))}
+            style={{ ...underlined, ...(name.me && { borderRadius: 5, backgroundColor: `${color}3D` }) }}
           >
             {shortMentions ? firstName(name.text) : name.text}
           </T>

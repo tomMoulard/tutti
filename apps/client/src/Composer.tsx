@@ -381,10 +381,9 @@ export function Composer(props: {
   const menu = useAnchor(box);
   const { run, error, busy } = useAction();
   const chat = props.thread?.chat;
-  // Set after the user stopped the message, or after a different window sent or
-  // removed its draft. The same message keeps its ID, so the hub does not send
-  // it a second time. A changed one is new, and the hub must not take it for the
-  // one that left.
+  // Set after a different window sent the draft or removed it. The same message
+  // keeps its ID, so the hub does not send it a second time. A changed one is
+  // new, and the hub must not take it for the one that left.
   const possiblySent = useRef(start.possiblySent);
   const shows: Content = {
     text,
@@ -733,16 +732,7 @@ export function Composer(props: {
       setPicked(put.reply.target);
     }
     if (put.undo) {
-      const { message: m, target: from, clientId: id } = put.undo;
-      if (id) {
-        clientId.current = id;
-        possiblySent.current = {
-          text: m.body,
-          subject: m.subject,
-          target: from,
-          files: m.attachments.map((f) => f.id),
-        };
-      }
+      const { message: m, target: from } = put.undo;
       setSubject(m.subject);
       setText((old) => [m.body, old].filter(Boolean).join("\n"));
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);

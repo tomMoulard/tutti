@@ -1051,6 +1051,12 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <ListRow title="Messages" />
             </Card>
           </Shown>
+          <Shown name="With a pixel for each line" wide>
+            <Card lineRoom>
+              <ListRow title="WhatsApp" subtitle="+33 6 55 50 41 18" />
+              <ListRow title="Email" subtitle="ines@carrel.example" />
+            </Card>
+          </Shown>
           <Shown name="With a space inside" wide>
             <Card padded>
               <T bold>Is this the same person?</T>
@@ -1408,6 +1414,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
                   onClose={close}
                 >
                   <Button label="Close" onPress={close} />
+                </Sheet>
+              )}
+            </Opens>
+          </Shown>
+          <Shown name="In place of a card beside a thing on a phone">
+            <Opens name="card">
+              {(close) => (
+                <Sheet card title="Who reacted" onClose={close}>
+                  <ListRow title="Noor Haddad" />
                 </Sheet>
               )}
             </Opens>

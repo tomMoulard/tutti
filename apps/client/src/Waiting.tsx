@@ -1,27 +1,12 @@
-import { create } from "@bufbuild/protobuf";
 import { View } from "react-native";
 import { cardWords } from "./cards";
-import { waitsText } from "./delivery";
-import { textSelect } from "./device";
-import { type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
+import { thisDevice } from "./device";
+import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { useOffline } from "./hubState";
-import {
-  Beside,
-  Button,
-  Card,
-  ErrorText,
-  fullSentence,
-  MenuRow,
-  MessageBox,
-  Net,
-  Popover,
-  Row,
-  T,
-  useAnchor,
-  useBubbleColors,
-} from "./kit";
-import { cardOf, filesOf, type Kept, remove, sendKept, subjectOf, useLeaving, waitedLong } from "./outbox";
+import { Beside, BubbleText, Button, Card, ErrorText, fullSentence, Net, Row, T } from "./kit";
+import { cardOf, filesOf, type Kept, sendKept, stopKept, useLeaving, waitedLong } from "./outbox";
 import { plural } from "./Topics";
+import { offerUndo } from "./undo";
 
 /** For example "3 hours". */
 function longTime(since: number): string {
@@ -78,26 +63,23 @@ const StopButton = (props: { onPress: () => void }) => (
 );
 
 /** What the message field gets back. */
-export type Stopped = { message: Message; target: string; clientId?: string };
+export type Stopped = { message: Message; target: string };
 
 const wordsOf = (x: Kept) =>
   [x.body, cardWords(cardOf(x)), ...filesOf(x).map((f) => f.name)].filter(Boolean).join(", ");
 
-function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
+function OnDevice(props: { message: Kept }) {
   const { message: x } = props;
   const offline = useOffline();
-  const menu = useAnchor();
-  const { color } = useBubbleColors(x.error ? "failed" : "later");
   const leaves = useLeaving() === x.clientId;
   const stop = () => {
-    remove(x);
-    const message = create(MessageSchema, {
-      body: x.body,
-      subject: subjectOf(x),
-      attachments: filesOf(x),
-      card: cardOf(x),
+    const waitAgain = stopKept(x);
+    offerUndo({
+      text: "Not sent",
+      label: "Undo, the message waits again",
+      always: true,
+      run: async () => waitAgain(),
     });
-    props.onStop({ message, target: x.target, clientId: x.clientId });
   };
   const late = waitedLong(x) && !offline;
   if (late && !x.error)
@@ -110,58 +92,31 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
         onStop={stop}
       />
     );
+  const waits = `Waits on this ${thisDevice()}. Goes ${x.way}.${x.tried ? " Your server possibly has it." : ""}`;
   return (
     <View role="article" aria-label={`You, waiting, ${x.way}`}>
       <Beside right icon={<Net network={x.network} />}>
-        <View ref={menu.ref}>
-          <MessageBox
-            tabIndex={0}
-            kind={x.error ? "failed" : "later"}
-            onPress={leaves || x.error ? undefined : menu.open}
-          >
-            <T exact color={color} style={{ userSelect: textSelect() }}>
-              {wordsOf(x)}
-            </T>
-          </MessageBox>
-        </View>
-        {menu.anchor && (
-          <Popover
-            end
-            gap={4}
-            anchor={menu.anchor}
-            label="This message"
-            width={250}
-            radius={16}
-            onClose={menu.close}
-          >
-            <MenuRow
-              label="Do not send"
-              detail={x.tried ? "Your server possibly has it" : undefined}
-              height={44}
-              size={14}
-              onPress={() => {
-                menu.close();
-                stop();
-              }}
-            />
-          </Popover>
-        )}
+        <BubbleText kind={x.error ? "failed" : "later"} selectable>
+          {wordsOf(x)}
+        </BubbleText>
         {x.error ? (
           <ErrorText text={`Not sent. ${fullSentence(x.error)}`} />
         ) : (
           <T size={13} muted style={{ paddingHorizontal: 4 }}>
-            {leaves ? "Sending" : waitsText}
+            {leaves ? "Sending" : waits}
           </T>
         )}
-        {x.error && !leaves && (
+        {!leaves && (
           <Row end>
-            <Button
-              kind="solid"
-              space="roomy"
-              network={x.network}
-              label="Retry"
-              onPress={() => sendKept(x)}
-            />
+            {x.error && (
+              <Button
+                kind="solid"
+                space="roomy"
+                network={x.network}
+                label="Retry"
+                onPress={() => sendKept(x)}
+              />
+            )}
             <StopButton onPress={stop} />
           </Row>
         )}
@@ -171,12 +126,12 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
 }
 
 /** The messages of a chat or of a thread that wait on this device. */
-export function Outbox(props: { list: Kept[]; onStop: (x: Stopped) => void }) {
+export function Outbox(props: { list: Kept[] }) {
   if (props.list.length === 0) return null;
   return (
     <View style={{ gap: 14, paddingTop: 14 }}>
       {props.list.map((x) => (
-        <OnDevice key={x.clientId} message={x} onStop={props.onStop} />
+        <OnDevice key={x.clientId} message={x} />
       ))}
     </View>
   );

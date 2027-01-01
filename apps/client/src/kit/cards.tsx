@@ -47,6 +47,8 @@ export function Card(props: {
   padded?: boolean;
   /** On a page where the cards are the content, and not a form. */
   strong?: boolean;
+  /** Each line has its own pixel between two rows. */
+  lineRoom?: boolean;
   style?: ViewStyle;
 }) {
   const t = useTheme();
@@ -62,8 +64,11 @@ export function Card(props: {
   return (
     <View style={[box, props.style]}>
       {Children.toArray(props.children).map((child, i) => (
-        <View key={isValidElement(child) ? child.key : i}>
-          <Lined.Provider value={i > 0}>{child}</Lined.Provider>
+        <View
+          key={isValidElement(child) ? child.key : i}
+          style={{ paddingTop: props.lineRoom && i > 0 ? 1 : 0 }}
+        >
+          <Lined.Provider value={i > 0 && !props.lineRoom}>{child}</Lined.Provider>
           {i > 0 && <RowLine />}
         </View>
       ))}

@@ -229,15 +229,22 @@ export function sendKept(x: Kept) {
   void flush();
 }
 
-/** The user stopped the message. */
-export const remove = (x: Kept) => change((all) => all.filter((y) => y.clientId !== x.clientId));
+const remove = (x: Kept) => change((all) => all.filter((y) => y.clientId !== x.clientId));
 
-/** The subject of a new email, or nothing. */
-export const subjectOf = (x: Kept) => (x.person ? fromJson(SendMessageRequestSchema, x.person).subject : "");
+/** The user stopped the message. Returns the way back: the message waits again, at its old place. */
+export function stopKept(x: Kept): () => void {
+  const at = list.findIndex((y) => y.clientId === x.clientId);
+  remove(x);
+  return () => {
+    change((all) => all.toSpliced(at, 0, x));
+    void flush();
+  };
+}
+
 /** The poll or the event of a message. */
 export const cardOf = (x: Kept) =>
   x.person
     ? fromJson(SendMessageRequestSchema, x.person).card
     : fromJson(SendTeamMessageRequestSchema, x.team ?? {}).card;
-/** The files of a message, for the message field. */
+/** The files of a message. */
 export const filesOf = (x: Kept) => x.files.map((f) => fromJson(AttachmentSchema, f));

@@ -58,7 +58,7 @@ export function ListRow(props: {
   const line = useLineHeight();
   const Mark = props.icon;
   const { whole, inner } = props;
-  const space = inner ? spaces.tight : spaces.gap;
+  const space = inner || props.height ? spaces.tight : spaces.gap;
   const name = (
     <>
       {props.left}
@@ -245,18 +245,18 @@ export function CheckRow(props: {
           gap: spaces.near,
           paddingLeft: 14,
           paddingRight: spaces.gap,
-          paddingVertical: spaces.tight,
+          paddingVertical: spaces.gap,
           opacity: disabled ? 0.6 : 1,
         })}
       >
         <CheckBox on={on} />
         {props.left}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium" lines={1}>
+          <T tight weight="medium" lines={1}>
             {props.title}
           </T>
           {props.subtitle && (
-            <T size={props.high ? sizes.text.second : sizes.text.small} muted>
+            <T tight size={props.high ? sizes.text.second : sizes.text.small} muted>
               {props.subtitle}
             </T>
           )}

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
 import { Back, Close, type Icon } from "../icons";
-import { corners, spaces, useTheme } from "../theme";
+import { corners, sizes, spaces, useTheme } from "../theme";
 import { Header } from "./bars";
 import { IconButton } from "./buttons";
 import { type Anchor, Popover } from "./menus";
@@ -132,7 +132,12 @@ const titles = {
   // The sheets of a phone without a grabber and a cross.
   question: { top: 22, start: 20, end: 20, bottom: 12, text: 6 },
   list: { top: 18, start: 22, end: 22, bottom: 4, text: 6 },
+  // The card beside a thing, at the bottom of a phone.
+  card: { top: 8, start: 18, end: 8, bottom: 0, text: 0 },
 };
+
+/** The size of the cross in a card. */
+const cardCross = 16;
 
 /** The spaces at the end of a sheet: below its last part, and around its footer. */
 const ends = {
@@ -163,6 +168,8 @@ export function Sheet(props: {
   step?: string;
   /** A phone shows no grabber and no cross. */
   bare?: "question" | "list";
+  /** What a phone shows in place of the card beside a thing: it has a small title, and no grabber. */
+  card?: boolean;
   /** Returns to what the sheet showed before. */
   onBack?: () => void;
   /** A button before the cross. */
@@ -183,14 +190,15 @@ export function Sheet(props: {
   const { text, more, footer, openFooter } = props;
   const bare = phone ? props.bare : undefined;
   const device = phone ? "phone" : "dialog";
-  const title = titles[bare ?? device];
+  const card = phone && props.card;
+  const title = titles[card ? "card" : (bare ?? device)];
   const end = ends[device][!footer ? "none" : openFooter ? "open" : "lined"];
-  const side = phone ? 16 : 20;
+  const side = card ? 8 : phone ? 16 : 20;
   const [height, setHeight] = useState<number>();
   const shown = more && phone && height !== undefined ? lineRoom + height + end.last : undefined;
   return (
     <SheetFrame title={props.title} width={props.width ?? 480} corner={corners.sheet} onClose={props.onClose}>
-      {phone && !bare && (
+      {phone && !bare && !card && (
         <View
           style={{
             alignSelf: "center",
@@ -216,7 +224,13 @@ export function Sheet(props: {
         {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spaces.gap }}>
           {props.network && <Net network={props.network} />}
-          <T bold size={17} heading lines={1} style={{ flexShrink: 1 }}>
+          <T
+            bold
+            size={card ? sizes.text.normal : sizes.text.header}
+            heading
+            lines={1}
+            style={{ flexShrink: 1 }}
+          >
             {props.title}
           </T>
           {props.step && (
@@ -226,13 +240,15 @@ export function Sheet(props: {
           )}
         </View>
         {props.beside}
-        {!bare && <IconButton label="Close" icon={Close} onPress={props.onClose} />}
+        {!bare && (
+          <IconButton label="Close" icon={Close} mark={card ? cardCross : undefined} onPress={props.onClose} />
+        )}
       </View>
       {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}
       <ScrollView
         style={{ maxHeight: shown }}
         contentContainerStyle={{
-          paddingTop: lineRoom,
+          paddingTop: card ? 0 : lineRoom,
           paddingHorizontal: side,
           paddingBottom: end.last,
           gap: 16,
@@ -380,9 +396,8 @@ export function InfoCard(props: {
   const phone = useWindowDimensions().width < 600;
   if (phone)
     return (
-      <Sheet title={title} onBack={onBack} onClose={onClose}>
-        {/* The faces start below the title. */}
-        <View style={{ marginHorizontal: -6 }}>{children}</View>
+      <Sheet card title={title} onBack={onBack} onClose={onClose}>
+        <View>{children}</View>
       </Sheet>
     );
   return (
@@ -401,7 +416,7 @@ export function InfoCard(props: {
         <T bold heading style={{ flex: 1 }}>
           {title}
         </T>
-        <IconButton label="Close" icon={Close} onPress={onClose} />
+        <IconButton label="Close" icon={Close} mark={cardCross} onPress={onClose} />
       </View>
       {children}
     </Popover>

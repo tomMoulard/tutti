@@ -156,7 +156,7 @@ export function LineLink(props: {
 
 /** The bubble of a message in a chat. The user can act on it with a tap or a long press. */
 export function MessageBox(
-  props: Pick<PressableProps, "onPress" | "onLongPress" | "delayLongPress" | "tabIndex"> & {
+  props: Pick<PressableProps, "onPress" | "onLongPress" | "delayLongPress"> & {
     kind: BubbleKind;
     /** "bare" is only the text, and "frame" is around a content with its own surface. */
     look?: "bare" | "frame";
@@ -170,7 +170,7 @@ export function MessageBox(
     frame: { borderRadius: bubble.borderRadius },
     bubble,
   }[look ?? "bubble"];
-  // The keyboard has the buttons of the message, when it has some.
+  // The keyboard has the buttons of the message.
   return <Touch tabIndex={-1} {...rest} style={() => ({ ...shape, cursor: "auto" })} />;
 }
 
