@@ -182,6 +182,8 @@ export type Outgoing = {
   alsoInChat: boolean;
   /** The people of an email. Empty for each other message. */
   receivers: Receiver[];
+  /** The person who gets an answer to the sender of an email only. */
+  onlyAddress?: string;
   /** The subject of a new email to one person. */
   subject?: string;
   mentions: ReturnType<ReturnType<typeof useMentions>["mentions"]>;
@@ -527,6 +529,10 @@ export function Composer(props: {
     receivers,
     setReceivers,
   );
+  const mailTo = {
+    receivers: mail?.list ?? [],
+    onlyAddress: mail && (mail.only?.[0]?.address ?? ""),
+  };
   const people = useAnchor();
   const [warns, setWarns] = useState<Waiting>();
   // The user writes the subject of a new email. An answer has the one of its question.
@@ -583,7 +589,7 @@ export function Composer(props: {
       sendAt: date && timestampFromDate(date),
       replyTo: reply?.id ?? "",
       alsoInChat: also,
-      receivers: mail?.list ?? [],
+      ...mailTo,
       subject: starts ? subject.trim() : undefined,
     };
     const { onSend } = props;
@@ -612,7 +618,7 @@ export function Composer(props: {
     const clientId = aloneId.current.id;
     const ok = await run(async () => {
       const message = { target: to, body: "", mentions: [], attachmentIds: [], files: [], alsoInChat: also };
-      const answers = { replyTo: reply?.id ?? "", receivers: mail?.list ?? [] };
+      const answers = { replyTo: reply?.id ?? "", ...mailTo };
       const sent = {
         ...message,
         ...answers,

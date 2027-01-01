@@ -294,7 +294,7 @@ function ThreadComposer(props: {
               }
             : undefined
         }
-        onSend={({ target: to, receivers, mentions, subject: _s, files, ...m }) => {
+        onSend={({ target: to, receivers, onlyAddress, mentions, subject: _s, files, ...m }) => {
           const { network, label } = reply.target;
           const letter = {
             key,
@@ -306,7 +306,10 @@ function ThreadComposer(props: {
             way: network ? `by ${label}` : "to all the networks",
           };
           if (root.teamId)
-            return sendOrWait({ ...letter, team: { ...m, receivers, mentions, teamId: to, replyTo } });
+            return sendOrWait({
+              ...letter,
+              team: { ...m, receivers, onlyAddress, mentions, teamId: to, replyTo },
+            });
           const person = { ...m, personId: thread.chat.value ?? "", network: to, replyTo };
           return sendOrWait({ ...letter, account: root.accountId, person });
         }}

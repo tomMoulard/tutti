@@ -166,6 +166,47 @@ test("a private reply in an older email goes to the person who started that emai
     .toMatchObject({ body: "Between us", to: ["ines@northlight.example"] });
 });
 
+test("a reply to one person in a thread says the same before and after it leaves", async ({ page, hub }) => {
+  await lease(hub);
+  const camille = { fromAddress: "camille@agence.example", fromName: "Camille Roy" };
+  const to = [{ address: "ines@northlight.example", name: "Inès Carrel" }];
+  await expect.poll(hub.sent).toHaveLength(1);
+  const replyTo = (await hub.call("ListSent")).messages[0].externalId;
+  await receive(hub, mails, {
+    ...camille,
+    to,
+    subject: "Lease for rue Oberkampf",
+    body: "I agree.",
+    replyTo,
+  });
+  await receive(hub, mails, { ...camille, to, subject: "Keys of the flat", body: "Who has the keys?" });
+  await button(page, "Threads").click();
+  const card = page.getByRole("region", { name: "Thread in Camille Roy, Inès Carrel" });
+  const field = card.getByLabel("Reply in this thread");
+  const line = card.getByRole("button", { name: /Change people$/ });
+  const bubble = (body: string) => card.getByRole("article").filter({ hasText: body });
+
+  await line.click();
+  const people = page.getByRole("dialog", { name: "Who gets this reply" });
+  await people.getByRole("group", { name: "Inès Carrel" }).getByRole("button", { name: "Out" }).click();
+  await people.getByRole("button", { name: "Done" }).click();
+  await expect(line).toHaveAccessibleName(/^This reply goes to Camille\./);
+  await field.fill("To Camille alone");
+  await field.press("Enter");
+  await expect(bubble("To Camille alone").getByText("Camille got this", { exact: true })).toBeVisible();
+
+  await button(page, "Reply to only Inès").click();
+  await expect(line).toHaveAccessibleName(/^This reply goes to Only Inès\./);
+  await field.fill("To Inès alone");
+  await field.press("Enter");
+  await expect(bubble("To Inès alone").getByText("Only Inès got this", { exact: true })).toBeVisible();
+
+  await button(page, "Open the chat Camille Roy, Inès Carrel").click();
+  const inChat = (body: string) => messages(page).getByRole("article").filter({ hasText: body });
+  await expect(inChat("To Inès alone")).toContainText("Camille does not see it. Also in your chat with Inès");
+  await expect(inChat("To Camille alone")).not.toContainText("does not see it");
+});
+
 test("an email with many people shows who gets the reply, and its title opens the chat", async ({
   page,
   hub,

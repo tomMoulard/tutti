@@ -656,8 +656,8 @@ message Message {
   // You deleted this message, and not its author.
   bool deleted_by_me = 2192;
   // True for your email that some of the people of the discussion did not get.
-  // receivers tells who got it. An answer to only the person who asked has
-  // only_person_id and not this.
+  // receivers tells who got it. An answer to only the sender has only_person_id
+  // and not this.
   bool only_some = 2210;
   // Set when the message is a poll, an event, or contacts. The body is then empty.
   Card card = 2290;
@@ -3482,6 +3482,10 @@ message SendTeamMessageRequest {
   // Only for an email with many people: who gets this message. The address is
   // necessary. Empty means everyone of the last email.
   repeated Receiver receivers = 8;
+  // Only for an email with many people: the person who gets an answer to the
+  // sender only, in the discussion that you answer. Empty means nobody, and
+  // absent means only_address of the team.
+  optional string only_address = 2981;
   // The members of the team that the text names, in the order of the text. A
   // network without mentions gets the text only.
   repeated Mention mentions = 18;

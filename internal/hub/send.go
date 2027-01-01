@@ -58,7 +58,10 @@ type outgoing struct {
 	accountID string
 	// receivers are the people of an email. Empty means everyone.
 	receivers []*tuttiv1.Receiver
-	mentions  []*tuttiv1.Mention // Only for a team.
+	// onlyAddress is the person who gets an answer to the sender only. Nil means
+	// the one of the last discussion.
+	onlyAddress *string
+	mentions    []*tuttiv1.Mention // Only for a team.
 	// place takes the place of the text and the files. With live, it is the first
 	// position of a live location.
 	place *core.Place
@@ -390,19 +393,17 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 	if d.msg.Mentions, err = h.checkMentions(ctx, teamID, legs, o.body, o.mentions); err != nil {
 		return draft{}, err
 	}
-	var asker string
 	e, err := h.prepare(ctx, &d, o, h.anyThreads(legs), func(q *tuttiv1.Message, _ string) error {
 		if q.TeamId != teamID {
 			return invalid("the answer must be in the same team as the question")
 		}
-		asker = q.SenderAddress
 		return nil
 	})
 	if err != nil {
 		return draft{}, err
 	}
 	e.tag = team.Tag
-	if err := h.addMailReceivers(ctx, &d, team, asker, o.receivers); err != nil {
+	if err := h.addMailReceivers(ctx, &d, team, o); err != nil {
 		return draft{}, err
 	}
 	for _, leg := range legs {
@@ -752,7 +753,7 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 		return &tuttiv1.SendTeamMessageResponse{MessageId: id}, err
 	}
 	o := outgoing{
-		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers, mentions: r.Mentions,
+		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers, onlyAddress: r.OnlyAddress, mentions: r.Mentions,
 	}
 	if err := h.addPlace(&o, r.Place, r.LiveMinutes, r.SendAt != nil); err != nil {
 		return nil, err

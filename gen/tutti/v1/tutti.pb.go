@@ -3763,8 +3763,8 @@ type Message struct {
 	// You deleted this message, and not its author.
 	DeletedByMe bool `protobuf:"varint,2192,opt,name=deleted_by_me,json=deletedByMe,proto3" json:"deleted_by_me,omitempty"`
 	// True for your email that some of the people of the discussion did not get.
-	// receivers tells who got it. An answer to only the person who asked has
-	// only_person_id and not this.
+	// receivers tells who got it. An answer to only the sender has only_person_id
+	// and not this.
 	OnlySome bool `protobuf:"varint,2210,opt,name=only_some,json=onlySome,proto3" json:"only_some,omitempty"`
 	// Set when the message is a poll, an event, or contacts. The body is then empty.
 	Card          *Card `protobuf:"bytes,2290,opt,name=card,proto3" json:"card,omitempty"`
@@ -25685,6 +25685,10 @@ type SendTeamMessageRequest struct {
 	// Only for an email with many people: who gets this message. The address is
 	// necessary. Empty means everyone of the last email.
 	Receivers []*Receiver `protobuf:"bytes,8,rep,name=receivers,proto3" json:"receivers,omitempty"`
+	// Only for an email with many people: the person who gets an answer to the
+	// sender only, in the discussion that you answer. Empty means nobody, and
+	// absent means only_address of the team.
+	OnlyAddress *string `protobuf:"bytes,2981,opt,name=only_address,json=onlyAddress,proto3,oneof" json:"only_address,omitempty"`
 	// The members of the team that the text names, in the order of the text. A
 	// network without mentions gets the text only.
 	Mentions []*Mention `protobuf:"bytes,18,rep,name=mentions,proto3" json:"mentions,omitempty"`
@@ -25783,6 +25787,13 @@ func (x *SendTeamMessageRequest) GetReceivers() []*Receiver {
 		return x.Receivers
 	}
 	return nil
+}
+
+func (x *SendTeamMessageRequest) GetOnlyAddress() string {
+	if x != nil && x.OnlyAddress != nil {
+		return *x.OnlyAddress
+	}
+	return ""
 }
 
 func (x *SendTeamMessageRequest) GetMentions() []*Mention {
@@ -35173,7 +35184,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x17\n" +
 	"\ateam_id\x18\x02 \x01(\tR\x06teamId\x12\x1a\n" +
 	"\bnetworks\x18\x03 \x03(\tR\bnetworks\"\x1b\n" +
-	"\x19LoadOlderMessagesResponse\"\xcd\x03\n" +
+	"\x19LoadOlderMessagesResponse\"\x87\x04\n" +
 	"\x16SendTeamMessageRequest\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\tR\x04body\x12\x1b\n" +
@@ -35183,11 +35194,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\breply_to\x18\x06 \x01(\tR\areplyTo\x12 \n" +
 	"\falso_in_chat\x18\a \x01(\bR\n" +
 	"alsoInChat\x120\n" +
-	"\treceivers\x18\b \x03(\v2\x12.tutti.v1.ReceiverR\treceivers\x12-\n" +
+	"\treceivers\x18\b \x03(\v2\x12.tutti.v1.ReceiverR\treceivers\x12'\n" +
+	"\fonly_address\x18\xa5\x17 \x01(\tH\x00R\vonlyAddress\x88\x01\x01\x12-\n" +
 	"\bmentions\x18\x12 \x03(\v2\x11.tutti.v1.MentionR\bmentions\x12&\n" +
 	"\x05place\x18\x88\x04 \x01(\v2\x0f.tutti.v1.PlaceR\x05place\x12\"\n" +
 	"\flive_minutes\x18\x89\x04 \x01(\x05R\vliveMinutes\x12#\n" +
-	"\x04card\x18\xf2\x11 \x01(\v2\x0e.tutti.v1.CardR\x04card\"8\n" +
+	"\x04card\x18\xf2\x11 \x01(\v2\x0e.tutti.v1.CardR\x04cardB\x0f\n" +
+	"\r_only_address\"8\n" +
 	"\x17SendTeamMessageResponse\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\"\xcb\x01\n" +
@@ -37539,6 +37552,7 @@ func file_tutti_v1_tutti_proto_init() {
 		(*ChangeTeamRequest_RemoveIdentityId)(nil),
 		(*ChangeTeamRequest_Leave)(nil),
 	}
+	file_tutti_v1_tutti_proto_msgTypes[344].OneofWrappers = []any{}
 	file_tutti_v1_tutti_proto_msgTypes[358].OneofWrappers = []any{}
 	file_tutti_v1_tutti_proto_msgTypes[394].OneofWrappers = []any{
 		(*AnalyzeChatRequest_PersonId)(nil),

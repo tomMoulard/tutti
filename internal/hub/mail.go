@@ -213,9 +213,9 @@ func mailOf(from string, to []*tuttiv1.Receiver) core.Mail {
 	return m
 }
 
-// addMailReceivers selects who gets an email. asker is the address of the person
-// who wrote the question. It is empty for an answer to the discussion.
-func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, asker string, chosen []*tuttiv1.Receiver) error {
+// addMailReceivers selects who gets an email.
+func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, o outgoing) error {
+	chosen := o.receivers
 	dir, err := h.loadTeams(ctx)
 	if err != nil {
 		return err
@@ -248,8 +248,12 @@ func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, aske
 		d.receivers = append(d.receivers, connector.Receiver{Contact: &connector.Contact{Address: address}, Copy: r.Copy})
 	}
 	d.private = len(d.receivers) == 1 && len(of.Everyone) > 1
-	onlyAsker := d.private && (seen[strings.ToLower(asker)] || seen[strings.ToLower(of.OnlyAddress)])
-	d.msg.OnlySome = !onlyAsker && slices.ContainsFunc(of.Everyone, func(r *tuttiv1.Receiver) bool { return !seen[strings.ToLower(r.Address)] })
+	sender := of.OnlyAddress
+	if o.onlyAddress != nil {
+		sender = *o.onlyAddress
+	}
+	onlySender := d.private && seen[strings.ToLower(sender)]
+	d.msg.OnlySome = !onlySender && slices.ContainsFunc(of.Everyone, func(r *tuttiv1.Receiver) bool { return !seen[strings.ToLower(r.Address)] })
 	return h.continueMail(ctx, d)
 }
 

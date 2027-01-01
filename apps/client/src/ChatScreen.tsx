@@ -691,7 +691,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         asksNetwork={asksNetwork && networks.length !== 1 && !data?.options?.replyBy}
         put={put}
         messages={data?.messages}
-        onSend={({ target, receivers: _r, mentions: _m, files, ...m }) => {
+        onSend={({ target, receivers: _r, onlyAddress: _o, mentions: _m, files, ...m }) => {
           const to = readTarget(target);
           const accounts = network(to.network)?.accounts ?? [];
           return sendOrWait({
