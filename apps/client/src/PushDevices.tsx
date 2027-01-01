@@ -4,9 +4,19 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./kit";
 import { canPush, pushWay, setPush, startPush, usablePushes } from "./push";
-import { askToStayAwake, phonePushes, shell } from "./shell";
+import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
 import { sizes, spaces } from "./theme";
 import { dayInside, time } from "./time";
+
+const wayNotes: Record<PhonePush["by"], string> = {
+  Apple: "The notifications go through Apple. It cannot read them.",
+  Firebase: "The notifications go through Firebase, a service of Google. It cannot read them.",
+  connection:
+    "The app keeps a connection to your server. Android shows a small notification for it. No other service is in between.",
+};
+
+const browserNote =
+  "The notifications go through the service of your browser, for example Google or Apple. It cannot read them.";
 
 /** Why nothing can bring the notifications to the app of this phone. */
 const noWayNote = () =>
@@ -96,7 +106,7 @@ export function PushDevices(props: { permitted: boolean }) {
               </OptionRow>
             );
           })}
-          {blocked && <Line text={noWayNote()} />}
+          {can && <Line text={blocked ? noWayNote() : by ? wayNotes[by] : browserNote} />}
           <Line text="To add a device, open Tutti on it and allow notifications." />
         </Card>
       </View>

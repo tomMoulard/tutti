@@ -315,7 +315,7 @@ func (h *Hub) attach(ctx context.Context, c connector.Connector, address, name s
 	}
 	p := db.UpsertAccountParams{ID: newID(), OwnerID: h.ownerID, Network: network, Address: address}
 	if h.simulated {
-		p.ImportedDays = firstDays // A simulated network gives nothing at its start.
+		p.ImportedDays = usualDays // A simulated network gives nothing at its start.
 	}
 	account, err := h.q.UpsertAccount(ctx, p)
 	if err != nil {

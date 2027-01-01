@@ -9,9 +9,9 @@ CREATE FUNCTION with_old_starts(options jsonb) RETURNS jsonb LANGUAGE sql AS $$
         || CASE WHEN news ? 'summaryMinutes' THEN '{}' ELSE '{"noSummary": true}' END::jsonb
         || CASE WHEN news ? 'summaryByAssistant' THEN '{}' ELSE '{"summaryByNames": true}' END::jsonb
         || CASE WHEN news ? 'buttons' THEN '{}' ELSE '{"noButtons": true}' END::jsonb
-        || CASE WHEN news #> '{ways,workflow}' ? 'banner'
-            THEN jsonb_build_object('ways', jsonb_set(news -> 'ways', '{workflow,badge}', news #> '{ways,workflow,banner}'))
-            ELSE '{}' END)
+        || CASE WHEN news -> 'ways' ? 'workflow' AND NOT news #> '{ways,workflow}' ? 'badge'
+            THEN jsonb_build_object('ways', jsonb_set(news -> 'ways', '{workflow,badge}', coalesce(news #> '{ways,workflow,banner}', 'false')))
+            ELSE '{}' END::jsonb)
     FROM coalesce(options -> 'notifications', '{}') AS news
 $$;
 -- +goose StatementEnd
