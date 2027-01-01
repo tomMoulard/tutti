@@ -135,9 +135,11 @@ test("answers a poll and an event of a group", async ({ page, hub }, info) => {
 
   const file = page.waitForEvent("download");
   await expect(messages(page).getByRole("button", { name: /^Add to calendar/ })).toHaveCount(0);
-  await party.hover();
-  await button(page, "More actions").last().click();
-  await dialog(page).getByRole("button", { name: "Add to calendar" }).click();
+  const message = messages(page)
+    .getByRole("article")
+    .filter({ has: page.getByRole("group", { name: "Event: Weekend in Lille", exact: true }) });
+  const sheet = await openActions(message);
+  await sheet.getByRole("button", { name: "Add to calendar" }).click();
   expect((await file).suggestedFilename()).toBe("event.ics");
 });
 
