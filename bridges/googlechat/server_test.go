@@ -52,6 +52,7 @@ type server struct {
 	chats    map[string]*chat
 	files    map[string][]byte
 	calls    []string       // The API methods, in their order.
+	listed   bool           // The list of the chats left the server.
 	status   map[string]int // The next answer to a request, by the end of its address. -1 closes the connection.
 	left     int            // The number of requests until one fails.
 	cookies  string         // The cookies of the last request.
@@ -191,7 +192,7 @@ func (s *server) run(t *testing.T, g *googleChat) (<-chan connector.Event, <-cha
 	if _, ok := next(t, out).(connector.Connected); !ok {
 		t.Fatal("the first event is not Connected")
 	}
-	for s.called("paginated_world") == 0 { // It has only the older messages then.
+	for !s.hasListed() { // The list has only the older messages then.
 		time.Sleep(time.Millisecond)
 	}
 	return out, end
@@ -270,6 +271,12 @@ func (s *server) message(id *pb.MessageId) *pb.Message {
 		}
 	}
 	return nil
+}
+
+func (s *server) hasListed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listed
 }
 
 func (s *server) called(method string) int {
@@ -420,6 +427,7 @@ func (s *server) answer(method string, body []byte) proto.Message {
 		}
 		return out
 	case "paginated_world":
+		s.listed = true
 		out := &pb.PaginatedWorldResponse{}
 		for id, c := range s.chats {
 			x := &pb.WorldItemLite{GroupId: groupID(id), SortTimestamp: proto.Int64(0), ReadState: &pb.GroupReadState{MembershipState: pb.MembershipState_MEMBER_JOINED.Enum(), LastReadTime: &c.read, Blocked: &c.hidden}}

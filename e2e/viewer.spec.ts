@@ -73,6 +73,8 @@ async function turnOn(hub: Hub) {
 const viewer = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
 const page1 = (page: Page, name: string) =>
   viewer(page, name).getByRole("img", { name: `${name}, page 1`, exact: true });
+/** The first PDF also loads the reader of PDF files, which takes a slow computer some seconds. */
+const drawn = (page: Page, name: string) => expect(page1(page, name)).toBeVisible({ timeout: 15_000 });
 
 test("a PDF opens in the viewer, with the other files of the chat", async ({ page, hub }, info) => {
   await quotesInChat(hub);
@@ -86,7 +88,7 @@ test("a PDF opens in the viewer, with the other files of the chat", async ({ pag
   await expect(card.locator("img")).toBeAttached();
   await page.screenshot({ path: info.outputPath("card.png") });
   await card.click();
-  await expect(page1(page, "Plan B.pdf")).toBeVisible();
+  await drawn(page, "Plan B.pdf");
   // The browser draws the lines of the page, and not an empty picture.
   const dark = await page1(page, "Plan B.pdf").evaluate(async (img: HTMLImageElement) => {
     await img.decode();
@@ -109,7 +111,7 @@ test("a PDF opens in the viewer, with the other files of the chat", async ({ pag
   expect((await download).suggestedFilename()).toBe("Plan B.pdf");
 
   await open.getByRole("button", { name: "Open Plan A.pdf" }).click();
-  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await drawn(page, "Plan A.pdf");
   await viewer(page, "Plan A.pdf").getByRole("button", { name: "Open notes.txt" }).click();
   await expect(viewer(page, "notes.txt")).toContainText("Tutti has no preview for this file.");
   await page.keyboard.press("ArrowRight");
@@ -138,7 +140,7 @@ test.describe("without the service worker", () => {
     await page.unroute("**/pdf.min.mjs");
     await viewer(page, "Plan A.pdf").getByRole("button", { name: "Back" }).click();
     await button(page, "Open Plan A.pdf").click();
-    await expect(page1(page, "Plan A.pdf")).toBeVisible();
+    await drawn(page, "Plan A.pdf");
   });
 });
 
@@ -255,6 +257,7 @@ test("a PDF has the same gestures as a picture", async ({ page, hub }, info) => 
   const plan = page1(page, "Plan A.pdf");
   const reply = viewer(page, "Plan A.pdf").getByRole("button", { name: "Reply with this" });
   const width = async () => Math.round((await plan.boundingBox())?.width ?? 0);
+  await drawn(page, "Plan A.pdf");
   await expect.poll(width).toBe(900);
   expect(await middleOf(plan)).toEqual({ x: 680, y: 480 });
 
@@ -299,7 +302,7 @@ test("on a phone, a long press opens a menu as wide as the screen", async ({ pag
   await openMerged(page, "Sam Rivera");
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "Open Plan A.pdf").click();
-  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await drawn(page, "Plan A.pdf");
   await page.mouse.move(195, 420);
   await page.mouse.down();
   const actions = page.getByRole("dialog", { name: "All actions" });
@@ -316,7 +319,7 @@ test("a long PDF scrolls, also when it is large", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
   await button(page, "Open Plan A.pdf").click();
   const last = viewer(page, "Plan A.pdf").getByRole("img", { name: "Plan A.pdf, page 3" });
-  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await drawn(page, "Plan A.pdf");
   const top = async () => (await page1(page, "Plan A.pdf").boundingBox())?.y ?? 0;
   const before = await top();
   await page.mouse.move(680, 480);
@@ -341,7 +344,7 @@ test("the keys scroll a long PDF after a press on it", async ({ page, hub }) => 
   await button(page, "Open Plan A.pdf").click();
   const first = page1(page, "Plan A.pdf");
   const top = async () => (await first.boundingBox())?.y ?? 0;
-  await expect(first).toBeVisible();
+  await drawn(page, "Plan A.pdf");
   const start = await top();
   const reply = viewer(page, "Plan A.pdf").getByRole("button", { name: "Reply with this" });
   await page.mouse.click(680, 480);
@@ -539,7 +542,7 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   expect((await tab).url()).toBe(`${hub.url}/fake/page`);
 
   await list.getByRole("button", { name: "Open Plan A.pdf" }).click();
-  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await drawn(page, "Plan A.pdf");
   await button(page, "Forward").click();
   await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
   await list.getByRole("button", { name: "Open Plan B.pdf" }).click();
@@ -592,7 +595,7 @@ test.describe("on a phone", () => {
     // The file is where the chat was in the list, and two quick taps on one place are a double tap.
     await page.waitForTimeout(350);
     await button(page, "Open Plan B.pdf").tap();
-    await expect(page1(page, "Plan B.pdf")).toBeVisible();
+    await drawn(page, "Plan B.pdf");
     await expect(button(page, "Forward")).toBeVisible();
     expect(await page1(page, "Plan B.pdf").boundingBox()).toMatchObject({ x: 0, width: 390 });
     await page.screenshot({ path: info.outputPath("viewer.png") });
@@ -603,7 +606,7 @@ test.describe("on a phone", () => {
     await expect(button(page, "Draft a question to Dan")).toBeVisible();
     await page.screenshot({ path: info.outputPath("ask.png") });
     await button(page, "Close").tap();
-    await expect(page1(page, "Plan B.pdf")).toBeVisible();
+    await drawn(page, "Plan B.pdf");
 
     // The back button of the phone and the Escape key close only the questions.
     const panel = page.getByRole("region", { name: "Ask about this file" });
@@ -614,7 +617,7 @@ test.describe("on a phone", () => {
       await expect(panel).toBeVisible();
       await close();
       await expect(panel).toHaveCount(0);
-      await expect(page1(page, "Plan B.pdf")).toBeVisible();
+      await drawn(page, "Plan B.pdf");
     }
     await viewer(page, "Plan B.pdf").getByRole("button", { name: "Back" }).tap();
     await expect(page.getByRole("dialog")).toHaveCount(0);

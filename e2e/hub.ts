@@ -498,10 +498,13 @@ export async function leaveFirstScreen(page: Page) {
 
 /** Opens the small menu of a message with the mouse. */
 export async function openMore(message: Locator) {
-  // The toolbar of a different message can cover this one.
-  await message.page().mouse.move(0, 0);
-  await message.hover();
-  await message.getByRole("button", { name: "More actions" }).click();
+  // The toolbar of a different message can cover this one, also when the messages move below
+  // the mouse. A person then moves the mouse again.
+  await expect(async () => {
+    await message.page().mouse.move(0, 0);
+    await message.hover({ timeout: 2000 });
+    await message.getByRole("button", { name: "More actions" }).click({ timeout: 2000 });
+  }).toPass();
   return message.page().getByRole("menu", { name: "More actions" });
 }
 

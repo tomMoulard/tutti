@@ -304,13 +304,7 @@ test("the palette never sends the text of the composer", async ({ page, hub }) =
 });
 
 test("the selected row of the palette stays when the actions of the person arrive", async ({ page, hub }) => {
-  await hub.call("Receive", {
-    network: "sms",
-    fromAddress: "+33600000077",
-    fromName: "Samira Haddad",
-    body: "Hello",
-  });
-  await expect(chat(page, "Samira Haddad")).toBeVisible();
+  // The page can load a chat before the user opens it, so the answer waits from the start.
   let answer = () => {};
   const held = new Promise<void>((done) => {
     answer = done;
@@ -319,6 +313,13 @@ test("the selected row of the palette stays when the actions of the person arriv
     await held;
     await r.continue();
   });
+  await hub.call("Receive", {
+    network: "sms",
+    fromAddress: "+33600000077",
+    fromName: "Samira Haddad",
+    body: "Hello",
+  });
+  await expect(chat(page, "Samira Haddad")).toBeVisible();
   await find(page, "sam");
   await page.keyboard.press("ArrowDown");
   const sam = palette(page).getByRole("button", { name: "Sam Rivera" }).first();
