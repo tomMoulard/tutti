@@ -581,26 +581,26 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
     await d.getByRole("button", { name: "Close", exact: true }).click();
     await expect(d).toHaveCount(0);
   };
-  await keys("Alt+c");
+  await keys("ControlOrMeta+Shift+c");
   await close("Call Sam");
   await keys("Alt+o");
   await close("Chat options");
   await keys("Alt+y");
   await close("Analyze with AI");
-  await keys("Alt+l");
+  await keys("ControlOrMeta+Shift+Enter");
   await close("Send later");
   await keys("Alt+n");
   await expectTarget(page, "SMS");
   await keys("Alt+m");
   await expect(page.getByLabel(field, { exact: true })).toBeFocused();
-  await keys("Alt+f");
+  await keys("ControlOrMeta+u");
   await close("Send files to Sam");
   await keys("Alt+Shift+2");
   await expect(button(page, "Show only SMS")).toHaveAttribute("aria-pressed", "true");
   await expect(messages(page)).not.toContainText("The client accepted");
   await keys("Alt+0");
   await expect(messages(page)).toContainText("The client accepted");
-  await keys("Alt+i");
+  await keys("ControlOrMeta+i");
   await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
   await button(page, "Back").click();
   await keys("Alt+w");
@@ -610,14 +610,17 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
     const { chats: all } = await hub.call("ListChats");
     return all.find((c: Json) => c.title === "Sam Rivera")?.flags ?? {};
   };
-  await keys("Alt+p");
+  // A letter alone is a shortcut only outside a text.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(2, 2);
+  await keys("p");
   await expect.poll(flags).toMatchObject({ pinned: true });
   await keys("Alt+s");
   await expect.poll(flags).toMatchObject({ muted: true });
-  await keys("Alt+e");
+  await keys("e");
   await expect.poll(flags).toMatchObject({ archived: true });
   await expect(button(page, "Archived chats")).toBeVisible();
-  await keys("Alt+e");
+  await keys("e");
   await expect.poll(async () => Boolean((await flags()).archived)).toBe(false);
   // The arrows below use the list of the page, so the chat must be back in it.
   await expect(button(page, "Archived chats")).toHaveCount(0);
@@ -625,12 +628,15 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   await keys("Alt+h");
   await expect(page.getByRole("alert")).toContainText("passphrase");
 
-  await keys("Alt+ArrowDown");
+  await keys("j");
   await expect(page.getByRole("heading", { name: "Sam Rivera" })).toHaveCount(0);
-  await keys("Alt+ArrowUp");
+  await keys("k");
   await expect(page.getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
   for (const [k, title] of [
-    ["Alt+a", "Activity"],
+    ["ControlOrMeta+Shift+a", "Activity"],
+    ["ControlOrMeta+Shift+t", "Threads"],
+    ["Alt+x", "Assistant"],
+    // A browser keeps the first keys for itself, so the command has a second one.
     ["Alt+d", "Threads"],
     ["Alt+x", "Assistant"],
     ["Alt+t", "New team"],
@@ -643,9 +649,9 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   }
   await keys("Alt+g");
   await expect(page.getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
-  await keys("Alt+b");
+  await keys("ControlOrMeta+\\");
   await expect(page.getByLabel("Find a chat")).toHaveCount(0);
-  await keys("Alt+b");
+  await keys("Alt+b"); // Some keyboards have no key for "\".
   await keys("/");
   await expect(page.getByLabel("Find a chat")).toBeFocused();
   // The menu of the list has the same way.
@@ -913,7 +919,7 @@ test("files come from the clipboard and from a drag, and one can fail", async ({
   await button(page, "Remove huge.txt").click();
 
   // A file alone can also leave later.
-  await page.keyboard.press("Alt+l");
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   const later = page.getByRole("dialog", { name: "Send later" });
   await expect(later).toContainText("dropped.txt");
   await later.getByRole("button", { name: "Pick a date and time" }).click();
@@ -1066,7 +1072,7 @@ test("the user changes a draft with their own words", async ({ page, hub }) => {
   await open(page, "Bob Chen");
   const text = page.getByLabel(field, { exact: true });
   await expect(button(page, "Draft a reply")).toBeVisible();
-  await page.keyboard.press("Alt+r");
+  await page.keyboard.press("ControlOrMeta+j");
   await expect(text).toHaveValue(/^Fake draft/);
   await button(page, "Change the draft").click();
   await button(page, "Close the changes").click();
@@ -1146,7 +1152,7 @@ test.describe("on a phone", () => {
 
 test("the page of a person merges, splits, and adds a topic", async ({ page }) => {
   await open(page, "Bob Chen");
-  await page.keyboard.press("Alt+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await page.getByRole("link", { name: "rename or merge" }).click();
   await page.getByLabel("New topic").fill("Trains");
   await button(page, "Add topic").click();
@@ -1407,12 +1413,9 @@ test("the analysis reads only the selected networks", async ({ page, hub }) => {
   await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
   await button(page, "Close").click();
   await addModel(hub);
-  await button(page, "Analysis").click();
-  await button(page, "Chat: Select a chat").click();
-  await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();
-  await press(page, "Read only SMS");
+  await button(page, "Show only SMS").click();
+  await page.keyboard.press("Alt+y");
   await expect(page.getByText(/^Tutti sends the messages of SMS/)).toBeVisible();
-  await button(page, "Read only SMS").click();
   await button(page, "Open questions").click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue(/nobody/);
   await button(page, "Open questions").click();
@@ -1536,37 +1539,41 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await expect(page.getByText("Set today", { exact: true })).toBeVisible();
   await page.clock.runFor(61_000);
   await expect(button(page, lockAgain)).toHaveCount(0);
-  await page.keyboard.press("Alt+u");
+  await page.keyboard.press("ControlOrMeta+Shift+h");
   await page.getByLabel("Passphrase", { exact: true }).last().fill("open sesame");
   await dialog(page).getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(button(page, lockAgain)).toBeVisible();
-  await page.keyboard.press("Alt+u");
+  await page.keyboard.press("ControlOrMeta+Shift+h");
   await expect(button(page, lockAgain)).toHaveCount(0);
 });
 
 test("the shortcuts can go back", async ({ page }) => {
   await openSettings(page, "Shortcuts");
   await button(page, /^All \d+$/).click();
-  const call = button(page, "Change the keys of Call");
+  const call = page.getByRole("group", { name: "Call", exact: true });
+  const start = button(page, "Change the keys of Call");
+  const cancel = button(page, "Cancel the new keys of Call");
   const change = async (key: string) => {
-    await call.click();
-    await expect(call).toHaveAttribute("aria-pressed", "true");
+    await start.click();
+    await expect(cancel).toBeVisible();
     await page.keyboard.press(key);
-    await expect(call).toHaveAttribute("aria-pressed", "false");
+    await expect(start).toBeVisible();
   };
   // Each command is on the page one time.
   await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(87);
-  await call.click();
-  await expect(call).toContainText("Press the new keys");
-  await expect(call).toContainText("Cancel");
+  // Only the button starts it, and not the complete line.
+  await call.getByText("Call", { exact: true }).click();
+  await expect(cancel).toHaveCount(0);
+  await start.click();
+  await expect(call).toHaveText("CallPress the new keysCancel");
   // A second press keeps the keys too.
-  await call.click();
-  await expect(call).toHaveAttribute("aria-pressed", "false");
+  await cancel.click();
+  await expect(start).toBeVisible();
   await change("Escape");
-  await expect(call).toContainText("AltC");
+  await expect(call).toContainText("CtrlShiftC");
   await change("Backspace");
   await expect(call).toContainText("None");
-  await change("Alt+c");
+  await change("ControlOrMeta+Shift+c");
   await expect(call).not.toContainText("None");
   await expect(button(page, "Reset this page")).toHaveCount(0);
 });
@@ -1678,7 +1685,7 @@ test.describe("on a Mac", () => {
   test("Alt and a key that write a character stay in the text", async ({ page }) => {
     await page.getByRole("button", { name: /^Bob Chen/ }).click();
     const text = page.getByLabel(field, { exact: true });
-    // Before the chat is here, there is no message to send later, and no shortcut for it.
+    // Before the chat is here, there is no shortcut for it.
     await expect(nextMessage(page, "SMS")).toBeVisible();
     await text.focus();
     /** Returns false when Tutti took the key for a shortcut. */
@@ -1690,15 +1697,15 @@ test.describe("on a Mac", () => {
           ),
         [key, code] as const,
       );
-    // "@" on a German keyboard, an accent, and "@" on a Spanish keyboard.
-    expect(await press("@", "KeyL")).toBe(true);
-    expect(await press("Dead", "KeyE")).toBe(true);
+    // "ø" on a French keyboard, an accent, and "@" on a Spanish keyboard.
+    expect(await press("ø", "KeyO")).toBe(true);
+    expect(await press("Dead", "KeyN")).toBe(true);
     expect(await press("@", "Digit2")).toBe(true);
-    await expect(page.getByRole("dialog", { name: "Send later" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Chat options" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
     // Out of a text, the same keys are the shortcut.
-    expect(await press("@", "KeyL", page.locator("body"))).toBe(false);
-    await expect(page.getByRole("dialog", { name: "Send later" })).toBeVisible();
+    expect(await press("ø", "KeyO", page.locator("body"))).toBe(false);
+    await expect(page.getByRole("dialog", { name: "Chat options" })).toBeVisible();
   });
 });
 
@@ -1784,7 +1791,7 @@ test("a message leaves tomorrow morning when the user selects no other time", as
   await open(page, "Bob Chen");
   await expectTarget(page, "SMS");
   await page.getByLabel(field, { exact: true }).fill("Happy birthday");
-  await page.keyboard.press("Alt+l");
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   const later = page.getByRole("dialog", { name: "Send later" });
   await expect(later.getByRole("button", { name: /^Tomorrow morning/ })).toHaveAttribute(
     "aria-pressed",

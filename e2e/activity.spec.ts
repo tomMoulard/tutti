@@ -91,11 +91,35 @@ const middle = async (l: Locator) => {
   return box.y + box.height / 2;
 };
 
-test("a phone opens the starred messages from the activity", async ({ page }) => {
-  await expect(button(page, "Starred messages")).toHaveCount(0);
+test("the head of the activity has two buttons on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "Starred messages").click();
-  await expect(page.getByRole("dialog", { name: "Starred messages" })).toBeVisible();
+  await expect(button(page, "Starred messages")).toHaveCount(0);
+  expect((await boxOf(button(page, "Mark all as read"))).x).toBe(294);
+  expect((await boxOf(button(page, "Activity settings"))).x).toBe(338);
+  const unread = await boxOf(button(page, "Unread"));
+  expect(unread.x).toBe(64);
+  expect(unread.width).toBeCloseTo(84, 0);
+});
+
+test("the number of the activity stays until the lines are read", async ({ page, hub }) => {
+  const row = page.getByRole("button", { name: "Activity", exact: true }).first();
+  const { unread } = await hub.call("ListActivity");
+  expect(unread).toBeGreaterThan(1);
+  await expect(row).toContainText(String(unread));
+  await button(page, "Fold the chat list").click();
+  await expect(button(page, `Activity, ${unread} new`)).toBeVisible();
+  await button(page, "Open the chat list").click();
+  await button(page, "Mark all as read").click();
+  await expect(row).toHaveText("Activity");
+});
+
+test("only the line that the user opened is marked", async ({ page, hub }) => {
+  const thread = lines(page).filter({ hasText: "Is the title" }).first();
+  await hub.call("Receive", { network: "slack", fromAddress: "U0CAROL", body: "One more line" });
+  await expect(list(page)).toContainText("One more line");
+  await thread.getByRole("button").click();
+  await expect(page.getByRole("region", { name: "Thread" })).toBeVisible();
+  await expect(list(page).locator('[aria-current="true"]')).toHaveCount(1);
 });
 
 test("a phone goes back from the activity to the chats", async ({ page }) => {

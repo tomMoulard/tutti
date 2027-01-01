@@ -31,8 +31,17 @@ test("the calls page shows the history, and a call goes back on its network", as
   const calls = today(page).getByRole("listitem");
   await expect(calls).toHaveCount(1);
   await expect(calls.first()).toContainText("Missed. Rang 1 second");
-  // The user saw it, so the number goes away.
-  await expect(row).not.toContainText("1");
+  // The number stays during the visit.
+  await expect(row).toContainText("1");
+  const callBack = button(page, "Call Alice Martin by WhatsApp");
+  await expect(callBack).toHaveAttribute("title", "Call Alice Martin by WhatsApp");
+  await expect(calls.first().locator('[title="WhatsApp"]')).toBeVisible();
+  const time = await calls
+    .first()
+    .getByText(/^\d+:\d\d/)
+    .boundingBox();
+  const at = await callBack.boundingBox();
+  expect((at?.x ?? 0) - (time?.x ?? 0) - (time?.width ?? 0)).toBeCloseTo(12, 0);
 
   await button(page, "Call Alice Martin by WhatsApp").click();
   await expect(bar(page)).toContainText("WhatsApp, 00:0");
@@ -66,6 +75,8 @@ test("the calls page shows the history, and a call goes back on its network", as
     .getByRole("button", { name: /^Alice Martin, Missed/ })
     .click();
   await expect(page.getByRole("heading", { name: "Alice Martin" })).toBeVisible();
+  // The user saw the missed calls, so their number goes away with the page.
+  await expect(row).toHaveText("Calls");
 });
 
 test("a missed call stays new until the user looks at the page", async ({ page, hub }) => {
@@ -93,10 +104,11 @@ test("a missed call stays new until the user looks at the page", async ({ page, 
     Object.assign(window, { looks: true });
     window.dispatchEvent(new Event("focus"));
   });
+  await expect(button(page, "Calls, 2 missed")).toBeVisible();
+  await button(page, "Chats").click();
   await expect(button(page, "Calls, 2 missed")).toHaveCount(0);
   expect((await hub.call("ListActivity")).unreadCalls ?? 0).toBe(0);
-  await button(page, "Activity").first().click();
-  await row.click();
+  await button(page, "Calls").click();
   await expect(today(page).getByRole("listitem")).toHaveCount(2);
 });
 

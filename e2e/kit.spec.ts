@@ -12,9 +12,9 @@ function exportedParts() {
   const index = read(resolve(kit, "index.ts"));
   return readdirSync(kit).flatMap((file) => {
     const name = file.replace(/\.tsx?$/, "");
-    const parts = [...read(resolve(kit, file)).matchAll(/^export (?:function|const) ([A-Z]\w*)/gm)].map(
-      (m) => m[1] ?? "",
-    );
+    const parts = [
+      ...read(resolve(kit, file)).matchAll(/^export (?:function|const) ([A-Z]\w*)\b(?! = createContext)/gm),
+    ].map((m) => m[1] ?? "");
     if (index.includes(`export * from "./${name}"`)) return parts;
     const some = new RegExp(`export \\{(.*)\\} from "./${name}"`).exec(index)?.[1]?.split(/[\s,]+/) ?? [];
     return parts.filter((part) => some.includes(part));

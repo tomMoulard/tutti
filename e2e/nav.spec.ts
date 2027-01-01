@@ -64,6 +64,11 @@ for (const [size, width, height] of [
     await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
     await expect(link(page, "Chats")).toHaveAttribute("aria-current", "page");
     await link(page, "Chats").click();
+    // A visit alone does not read the lines.
+    await expect(activity).toHaveAccessibleDescription(/^\d+ new$/);
+    await activity.click();
+    await button(page, "Mark all as read").click();
+    await button(page, "Back").click();
     await expect(activity).toHaveAccessibleDescription("");
   });
 }

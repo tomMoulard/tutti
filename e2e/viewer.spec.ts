@@ -203,7 +203,7 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
   await expectTarget(page, "WhatsApp");
   // The page of the person opens and closes, and the text is there one time.
-  await page.keyboard.press("Alt+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await button(page, "Back").click();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("How long is the wall?");
   expect(await hub.sent()).toEqual([]);
@@ -510,7 +510,7 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   // The card of a link has its title and its site only.
   await expect(messages(page)).toContainText("Two rooms, 14 rue Oberkampf");
   await expect(messages(page)).not.toContainText("Third floor");
-  await page.keyboard.press("Alt+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(page.getByText(/^Last message at \d\d:\d\d/)).toBeVisible();
   // One address has the mark, and it is the one of the field for a new message.
   await expect(page.getByText("Replies go here")).toHaveCount(1);
@@ -538,7 +538,7 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   await hub.call("UpdateSettings", { settings: { ...settings, hideLinkPreviews: true } });
   await page.reload();
   await page.getByRole("button", { name: /^Sam Rivera/ }).click();
-  await page.keyboard.press("Alt+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(list.getByRole("link", { name: /^127\.0\.0\.1/ })).toBeVisible();
   // A bracket at the end can be a part of the address.
   await page.context().route("https://a.example/**", (r) => r.fulfill({ body: "ok" }));
@@ -555,7 +555,7 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
 
 test("a person without a file", async ({ page }) => {
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
-  await page.keyboard.press("Alt+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(page.getByText("No files and no links yet.")).toBeVisible();
 });
 

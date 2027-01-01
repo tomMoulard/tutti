@@ -333,7 +333,7 @@ test("the group of a network changes its name and its members", async ({ page, h
   await expect(page.getByRole("heading", { name: "Carol Diaz", exact: true })).toBeVisible();
   await chat(page, "Office").click();
   await expect(messages(page)).toContainText("Lunch?");
-  await page.keyboard.press("Alt+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(page.getByRole("heading", { name: "About this chat" }).first()).toBeVisible();
   await page.getByLabel("Team name").fill("Kitchen");
   await button(page, "Save the name").click();
@@ -417,7 +417,7 @@ test("the replies go to the first network of the page of a person", async ({ pag
     const { chats } = await hub.call("ListChats");
     const { personId, options } = chats.find((c: Json) => c.title === "Sam Rivera");
     await hub.call("SetChatOptions", { personId, options: { ...options, replyBy: network } });
-    await page.keyboard.press("Alt+i");
+    await page.keyboard.press("ControlOrMeta+i");
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toHaveText("Replies go here");
     await button(page, "Back").click();

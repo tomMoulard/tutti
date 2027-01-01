@@ -20,7 +20,9 @@ import {
 const settings = async (hub: Hub): Promise<Json> => (await hub.call("GetSettings")).settings;
 const change = async (hub: Hub, options: Json) =>
   hub.call("UpdateSettings", { settings: { ...(await settings(hub)), ...options } });
-const keysOf = (page: Page, name: string) => button(page, `Change the keys of ${name}`);
+const changeKeys = (page: Page, name: string) => button(page, `Change the keys of ${name}`).click();
+/** The line of a command on the page of the shortcuts. */
+const keysOf = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const palette = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
 const find = async (page: Page, text: string) => {
   await page.keyboard.press("ControlOrMeta+k");
@@ -77,29 +79,33 @@ test("the page of the shortcuts has groups, sets of keys, and the conflicts", as
   await button(page, /^All \d+$/).click();
 
   // Two commands can share a key, and both tell it.
-  await keysOf(page, "Archive").click();
-  await expect(keysOf(page, "Archive")).toContainText("Backspace removes them.");
+  await expect(keysOf(page, "Archive")).toContainText("E is also React. Pick another key.");
+  await changeKeys(page, "Archive");
+  await expect(keysOf(page, "Archive")).toHaveText("ArchivePress the new keysCancel");
   await page.keyboard.press("Enter"); // It presses buttons, so no command takes it.
+  await page.keyboard.press("Alt+z");
+  await expect(keysOf(page, "React")).not.toContainText("Pick another key.");
+  await changeKeys(page, "Archive");
   await page.keyboard.press("e");
   await expect(keysOf(page, "Archive")).toContainText("E is also React. Pick another key.");
   await expect(keysOf(page, "React")).toContainText("E is also Archive. Pick another key.");
   await page.screenshot({ path: info.outputPath("shortcuts.png") });
 
   // The filters take all the digits, and nothing else.
-  await keysOf(page, "Go to filter 1 to 9").click();
+  await changeKeys(page, "Go to filter 1 to 9");
   await page.keyboard.press("Alt+k");
   await page.keyboard.press("Alt+3");
   await expect(keysOf(page, "Go to filter 1 to 9")).toContainText("1-9");
-  await expect.poll(async () => (await settings(hub)).shortcuts).toEqual({ archive: "e", filter: "alt+1-9" });
+  await expect.poll(async () => (await settings(hub)).shortcuts).toEqual({ filter: "alt+1-9" });
 
   // The key of the message field is also the option "Send with".
-  await keysOf(page, "Send").click();
+  await changeKeys(page, "Send");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(async () => (await settings(hub)).enterIsSend).toBeFalsy();
-  await keysOf(page, "Send").click();
+  await changeKeys(page, "Send");
   await page.keyboard.press("Alt+k");
   await expect.poll(async () => (await settings(hub)).shortcuts.send).toBe("alt+k");
-  await keysOf(page, "Send").click();
+  await changeKeys(page, "Send");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await settings(hub)).enterIsSend).toBe(true);
 
@@ -119,20 +125,27 @@ test("the keyboard acts on the messages of the open chat", async ({ page, hub })
   await chat(page, "Bob Chen").click();
   await expect(messages(page).getByRole("article")).toHaveCount(2);
   await outside(page);
-  // Without a pointer on a message, it is the newest one.
-  await page.mouse.move(2, 2);
+  const leave = async () => {
+    // Before the window has its role, it does not listen to Escape.
+    await expect(page.locator('[role="dialog"][aria-modal]')).toBeVisible();
+    await page.keyboard.press("Escape");
+  };
+  // With the pointer on a message, the key of two commands is for the message.
+  await messages(page).getByRole("article").last().hover();
   await page.keyboard.press("e");
   await expect(dialog(page)).toContainText("And now?");
-  await page.keyboard.press("Escape");
+  await leave();
+  // The toolbar of a message covers the message above it, so the mouse leaves first.
+  await page.mouse.move(2, 2);
   await messages(page).getByRole("article").first().hover();
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(dialog(page)).toContainText("I am in the train");
-  // Before the window has its role, it does not listen to Escape.
-  await expect(page.locator('[role="dialog"][aria-modal]')).toBeVisible();
-  await page.keyboard.press("Escape");
+  await leave();
+  // Without a pointer on a message, it is the newest one.
+  await page.mouse.move(2, 2);
   await page.keyboard.press("h");
   await expect(dialog(page)).toContainText("Remind me");
-  await page.keyboard.press("Escape");
+  await leave();
   await expect(dialog(page)).toHaveCount(0);
 
   await page.keyboard.press("Alt+Shift+e");
@@ -148,8 +161,18 @@ test("the keyboard acts on the messages of the open chat", async ({ page, hub })
   await page.keyboard.press("Escape");
 
   // Alice and the others still have unread messages.
-  await page.keyboard.press("Alt+Shift+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
   await expect(page.getByRole("heading", { name: "Bob Chen", exact: true })).toHaveCount(0);
+
+  // Away from the messages, the same key is for the chat.
+  await chat(page, "Bob Chen").click();
+  await expect(messages(page).getByRole("article")).toHaveCount(2);
+  await outside(page);
+  await page.mouse.move(2, 2);
+  await page.keyboard.press("e");
+  await expect
+    .poll(async () => (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Bob Chen").flags)
+    .toMatchObject({ archived: true });
   expect(await hub.sent()).toEqual([]);
 });
 
@@ -211,8 +234,14 @@ test("the palette has the networks of a person, and what the user can do", async
     /^Call by WhatsApp/,
     /^Archive this chat/,
   ]);
+  await expect(sam.getByRole("button", { name: "Send by WhatsApp" })).toContainText("↵");
+  await expect(sam.getByRole("button", { name: "Send by SMS" })).toContainText("Ctrl2");
+  await expect(sam.getByRole("button", { name: /^Call by/ })).toContainText("CtrlShiftC");
+  await expect(sam.getByRole("button", { name: "Archive this chat" })).toContainText("E");
   await page.screenshot({ path: info.outputPath("palette.png") });
-  await sam.getByRole("button", { name: "Send by SMS" }).click();
+  // The keys of a row work while the palette is open.
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(palette(page)).toHaveCount(0);
   await expectTarget(page, "SMS");
   await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
   await find(page, "Sam Rivera");
@@ -425,7 +454,7 @@ test("the Mac app takes the keys that work everywhere", async ({ page, hub }, in
   await openSettings(page, "Shortcuts");
   await expect(page.getByText("Everywhere on this computer")).toBeVisible();
   await page.screenshot({ path: info.outputPath("mac.png"), fullPage: true });
-  await keysOf(page, "Open Tutti").click();
+  await changeKeys(page, "Open Tutti");
   await page.keyboard.press("o"); // Each app needs its letters.
   await page.keyboard.press("Alt+Shift+o");
   await expect.poll(async () => (await keys())["open-tutti"]).toBe("alt+shift+o");
@@ -433,7 +462,7 @@ test("the Mac app takes the keys that work everywhere", async ({ page, hub }, in
   await page.evaluate(() => (window as Json).tuttiKeysRefused("open-tutti"));
   await expect(keysOf(page, "Open Tutti")).toContainText("This Mac does not give these keys to Tutti.");
   // While the page waits, the app holds no keys back. It cannot take each of them.
-  await keysOf(page, "Open Tutti").click();
+  await changeKeys(page, "Open Tutti");
   await expect.poll(keys).toEqual({});
   for (const wrong of ["Control+Space", "Alt+F5", "Alt+Enter", "Alt+Shift+Slash"])
     await page.keyboard.press(wrong);
@@ -450,6 +479,96 @@ test("the Mac app takes the keys that work everywhere", async ({ page, hub }, in
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   await expect.poll(keys).toEqual({});
+});
+
+test("the keys of Tutti are the start keys, and a choice of the user wins", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1360, height: 1290 });
+  await openSettings(page, "Shortcuts");
+  for (const [name, keys] of [
+    ["Threads", "CtrlShiftT"],
+    ["Activity", "CtrlShiftA"],
+    ["Fold the chat list", "Ctrl\\"],
+    ["Next chat", "J"],
+    ["Previous chat", "K"],
+    ["Next unread", "Alt↓"],
+    ["Person page", "CtrlI"],
+    ["Archive", "E"],
+    ["Pin", "P"],
+    ["Merge with another chat", "CtrlM"],
+    ["Show or lock hidden chats", "CtrlShiftH"],
+    ["Send later", "CtrlShift↵"],
+    ["Attach a file", "CtrlU"],
+    ["Draft a reply", "CtrlJ"],
+  ] as const) {
+    const note = name === "Archive" ? "E is also React. Pick another key." : "";
+    await expect(keysOf(page, name)).toHaveText(`${name}${note}${keys}Change`);
+  }
+  // The mouse tells the second keys.
+  await expect(keysOf(page, "Threads").locator("[title]")).toHaveAttribute("title", "Alt D does the same.");
+  const size = await button(page, "Change the keys of Pin").boundingBox();
+  expect(size?.width).toBeCloseTo(76, 0);
+  expect(size?.height).toBe(44);
+
+  // Another command can take the second keys, and then it wins.
+  await changeKeys(page, "Pin");
+  await page.keyboard.press("Alt+d");
+  await expect(keysOf(page, "Pin")).toContainText("AltD");
+  await button(page, "Chats").click();
+  await chat(page, "Bob Chen").click();
+  await expect(messages(page).getByRole("article")).toHaveCount(1);
+  await outside(page);
+  await page.keyboard.press("Alt+d");
+  await expect
+    .poll(async () => (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Bob Chen").flags)
+    .toMatchObject({ pinned: true });
+  await expect(page.getByRole("heading", { name: "Bob Chen", exact: true })).toBeVisible();
+
+  // The second keys stop with a choice of the user.
+  await change(hub, { shortcuts: { threads: "alt+r" } });
+  await page.reload();
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await page.keyboard.press("Alt+d");
+  await page.keyboard.press("Alt+r");
+  await expect(page.getByRole("heading", { name: "Threads", exact: true })).toBeVisible();
+});
+
+test("the keys of Send later never send the text", async ({ page, hub }) => {
+  await chat(page, "Bob Chen").click();
+  const field = page.getByLabel("Message", { exact: true });
+  await expectTarget(page, "SMS");
+  await field.fill("not now");
+  await field.press("ControlOrMeta+Shift+Enter");
+  await expect(page.getByRole("dialog", { name: "Send later" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("not now");
+  // Without the command, the keys do nothing.
+  await change(hub, { shortcuts: { "send-later": "" } });
+  await page.reload();
+  await chat(page, "Bob Chen").click();
+  await expectTarget(page, "SMS");
+  await field.fill("not now");
+  await field.press("ControlOrMeta+Shift+Enter");
+  await page.waitForTimeout(300);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test.describe("on a Mac", () => {
+  test.use({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" });
+
+  test("the emoji have the keys of the system, and a second one", async ({ page }) => {
+    await openSettings(page, "Shortcuts");
+    await expect(keysOf(page, "Emoji")).toHaveText("Emoji⌃⌘SpaceChange");
+    await button(page, "Chats").click();
+    for (const keys of ["Control+Meta+Space", "Alt+Shift+e"]) {
+      await chat(page, "Bob Chen").click();
+      await expect(messages(page).getByRole("article")).toHaveCount(1);
+      await outside(page);
+      await page.keyboard.press(keys);
+      await expect(page.getByLabel("Search emoji")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByLabel("Search emoji")).toHaveCount(0);
+    }
+  });
 });
 
 test.describe("on a phone", () => {
@@ -470,6 +589,7 @@ test.describe("on a phone", () => {
     await button(page, "Settings").click();
     await button(page, /^Shortcuts/).click();
     await expect(page.getByText("For a keyboard connected to this phone.")).toBeVisible();
+    const keysOf = (page: Page, name: string) => button(page, `Change the keys of ${name}`);
     await expect(keysOf(page, "Fold the chat list")).toHaveCount(0);
     await keysOf(page, "Next network").tap();
     await expect(keysOf(page, "Next network")).toContainText("Cancel");

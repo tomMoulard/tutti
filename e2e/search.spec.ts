@@ -27,6 +27,12 @@ test("the search shows people, messages and files, with their numbers", async ({
   await button(page, "Search messages and files").click();
   await expect(field(page)).toHaveValue("floor");
   await expect(field(page)).toBeFocused();
+  // The list shows all its chats again.
+  await expect(page.getByLabel("Find a chat")).toHaveValue("");
+  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toBeVisible();
+  // The focus is always there, so the field does not show it.
+  await expect(field(page).locator("..")).toHaveCSS("border-color", "rgb(196, 197, 194)");
+  await expect(field(page).locator("..")).toHaveCSS("box-shadow", "none");
   await expect(tabs(page)).toHaveText("All 2People 0Messages 1Files 1");
   await expect(results(page, "People")).toHaveCount(0);
   const mark = results(page, "Messages").locator('[role="mark"]');
@@ -109,6 +115,7 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
   await field(page).fill("train");
   await button(page, "Clear").click();
   await expect(tabs(page)).toHaveText("All 0People 0Messages 0Files 0");
+  await expect(button(page, "Clear")).toBeVisible();
   await field(page).press("Escape");
   await expect(field(page)).toHaveCount(0);
   await openSearch(page);
@@ -287,9 +294,15 @@ test.describe("on a phone", () => {
     await page.screenshot({ path: info.outputPath("list.png") });
     await button(page, "Search").click();
     await expect(field(page)).toBeFocused();
+    await expect(button(page, "Command palette")).toHaveCount(0);
+    await field(page).fill("command");
     await button(page, "Command palette").click();
     await expect(page.getByLabel("Find a person or an action")).toBeVisible();
     await page.keyboard.press("Escape");
+    await field(page).fill("starred");
+    await button(page, "Starred messages").click();
+    await expect(page.getByRole("dialog", { name: "Starred messages" })).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
     await field(page).fill("floor");
     await expect(tabs(page)).toHaveText("All 2People 0Messages 1Files 1");
     await page.screenshot({ path: info.outputPath("search.png") });

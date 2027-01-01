@@ -381,7 +381,7 @@ test("a later message asks again when the user wrote in the chat after it", asyn
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   await expectTarget(page, "SMS");
   await text(page).fill("Are we still on for today?");
-  await page.keyboard.press("Alt+l");
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   const sheet = dialog(page);
   await expect(sheet).toContainText("If you write to Bob before then, Tutti asks again.");
   await sheet.getByRole("button", { name: "Pick a date and time" }).click();

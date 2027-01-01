@@ -67,7 +67,7 @@ async function record(page: Page) {
 test("the sheet sends photos and files, with a message", async ({ page, hub }, info) => {
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "WhatsApp");
-  await page.keyboard.press("Alt+f");
+  await page.keyboard.press("ControlOrMeta+u");
   await expect(dialog(page)).toHaveAccessibleName(/^Send files to /);
   await expect(dialog(page).getByRole("button", { name: "Camera" })).toHaveCount(0);
   await expect(dialog(page).getByRole("button", { name: "Send by WhatsApp", exact: true })).toBeDisabled();

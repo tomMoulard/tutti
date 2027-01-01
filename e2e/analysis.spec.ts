@@ -35,6 +35,11 @@ test("the analysis opens with a digest of all the chats", async ({ page, hub }) 
     page.getByText("The assistant reads your chats and writes this. It sends nothing."),
   ).toBeVisible();
   await expect(page.getByText("No promise of yours is open.")).toBeVisible();
+  // The questions about one chat are in the options of the chat.
+  await expect(page.getByText("Ask about one chat")).toHaveCount(0);
+  const period = page.getByRole("group", { name: "Period" });
+  expect((await period.boundingBox())?.height).toBe(46);
+  await expect(button(page, "Today")).toHaveCSS("padding-left", "13px");
   await expect(button(page, "Today")).toHaveAttribute("aria-pressed", "true");
   await button(page, "7 days").click();
   await expect(button(page, "7 days")).toHaveAttribute("aria-pressed", "true");
@@ -212,6 +217,13 @@ test("on a phone, a row of the analysis is the button", async ({ page, hub }) =>
   await expect(page.getByText("Read by the assistant. Nothing is sent.")).toBeVisible();
   await button(page, "30 days").click();
   await expect(button(page, "30 days")).toHaveAttribute("aria-pressed", "true");
+  const period = page.getByRole("group", { name: "Period" });
+  const top = await period.boundingBox();
+  expect(top?.height).toBe(46);
+  const head = await page.getByText("Read by the assistant. Nothing is sent.").boundingBox();
+  expect((top?.y ?? 0) - (head?.y ?? 0) - (head?.height ?? 0)).toBe(20);
+  const parts = await period.getByRole("button").all();
+  for (const part of parts) expect((await part.boundingBox())?.width).toBe(116);
   const row = button(page, "Draft a reply: Dan Okafor asks: Chess tonight?");
   await expect(row).toContainText("Dan Okafor asks: Chess tonight?");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
