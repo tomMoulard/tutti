@@ -15,6 +15,7 @@ import {
 } from "./actions";
 import { KeySet, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, Column, ErrorText, Net, Row, Section, Select, T, Tap, useTip } from "./kit";
+import { useLineHeight } from "./kit/lined";
 import { Keys } from "./Palette";
 import { sendKey } from "./prefs";
 import type { SetOptions } from "./Settings";
@@ -37,7 +38,7 @@ export function KeyControls(props: {
   onAll: (all: boolean) => void;
 }) {
   return (
-    <Row>
+    <Row gap={10}>
       <Select
         label="Key set"
         value={props.settings.keySet}
@@ -173,7 +174,7 @@ function Line(props: {
   keys: string;
   /** The keys that do the same. */
   more: string;
-  /** The other command with the same keys. */
+  /** The next command with the same keys. */
   shares?: ActionInfo;
   /** The Mac does not give the keys to the app. */
   refused: boolean;
@@ -191,7 +192,8 @@ function Line(props: {
     gap: spaces.near,
     minHeight: sizes.row,
     paddingHorizontal: spaces.side,
-    paddingVertical: spaces.gap,
+    paddingTop: spaces.gap + useLineHeight(),
+    paddingBottom: spaces.gap,
   };
   const content = (
     <>
@@ -237,7 +239,7 @@ function NewKeys() {
   return (
     <View
       style={{
-        minHeight: 40,
+        minHeight: sizes.touch,
         justifyContent: "center",
         paddingHorizontal: 12,
         borderRadius: corners.control,

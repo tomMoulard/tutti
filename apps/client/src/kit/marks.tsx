@@ -28,10 +28,12 @@ export function Badge(props: {
   value: number;
   /** On the corner of an avatar. */
   small?: boolean;
+  /** At the end of a line, as high as its letters. */
+  low?: boolean;
 }) {
   const t = useTheme();
   if (props.value === 0) return null;
-  const size = props.small ? 18 : 20;
+  const size = props.low ? 16 : props.small ? 18 : 20;
   return (
     <View
       style={{

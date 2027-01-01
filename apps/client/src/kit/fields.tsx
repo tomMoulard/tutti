@@ -95,7 +95,7 @@ export function Field(
               paddingVertical: low ? 10 : 11,
               paddingLeft: Mark ? 2 : 0,
             },
-            large && { fontSize: 16 * t.scale },
+            large && { fontSize: 16 * t.scale, paddingHorizontal: 2 },
             resizes && ({ resize: "vertical", paddingHorizontal: 14 } as TextStyle),
             // A long placeholder ends with "...", not in the middle of a letter.
             { textOverflow: "ellipsis" } as TextStyle,
@@ -290,43 +290,44 @@ export function CheckLine(props: { label: string; on: boolean; onChange: (on: bo
       onPress={() => props.onChange(!props.on)}
       style={() => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: sizes.touch })}
     >
-      <CheckBox on={props.on} />
+      <CheckBox look="form" on={props.on} />
       <T size={sizes.text.second}>{props.label}</T>
     </Touch>
   );
 }
 
-/** The box of a list where you can select more than one row. */
-export function CheckBox(props: {
-  on: boolean;
+const boxes = {
+  /** In a list where you can select more than one row. */
+  row: { size: 24, corner: 8, line: 1.5, mark: 16 },
   /** Beside a photo in a card of the assistant. */
-  small?: boolean;
-  /** Square, with a bold check that fills it. */
-  inTable?: boolean;
-}) {
+  card: { size: 22, corner: 7, line: 1.5, mark: 14 },
+  /** A choice in a form. */
+  form: { size: 20, corner: 2.5, line: 1, mark: 16 },
+  /** A choice in a table, with a bold check that fills it. */
+  table: { size: 20, corner: 3, line: 1.5, mark: 18 },
+  /** Inside a button, for all the rows of a list. */
+  all: { size: 18, corner: 2.5, line: 1, mark: 14 },
+};
+
+/** The box of something that you can select. */
+export function CheckBox(props: { on: boolean; look?: keyof typeof boxes }) {
   const t = useTheme();
-  const { on, small, inTable } = props;
-  const size = inTable ? 20 : small ? 22 : 24;
+  const { on, look = "row" } = props;
+  const { size, corner, line, mark } = boxes[look];
   return (
     <View
       style={{
         width: size,
         height: size,
-        borderRadius: inTable ? 3 : small ? 7 : 8,
-        borderWidth: on && inTable ? 0 : 1.5,
-        borderColor: on || small ? t.ink : t.strong,
-        backgroundColor: on ? t.ink : inTable && t.dark ? t.tile : t.surface,
+        borderRadius: corner,
+        borderWidth: on && look === "table" ? 0 : line,
+        borderColor: on || look === "card" ? t.ink : t.strong,
+        backgroundColor: on ? t.ink : look === "table" && t.dark ? t.tile : t.surface,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      {on && (
-        <Check
-          size={inTable ? 18 : small ? 14 : 16}
-          color={t.onInk}
-          strokeWidth={inTable ? 3.4 : undefined}
-        />
-      )}
+      {on && <Check size={mark} color={t.onInk} strokeWidth={look === "table" ? 3.4 : undefined} />}
     </View>
   );
 }

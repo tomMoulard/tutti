@@ -19,9 +19,9 @@ import {
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { BackSmall, Close, File, type Icon, Plus, Search } from "./icons";
+import { BackSmall, Close, type Icon, Paper, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
-import { ChatAvatar } from "./mail";
+import { belowSubject, ChatAvatar } from "./mail";
 import { hasWords, Marked, nearMatch, startsWords, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
 import { senderOf } from "./names";
@@ -366,6 +366,7 @@ export function SearchPage(props: {
               <Button
                 kind="quiet"
                 small
+                space="tight"
                 label={spaces.length === 2 ? "Show both" : "Show all"}
                 onPress={() => setSelected(everything)}
               />
@@ -376,9 +377,14 @@ export function SearchPage(props: {
               <T size={17} bold>{`Nothing has “${query}”`}</T>
               <T muted>{whereItLooked(found, label)}</T>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <Button label="Clear the search" onPress={clear} />
+                <Button space="snug" label="Clear the search" onPress={clear} />
                 {onAssistant && (
-                  <Button kind="quiet" label="Ask the assistant" onPress={() => onAssistant(query)} />
+                  <Button
+                    kind="quiet"
+                    space="snug"
+                    label="Ask the assistant"
+                    onPress={() => onAssistant(query)}
+                  />
                 )}
               </View>
             </View>
@@ -525,7 +531,7 @@ function MessageRow(props: { found: FoundMessage; words: string[]; onPress: () =
   if (!m) return null;
   // A message with only files has no text.
   const text =
-    m.body ||
+    belowSubject(m) ||
     wordsWithoutText(m) ||
     m.attachments.map((a) => (a.voice ? "Voice message" : a.name)).join(", ");
   return (
@@ -575,11 +581,11 @@ function FileRow(props: {
               backgroundColor: t.soft,
             }}
           >
-            <File color={t.ink} />
+            <Paper color={t.ink} />
           </View>
         }
         title={<Marked text={file.name} words={props.words} />}
-        text={about}
+        text={<Marked text={about} words={props.words} />}
         when={whenShort(m.sentAt)}
         // The viewer has no sounds. Their player is in the chat.
         onPress={() => (props.viewable && !isSound(file) ? album?.open(file.id) : props.onMessage(found))}

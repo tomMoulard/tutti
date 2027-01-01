@@ -36,7 +36,7 @@ export function Button(props: {
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
   /** Less or more space at its sides than the usual one. "link" is for a button that continues a text. */
-  space?: "link" | "tight" | "near" | "narrow" | "roomy" | "wide";
+  space?: "link" | "tight" | "near" | "narrow" | "snug" | "roomy" | "wide";
   /** A solid button that is gray until it can start, with the color of its text. */
   waits?: boolean;
   height?: number;
@@ -75,6 +75,7 @@ export function Button(props: {
     tight: 9,
     near: 10,
     narrow: 12,
+    snug: 14,
     usual: props.small && props.wide ? 8 : kind === "light" || red ? 16 : 14,
     roomy: 16,
     wide: 17,

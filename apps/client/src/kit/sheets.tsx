@@ -189,9 +189,12 @@ export function Sheet(props: {
   openFooter?: boolean;
   /** The largest width on a large screen. */
   width?: number;
+  /** More space between its parts on a large screen. */
+  roomy?: boolean;
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
+  const roomy = props.roomy && !phone;
   const { text, more, footer, openFooter } = props;
   const bare = phone ? props.bare : undefined;
   const device = phone ? "phone" : "dialog";
@@ -224,7 +227,7 @@ export function Sheet(props: {
           paddingLeft: !props.onBack ? title.start : props.step ? 6 : 8,
           paddingRight: title.end,
           paddingTop: title.top,
-          paddingBottom: below,
+          paddingBottom: below + (roomy && !text ? 2 : 0),
         }}
       >
         {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
@@ -265,7 +268,7 @@ export function Sheet(props: {
           gap: 16,
         }}
       >
-        <View style={{ gap: 16 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+        <View style={{ gap: roomy ? 18 : 16 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
           {props.children}
         </View>
         {more}
@@ -304,7 +307,6 @@ export function TopDialog(props: { title: string; onClose: () => void; children:
             borderRadius: corners.dialog,
             overflow: "hidden",
             backgroundColor: t.surface,
-            boxShadow: `0 24px 64px ${t.shadow}`,
           }}
         >
           {props.children}

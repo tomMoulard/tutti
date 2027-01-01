@@ -159,7 +159,7 @@ function Ways(props: {
               onPress={() => change(e.id, part)}
               style={{ ...cell, minHeight: 44 }}
             >
-              <CheckBox inTable on={uses(n, e.id, part)} />
+              <CheckBox look="table" on={uses(n, e.id, part)} />
             </Tap>
           ))}
         </View>

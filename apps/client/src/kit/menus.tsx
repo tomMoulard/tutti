@@ -315,7 +315,7 @@ export function Picker(
         flexDirection: "row",
         alignItems: "center",
         justifyContent: cell || next ? "center" : "flex-start",
-        gap: quiet || add || roomy ? 8 : next ? 4 : 6,
+        gap: next && !roomy ? 4 : cell || tight ? 6 : 8,
         paddingLeft: left,
         paddingRight: right,
         width: wide ? "100%" : next && !roomy ? 60 : (props.width ?? "auto"),

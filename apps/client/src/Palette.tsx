@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { ScrollView, type TextInputKeyPressEvent, View } from "react-native";
-import { type ActionInfo, findAction, type Key, keyLabels, keysOf, keysOfEvent } from "./actions";
+import { type ActionInfo, findAction, isSign, type Key, keyLabels, keysOf, keysOfEvent } from "./actions";
 import { useLive } from "./api";
 import { mainCall } from "./CallSheet";
+import { deviceFont, fontStyle } from "./fonts";
 import { type Chat, ChatAction, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Draft, type Icon, Next, Phone, Search, Workflow as WorkflowIcon } from "./icons";
 import { Input, Net, T, Tap, TopDialog } from "./kit";
@@ -33,7 +34,11 @@ export function Keys(props: { keys: string }) {
             justifyContent: "center",
           }}
         >
-          <T size={13 / t.scale} weight="medium">
+          <T
+            size={13 / t.scale}
+            weight="medium"
+            style={isSign(k) ? fontStyle(deviceFont, "medium") : undefined}
+          >
             {k}
           </T>
         </View>

@@ -57,7 +57,7 @@ export function CallSheet(props: {
   const inside = options.filter((o) => o.inApp);
   const others = options.filter((o) => !o.inApp);
   return (
-    <Sheet title={`Call ${firstName(props.name)}`} width={540} onClose={props.onClose}>
+    <Sheet title={`Call ${firstName(props.name)}`} width={540} roomy onClose={props.onClose}>
       <ErrorText text={props.error || error} />
       {props.options?.length === 0 && <T muted>There is no way to call {props.name} on your networks.</T>}
       {inside.length > 0 && (
@@ -71,12 +71,14 @@ export function CallSheet(props: {
                   {o.canVideo && (
                     <Button
                       label="Video"
+                      space="snug"
                       hint={`Video call with ${o.label}`}
                       onPress={() => start(o, true)}
                     />
                   )}
                   <Button
                     label="Call"
+                    space="snug"
                     kind={o === main ? "solid" : "soft"}
                     hint={`Call with ${o.label}`}
                     onPress={() => start(o)}
@@ -105,6 +107,7 @@ export function CallSheet(props: {
                   : readable(o.address),
                 <Button
                   label="Open"
+                  space="snug"
                   icon={OtherApp}
                   hint={`Open ${o.label}`}
                   onPress={() =>
@@ -135,7 +138,7 @@ export function TeamCallSheet(props: {
     (m, i, all) => m.personId && all.findIndex((x) => x.personId === m.personId) === i,
   );
   return (
-    <Sheet title={`Call ${props.name}`} width={540} onClose={props.onClose}>
+    <Sheet title={`Call ${props.name}`} width={540} roomy onClose={props.onClose}>
       <Section note="A call is with one person. Select who you want to call.">
         <Card>
           {members.map((m) => (

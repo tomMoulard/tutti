@@ -85,7 +85,7 @@ export function WhichChats(props: {
               gap: 10,
             }}
           >
-            <CheckBox small on={!without.has(idOf(c))} />
+            <CheckBox look="card" on={!without.has(idOf(c))} />
             <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={32} />
             <T size={14} weight="medium" lines={1} style={{ flex: 1 }}>
               {c.title}

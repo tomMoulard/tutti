@@ -52,6 +52,7 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
+import { belowSubject } from "./mail";
 import { firstName } from "./names";
 import { sizes, useTheme } from "./theme";
 import { howLong, whenShort } from "./time";
@@ -86,16 +87,18 @@ const icons: Partial<Record<ActivityKind, Icon>> = {
 };
 
 function text(a: Activity): string {
-  if (a.kind === ActivityKind.FAILED) return `Not sent: ${a.body}`;
-  if (a.kind === ActivityKind.REACTION) return `Reacted to: ${a.body}`;
-  if (a.kind === ActivityKind.REMINDER) return `Reminder: ${a.body || "a file"}`;
+  const body = belowSubject(a);
+  if (a.kind === ActivityKind.FAILED) return `Not sent: ${body}`;
+  if (a.kind === ActivityKind.REACTION) return `Reacted to: ${body}`;
+  if (a.kind === ActivityKind.REMINDER) return `Reminder: ${body || "a file"}`;
   if (a.kind === ActivityKind.CALL) return `Missed call, ${howLong(a.rangSeconds)}`;
-  return a.body;
+  return body;
 }
 
 /** Where it happened. */
 function placeOf(a: Activity): string {
   if (a.kind === ActivityKind.FAILED) return "Open to retry";
+  if (a.subject) return `In ${a.title}: ${a.subject}`;
   return a.chat.case === "personId" ? `Chat with ${firstName(a.title)}` : a.title;
 }
 
@@ -244,7 +247,7 @@ export function ActivityPage(props: {
           onPress={() => setPicked(ids.length === items.length ? [] : items.map((a) => a.id))}
           style={{ width: sizes.touch, height: sizes.touch, alignItems: "center", justifyContent: "center" }}
         >
-          <CheckBox on={ids.length > 0 && ids.length === items.length} />
+          <CheckBox look="all" on={ids.length > 0 && ids.length === items.length} />
         </Tap>
         {ids.length > 0 ? (
           <>
@@ -547,8 +550,8 @@ function Line(props: {
           </View>
         </View>
         {unread && (
-          <View style={{ paddingTop: middle }}>
-            <Badge value={1} />
+          <View style={{ paddingTop: middle + 4 }}>
+            <Badge low value={1} />
           </View>
         )}
       </Tap>
@@ -598,6 +601,8 @@ function Item(props: {
   const failed = a.kind === ActivityKind.FAILED;
   // No other person did it, so the line has the name of the chat.
   const own = failed || a.kind === ActivityKind.REMINDER;
+  // Its red text is enough to see it.
+  const unread = a.unread && !failed;
   const Kind = icons[a.kind];
   const name = own ? a.title : a.name || "You";
   const words = text(a);
@@ -605,7 +610,7 @@ function Item(props: {
   const person = !props.wide && !props.stacked && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);
   return (
     <Line
-      label={`${name}, ${words}${a.unread ? ", new" : ""}`}
+      label={`${name}, ${words}${unread ? ", new" : ""}`}
       name={person ? (name.split(" ")[0] ?? name) : name}
       avatar={
         <Tap
@@ -630,7 +635,7 @@ function Item(props: {
             />
           </View>
           <View style={{ pointerEvents: "none", opacity: boxed ? 1 : 0 }}>
-            <CheckBox on={props.picked} />
+            <CheckBox look="form" on={props.picked} />
           </View>
         </Tap>
       }
@@ -647,7 +652,7 @@ function Item(props: {
       sign={a.network !== "" && <Net network={a.network} />}
       place={placeOf(a)}
       time={whenShort(a.at)}
-      unread={a.unread}
+      unread={unread}
       danger={failed}
       wide={props.wide}
       stacked={props.stacked}

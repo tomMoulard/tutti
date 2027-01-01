@@ -335,7 +335,7 @@ function ToCheck(props: {
               justifyContent: "center",
             }}
           >
-            <CheckBox small on={m.selected} />
+            <CheckBox look="card" on={m.selected} />
           </Tap>
         }
       >

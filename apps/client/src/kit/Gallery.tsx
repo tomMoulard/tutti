@@ -490,6 +490,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Less space at its sides">
             <Button small space="tight" kind="quiet" label="Do not send" onPress={nothing} />
           </Shown>
+          <Shown name="Beside the name of an app">
+            <Button space="snug" label="Open" onPress={nothing} />
+          </Shown>
           <Shown name="More space at its sides">
             <Button space="roomy" kind="solid" network="sms" label="Retry" onPress={nothing} />
           </Shown>
@@ -871,13 +874,21 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Off">
             <CheckBox on={false} />
           </Shown>
-          <Shown name="Small">
-            <CheckBox small on />
-            <CheckBox small on={false} />
+          <Shown name="In a card">
+            <CheckBox look="card" on />
+            <CheckBox look="card" on={false} />
+          </Shown>
+          <Shown name="In a form">
+            <CheckBox look="form" on />
+            <CheckBox look="form" on={false} />
+          </Shown>
+          <Shown name="For all the rows">
+            <CheckBox look="all" on />
+            <CheckBox look="all" on={false} />
           </Shown>
           <Shown name="In a table">
-            <CheckBox inTable on />
-            <CheckBox inTable on={false} />
+            <CheckBox look="table" on />
+            <CheckBox look="table" on={false} />
           </Shown>
         </>
       ),
@@ -1781,6 +1792,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Small, on an avatar">
             <Badge small value={4} />
+          </Shown>
+          <Shown name="Low, at the end of a line">
+            <Badge low value={1} />
           </Shown>
         </>
       ),

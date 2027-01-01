@@ -35,6 +35,10 @@ const firsts = (list: { name: string }[]) => list.map((x) => firstName(x.name));
 export const peopleTitle = (all: string[]) =>
   all.length > 3 ? `${all[0]}, ${all[1]} and ${all.length - 2} more` : all.join(", ");
 
+/** The text without the subject above it. A message with only a subject keeps it. */
+export const belowSubject = ({ body, subject }: { body: string; subject: string }) =>
+  subject && body.startsWith(`${subject}\n\n`) ? body.slice(subject.length).trim() : body;
+
 /** For example "Priya, Theo and 2 more": the people who got an email that others did not get. */
 export function whoGot(m: Message): string {
   const got = firsts(m.receivers);

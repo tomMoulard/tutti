@@ -74,6 +74,7 @@ export function Header(props: {
   const low = props.large && (tight || Boolean(props.subtitle));
   // The line below the title needs the title nearer.
   const near = Boolean(props.foot);
+  const [top, bottom] = low ? [4, 4] : near ? [10, 6] : [9, 9];
   const start = props.start ?? (tight ? 4 : props.onBack ? 16 : props.large || props.narrow ? 20 : 28);
   return (
     <View
@@ -92,8 +93,8 @@ export function Header(props: {
           gap: low ? (tight ? 0 : 4) : photo ? 6 : tight ? 4 : near ? 12 : 10,
           paddingLeft: start,
           paddingRight: tight ? (props.closes ? 16 : 8) : low ? 8 : props.large || props.narrow ? 12 : 20,
-          paddingTop: low ? 4 : 10,
-          paddingBottom: low ? 4 : near ? 6 : 10,
+          paddingTop: top,
+          paddingBottom: bottom,
         }}
       >
         {props.onBack && (

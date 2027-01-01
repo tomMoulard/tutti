@@ -196,13 +196,13 @@ export const keptKeys = (id: string, keys: string) =>
 const starts = (keys: string, pressed: string) =>
   keys === pressed || (keys.endsWith(digits) && keys === pressed.replace(/[1-9]$/, digits));
 
-/** The other command that has the same keys. */
+/** The next command with the same keys. Only the first one of the two tells it. */
 export function sharesKeys(a: ActionInfo, all: ActionInfo[], changed: Record<string, string>) {
   const keys = keysOf(a, changed);
   if (!keys || isFieldKey(a.id, keys)) return undefined;
-  return all.find((b) => {
+  return all.slice(all.indexOf(a) + 1).find((b) => {
     const other = keysOf(b, changed);
-    return b.id !== a.id && !isFieldKey(b.id, other) && (starts(keys, other) || starts(other, keys));
+    return !isFieldKey(b.id, other) && (starts(keys, other) || starts(other, keys));
   });
 }
 
@@ -297,6 +297,9 @@ const symbols: Record<string, string> = {
   escape: "esc",
   space: "Space",
 };
+
+/** True for a sign that each device has, and that the fonts of the texts do not have or draw smaller. */
+export const isSign = (label: string) => /^[⌃⌘⌥⇧↵]$/.test(label);
 
 /** The labels of the keys, for the screen. */
 export function keyLabels(keys: string): string[] {

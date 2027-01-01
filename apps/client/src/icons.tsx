@@ -200,6 +200,8 @@ export const Emoji = icon(
   </>,
 );
 export const Enter = path("M16 4.5v5H4.5M8 6L4.5 9.5 8 13");
+/** A file that a search found. */
+export const Paper = path("M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5");
 export const File = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
 export const Forward = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
 /** The star of the page "Everyday settings". */

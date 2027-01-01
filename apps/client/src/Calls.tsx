@@ -93,7 +93,7 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
         {!phone && choice}
       </Header>
       <Page max={720}>
-        <View style={{ width: "100%", gap: 22 }}>
+        <View style={{ width: "100%", gap: 20 }}>
           {phone && choice}
           <ErrorText text={error || callError} />
           {data && calls.length === 0 && (
