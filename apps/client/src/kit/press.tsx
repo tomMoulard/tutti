@@ -153,7 +153,7 @@ export function Tap({
         ...style,
         borderRadius: corner && { ...corners, card: t.radius, frame: Math.max(t.radius - 1, 0) }[corner],
         ...(kind === "card" && borderOf(t, on, edge, style)),
-        opacity: rest.disabled ? 0.5 : kind === "bare" && (pressed || hovered) ? 0.8 : 1,
+        opacity: rest.disabled ? 0.5 : 1,
         backgroundColor: pressed ? look.down : on ? look.on : hovered || opened ? look.over : look.rest,
       })}
     />

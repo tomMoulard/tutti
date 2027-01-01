@@ -36,6 +36,8 @@ const light = {
   /** The chat list. */
   panel: "#F7F7F6",
   surface: "#FFFFFF",
+  /** A field for a long text, which stands out from a dark page. */
+  area: "#FFFFFF",
   /** Received messages, soft buttons, and the back of a segmented control. */
   soft: "#EFEFED",
   /** The selected part of a segmented control. */
@@ -45,8 +47,7 @@ const light = {
   selected: "#E6E6E2",
   hover: "#EDEDEA",
   pressed: "#E2E2DE",
-  /** A soft button below the mouse, then while pressed. */
-  softHover: "#E6E6E2",
+  /** The same on a gray part. */
   softPressed: "#D8D8D3",
   /** A button or a field that does nothing now, and its text. */
   disabled: "#F1F1EF",
@@ -81,13 +82,13 @@ const dark: typeof light = {
   dark: true,
   panel: "#141518",
   surface: "#1C1D20",
+  area: "#3B3B3B",
   soft: "#2A2C30",
   thumb: "#4A4D53",
   tile: "#3A3C41",
   selected: "#34363B",
   hover: "#2F3136",
   pressed: "#3A3C41",
-  softHover: "#3A3C41",
   softPressed: "#4A4D53",
   disabled: "#2A2C30",
   onDisabled: "#B4B6BA",
@@ -124,7 +125,6 @@ const black: typeof light = {
   selected: "#26272A",
   hover: "#1F2023",
   pressed: "#2A2B2E",
-  softHover: "#2A2B2E",
   softPressed: "#3A3C41",
   disabled: "#1A1B1D",
   disabledSwitch: "#2A2B2E",
@@ -212,12 +212,12 @@ function solid(surface: string, main: string) {
 /** The part of the text in each gray, on a light and on a dark page. */
 const grays = {
   soft: [0.08, 0.12],
+  area: [0, 0.18],
   thumb: [0, 0.26],
   tile: [0.12, 0.18],
   hover: [0.06, 0.1],
   selected: [0.11, 0.16],
   pressed: [0.14, 0.2],
-  softHover: [0.11, 0.18],
   softPressed: [0.17, 0.24],
   disabled: [0.06, 0.12],
   onDisabled: [0.7, 0.68],

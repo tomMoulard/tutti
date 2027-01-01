@@ -58,7 +58,7 @@ export function ListRow(props: {
   const line = useLineHeight();
   const Mark = props.icon;
   const { whole, inner } = props;
-  const space = inner || props.height ? spaces.tight : spaces.gap;
+  const space = inner || props.height ? 6 : spaces.gap;
   const name = (
     <>
       {props.left}

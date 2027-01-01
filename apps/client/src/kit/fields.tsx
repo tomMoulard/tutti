@@ -79,7 +79,7 @@ export function Field(
           borderWidth: 1,
           borderColor: error ? t.danger : ring ? t.ink : pale ? t.line : t.edge,
           boxShadow: ring ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
-          backgroundColor: disabled ? t.disabled : t.surface,
+          backgroundColor: disabled ? t.disabled : resizes ? t.area : t.surface,
         }}
       >
         {Mark && <Mark size={large ? 20 : 18} color={pale ? t.muted : t.ink} />}
@@ -241,10 +241,13 @@ export function Switch(props: {
   label: string;
   on: boolean;
   disabled?: boolean;
+  /** In a menu, where a row is less high. */
+  low?: boolean;
   onChange: (on: boolean) => void;
 }) {
   const t = useTheme();
   const { on, disabled } = props;
+  const height = 28;
   return (
     <Touch
       role="switch"
@@ -255,8 +258,9 @@ export function Switch(props: {
       hitSlop={8}
       style={() => ({
         width: 48,
-        height: 28,
+        height,
         marginHorizontal: 2,
+        marginVertical: props.low ? 0 : (sizes.touch - height) / 2,
         borderRadius: 14,
         padding: 3,
         alignItems: on ? "flex-end" : "flex-start",

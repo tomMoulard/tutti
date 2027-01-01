@@ -199,7 +199,7 @@ test("Lines and Compact change the chat and its preview", async ({ page, hub }, 
   await say("U1", "Theo Okafor", "For Friday.");
   await say("U1", "Theo Okafor", "I bring the straps.");
   const top = async (text: string) => (await bubble(page, text).boundingBox())?.y ?? 0;
-  await expect.poll(async () => (await top("I bring the straps.")) - (await top("For Friday."))).toBe(30);
+  await expect.poll(async () => (await top("I bring the straps.")) - (await top("For Friday."))).toBe(29.75);
 
   await change(hub, { compactMessages: false, messageLines: true });
   await expect(async () => {

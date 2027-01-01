@@ -7,6 +7,7 @@ export * from "./chips";
 export * from "./code";
 export * from "./composer";
 export * from "./fields";
+export { useLineHeight } from "./lined";
 export * from "./marks";
 export * from "./media";
 export * from "./menus";

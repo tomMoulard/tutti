@@ -230,7 +230,7 @@ export function MenuSwitch(props: {
           </T>
         )}
       </View>
-      <Switch label={props.label} on={props.on} onChange={props.onChange} />
+      <Switch low label={props.label} on={props.on} onChange={props.onChange} />
     </View>
   );
 }

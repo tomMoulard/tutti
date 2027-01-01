@@ -108,7 +108,7 @@ export function BubbleField(props: {
           height: "100%",
           paddingHorizontal: bubble.paddingHorizontal,
           paddingVertical: bubble.paddingVertical,
-          lineHeight: Math.round(sizes.text.normal * t.scale * 1.45),
+          lineHeight: sizes.text.normal * t.scale * 1.45,
         }}
       />
     </View>

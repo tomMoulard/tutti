@@ -53,7 +53,9 @@ test.describe("the gallery of the parts", () => {
     const color = (name: string) => style(retry(name), "background-color");
     const rest = retry("soft, rest");
     const [hover, pressed] = [await color("soft, hover"), await color("soft, pressed")];
-    expect(new Set([await color("soft, rest"), hover, pressed]).size).toBe(3);
+    // A gray button answers only to a press.
+    expect(hover).toBe(await color("soft, rest"));
+    expect(pressed).not.toBe(hover);
     await rest.hover();
     await expect(rest).toHaveCSS("background-color", hover);
     await page.mouse.down();
@@ -92,8 +94,8 @@ test.describe("the gallery of the parts", () => {
   test("the parts have the grays of the mockups", async ({ page }) => {
     const retry = (name: string) => state(page, "Button", name).getByRole("button", { name: "Retry" });
     for (const [name, color] of [
-      ["soft, hover", "rgb(230, 230, 226)"],
-      ["soft, pressed", "rgb(216, 216, 211)"],
+      ["soft, hover", "rgb(239, 239, 237)"],
+      ["soft, pressed", "rgb(226, 226, 222)"],
       ["soft, disabled", "rgb(241, 241, 239)"],
       ["raised, rest", "rgb(255, 255, 255)"],
     ] as const)

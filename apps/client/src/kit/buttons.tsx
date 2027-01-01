@@ -48,7 +48,7 @@ export function Button(props: {
   const pale = disabled && !props.strong && !gray && !red;
   const look = {
     solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
-    soft: { rest: t.soft, over: t.softHover, down: t.softPressed, edge: "transparent", color: t.ink },
+    soft: { rest: t.soft, over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
     quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
     light: {
       rest: t.surface,
