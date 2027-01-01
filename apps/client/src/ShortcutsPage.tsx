@@ -216,7 +216,7 @@ function Line(props: {
       {content}
       <Button
         kind="quiet"
-        space="tight"
+        space="near"
         label={waits ? "Cancel" : "Change"}
         hint={waits ? `Cancel the new keys of ${a.label}` : change}
         onPress={onPress}

@@ -178,6 +178,9 @@ export function keysOf(action: ActionInfo, changed: Record<string, string>): str
   return changed[action.id] ?? action.keys;
 }
 
+/** The keys that the user selected. */
+const chosenKeysOf = (action: ActionInfo, changed: Record<string, string>) => changed[action.id] ?? "";
+
 /** The keys that also start the command, until the user selects different ones. */
 export const moreKeysOf = (action: ActionInfo, changed: Record<string, string>) =>
   (changed[action.id] === undefined && action.also) || "";
@@ -335,9 +338,9 @@ export function useShortcuts(list: ActionInfo[], changed: Record<string, string>
           const action = !isFieldKey(a.id, own) && starts(own, keys) ? findAction(a.id) : undefined;
           return action ? [{ action, what: own === keys ? undefined : keys.slice(-1) }] : [];
         });
-      // Two commands can have the same keys. The keys that the page shows win over the others.
-      const found = [...startedBy(keysOf), ...startedBy(moreKeysOf)];
-      const best = found.find((x) => x.action.first?.()) ?? found[0];
+      // Two commands can have the same keys. The choice of the user wins, then the keys that the page shows.
+      const found = [chosenKeysOf, keysOf, moreKeysOf].map(startedBy).find((list) => list.length > 0);
+      const best = found?.find((x) => x.action.first?.()) ?? found?.[0];
       if (!best) return;
       e.preventDefault();
       best.action.run(best.what);

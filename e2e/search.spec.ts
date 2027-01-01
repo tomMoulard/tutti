@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Hub, messages, test } from "./hub.ts";
 
 const field = (page: Page) => page.getByLabel("Search everything");
@@ -303,7 +303,18 @@ test.describe("on a phone", () => {
     await button(page, "Starred messages").click();
     await expect(page.getByRole("dialog", { name: "Starred messages" })).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    // A command needs the start of a word, and it is below the people and only on the first tab.
+    await field(page).fill("ma");
+    await expect(results(page, "People").getByRole("listitem").first()).toBeVisible();
+    await expect(button(page, "Command palette")).toHaveCount(0);
+    await field(page).fill("c");
+    const person = results(page, "People").getByRole("listitem").last();
+    const top = async (l: Locator) => (await l.boundingBox())?.y ?? 0;
+    expect(await top(button(page, "Command palette"))).toBeGreaterThan(await top(person));
+    await tabs(page).filter({ hasText: "Files" }).click();
+    await expect(button(page, "Command palette")).toHaveCount(0);
     await field(page).fill("floor");
+    await tabs(page).filter({ hasText: "All" }).click();
     await expect(tabs(page)).toHaveText("All 2People 0Messages 1Files 1");
     await page.screenshot({ path: info.outputPath("search.png") });
     await results(page, "Messages").getByRole("button").click();

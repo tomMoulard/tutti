@@ -34,7 +34,7 @@ export function Button(props: {
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
   /** Less or more space at its sides than the usual one. */
-  space?: "tight" | "narrow" | "roomy";
+  space?: "tight" | "near" | "narrow" | "roomy";
   /** A solid button that is gray until it can start, with the color of its text. */
   waits?: boolean;
   height?: number;
@@ -70,6 +70,7 @@ export function Button(props: {
   const height = props.height ?? sizes.touch;
   const side = {
     tight: 9,
+    near: 10,
     narrow: 12,
     usual: props.small && props.wide ? 8 : look.edge === "transparent" ? 15 : 16,
     roomy: 16,

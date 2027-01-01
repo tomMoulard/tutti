@@ -113,6 +113,22 @@ test("the number of the activity stays until the lines are read", async ({ page,
   await expect(row).toHaveText("Activity");
 });
 
+test("a reminder tells its team, or the person of its chat", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const team = chats.find((c: Json) => c.teamId);
+  const bob = chats.find((c: Json) => c.title === "Bob Chen");
+  const { messages: ofTeam } = await hub.call("GetTeamChat", { teamId: team.teamId });
+  const { messages: ofBob } = await hub.call("GetPersonChat", { personId: bob.personId });
+  const at = new Date(Date.now() + 1000).toISOString();
+  for (const m of [ofTeam.at(-1), ofBob.at(-1)]) await hub.call("SetReminder", { messageId: m.id, at });
+  // The job queue looks for planned jobs each 5 seconds.
+  const reminders = lines(page).filter({ hasText: "Reminder: " });
+  await expect(reminders).toHaveCount(2, { timeout: 15_000 });
+  // The team is the title of the line, and its place.
+  await expect(reminders.getByText(team.title, { exact: true })).toHaveCount(2);
+  await expect(reminders.getByText("Chat with Bob", { exact: true })).toBeVisible();
+});
+
 test("only the line that the user opened is marked", async ({ page, hub }) => {
   const thread = lines(page).filter({ hasText: "Is the title" }).first();
   await hub.call("Receive", { network: "slack", fromAddress: "U0CAROL", body: "One more line" });

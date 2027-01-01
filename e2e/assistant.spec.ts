@@ -257,7 +257,7 @@ test.describe("a draft that the assistant writes when a message arrives", () => 
     );
     await button(page, "Clear the draft").click();
     await expect(text(page)).toHaveValue("");
-    await expect(button(page, "Draft a reply")).not.toHaveAttribute("title", /./);
+    await expect(button(page, "Draft a reply")).toHaveAttribute("title", "Draft a reply");
     await expect.poll(() => waits(hub)).toBe(0);
 
     await write(hub, "At noon?");

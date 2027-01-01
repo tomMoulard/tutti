@@ -240,8 +240,8 @@ export function Palette(
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const { key } = e.nativeEvent;
     const keys = keysOfEvent(e.nativeEvent as unknown as Key);
-    // The keys of a row work here too. Without Ctrl or Command, a key is a part of the name.
-    const pressed = keys.startsWith("mod+") && items.find((item) => keysFor(item) === keys);
+    // The keys of a row of the person work here too. Without Ctrl or Command, a key is a part of the name.
+    const pressed = keys.startsWith("mod+") && does.find((item) => keysFor(item) === keys);
     if (pressed) {
       e.preventDefault();
       return choose(pressed);

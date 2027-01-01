@@ -15,6 +15,10 @@ export const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
 export const hasWords = (text: string, words: string[]) =>
   words.every((w) => folded(text).includes(folded(w)));
 
+/** True when each of the words starts a word of the text. */
+export const startsWords = (text: string, words: string[]) =>
+  words.every((w) => wordsOf(folded(text)).some((start) => start.startsWith(folded(w))));
+
 type Part = { text: string; found: boolean };
 
 /** Cuts the text at each place that has one of the words. */

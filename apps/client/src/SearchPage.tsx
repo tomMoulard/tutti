@@ -22,7 +22,7 @@ import {
 import { BackSmall, Close, File, type Icon, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
 import { ChatAvatar } from "./mail";
-import { hasWords, Marked, nearMatch, wordsOf } from "./match";
+import { hasWords, Marked, nearMatch, startsWords, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
 import { senderOf } from "./names";
 import { chatKey, usePrefs } from "./prefs";
@@ -122,7 +122,7 @@ export function SearchPage(props: {
   // The hub gives no file of a closed space, so the viewer cannot show it.
   const filesHere = files.filter((f) => f.found && isHere(f.found));
   const byNumber = onNumber && isNumber(query) && props.networks.some((n) => n.canFindNumbers);
-  const foundCommands = commands.filter((c) => query && hasWords(c.label, words));
+  const foundCommands = query && tab === "all" ? commands.filter((c) => startsWords(c.label, words)) : [];
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const change = (to: string) => {
     setLimit(step);
@@ -307,9 +307,6 @@ export function SearchPage(props: {
               onPress={() => onNumber(query)}
             />
           )}
-          {foundCommands.map(({ label, icon: Mark, run }) => (
-            <Result key={label} label={label} left={<Mark color={t.ink} />} title={label} onPress={run} />
-          ))}
           {group(
             "people",
             "People",
@@ -325,6 +322,9 @@ export function SearchPage(props: {
               </View>
             )),
           )}
+          {foundCommands.map(({ label, icon: Mark, run }) => (
+            <Result key={label} label={label} left={<Mark color={t.ink} />} title={label} onPress={run} />
+          ))}
           {group(
             "messages",
             "Messages",

@@ -99,7 +99,7 @@ test("a missed call stays new until the user looks at the page", async ({ page, 
 
   // The folded list has the number too.
   await button(page, "Fold the chat list").click();
-  await expect(button(page, "Calls, 2 missed")).toBeVisible();
+  await expect(button(page, "Calls, 2 missed")).toHaveAttribute("title", "Calls, 2 missed");
   await page.evaluate(() => {
     Object.assign(window, { looks: true });
     window.dispatchEvent(new Event("focus"));
@@ -110,6 +110,18 @@ test("a missed call stays new until the user looks at the page", async ({ page, 
   expect((await hub.call("ListActivity")).unreadCalls ?? 0).toBe(0);
   await button(page, "Calls").click();
   await expect(today(page).getByRole("listitem")).toHaveCount(2);
+});
+
+test("a look at the missed calls counts also when the user closes the page", async ({ page, hub }) => {
+  await miss(hub, "+33600000002", "Alice Martin");
+  const row = page.getByRole("button", { name: "Calls", exact: true });
+  await expect(row).toContainText("1");
+  await row.click();
+  // The hub knows it before the end of the visit, and the number stays on the page.
+  await expect.poll(async () => (await hub.call("ListActivity")).unreadCalls ?? 0).toBe(0);
+  await expect(row).toContainText("1");
+  await page.reload();
+  await expect(row).toHaveText("Calls");
 });
 
 test("the calls of one day are in one group at each hour", async ({ page, hub }) => {

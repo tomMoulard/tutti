@@ -221,6 +221,20 @@ test("a message that waits leaves with the keyboard, only when it is alone", asy
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
 });
 
+test("in the palette, the keys that send a waiting message open the selected chat", async ({ page, hub }) => {
+  await addWorkflow(hub, "TRIGGER_KIND_MESSAGE");
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Can we meet?" });
+  await button(page, "Workflows").click();
+  await expect(page.getByRole("region", { name: "Meetings waits" })).toHaveCount(1);
+  await outside(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette(page).getByRole("button", { name: "Approve and send" })).toBeVisible();
+  await page.getByLabel("Find a person or an action").press("ControlOrMeta+Enter");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
 test("the palette has the networks of a person, and what the user can do", async ({ page, hub }, info) => {
   await openMerged(page, "Sam Rivera");
   await expectTarget(page, "WhatsApp");
@@ -530,6 +544,24 @@ test("the keys of Tutti are the start keys, and a choice of the user wins", asyn
   await page.keyboard.press("Alt+d");
   await page.keyboard.press("Alt+r");
   await expect(page.getByRole("heading", { name: "Threads", exact: true })).toBeVisible();
+});
+
+test("the keys that the user chose win over the start keys of a different command", async ({ page, hub }) => {
+  await change(hub, { shortcuts: { mute: "p", more: "e" } });
+  await page.reload();
+  await chat(page, "Bob Chen").click();
+  const last = messages(page).getByRole("article").last();
+  await expect(last).toBeVisible();
+  await outside(page);
+  await page.keyboard.press("p");
+  const flags = async () =>
+    (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Bob Chen").flags ?? {};
+  await expect.poll(flags).toMatchObject({ muted: true });
+  expect((await flags()).pinned).toBeFalsy();
+  // Also over the command of the message below the pointer.
+  await last.hover();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("dialog", { name: "Chat options" })).toBeVisible();
 });
 
 test("the keys of Send later never send the text", async ({ page, hub }) => {

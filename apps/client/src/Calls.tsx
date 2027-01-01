@@ -25,22 +25,16 @@ function textOf({ call: c, missed }: Past): string {
   return `${who} ${c.incoming ? "You declined" : "No answer"}`;
 }
 
-/** The missed calls that the user saw are not new after the visit. Their number stays during it. */
-function useSeen(missed: string[]) {
-  const seen = useRef<string[]>([]);
-  useEffect(
-    () =>
-      whenLooking(() => {
-        seen.current = missed;
-      }),
-    [missed.join()],
-  );
-  useEffect(
-    () => () => {
-      if (seen.current.length > 0) void api.markActivityRead({ ids: seen.current }).catch(() => undefined);
-    },
-    [],
-  );
+/**
+ * The number of the missed calls in the menu. A look at the page makes them read,
+ * but their number stays until the end of the visit.
+ */
+export function useMissedNumber(unread: number, visiting: boolean): number {
+  const shown = useRef(unread);
+  const last = useRef(unread);
+  shown.current = visiting ? shown.current + Math.max(unread - last.current, 0) : unread;
+  last.current = unread;
+  return shown.current;
 }
 
 /** The calls in Tutti, the newest first. */
@@ -54,7 +48,15 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
   );
   const { run, error: callError, busy } = useAction();
   const calls = (data?.calls ?? []).filter((p): p is Past => p.call !== undefined);
-  useSeen(calls.map((p) => p.activityId).filter(Boolean));
+  // The user sees the missed calls here, so they are not new after a look at the page.
+  const seen = calls
+    .map((p) => p.activityId)
+    .filter(Boolean)
+    .join();
+  useEffect(() => {
+    if (!seen) return;
+    return whenLooking(() => void api.markActivityRead({ ids: seen.split(",") }).catch(() => undefined));
+  }, [seen]);
   const days = new Map<string, Past[]>();
   for (const p of calls) {
     const title = day(p.call.startedAt);

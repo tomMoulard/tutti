@@ -21,7 +21,7 @@ import {
 } from "./api";
 import { BackSwipe, goBack } from "./back";
 import { CallBar } from "./CallBar";
-import { CallsPage } from "./Calls";
+import { CallsPage, useMissedNumber } from "./Calls";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
@@ -269,6 +269,7 @@ function Main(props: {
   const failedRuns = useNewFailures(workflows, place === "workflows");
   useEffect(() => workflowDraftsAre((workflows?.drafts ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const news = activity?.dot ?? 0;
+  const newCalls = useMissedNumber(activity?.unreadCalls ?? 0, place === "calls");
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
   // A locked chat leaves the list. Its screen must leave too. A team can have
   // a new representative ID after a merge, so it stays open.
@@ -459,7 +460,7 @@ function Main(props: {
     sections,
     news,
     newLines: activity?.unread ?? 0,
-    newCalls: activity?.unreadCalls ?? 0,
+    newCalls,
     newThreads: activity?.unreadThreads ?? 0,
     onSearch: openSearch,
     networks: nets,
