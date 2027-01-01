@@ -24,7 +24,7 @@ import {
 import { Button, CodeField, Field, IconButton, Row, Segments, T } from "./kit";
 import { factOf, stillNo } from "./question";
 import { StepFile } from "./StepFile";
-import { type Step, sendsFile } from "./steps";
+import { type Step, sendsFile, writesToChat } from "./steps";
 
 const kinds: {
   kind: StepKind;
@@ -221,7 +221,8 @@ const hints: Partial<Record<StepKind, string>> = {
 };
 
 /** The steps that offer the wait for an answer on a large screen, which does not have it in its list of steps. */
-const canWaitAfter = [StepKind.MESSAGE, StepKind.CONDITION, StepKind.REPEAT];
+const canWaitAfter = (kind: StepKind) =>
+  writesToChat(kind) || kind === StepKind.CONDITION || kind === StepKind.REPEAT;
 
 export const WaitButton = (props: { onPress: () => void }) => (
   <Row>
@@ -337,7 +338,7 @@ export function StepForm(props: {
           <Button space="roomy" icon={Plus} label="Add a step to Repeat" onPress={props.onAddInside} />
         </Row>
       )}
-      {props.onWait && canWaitAfter.includes(s.kind) && <WaitButton onPress={props.onWait} />}
+      {props.onWait && canWaitAfter(s.kind) && <WaitButton onPress={props.onWait} />}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, openSettings, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, type Json, openSettings, test, unfold } from "./hub.ts";
 
 const large = { width: 1360, height: 900 };
 const small = { width: 390, height: 844 };

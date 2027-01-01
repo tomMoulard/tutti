@@ -224,7 +224,8 @@ export function WorkflowEditor(props: {
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <Header
         title={form.name || "New workflow"}
-        subtitle={`${form.enabled ? "On" : "Off"}. ${resultText(form, props.networks)}`}
+        // A new workflow starts only after the user saves it.
+        subtitle={`${form.id && form.enabled ? "On" : "Off"}. ${resultText(form, props.networks)}`}
         onBack={unsaved ? () => setSheet("leave") : props.onClose}
       >
         {canTest(form) && (

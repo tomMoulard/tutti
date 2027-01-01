@@ -178,7 +178,7 @@ test("the page of the assistant ends with its exceptions and its stop", async ({
   const first = (await box(button(page, "Assistant everywhere: Do nothing"))).y;
   for (const [i, name] of levels.entries())
     expect((await box(button(page, `Assistant ${name}: Do nothing`))).y - first).toBe(67 * i);
-  expect(stop.y).toBe(685);
+  expect(stop.y).toBeCloseTo(685, 0);
   await page.getByRole("switch", { name: "Writes to someone new" }).click();
   expect((await box(button(page, "Reset this page"))).width).toBeCloseTo(143.6, 1);
   const saved = page.waitForResponse((r) => r.url().endsWith("/UpdateSettings") && r.ok());

@@ -256,7 +256,7 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
 const area = 0xe000;
 const places = /([\ue000-\ue0ff])/;
 
-export type Named = { text: string; me: boolean; start: number };
+export type Named = { text: string; start: number };
 
 /** A name that the user pressed, with its place on the screen. */
 export type PressedName = { text: string; start: number; anchor: Anchor };
@@ -274,7 +274,7 @@ export function takeNames(body: string, mentions: Mention[]): { text: string; na
   for (const m of mentions) {
     text += body.slice(from, m.start) + String.fromCharCode(area + names.length);
     from = m.start + m.length;
-    names.push({ text: body.slice(m.start, from), me: m.me || m.everyone, start: m.start });
+    names.push({ text: body.slice(m.start, from), start: m.start });
   }
   return { text: text + body.slice(from), names };
 }
@@ -293,7 +293,7 @@ const placeOn = (e: GestureResponderEvent): Anchor => {
   return { x, y, width, height };
 };
 
-/** A text with its names. The name of the user is stronger. Each one is a button when `NamePress` is around it. */
+/** A text with its names. Each one is a button when `NamePress` is around it. */
 export function ShowNames(props: { text: string; names: Named[]; color: string }) {
   const { shortMentions } = usePrefs();
   const { color } = props;
@@ -308,7 +308,7 @@ export function ShowNames(props: { text: string; names: Named[]; color: string }
             bold
             color={color}
             onPress={press && ((e) => press({ text: name.text, start: name.start, anchor: placeOn(e) }))}
-            style={{ ...underlined, ...(name.me && { borderRadius: 5, backgroundColor: `${color}3D` }) }}
+            style={underlined}
           >
             {shortMentions ? firstName(name.text) : name.text}
           </T>

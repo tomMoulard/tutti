@@ -71,7 +71,9 @@ test("the activity names an email by its subject", async ({ page, hub }) => {
   });
   await button(page, "Activity").first().click();
   await expect(
-    page.getByRole("list", { name: "Activity" }).getByText("Lease for rue Oberkampf", { exact: true }),
+    page
+      .getByRole("list", { name: "Activity" })
+      .getByText("In Inès Carrel, Camille Roy: Lease for rue Oberkampf", { exact: true }),
   ).toBeVisible();
 });
 
@@ -395,7 +397,9 @@ test("Tutti asks one time before a new person outside the company gets a reply",
   await text(page).press("Enter");
   const warning = dialog(page);
   await expect(warning).toHaveAccessibleName("Paul Girard is outside Northlight");
-  await expect(warning).toContainText("Camille added Paul since your last reply. Paul gets this one too.");
+  await expect(warning).toContainText(
+    "Camille added Paul since your last reply to everyone. Paul gets this one too.",
+  );
   await warning.getByRole("button", { name: "Leave Paul out" }).click();
   await expect(line(page)).toContainText("Paul does not get it");
   expect(await lastSent(hub)).toBeUndefined();

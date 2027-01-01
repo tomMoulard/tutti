@@ -12,7 +12,7 @@ function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
-/** The letters of a photo that stands alone are never smaller than 12 pixels. */
+/** The letters of a photo are never smaller than 12 pixels, but for the small one on a line of text. */
 const lettersIn = (size: number) => (size < 32 ? size * 0.3 : Math.max(12, size * 0.3));
 
 /**

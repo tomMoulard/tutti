@@ -354,7 +354,7 @@ function PersonLine(props: { name: string; address: string; personId: string; ch
 function PersonName(props: { name: string; address: string; personId: string }) {
   return (
     <>
-      <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={34} />
+      <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={34} letters={11} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <T weight="medium" lines={1}>
           {props.name}
@@ -576,8 +576,8 @@ export function MailWarning(props: { reply: NonNullable<Reply>; onSend: () => vo
         </View>
       ))}
       <T>
-        {stranger.addedBy ? firstName(stranger.addedBy) : "You"} added {all} since your last reply. {all}{" "}
-        {many ? "get" : "gets"} this one too.
+        {stranger.addedBy ? firstName(stranger.addedBy) : "You"} added {all} since your last reply to
+        everyone. {all} {many ? "get" : "gets"} this one too.
       </T>
       <T size={14} muted>
         Tutti asks once for each new person.

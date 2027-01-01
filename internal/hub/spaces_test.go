@@ -390,6 +390,25 @@ func TestNotificationsOfAClosedSpace(t *testing.T) {
 	}
 }
 
+// One person of the team got the message, so nobody has to send it again.
+func TestAMessageThatSomebodyGotIsNotCountedAsNotSent(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	e.Receive("slack", "U0CAROL", "Carol", "one")
+	e.Receive("sms", "+33611111111", "Bob", "two")
+	_, private := newSpaces(t, e)
+	team := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Move", Members: []*v1.TeamMemberInput{
+		{PersonId: personOf(t, e, "Carol"), Network: "slack"}, {PersonId: personOf(t, e, "Bob"), Network: "sms"},
+	}, AcceptRelay: true}))(t).Team
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "slack", SendError: "no network"}))(t)
+	left(t, e, Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "We move at 9"}))(t).MessageId)
+	openSpace(ctx, t, e, private.Id)
+	if n := spaces(ctx, t, e).NotSent; len(n) != 0 {
+		t.Errorf("not sent = %v", n)
+	}
+}
+
 func TestSpaceThatAsksForThePasskey(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

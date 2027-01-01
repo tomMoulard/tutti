@@ -136,7 +136,8 @@ function ThreadMessages(props: {
                 onForward={(m) => setForward([m])}
                 onUnread={canUnread(m, i) ? props.onUnread : undefined}
                 onChat={props.onChat}
-                onWriteName={(name) => props.onPut({ name })}
+                // A message to one person has no mentions.
+                onWriteName={team ? (name) => props.onPut({ name }) : undefined}
                 onUndo={(message) =>
                   props.onPut({ undo: { message, target: message.teamId || message.network } })
                 }
@@ -672,14 +673,14 @@ function ThreadCard(props: {
         {writes ? (
           <ThreadComposer inCard thread={thread} reply={reply} put={put} />
         ) : (
-          <ClosedField reply={reply} onPress={mail ? openChat : () => setWrites(true)} />
+          <ClosedField reply={reply} onPress={() => setWrites(true)} />
         )}
       </View>
     </View>
   );
 }
 
-/** The place of the message field. A press opens the field, or the chat of an email, which has its own one. */
+/** The place of the message field, until the user presses it. */
 function ClosedField(props: { reply: ReturnType<typeof useReply>; onPress: () => void }) {
   const { target, sender } = props.reply;
   const mail = useMailReply(target.mail, sender, undefined, () => {});

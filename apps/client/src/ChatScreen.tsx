@@ -640,7 +640,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             }}
             onUndo={(message) => setPut({ undo: { message, target: undoneTarget(props.networks, message) } })}
             to={shortName}
-            onWriteName={(name) => setPut({ name })}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
             others={(m) => othersFor(mine, m, known.lastNetwork)}
           />

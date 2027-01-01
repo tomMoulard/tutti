@@ -2,7 +2,6 @@ import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { AskPanel, canAsk, type Turn } from "./AskFile";
 import { errorText } from "./api";
-import { useBack } from "./back";
 import { AlbumContext, aboutMessage, Cover, isSound, isVideo, save, type ViewerActions } from "./files";
 import { type Attachment, type Message, ViewerAction } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Chats, Download, Forward, More, PlayOver, Reply } from "./icons";
@@ -117,7 +116,6 @@ function Viewer(
   const hideQuestions = () => setAsks(false);
   // One step back closes only what is newest on the screen.
   const inside = bare ? flip : asking ? hideQuestions : undefined;
-  useBack(inside);
   /** Tells if the pages took the key. */
   const scrolled = (key: string) => {
     const by = pageKeys[key];

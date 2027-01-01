@@ -138,7 +138,10 @@ test("a person of a chat becomes a contact", async ({ page, hub }) => {
   await field(page, "First name").fill("Ana");
   await button(page, "Save").click();
   await button(page, "Edit contact").click();
+  const before = await names(hub);
   await button(page, "Delete in Tutti").click();
+  await button(page, "Undo").click();
+  await expect.poll(() => names(hub)).toEqual(before);
   await button(page, "Contact Zoé").click();
   await expect(page.getByText("Write to +33 6 00 00 09 01")).toBeVisible();
 });

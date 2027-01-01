@@ -130,6 +130,7 @@ FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
 WHERE d.owner_id = @owner_id AND d.status = 'failed' AND m.deleted_at IS NULL AND c.account_id = ANY (@closed::text[])
+  AND NOT EXISTS (SELECT 1 FROM delivery other WHERE other.message_id = d.message_id AND other.status = 'sent')
 GROUP BY c.account_id, c.network
 ORDER BY c.account_id;
 

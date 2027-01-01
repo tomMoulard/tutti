@@ -396,9 +396,8 @@ test("a name in the chat of one person opens the same card", async ({ page, hub 
   const sheet = await openActions(messages(page).getByRole("article").filter({ hasText: "The van" }));
   await sheet.getByRole("link", { name: "@movers" }).click();
   await expect(card(page, "Group")).toContainText("Northlight, 2 people");
-  await card(page, "Group").getByRole("button", { name: "Write @movers here" }).click();
-  await expect(field(page)).toHaveValue("@movers ");
-  expect(await hub.sent()).toEqual([]);
+  // A message to one person names nobody else.
+  await expect(card(page, "Group").getByRole("button", { name: "Write @movers here" })).toHaveCount(0);
 });
 
 test("a name in a thread opens its card, and a reply names the group", async ({ page, hub }) => {
@@ -414,7 +413,7 @@ test("a name in a thread opens its card, and a reply names the group", async ({ 
   await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   await expect
     .poll(async () => (await last(hub, "slack")).mentions)
-    .toEqual([{ groupId: movers, start: 0, length: 7 }]);
+    .toEqual([{ groupId: movers, length: 7 }]);
   await thread.getByText("@Theo Okafor", { exact: true }).click();
   await card(page, "Person").getByRole("button", { name: "Open your chat" }).click();
   await expect(messages(page)).toContainText("Hi");
@@ -447,8 +446,7 @@ test("a name in the chat of one person opens a chat, from the sheet and from a t
   await expect(sheet).toHaveCount(0);
   await expect(message).toBeVisible();
 
-  await message.hover();
-  await message.getByRole("button", { name: "Reply in a thread" }).click();
+  await (await openActions(message)).getByRole("button", { name: "Reply in a thread" }).click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await thread.getByText("@Theo Okafor", { exact: true }).click();
   await openChat();

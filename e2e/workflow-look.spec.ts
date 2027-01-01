@@ -69,6 +69,7 @@ test("a large screen starts a workflow in the editor, and a phone with the ideas
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
   await expect(page.getByRole("region", { name: "Step", exact: true })).toBeVisible();
+  await expect(page.getByText("Off. Asks you first.")).toBeVisible();
   await button(page, "Back").click();
 
   await turnToPhone(page);

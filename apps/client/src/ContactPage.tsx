@@ -166,7 +166,7 @@ export function ContactPage(props: {
     offerUndo({
       text: `${contactName(old)} is not a contact any more`,
       always: true,
-      run: () => api.saveContact({ contact: { ...old, id: "" }, personId: person?.id }),
+      run: () => api.saveContact({ contact: { ...old, id: "" }, personId: old.personIds[0] }),
     });
     props.onSaved();
   };

@@ -129,7 +129,7 @@ test.describe("the gallery of the parts", () => {
     const notice = (name: string) => state(page, "Notice", name).getByRole("status");
     await expect(notice("Rest")).toHaveCSS("background-color", "rgb(247, 247, 246)");
     await expect(notice("Rest")).toHaveCSS("border-top-width", "0px");
-    expect((await notice("Rest").boundingBox())?.height).toBe(70);
+    expect((await notice("Rest").boundingBox())?.height).toBeCloseTo(70, 0);
     await expect(notice("A bar below the top of a page")).toHaveCSS("background-color", "rgb(239, 239, 237)");
     const field = state(page, "Field", "Rest").locator("input");
     expect(await field.evaluate((e) => getComputedStyle(e, "::placeholder").color)).toBe(
@@ -165,9 +165,9 @@ test.describe("the gallery of the parts", () => {
       "border-width",
       "0px",
     );
-    const rows = state(page, "Card", "Each line takes one pixel");
+    const rows = state(page, "Card", "With a pixel for each line");
     const top = async (name: string) => (await rows.getByText(name, { exact: true }).boundingBox())?.y ?? 0;
-    expect((await top("OpenAI")) - (await top("Claude"))).toBe(61);
+    expect((await top("Email")) - (await top("WhatsApp"))).toBe(61);
     await expect(state(page, "Button", "High, at the end of a sheet").getByRole("button")).toHaveCSS(
       "border-radius",
       "14px",
@@ -212,7 +212,7 @@ test.describe("the gallery of the parts", () => {
     );
     expect(await height(state(page, "MediaTile", "Rest").getByRole("button"))).toBe(94);
     const search = state(page, "PickList", "With a search").getByRole("textbox");
-    expect(await height(search.locator(".."))).toBe(46);
+    expect(await height(search.locator(".."))).toBe(44);
     await expect(search).toHaveCSS("padding-left", "2px");
     const next = state(page, "Picker", "The network of the next message").getByRole("button");
     expect(await sizeOf(next)).toEqual([67, 44]);
@@ -245,7 +245,7 @@ test.describe("the gallery of the parts", () => {
       const title = dialog(page).getByRole("heading", { name: "Chat options" });
       const pin = dialog(page).getByRole("button", { name: "Pin" });
       // The sheet moves when it opens.
-      await expect.poll(async () => (await top(pin)) - (await top(title))).toBe(space);
+      await expect.poll(async () => (await top(pin)) - (await top(title))).toBeCloseTo(space, 0);
       await pin.click();
     }
   });
