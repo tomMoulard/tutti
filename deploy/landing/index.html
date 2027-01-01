@@ -161,7 +161,7 @@
         justify-content: center;
         min-height: 44px;
         padding: 0 14px;
-        border: 0;
+        border: 1px solid transparent;
         border-radius: 12px;
         background: var(--soft);
         font-size: 15px;
@@ -298,6 +298,9 @@
         gap: 4px;
         margin-right: 4px;
       }
+      .bar nav [href^="#"] {
+        border: 0;
+      }
       .bar nav .button:not(:hover) {
         background: none;
       }
@@ -314,9 +317,8 @@
         gap: 26px;
         padding-top: 52px;
       }
-      .start {
-        display: grid;
-        gap: 14px;
+      .start .buttons {
+        margin-bottom: 14px;
       }
       .notice {
         display: flex;
@@ -634,6 +636,7 @@
       }
       #assistant .field .small {
         flex: 1;
+        font-size: 13px;
       }
       #assistant .field .icon:not(.send *) {
         margin: 0 7px;
@@ -699,6 +702,7 @@
         height: 22px;
       }
       #who .wide {
+        gap: 36px;
         padding-top: 0;
       }
       table {
@@ -788,6 +792,7 @@
         position: absolute;
         right: 8px;
         bottom: 8px;
+        border: 0;
         border-radius: 10px;
         background: #ffffff;
         color: #18191b;
@@ -868,6 +873,7 @@
         padding-block: 84px;
       }
       .last .button {
+        border: 0;
         background: #ffffff;
         color: #18191b;
       }
@@ -931,9 +937,13 @@
         #networks .wide {
           padding-block: 48px;
         }
+        .hero {
+          gap: 36px;
+          padding-top: 24px;
+        }
         .hero > .stack {
           gap: 20px;
-          padding-top: 12px;
+          padding-top: 0;
         }
         .start .buttons {
           flex-direction: column;
@@ -948,9 +958,13 @@
         .section {
           gap: 28px;
         }
+        #who .wide {
+          gap: 24px;
+        }
         .networks {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 14px 12px;
+          font-size: 15px;
         }
         .picture {
           height: auto;

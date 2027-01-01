@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { devices, expect, type Page, test } from "@playwright/test";
+import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 
 // The page at tutti.SITE, which needs no hub. The files come from
 // deploy/landing, and each other address fails the test.
@@ -90,6 +90,30 @@ test("a network has the color of the app, and a yellow line marks the next one",
   await expect(next).toHaveCSS("box-shadow", "rgb(255, 221, 51) 0px 0px 0px 3px");
   await next.click();
   await expect(next).toHaveClass("net next sms");
+});
+
+test("the page has the spaces of the mockup", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await openPage(page);
+  const box = async (what: Locator) => (await what.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const main = page.getByRole("main");
+  const width = async (text: string) => Math.round((await box(main.getByText(text, { exact: true }))).width);
+  expect(await width("Retry")).toBe(68);
+  expect(await width("Merge")).toBe(75);
+  expect(await width("Not the same person")).toBe(176);
+  expect(await width("Everyone")).toBe(95);
+  await expect(main.getByText("Northlight", { exact: true })).toHaveCSS("font-size", "13px");
+  const who = page.getByRole("region", { name: "Who can read what" });
+  const text = await box(who.getByText(/^A server that shows/));
+  expect((await box(who.getByRole("table"))).y - text.y - text.height).toBeCloseTo(36, 0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("listitem").filter({ hasText: "WhatsApp" })).toHaveCSS("font-size", "15px");
+  const title = await box(page.getByRole("heading", { level: 1 }));
+  expect(title.y).toBeCloseTo(100, 0);
+  const note = await box(page.locator("#idle"));
+  const example = await box(page.getByRole("region", { name: "An example of a chat" }));
+  expect(example.y - note.y - note.height).toBeCloseTo(36, 0);
 });
 
 test("the page tells when Tutti merges two people by itself", async ({ page }) => {
