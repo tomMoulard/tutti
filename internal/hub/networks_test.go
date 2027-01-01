@@ -81,6 +81,23 @@ func TestNameAndNewChats(t *testing.T) {
 	}
 }
 
+func TestWorkspaceOfAnAccount(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	want := map[string]string{"slack": "Northlight", "teams": "Halden AG"}
+	for _, n := range Must(e.ListNetworks(t.Context(), &v1.ListNetworksRequest{}))(t).Networks {
+		for _, a := range n.Accounts {
+			if a.Workspace != want[n.Id] {
+				t.Errorf("%s: workspace = %q, want %q", n.Id, a.Workspace, want[n.Id])
+			}
+			delete(want, n.Id)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("no account of %v", want)
+	}
+}
+
 func TestOrderAndHiddenNetworks(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()

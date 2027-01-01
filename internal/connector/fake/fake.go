@@ -192,6 +192,11 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 // Network implements connector.Connector.
 func (n *Network) Network() string { return n.id }
 
+// Workspace implements connector.Worker.
+func (n *Network) Workspace() string {
+	return map[string]string{"slack": "Northlight", "teams": "Halden AG"}[n.id]
+}
+
 // Capabilities implements connector.Connector.
 func (n *Network) Capabilities() connector.Capabilities { return n.caps }
 

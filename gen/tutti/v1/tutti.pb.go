@@ -2821,7 +2821,9 @@ type OwnAccount struct {
 	// The name that you gave the account in Tutti. It never leaves.
 	Name string `protobuf:"bytes,210,opt,name=name,proto3" json:"name,omitempty"`
 	// The connection failed, and Tutti tries again by itself.
-	NoAnswer      bool `protobuf:"varint,2180,opt,name=no_answer,json=noAnswer,proto3" json:"no_answer,omitempty"`
+	NoAnswer bool `protobuf:"varint,2180,opt,name=no_answer,json=noAnswer,proto3" json:"no_answer,omitempty"`
+	// The company or the workspace of the account, when the network has them.
+	Workspace     string `protobuf:"bytes,3100,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2882,6 +2884,13 @@ func (x *OwnAccount) GetNoAnswer() bool {
 		return x.NoAnswer
 	}
 	return false
+}
+
+func (x *OwnAccount) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
 }
 
 type Network struct {
@@ -34058,13 +34067,14 @@ var File_tutti_v1_tutti_proto protoreflect.FileDescriptor
 
 const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
-	"\x14tutti/v1/tutti.proto\x12\btutti.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"i\n" +
+	"\x14tutti/v1/tutti.proto\x12\btutti.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x88\x01\n" +
 	"\n" +
 	"OwnAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x13\n" +
 	"\x04name\x18\xd2\x01 \x01(\tR\x04name\x12\x1c\n" +
-	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\"\xa3\b\n" +
+	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\x12\x1d\n" +
+	"\tworkspace\x18\x9c\x18 \x01(\tR\tworkspace\"\xa3\b\n" +
 	"\aNetwork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12(\n" +

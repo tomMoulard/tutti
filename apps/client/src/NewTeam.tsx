@@ -16,7 +16,7 @@ import {
   BubbleText,
   Button,
   Card,
-  CheckBox,
+  CheckRow,
   Column,
   ErrorText,
   Field,
@@ -34,7 +34,7 @@ import {
 import { Bubble } from "./Messages";
 import { firstName } from "./names";
 import { spaced } from "./phone";
-import { placeName } from "./targets";
+import { placeAtWork, placeName } from "./targets";
 
 export type PersonChat = Chat & { target: { case: "personId"; value: string } };
 
@@ -96,7 +96,7 @@ export function NewTeamPage(props: {
         />
       </Header>
       <Page max={920} gap={36}>
-        <Column grow={1.15}>
+        <Column width={368} grow={1.15}>
           <Field
             label="Team name"
             placeholder="For example, Studio move"
@@ -112,9 +112,12 @@ export function NewTeamPage(props: {
                   const network = members[id] || used?.network || c.lastNetwork || c.networks[0] || "";
                   // With many addresses on the network, only the hub knows which one it uses.
                   const here = c.identities.filter((i) => i.network === network);
-                  const place = placeName(
-                    here.length > 1 ? here.find((i) => i.id === used?.identityId) : here[0],
-                  );
+                  const identity = here.length > 1 ? here.find((i) => i.id === used?.identityId) : here[0];
+                  const place =
+                    placeAtWork(
+                      identity,
+                      props.networks.find((n) => n.id === network),
+                    ) || placeName(identity);
                   return (
                     <ListRow
                       key={id}
@@ -124,6 +127,7 @@ export function NewTeamPage(props: {
                       right={
                         <Select
                           place
+                          roomy
                           label={`Network for ${c.title}`}
                           value={network}
                           onChange={(n) => setMembers({ ...members, [id]: n })}
@@ -198,11 +202,11 @@ function TeamPreview(props: {
     [members[2] ?? members[0], "I have a client call until 10. After that, yes."],
   ] as const;
   return (
-    <Card>
+    <Card style={{ borderRadius: 18 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, paddingLeft: 16 }}>
         <Avatar name={props.name} group size={40} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium" lines={1}>
+          <T bold lines={1}>
             {props.name.trim()}
           </T>
           <T size={13} muted lines={1}>
@@ -274,23 +278,18 @@ export function PeopleSheet(props: {
       {shown.length > 0 ? (
         <Card>
           {shown.map((c) => {
-            const on = chosen?.includes(c.target.value) ?? false;
             const places = c.networks.map((n) => labelOf(props.networks, n)).join(", ");
-            return (
-              <ListRow
-                key={c.target.value}
-                left={
-                  <>
-                    {chosen && <CheckBox on={on} />}
-                    <Avatar name={c.title} of={c.target} size={40} selected={on} />
-                  </>
-                }
-                title={c.title}
-                subtitle={places}
-                hint={`Member ${c.title}, ${places}`}
-                selected={on}
-                onPress={() => props.onPress(c)}
-              />
+            const row = {
+              title: c.title,
+              subtitle: places,
+              hint: `Member ${c.title}, ${places}`,
+              left: <Avatar name={c.title} of={c.target} size={40} />,
+              onPress: () => props.onPress(c),
+            };
+            return chosen ? (
+              <CheckRow key={c.target.value} high on={chosen.includes(c.target.value)} {...row} />
+            ) : (
+              <ListRow key={c.target.value} {...row} />
             );
           })}
         </Card>

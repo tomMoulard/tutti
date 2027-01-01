@@ -52,7 +52,7 @@ func (h *Hub) ListNetworks(ctx context.Context, r *tuttiv1.ListNetworksRequest) 
 		for _, x := range links {
 			if x.network == id {
 				now := h.links.status(x)
-				accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.shownAddress(), Name: now.name, NoAnswer: now.noAnswer()})
+				accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.shownAddress(), Name: now.name, NoAnswer: now.noAnswer(), Workspace: x.workspace()})
 			}
 		}
 		if len(accounts) == 0 {

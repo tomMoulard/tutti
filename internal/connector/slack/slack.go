@@ -45,6 +45,7 @@ type Connector struct {
 
 	mu    sync.Mutex
 	self  string
+	team  string
 	users map[string]connector.Contact
 	chats map[string]connector.Conversation
 }
@@ -53,6 +54,7 @@ var (
 	_ connector.Connector = (*Connector)(nil)
 	_ connector.Historian = (*Connector)(nil)
 	_ connector.Watcher   = (*Connector)(nil)
+	_ connector.Worker    = (*Connector)(nil)
 )
 
 func newConnector(api *slack.Client, address string) *Connector {
@@ -291,6 +293,13 @@ func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connec
 	return p, err
 }
 
+// Workspace implements connector.Worker.
+func (c *Connector) Workspace() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.team
+}
+
 // Run implements connector.Connector.
 func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	me, err := patient(ctx, func() (*slack.AuthTestResponse, error) { return c.api.AuthTestContext(ctx) })
@@ -298,7 +307,7 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 		return explain(err)
 	}
 	c.mu.Lock()
-	c.self = me.UserID
+	c.self, c.team = me.UserID, me.Team
 	c.mu.Unlock()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()

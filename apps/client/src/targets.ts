@@ -20,6 +20,15 @@ const nameThere = (i: Identity) =>
 export const placeName = (i: Identity | undefined) =>
   i ? readable(i.address) || nameThere(i) || spaced(i.phone) : "";
 
+/** Where a person is at work, for example "@noor in Northlight". Empty outside a workspace, and with many of them. */
+export function placeAtWork(i: Identity | undefined, n: Network | undefined): string {
+  const [workspace = "", ...others] = new Set(n?.accounts.map((a) => a.workspace));
+  if (!i || !workspace || others.length > 0) return "";
+  // People know each other by this name on Slack.
+  if (i.network === "slack") return `@${i.displayName} in ${workspace}`;
+  return `${i.email.split("@")[0] || i.displayName}, ${workspace}`;
+}
+
 /** The label of a network in a sentence. "Email" and "Phone" are words, and not names. */
 export const inWords = (label: string) => (["Email", "Phone"].includes(label) ? label.toLowerCase() : label);
 

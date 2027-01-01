@@ -412,6 +412,8 @@ message OwnAccount {
   string name = 210;
   // The connection failed, and Tutti tries again by itself.
   bool no_answer = 2180;
+  // The company or the workspace of the account, when the network has them.
+  string workspace = 3100;
 }
 message Network {
   string id = 1;

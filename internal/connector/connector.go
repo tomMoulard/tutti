@@ -255,6 +255,13 @@ type Named interface {
 	AccountName() string
 }
 
+// Worker is a connector of a network where the account is in one workspace, or
+// in one company.
+type Worker interface {
+	// Workspace returns its name, or nothing when it is not known.
+	Workspace() string
+}
+
 // Locator is a connector that moves a live location that the owner sent.
 type Locator interface {
 	// MoveLive gives the new position, or ends the live location. The network can

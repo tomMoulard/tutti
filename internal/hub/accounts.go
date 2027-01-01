@@ -49,6 +49,13 @@ func (x *link) shownAddress() string {
 	return x.address
 }
 
+func (x *link) workspace() string {
+	if w, ok := x.connector.(connector.Worker); ok {
+		return w.Workspace()
+	}
+	return ""
+}
+
 // status is what the user sees of an account.
 type status struct {
 	state tuttiv1.AccountState

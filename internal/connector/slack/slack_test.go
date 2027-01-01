@@ -377,7 +377,7 @@ func listen(t *testing.T, c connector.Connector) func() connector.Event {
 			return nil
 		}
 	}
-	if _, ok := next().(connector.Connected); !ok {
+	if _, ok := next().(connector.Connected); !ok || c.(connector.Worker).Workspace() != "Acme" {
 		t.Fatal("not connected")
 	}
 	return next

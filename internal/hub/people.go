@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -253,7 +254,8 @@ func (h *Hub) wroteName(ctx context.Context, ids []string, persons map[string]*t
 		}
 		for _, id := range match {
 			if len(match) == 1 || only != "" {
-				out = append(out, pair{id, r.PersonID, "wrote: “" + quote + "”"})
+				first, _, _ := strings.Cut(persons[id].Name, " ")
+				out = append(out, pair{id, r.PersonID, first + " wrote: “" + quote + "”"})
 			}
 		}
 	}

@@ -138,15 +138,17 @@ type chat struct {
 type Connector struct {
 	connector.Period
 
-	graph *graph
-	mu    sync.Mutex
-	me    person
-	chats map[string]*chat
+	graph   *graph
+	mu      sync.Mutex
+	me      person
+	company string
+	chats   map[string]*chat
 }
 
 var (
 	_ connector.Connector = (*Connector)(nil)
 	_ connector.Historian = (*Connector)(nil)
+	_ connector.Worker    = (*Connector)(nil)
 )
 
 // Network implements connector.Connector.
@@ -186,10 +188,25 @@ func (c *Connector) self(ctx context.Context) (person, error) {
 	if err := c.graph.read(ctx, "/me", &me); err != nil {
 		return me, err
 	}
+	// Without an answer, Tutti only does not show the company.
+	var companies page[struct {
+		Name string `json:"displayName"`
+	}]
+	_ = c.graph.read(ctx, "/organization", &companies)
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.me = me
-	c.mu.Unlock()
+	if len(companies.Value) > 0 {
+		c.company = companies.Value[0].Name
+	}
 	return me, nil
+}
+
+// Workspace implements connector.Worker.
+func (c *Connector) Workspace() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.company
 }
 
 func (c *Connector) newMember(user string) map[string]any {

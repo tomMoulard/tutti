@@ -193,6 +193,8 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/me":
 		answer(200, object{"id": "me", "displayName": "Tom", "userPrincipalName": "tom@acme.example"})
+	case path == "/organization":
+		answer(200, object{"value": []object{{"id": "acme", "displayName": "Acme"}}})
 	case r.Method == http.MethodPatch && strings.Contains(path, "/messages/"), strings.HasSuffix(path, "/softDelete"):
 		parts = parts[slices.Index(parts, "chats"):]
 		for _, m := range s.messages[parts[1]] {
@@ -346,7 +348,7 @@ func TestEvents(t *testing.T) {
 		}
 		return m
 	}
-	if _, ok := next().(connector.Connected); !ok {
+	if _, ok := next().(connector.Connected); !ok || c.Workspace() != "Acme" {
 		t.Fatal("not connected")
 	}
 	if m := message(); m.Body != "Hi @Tom 🎉\nthe page (https://example.com/long)" || !m.Mentioned || m.Conversation.Title != "Launch" ||
