@@ -176,7 +176,7 @@ func (h *Hub) addMailPeople(ctx context.Context, d teamDirectory, mails []db.Lis
 func arrangeMail(team *tuttiv1.Team, x db.ListMailTeamsRow, first, last []*tuttiv1.Receiver) {
 	members := membersOf(team)
 	if len(last) == 0 { // An email from before Tutti kept the receivers.
-		last = append(members, &tuttiv1.Receiver{})
+		last = slices.Concat(members, []*tuttiv1.Receiver{{}})
 	}
 	known := map[string]*tuttiv1.Receiver{}
 	for _, r := range slices.Concat(members, last) {
