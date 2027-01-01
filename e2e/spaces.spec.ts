@@ -425,7 +425,7 @@ const text = (d: Date) => d.toLocaleTimeString("en-US", { hour: "2-digit", minut
 const minuteOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
 const everyDay = [0, 1, 2, 3, 4, 5, 6];
 
-test("two fast Enter keys make one space", async ({ page }) => {
+test("the Enter key leaves the field, so a second one makes no second space", async ({ page }) => {
   await openSettings(page, "Spaces");
   await button(page, "Add a space").click();
   let requests = 0;
@@ -435,8 +435,10 @@ test("two fast Enter keys make one space", async ({ page }) => {
     await answer.promise;
     await r.continue();
   });
-  await dialog(page).getByLabel("Name").fill("Work");
+  const name = dialog(page).getByLabel("Name");
+  await name.fill("Work");
   await page.keyboard.press("Enter");
+  await expect(name).not.toBeFocused();
   await page.keyboard.press("Enter");
   answer.resolve();
   await expect(dialog(page)).toHaveCount(0);
