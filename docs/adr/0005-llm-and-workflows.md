@@ -22,7 +22,7 @@ A workflow for many chats has no person to write to, so its text goes to the use
 
 A draft of a workflow stays in the hub until a message field takes it. The hub gives it to one device only, so the user cannot send it two times.
 
-When an answer waits for the user, the conversation with the assistant tells it without the name of the person. This conversation stays open when the user hides a chat later.
+When an answer waits for the user, the conversation with the assistant tells the name of the person. The database keeps the line without the name, and the hub adds it when the user reads the line. So the name is not there while the chat is hidden or its space is closed.
 
 A step can send a picture, a video, or a voice message. The user selects the file one time, and the same file leaves each time. The LLM does not see it. It asks the user first when the workflow asks first, and it follows the same rules as a text. The hub keeps the file while a workflow or a run needs it.
 
