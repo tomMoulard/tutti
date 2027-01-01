@@ -137,6 +137,7 @@ test("Tutti locks one minute after the user leaves", async ({ page, hub }) => {
   // The person who knows the passphrase can turn it off.
   await openSettings(page, "Privacy and data");
   await openHidden(page, passphrase);
+  await button(page, "Everyday settings").click();
   await expect(option).toBeEnabled();
   await option.click();
   await expect(option).not.toBeChecked();

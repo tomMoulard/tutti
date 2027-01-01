@@ -3,6 +3,7 @@ package hub_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -144,11 +145,12 @@ func TestTheUpdateKeepsTheNotifications(t *testing.T) {
 		}
 	}
 
-	button, on := v1.BannerButton_BANNER_BUTTON_READ, true
-	changeNews(t, e, &v1.NotificationSettings{
+	button := v1.BannerButton_BANNER_BUTTON_READ
+	old := &v1.NotificationSettings{
 		SummaryMinutes: []int32{600}, SummaryByAssistant: true, Buttons: []v1.BannerButton{button},
-		Ways: map[string]*v1.NotifyWay{"workflow": {Banner: &on}},
-	})
+		Ways: map[string]*v1.NotifyWay{"workflow": {Banner: true}},
+	}
+	changeNews(t, e, old)
 	migrateAgain(t, e, "new_starts")
 	n := news()
 	if n.NoSummary || n.NoButtons || n.SummaryByNames || !slices.Equal(n.SummaryMinutes, []int32{600}) || !slices.Equal(n.Buttons, []v1.BannerButton{button}) {
@@ -156,6 +158,12 @@ func TestTheUpdateKeepsTheNotifications(t *testing.T) {
 	}
 	if !n.Ways["workflow"].GetBadge() {
 		t.Error("the badge does not count a failed workflow")
+	}
+	old.Ways["workflow"].Banner = false
+	changeNews(t, e, old)
+	migrateAgain(t, e, "new_starts")
+	if w := news().Ways["workflow"]; w.Badge == nil || *w.Badge {
+		t.Errorf("a user who wants nothing of a failed workflow: %v", w)
 	}
 }
 

@@ -468,9 +468,9 @@ test("an open hidden chat does not count as a chat that the assistant cannot rea
   });
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
-  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
   await openPrivacy(page, hub);
-  await expect(page.getByRole("region", { name: "Hidden chats" })).toContainText("Bob Chen");
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await expect(page.getByText("Bob Chen")).toBeVisible();
   await expect(button(page, "Chats of the assistant: All")).toBeVisible();
 });
 

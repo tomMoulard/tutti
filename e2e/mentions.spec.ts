@@ -190,7 +190,7 @@ test("a mention has a name, and it tells the user in a muted chat", async ({ pag
   await page.screenshot({ path: info.outputPath("received.png") });
   await button(page, "Chats").click();
   await openSettings(page, "Notifications");
-  await expect(page.getByText("Also in a muted chat", { exact: true })).toBeVisible();
+  await expect(page.getByText("Someone mentions you", { exact: true })).toBeVisible();
 });
 
 test("each name keeps the member that the user selected, also in a draft", async ({ page, hub }) => {

@@ -99,7 +99,7 @@ test("a word can be for one network and for some days", async ({ page, hub }) =>
   await expect(page.getByRole("button", { name: /^How long: Until / })).toBeVisible();
   await dialog(page).getByRole("button", { name: "Every network", exact: true }).click();
   await button(page, "Save").click();
-  await expect(row).toContainText(/In every network, until .+/);
+  await expect(row).toContainText(/From anyone, until .+/);
   await button(page, "Edit urgent, asap").click();
   await button(page, "Remove urgent, asap").click();
   await expect(page.getByRole("group", { name: "urgent, asap" })).toHaveCount(0);
@@ -495,6 +495,7 @@ test.describe("with a key of Apple", () => {
     await useIPhone(page, { id, key: keys.key.toString("base64"), auth: keys.auth.toString("base64") });
     await openSettings(page, "Notifications");
     await expect(page.getByText("You are here")).toBeVisible();
+    await expect(page.getByText("The notifications go through Apple. It cannot read them.")).toBeVisible();
     const write = (body: string) =>
       hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
     await write("are you there?");

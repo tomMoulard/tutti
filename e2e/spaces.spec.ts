@@ -428,6 +428,7 @@ const everyDay = [0, 1, 2, 3, 4, 5, 6];
 test("the Enter key leaves the field, so a second one makes no second space", async ({ page }) => {
   await openSettings(page, "Spaces");
   await button(page, "Add a space").click();
+  await button(page, "Work").first().click();
   let requests = 0;
   const answer = Promise.withResolvers<void>();
   await page.route("**/SaveSpace", async (r) => {
@@ -436,7 +437,7 @@ test("the Enter key leaves the field, so a second one makes no second space", as
     await r.continue();
   });
   const name = dialog(page).getByLabel("Name");
-  await name.fill("Work");
+  await name.fill("Office");
   await page.keyboard.press("Enter");
   await expect(name).not.toBeFocused();
   await page.keyboard.press("Enter");

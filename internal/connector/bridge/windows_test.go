@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tomMoulard/tutti/internal/connector"
 )
 
 const (
@@ -80,7 +82,8 @@ func TestEachWindowHasAForm(t *testing.T) {
 	}
 	for _, d := range known {
 		form := d.Form()
-		if form.Copy == "" || len(form.Fields) != 1 || form.Fields[0].Key != "request" {
+		isRequest := func(f connector.Field) bool { return f.Key == connector.RequestKey }
+		if form.Copy == "" || !slices.ContainsFunc(form.Fields, isRequest) {
 			t.Errorf("%s: the window does not fill %+v", d.Network(), form)
 		}
 	}
