@@ -32101,7 +32101,9 @@ type DraftWorkflowRequest struct {
 	// What you and the assistant wrote until now. The last text is yours.
 	Talk []*AssistantMessage `protobuf:"bytes,1,rep,name=talk,proto3" json:"talk,omitempty"`
 	// The draft that changes. Unset for a new workflow.
-	Workflow      *Workflow `protobuf:"bytes,2,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	Workflow *Workflow `protobuf:"bytes,2,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	// The model that answers this call. Empty for the model in use, which stays the same.
+	ModelId       string `protobuf:"bytes,3060,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -32148,6 +32150,13 @@ func (x *DraftWorkflowRequest) GetWorkflow() *Workflow {
 		return x.Workflow
 	}
 	return nil
+}
+
+func (x *DraftWorkflowRequest) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
 }
 
 type DraftWorkflowResponse struct {
@@ -36293,10 +36302,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x17ListTestMessagesRequest\x12.\n" +
 	"\bworkflow\x18\x01 \x01(\v2\x12.tutti.v1.WorkflowR\bworkflow\"I\n" +
 	"\x18ListTestMessagesResponse\x12-\n" +
-	"\bmessages\x18\x01 \x03(\v2\x11.tutti.v1.MessageR\bmessages\"v\n" +
+	"\bmessages\x18\x01 \x03(\v2\x11.tutti.v1.MessageR\bmessages\"\x92\x01\n" +
 	"\x14DraftWorkflowRequest\x12.\n" +
 	"\x04talk\x18\x01 \x03(\v2\x1a.tutti.v1.AssistantMessageR\x04talk\x12.\n" +
-	"\bworkflow\x18\x02 \x01(\v2\x12.tutti.v1.WorkflowR\bworkflow\"_\n" +
+	"\bworkflow\x18\x02 \x01(\v2\x12.tutti.v1.WorkflowR\bworkflow\x12\x1a\n" +
+	"\bmodel_id\x18\xf4\x17 \x01(\tR\amodelId\"_\n" +
 	"\x15DraftWorkflowResponse\x12\x16\n" +
 	"\x06answer\x18\x01 \x01(\tR\x06answer\x12.\n" +
 	"\bworkflow\x18\x02 \x01(\v2\x12.tutti.v1.WorkflowR\bworkflow\"'\n" +

@@ -43,7 +43,7 @@ func (h *Hub) DraftWorkflow(ctx context.Context, r *tuttiv1.DraftWorkflowRequest
 	if assistantStopped(s) {
 		return nil, errAssistantStopped
 	}
-	settings, err := h.llmSettings(ctx, "")
+	settings, err := h.llmSettings(ctx, r.ModelId)
 	if err != nil {
 		return nil, err
 	}

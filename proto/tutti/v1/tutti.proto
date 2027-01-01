@@ -4266,6 +4266,8 @@ message DraftWorkflowRequest {
   repeated AssistantMessage talk = 1;
   // The draft that changes. Unset for a new workflow.
   Workflow workflow = 2;
+  // The model that answers this call. Empty for the model in use, which stays the same.
+  string model_id = 3060;
 }
 message DraftWorkflowResponse {
   string answer = 1;

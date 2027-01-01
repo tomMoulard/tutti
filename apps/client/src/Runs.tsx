@@ -161,7 +161,8 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
           (phone ? (
             <IconButton label={stop.label} icon={Stop} disabled={busy} onPress={() => void run(stop.act)} />
           ) : (
-            <Button space="roomy"
+            <Button
+              space="roomy"
               kind="light"
               icon={Stop}
               label={stop.label}
@@ -203,7 +204,8 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
               <View style={{ width: "100%", maxWidth: 620, gap: 14 }}>
                 {runs.length > 1 && <Section title="All runs">{list}</Section>}
                 <Row>
-                  <Button space="roomy"
+                  <Button
+                    space="roomy"
                     kind="light"
                     icon={Stop}
                     label={stopAll.label}
@@ -282,7 +284,8 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
       {(r.canRetry || stops) && (
         <Row>
           {r.canRetry && (
-            <Button space="roomy"
+            <Button
+              space="roomy"
               icon={Redo}
               label="Try again"
               disabled={busy}
@@ -290,7 +293,8 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
             />
           )}
           {stops && (
-            <Button space="roomy"
+            <Button
+              space="roomy"
               icon={Stop}
               label="Stop this run"
               disabled={busy}

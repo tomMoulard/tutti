@@ -74,6 +74,7 @@ export function PartOptions(
       return (
         <>
           <WhenOptions {...shared} fixed={fixed} />
+          {onWait && <WaitButton onPress={onWait} />}
           {onTalk && (
             <Row>
               <Button space="roomy" label="Tell the assistant" onPress={onTalk} />
@@ -82,7 +83,12 @@ export function PartOptions(
         </>
       );
     case "write":
-      return <WriteOptions {...shared} />;
+      return (
+        <>
+          <WriteOptions {...shared} />
+          {onWait && <WaitButton onPress={onWait} />}
+        </>
+      );
     case "ask":
       return <AskOptions {...shared} />;
     case "send":

@@ -116,7 +116,14 @@ export function WorkflowsPage(props: {
         {phone ? (
           <IconButton label="New workflow" icon={Plus} disabled={loading} onPress={create} />
         ) : (
-          <Button space="roomy" kind="solid" icon={Plus} label="New workflow" disabled={loading} onPress={create} />
+          <Button
+            space="roomy"
+            kind="solid"
+            icon={Plus}
+            label="New workflow"
+            disabled={loading}
+            onPress={create}
+          />
         )}
       </Header>
       <Page max={820}>
@@ -207,7 +214,8 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
           <T>{w.instructions}</T>
           <Row>
             {!startsByAnyone(w) && (
-              <Button space="roomy"
+              <Button
+                space="roomy"
                 kind="solid"
                 label={busy ? "Please wait" : "Run now"}
                 disabled={busy}
@@ -215,7 +223,8 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
               />
             )}
             <Button space="roomy" label="Edit" onPress={props.onEdit} />
-            <Button space="roomy"
+            <Button
+              space="roomy"
               label="Delete"
               kind="quiet"
               danger

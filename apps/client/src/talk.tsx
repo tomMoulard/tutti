@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { api, useAction, useLive } from "./api";
+import { useLive } from "./api";
 import { Cover, type Pending, PendingFiles } from "./files";
 import { type Attachment, ChangeKind } from "./gen/tutti/v1/tutti_pb";
 import { PictureLine, Send } from "./icons";
@@ -132,15 +132,11 @@ const ToAssistant = () => (
   </>
 );
 
-/** The same as a button. Its menu selects the model that answers. */
-function ModelMenu() {
-  const { models } = useModels();
-  const { run, error } = useAction();
+/** The same as a button. Its menu selects the model that answers this conversation. */
+function ModelMenu(props: { id: string; onSelect: (id: string) => void }) {
+  const { models, inUse } = useModels();
   const { ref, anchor, open, close } = useAnchor();
-  const use = (m: Model) => {
-    close();
-    void run(() => api.useModel({ modelId: m.id }));
-  };
+  const selected = props.id || inUse?.id;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <Tap
@@ -160,12 +156,21 @@ function ModelMenu() {
       >
         <ToAssistant />
       </Tap>
-      <ErrorText text={error} />
       {anchor && (
         <Popover anchor={anchor} label="Model" width={260} onClose={close}>
-          <MenuTitle text={models.length > 0 ? "Model" : "Settings, Assistant adds a model"} />
+          <MenuTitle
+            text={models.length > 0 ? "The model for this conversation" : "Settings, Assistant adds a model"}
+          />
           {models.map((m) => (
-            <MenuRow key={m.id} label={m.name} selected={m.inUse} onPress={() => use(m)} />
+            <MenuRow
+              key={m.id}
+              label={m.name}
+              selected={m.id === selected}
+              onPress={() => {
+                close();
+                props.onSelect(m.id);
+              }}
+            />
           ))}
         </Popover>
       )}

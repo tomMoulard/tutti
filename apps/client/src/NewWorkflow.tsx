@@ -10,7 +10,7 @@ import {
   WorkflowResult,
   WorkflowSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Header, ListRow, Row, Section, T } from "./kit";
+import { Button, Card, ErrorText, Header, ListRow, Row, Section, Sheet, SheetButtons, T } from "./kit";
 import { TestSheet } from "./TestSheet";
 import { AssistantBar, Lines, Said } from "./talk";
 import { useWholeWindow } from "./whole";
@@ -44,15 +44,34 @@ type Props = {
 /** The assistant writes a workflow, or changes one. Nothing is saved before the user says it. */
 export function NewWorkflow(props: Props) {
   const [round, setRound] = useState(0);
-  return <Conversation key={round} {...props} onAgain={() => setRound(round + 1)} />;
+  // The way back to the ideas keeps the model, so no text goes to a different company.
+  const [model, setModel] = useState("");
+  return (
+    <Conversation
+      key={round}
+      {...props}
+      model={model}
+      onModel={setModel}
+      onAgain={() => setRound(round + 1)}
+    />
+  );
 }
 
-/** onAgain: the way back from a new workflow to the ideas. */
-function Conversation(props: Props & { onAgain: () => void }) {
+function Conversation(
+  props: Props & {
+    /** Empty for the model in use. */
+    model: string;
+    onModel: (id: string) => void;
+    /** The way back from a new workflow to the ideas. */
+    onAgain: () => void;
+  },
+) {
   const { start } = props;
   const phone = useWindowDimensions().width < 600;
   const [talk, setTalk] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState(start && toDraft(start));
+  const [first] = useState(start && toDraft(start));
+  const [draft, setDraft] = useState(first);
+  const [leaves, setLeaves] = useState(false);
   const [text, setText] = useState("");
   const { run, error, busy } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -70,6 +89,7 @@ function Conversation(props: Props & { onAgain: () => void }) {
       const { answer, workflow } = await api.draftWorkflow({
         talk: asked.map((x) => create(AssistantMessageSchema, { body: x.body, fromMe: x.fromMe })),
         workflow: draft ?? ofChat,
+        modelId: props.model,
       });
       setTalk([...asked, { body: answer, fromMe: false, wrote: !draft && workflow !== undefined }]);
       if (workflow) setDraft(workflow);
@@ -82,13 +102,14 @@ function Conversation(props: Props & { onAgain: () => void }) {
   // On a computer, the chats stay beside this conversation.
   useWholeWindow(phone);
   const empty = talk.length === 0 && !draft;
+  const back = () => {
+    if (!start && !empty) props.onAgain();
+    else if (draft !== first) setLeaves(true);
+    else props.onBack();
+  };
   return (
     <View style={{ flex: 1 }}>
-      <Header
-        title={start?.name || "New workflow"}
-        subtitle={stateOf(draft)}
-        onBack={start || empty ? props.onBack : props.onAgain}
-      />
+      <Header title={start?.name || "New workflow"} subtitle={stateOf(draft)} onBack={back} />
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
@@ -136,9 +157,23 @@ function Conversation(props: Props & { onAgain: () => void }) {
         placeholder={draft ? "Tell me what to change" : "Describe what you want"}
         busy={busy}
         error={error}
+        model={{ id: props.model, onSelect: props.onModel }}
         onAsk={ask}
       />
+      {leaves && <LeaveSheet onLeave={props.onBack} onClose={() => setLeaves(false)} />}
     </View>
+  );
+}
+
+export function LeaveSheet(props: { onLeave: () => void; onClose: () => void }) {
+  return (
+    <Sheet title="Leave without saving?" width={440} onClose={props.onClose}>
+      <T>The changes in this workflow are not saved.</T>
+      <SheetButtons>
+        <Button space="roomy" label="Stay" onPress={props.onClose} />
+        <Button space="roomy" kind="danger" label="Leave" onPress={props.onLeave} />
+      </SheetButtons>
+    </Sheet>
   );
 }
 
@@ -173,13 +208,15 @@ function Draft(props: {
           <Said fromMe={false} body="Should I ask you before each answer, or send it on my own?" />
           <View role="group" aria-label="Before each answer" style={{ paddingLeft: 29 }}>
             <Row>
-              <Button space="roomy"
+              <Button
+                space="roomy"
                 kind={w.autoSend ? "soft" : "solid"}
                 label="Ask me"
                 open={!w.autoSend}
                 onPress={() => choose(false)}
               />
-              <Button space="roomy"
+              <Button
+                space="roomy"
                 kind={w.autoSend ? "solid" : "soft"}
                 label="Send on its own"
                 open={w.autoSend}
@@ -195,7 +232,13 @@ function Draft(props: {
           <Lines of={summary(form, chat, networks)} />
           <View style={{ paddingTop: 4 }}>
             <Row>
-              <Button space="roomy" kind="solid" label={w.id ? "Save" : "Turn it on"} disabled={busy} onPress={save} />
+              <Button
+                space="roomy"
+                kind="solid"
+                label={w.id ? "Save" : "Turn it on"}
+                disabled={busy}
+                onPress={save}
+              />
               {canTest(form) && <Button space="roomy" label="Test" onPress={() => setTest(true)} />}
               <Button space="roomy" label="Edit steps" onPress={() => props.onEdit(form)} />
             </Row>

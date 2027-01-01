@@ -5,9 +5,9 @@ import { api, useAction } from "./api";
 import { Arrow, Flow, large, Node, type Size, small, spread } from "./Flow";
 import { type Chat, type Network, StepKind, TriggerKind, WorkflowResult } from "./gen/tutti/v1/tutti_pb";
 import { Play, Plus, SendUp, Yes } from "./icons";
-import { Button, ErrorText, Header, Net, NextMark, Row, Sheet, SheetButtons, T } from "./kit";
+import { Button, ErrorText, Header, Net, NextMark, Row, Sheet, T } from "./kit";
 import { useModels } from "./Models";
-import { NewWorkflow } from "./NewWorkflow";
+import { LeaveSheet, NewWorkflow } from "./NewWorkflow";
 import { PartOptions, results, titleOfPart, triggers } from "./PartOptions";
 import { chatKey } from "./prefs";
 import { kindsOf } from "./StepForm";
@@ -153,8 +153,7 @@ export function WorkflowEditor(props: {
     { title: "Send", items: ways },
     { title: "Call", items: stepsOf("Call") },
   ];
-  const isStep = selected.startsWith("step:") || selected.startsWith("add:");
-  const canWait = wide && isStep && !off(StepKind.WAIT);
+  const canWait = wide && !off(StepKind.WAIT);
   const rare = ["Logic", "Tool", "Call"].flatMap((group) => stepsOf(group, isRare));
   const parts: Group[] = [
     { title: "Logic", items: stepsOf("Logic", isUsual) },
@@ -229,14 +228,21 @@ export function WorkflowEditor(props: {
         onBack={unsaved ? () => setSheet("leave") : props.onClose}
       >
         {canTest(form) && (
-          <Button space="roomy"
+          <Button
+            space="roomy"
             icon={wide ? Play : undefined}
             label={wide ? "Test with an old message" : "Test"}
             onPress={ifComplete(() => setSheet("test"))}
           />
         )}
         {(wide || changed || !form.id) && (
-          <Button space="roomy" kind="solid" label={isDraft ? "Turn it on" : "Save"} disabled={busy} onPress={save} />
+          <Button
+            space="roomy"
+            kind="solid"
+            label={isDraft ? "Turn it on" : "Save"}
+            disabled={busy}
+            onPress={save}
+          />
         )}
       </Header>
       {problem !== "" && (
@@ -283,7 +289,8 @@ export function WorkflowEditor(props: {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 14 }}>
           <StepList {...shared} model={model?.name ?? "the model in use"} />
           <Row>
-            <Button space="roomy"
+            <Button
+              space="roomy"
               icon={Plus}
               label="Add a step"
               onPress={() => {
@@ -313,18 +320,6 @@ export function WorkflowEditor(props: {
       {sheet === "leave" && <LeaveSheet onLeave={props.onClose} onClose={closeSheet} />}
       {sheet === "test" && <TestSheet workflow={toWorkflow(form)} onClose={closeSheet} />}
     </View>
-  );
-}
-
-function LeaveSheet(props: { onLeave: () => void; onClose: () => void }) {
-  return (
-    <Sheet title="Leave without saving?" width={440} onClose={props.onClose}>
-      <T>The changes in this workflow are not saved.</T>
-      <SheetButtons>
-        <Button space="roomy" label="Stay" onPress={props.onClose} />
-        <Button space="roomy" kind="danger" label="Leave" onPress={props.onLeave} />
-      </SheetButtons>
-    </Sheet>
   );
 }
 
