@@ -218,10 +218,10 @@ test("Lines and Compact change the chat and its preview", async ({ page, hub }, 
   await expect(mark).toBeVisible();
   await say("U2", "Noor Haddad", "Thank you.");
   await expect(bubble(page, "Thank you.")).toBeVisible();
-  expect((await top("Thank you.")) - (await top("I bring the ropes."))).toBe(56);
+  expect((await top("Thank you.")) - (await top("I bring the ropes."))).toBeCloseTo(56.8, 0);
   const y = async (text: string | RegExp) =>
     (await own.getByText(text, { exact: true }).boundingBox())?.y ?? 0;
-  expect((await y("I bring the ropes.")) - (await y(/^You/))).toBe(21);
+  expect((await y("I bring the ropes.")) - (await y(/^You/))).toBeCloseTo(21.8, 0);
   await mark.click();
   await expect(mark).toHaveAttribute("aria-expanded", "true");
 });

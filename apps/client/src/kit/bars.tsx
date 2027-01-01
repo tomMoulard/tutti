@@ -19,7 +19,7 @@ export function Header(props: {
   left?: ReactNode;
   /** A line below all of it. */
   foot?: string;
-  /** A quiet button beside the title. On a phone it goes below a title that needs the space. */
+  /** A quiet button at the end, on a large screen. */
   reset?: ReactNode;
   onBack?: () => void;
   /** Shows a cross in place of the arrow, because the way back saves nothing. */
@@ -106,22 +106,7 @@ export function Header(props: {
           />
         )}
         {photo ? <View style={{ marginRight: 4 }}>{props.left}</View> : props.left}
-        {phone && props.reset ? (
-          <View
-            style={{
-              flex: 1,
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              columnGap: 20,
-            }}
-          >
-            <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%" }}>{title}</View>
-            {/* On the line below, the text of the button starts where the title starts. */}
-            <View style={{ marginLeft: -17 }}>{props.reset}</View>
-          </View>
-        ) : props.onTitle ? (
+        {props.onTitle ? (
           <Touch
             role="link"
             aria-label={[spaced(props.title), props.titleHint].filter(Boolean).join(". ")}

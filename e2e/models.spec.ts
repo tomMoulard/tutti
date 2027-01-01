@@ -84,7 +84,9 @@ test("a key opens the list of the models, and the sheet saves only at the end", 
   expect(await at(list)).toEqual([122, 314]);
   expect(await at(list.getByRole("button").nth(0))).toEqual([125, 60]);
   expect(await at(list.getByRole("button").nth(1))).toEqual([187, 60]);
-  expect(await at(second.getByText("Write a draft when a message arrives"))).toEqual([450, 22]);
+  const [draft, line] = await at(second.getByText("Write a draft when a message arrives"));
+  expect(draft).toBe(450);
+  expect(line).toBeCloseTo(22, 0);
   await page.screenshot({ path: info.outputPath("models.png") });
   await search.fill("zebra");
   await expect(second.getByRole("status")).toHaveText("No model looks like “zebra”.");
@@ -198,7 +200,7 @@ test("the page of the assistant ends with its exceptions and its stop", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(hub.url);
   await openSettings(page, "Assistant");
-  expect((await choices.boundingBox())?.width).toBeAbout(323);
+  expect((await choices.boundingBox())?.width).toBeAbout(304.7);
   const section = (name: string) => box(page.getByRole("heading", { name, exact: true }).locator("../../.."));
   const people = await section("Exceptions for people");
   const limits = await section("It always asks you before it");

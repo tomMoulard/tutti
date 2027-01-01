@@ -104,7 +104,7 @@ test.describe("on an Android phone", () => {
     await button(page, "Continue").click();
     const works = form.getByRole("status");
     await expect(works).toContainText("SMS works on this phone");
-    expect((await works.boundingBox())?.height).toBe(70);
+    expect((await works.boundingBox())?.height).toBeCloseTo(70, 0);
     expect((await works.getByText("SMS works on this phone").boundingBox())?.x).toBe(64);
     await page.screenshot({ path: info.outputPath("works.png") });
     await button(page, "Done").click();

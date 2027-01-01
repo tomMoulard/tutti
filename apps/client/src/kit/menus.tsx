@@ -152,7 +152,7 @@ export function MenuRow(props: {
       kind={onPage ? "list" : props.pale ? "row" : "plain"}
       corner="control"
       // In a menu, the check alone shows the choice.
-      selected={onPage && props.selected}
+      selected={(onPage || props.pale) && props.selected}
       aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{

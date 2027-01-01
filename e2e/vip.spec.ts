@@ -226,9 +226,9 @@ test("on a phone, the menu of a section is a sheet", async ({ page, hub }) => {
   const top = async (of: Locator) => (await of.boundingBox())?.y ?? 0;
   const help = sheet.getByText(/^Drag a section to move it/);
   await expect(help).toBeVisible();
-  // It is 40.5 in the mockup. The sheet still moves, so the browser can round it.
-  const below = (await top(help)) - (await top(sheet.getByRole("heading", { name: "Sections" })));
-  expect(Math.abs(below - 40.5)).toBeLessThan(1);
+  // It is 40.5 in the mockup, when the sheet does not move any more.
+  const title = sheet.getByRole("heading", { name: "Sections" });
+  await expect.poll(async () => Math.abs((await top(help)) - (await top(title)) - 40.5)).toBeLessThan(1);
 });
 
 test("the rows of the chat list have a space between them on each screen", async ({ page, hub }) => {

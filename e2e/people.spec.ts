@@ -213,7 +213,7 @@ test("the preview of a team has the handles of Slack, and the spaces of the mock
   const top = async (text: string) =>
     (await page.getByText(text, { exact: true }).last().boundingBox())?.y ?? Number.NaN;
   await expect(page.getByText("Jonas", { exact: true })).toBeVisible();
-  expect((await top("Jonas")) - (await top("Theo"))).toBe(87);
+  expect((await top("Jonas")) - (await top("Theo"))).toBeCloseTo(86.6, 0);
   expect((await button(page, "Add a person").boundingBox())?.width).toBeAbout(154.1);
 });
 

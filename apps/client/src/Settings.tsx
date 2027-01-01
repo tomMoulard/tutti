@@ -769,8 +769,6 @@ export function SettingsPage(props: {
   const resetAll = all && (
     <Button space="roomy" kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />
   );
-  // On a phone, the page "Changed options" brings back each one.
-  const resetsPage = changed && !phone;
   const clear = () => start && set(start.clear);
   const reset = async () => {
     if (tab === "rules") {
@@ -787,14 +785,15 @@ export function SettingsPage(props: {
         subtitle={text}
         foot={paused && `Paused until ${time(paused)}`}
         onBack={tab === "fonts" && phone ? toLook : props.onBack}
+        // On a phone, the page "Changed options" brings back each one.
         reset={
-          tab === "fonts" && !phone ? (
+          phone ? undefined : tab === "fonts" ? (
             <Button flat small space="narrow" kind="quiet" label="Back to Appearance" onPress={toLook} />
           ) : (
-            (all || resetsPage) && (
+            (all || changed) && (
               <>
-                {!phone && resetAll}
-                {resetsPage && (
+                {resetAll}
+                {changed && (
                   <Button
                     space="roomy"
                     kind="quiet"

@@ -16,7 +16,14 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     trace: "retain-on-failure",
-    // A tone in place of the microphone, for the voice messages.
-    launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
+    launchOptions: {
+      args: [
+        // A tone in place of the microphone, for the voice messages.
+        "--use-fake-device-for-media-stream",
+        "--use-fake-ui-for-media-stream",
+        // Linux makes each letter a whole number of pixels wide. A text then has a different width than on a Mac.
+        "--font-render-hinting=none",
+      ],
+    },
   },
 });

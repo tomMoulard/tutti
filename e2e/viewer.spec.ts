@@ -154,10 +154,10 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   const top = async (part: Locator) => (await part.boundingBox())?.y ?? 0;
   const title = panel.getByRole("heading", { name: "Ask about this file" });
   const note = panel.getByText("Only you see this.");
-  expect((await top(note)) - (await top(title))).toBe(24);
+  expect((await top(note)) - (await top(title))).toBeCloseTo(24.7, 0);
   const target = panel.getByText("Ask the assistant", { exact: true });
   const second = panel.getByText(/^Not sent to/);
-  expect((await top(second)) - (await top(target))).toBe(18);
+  expect((await top(second)) - (await top(target))).toBeCloseTo(18, 0);
   await expect(panel).toContainText("No questions about this file yet.");
   await expect(panel).toContainText("add a model in Settings");
   await hub.call("SaveModel", {

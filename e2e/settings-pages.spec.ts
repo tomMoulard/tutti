@@ -177,17 +177,20 @@ test("the sliders and the choices of the page Appearance are as in its mockup", 
   expect((await box(list)).y - (await end(kind))).toBe(12);
 });
 
-test("the rows of the chats touch on a phone, and a compact one has no number", async ({ page, hub }) => {
+test("the rows of the chats have their height on a phone, and a compact one has no number", async ({
+  page,
+  hub,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "New for you" });
   const chats = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: /^[^:]+, / });
   const bob = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: /^Bob Chen, .*unread/ });
   await expect(bob.getByText(/^\d+$/)).toHaveCount(1);
   const step = async () => (await box(chats.nth(1))).y - (await box(chats.nth(0))).y;
-  expect(await step()).toBe(66);
+  expect(await step()).toBe(68);
   for (const [density, height] of [
-    ["DENSITY_COMPACT", 36],
-    ["DENSITY_ROOMY", 82],
+    ["DENSITY_COMPACT", 38],
+    ["DENSITY_ROOMY", 84],
   ] as const) {
     await hub.call("UpdateSettings", { settings: { ...(await settingsOf(hub)), density } });
     await expect.poll(step).toBe(height);

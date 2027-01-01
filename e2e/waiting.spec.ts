@@ -319,7 +319,7 @@ test("the bar tells that the server does not answer, and tries on demand", async
   await page.setViewportSize({ width: 390, height: 844 });
   await expect
     .poll(async () => (await bar(page, "Your server does not answer").boundingBox())?.height)
-    .toBe(74);
+    .toBeCloseTo(74, 0);
   await page.setViewportSize({ width: 1280, height: 720 });
   const tryNow = silent.getByRole("button", { name: "Try now" });
   expect((await tryNow.boundingBox())?.width).toBeAbout(84.8);

@@ -443,29 +443,16 @@ test("two quick changes of the rules both stay", async ({ page, hub }) => {
   });
 });
 
-test("on a phone, a large title keeps its complete width beside the reset of its page", async ({
-  page,
-  hub,
-}) => {
+test("on a phone, a large title is complete, and its page has no reset", async ({ page, hub }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, networkNames: true, textPx: 22 } });
   await openSettings(page, "Appearance");
   const title = page.getByRole("heading", { name: "Appearance", exact: true });
-  const reset = button(page, "Reset this page");
-  /** The top of the button, from the bottom of the title. */
-  const below = async () => {
-    const [a, b] = [await title.boundingBox(), await reset.boundingBox()];
-    return (b?.y ?? 0) - ((a?.y ?? 0) + (a?.height ?? 0));
-  };
-  const { settings } = await hub.call("GetSettings");
-  await hub.call("UpdateSettings", { settings: { ...settings, networkNames: true } });
-  await expect(reset).toBeVisible();
-  expect(await below()).toBeLessThan(0);
-  await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
-  await expect.poll(below).toBeGreaterThanOrEqual(0);
+  await expect(title).toBeVisible();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
   expect(await title.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   expect(await tooWide(page)).toBe(0);
-  await reset.click();
-  await expect(reset).toHaveCount(0);
 });
 
 test("the preview of the look stays in the window while the options scroll", async ({ page, hub }) => {

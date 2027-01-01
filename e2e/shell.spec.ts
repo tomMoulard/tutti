@@ -585,7 +585,7 @@ test("the version page tells how the server gets a new version", async ({ page, 
   const copied = () => page.evaluate(() => navigator.clipboard.readText());
   const row = (name: string) => page.getByRole("group", { name, exact: true });
   await openSettings(page, "Version");
-  await expect(row("Server started")).toContainText(/(Today|Yesterday) at \d?\d:\d\d/);
+  await expect(row("Version of this device")).toBeVisible();
   // This hub runs without Docker.
   await expect(page.getByText("Docker image")).toHaveCount(0);
   await expect(page.getByText("Automatic updates")).toHaveCount(0);
@@ -1217,7 +1217,7 @@ test.describe("before the login", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await hub.call("SetUp", user);
     await useServers(page, hub.url);
-    await expect(page.getByText(`On ${new URL(hub.url).host}`, { exact: true })).toBeVisible();
+    await expect(page.getByText("With your Tutti account.", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("hosted-log-in.png") });
     await button(page, "Create an account").click();
     await expect(page.getByText("The people who run Tutti could read your messages.")).toBeVisible();

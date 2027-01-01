@@ -132,13 +132,13 @@ type Place = {
   apart?: string;
 };
 
-/** The addresses in the order of the first look, so that a split and its way back move no row. */
+/** The addresses. A split and its way back move no row. */
 function usePlaces(identities: Identity[], next: string) {
   const [cut, setCut] = useState<Record<string, { identity: Identity; split: string; personId: string }>>({});
   // The address that gets the next message is the first one.
-  const [order] = useState(() =>
-    identities.toSorted((a, b) => Number(b.id === next) - Number(a.id === next)).map((i) => i.id),
-  );
+  const nextFirst = identities.toSorted((a, b) => Number(b.id === next) - Number(a.id === next));
+  const [kept, keep] = useState<string[]>();
+  const order = kept ?? nextFirst.map((i) => i.id);
   const at = (i: Identity) => (order.includes(i.id) ? order.indexOf(i.id) : order.length);
   const gone = Object.values(cut).filter((c) => !identities.some((i) => i.id === c.identity.id));
   const places = [...identities, ...gone.map((c) => c.identity)]
@@ -151,6 +151,7 @@ function usePlaces(identities: Identity[], next: string) {
       const all = identities.map((i) => [i.id, { identity: i, split: identity.id, personId }]);
       setCut((now) => ({ ...now, ...Object.fromEntries(all) }));
     };
+    keep(order);
     // The news of the split can arrive before its answer, and the row stays.
     mark("");
     const { personId } = await api.splitPerson({ personId: from, identityId: identity.id });

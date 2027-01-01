@@ -119,7 +119,8 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   const wrong = await box(alert.getByText("This passphrase is not right."));
   const left = await box(alert.getByText("You can try 4 more times."));
   const icon = await box(alert.locator("svg"));
-  expect([wrong.height, left.height]).toEqual([40, 40]);
+  expect(wrong.height).toBeCloseTo(40.6, 0);
+  expect(left.height).toBe(wrong.height);
   expect(left.y).toBe(wrong.y);
   expect(left.x - wrong.x - wrong.width).toBeAbout(8);
   expect(icon.y + icon.height / 2).toBeCloseTo(wrong.y + wrong.height / 2, 0);
