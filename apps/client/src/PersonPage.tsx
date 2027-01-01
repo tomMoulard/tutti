@@ -10,6 +10,7 @@ import {
   type GetPersonChatResponse,
   type Identity,
   type Merge,
+  type Message,
   type Network,
   type Person,
   type Topic,
@@ -63,6 +64,7 @@ export function PersonPage(
     /** Shows only the messages of a network. */
     onNetwork: (network: string) => void;
     onMerge: () => void;
+    pinned: Message[];
   },
 ) {
   const { data, chat, networks, topics, onTopic, onNetwork, onMerge, ...ways } = props;

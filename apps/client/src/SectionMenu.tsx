@@ -1,12 +1,13 @@
 import { useContext } from "react";
 import { useWindowDimensions, View } from "react-native";
 import type { Chat, ChatOrder } from "./gen/tutti/v1/tutti_pb";
-import { ArrowDown, Check, Read, Rows, Send } from "./icons";
-import { type Anchor, MenuLine, MenuRow, MenuSwitch, MenuTitle, Popover, Sheet } from "./kit";
-import { ownOrders, withSectionOrder } from "./order";
+import { Check, Down, Grip, Read, Send } from "./icons";
+import { type Anchor, MenuLine, MenuRow, MenuTitle, Popover, Sheet } from "./kit";
+import { Low } from "./kit/low";
+import { orders, withSectionOrder } from "./order";
 import { PrefsContext } from "./prefs";
 import { markChatsRead } from "./read";
-import { type Group, hidden } from "./Sections";
+import type { Group } from "./Sections";
 import { useTheme } from "./theme";
 import { changeHere, offerUndo } from "./undo";
 
@@ -20,7 +21,10 @@ async function markAllRead(title: string, unread: Chat[]) {
   });
 }
 
-/** What the user can do with a section of the chat list. */
+/** The rows of the sheet are easy to press with a finger. */
+const inSheet = { height: 46, size: 15 };
+
+/** What the user can do with a section of the chat list. A phone moves it on the page of the sections. */
 export function SectionMenu(props: {
   group: Group;
   anchor: Anchor;
@@ -32,7 +36,7 @@ export function SectionMenu(props: {
   onClose: () => void;
 }) {
   const t = useTheme();
-  const { sectionOrders, emptySections } = useContext(PrefsContext);
+  const { sectionOrders, chatOrder } = useContext(PrefsContext);
   const phone = useWindowDimensions().width < 600;
   const { group: g, run, onClose } = props;
   const unread = g.chats.filter((c) => c.unread > 0);
@@ -40,18 +44,17 @@ export function SectionMenu(props: {
     onClose();
     choice();
   };
-  const setOrder = (order?: ChatOrder) =>
+  const order = sectionOrders[g.id] ?? chatOrder;
+  const setOrder = (order: ChatOrder) =>
     act(() => run(() => changeHere(`The order of ${g.title} is changed`, withSectionOrder(g.id, order))));
-  const hideWhenEmpty = (hides: boolean) =>
-    changeHere(hides ? `${g.title} hides when it is empty` : `${g.title} always shows`, (s) => {
-      const others = s.emptySections.filter((id) => id !== g.id);
-      return { emptySections: hides ? others : [...others, g.id] };
-    });
+  const look = phone ? inSheet : {};
+  const moves = phone ? inSheet : { height: 44 };
   const rows = (
-    <>
+    <Low value>
       {unread.length > 0 && (
         <>
           <MenuRow
+            {...look}
             label="Mark all as read"
             left={<Read size={18} color={t.ink} />}
             onPress={act(() => run(() => markAllRead(g.title, unread)))}
@@ -61,10 +64,11 @@ export function SectionMenu(props: {
       )}
       <View role="group" aria-label="Order of the chats">
         <MenuTitle text="Order of the chats" />
-        {ownOrders.map((o) => {
-          const on = sectionOrders[g.id] === o.value;
+        {orders.map((o) => {
+          const on = order === o.value;
           return (
             <MenuRow
+              {...look}
               key={o.label}
               label={o.label}
               checked={on}
@@ -75,35 +79,44 @@ export function SectionMenu(props: {
         })}
       </View>
       <MenuLine />
-      {props.onUp && (
-        <MenuRow label="Move up" left={<Send size={18} color={t.ink} />} onPress={act(props.onUp)} />
+      {!phone && props.onUp && (
+        <MenuRow
+          {...moves}
+          label="Move up"
+          left={<Send size={18} color={t.ink} />}
+          onPress={act(props.onUp)}
+        />
       )}
-      {props.onDown && (
-        <MenuRow label="Move down" left={<ArrowDown size={18} color={t.ink} />} onPress={act(props.onDown)} />
+      {!phone && props.onDown && (
+        <MenuRow
+          {...moves}
+          label="Move down"
+          left={<Down size={18} color={t.ink} />}
+          onPress={act(props.onDown)}
+        />
       )}
       <MenuRow
+        {...moves}
         label="Organise sections"
-        left={<Rows size={18} color={t.ink} />}
+        left={!phone && <Grip size={18} color={t.ink} />}
         onPress={act(props.onOrganise)}
       />
-      {g.id !== hidden && (
-        <>
-          <MenuLine />
-          <MenuSwitch
-            label="Hide when empty"
-            on={!emptySections.includes(g.id)}
-            onChange={(hides) => act(() => run(() => hideWhenEmpty(hides)))()}
-          />
-        </>
-      )}
-    </>
+    </Low>
   );
   return phone ? (
     <Sheet title={g.title} onClose={onClose}>
       <View>{rows}</View>
     </Sheet>
   ) : (
-    <Popover low anchor={props.anchor} label={g.title} width={230} radius={16} onClose={onClose}>
+    <Popover
+      end
+      gap={2}
+      anchor={{ ...props.anchor, width: props.anchor.width - 4 }}
+      label={g.title}
+      width={230}
+      radius={16}
+      onClose={onClose}
+    >
       {rows}
     </Popover>
   );

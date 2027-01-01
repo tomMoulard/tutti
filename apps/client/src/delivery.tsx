@@ -10,7 +10,7 @@ import {
   type Network,
   type Receipt,
 } from "./gen/tutti/v1/tutti_pb";
-import { type Icon, More, ReadMark, Tick, Ticks } from "./icons";
+import { type Icon, LineDots, ReadMark, Tick, Ticks } from "./icons";
 import { Button, Card, ErrorText, IconButton, Popover, Sheet, T, useAnchor } from "./kit";
 import { useTheme } from "./theme";
 import { dayTime, time } from "./time";
@@ -54,11 +54,13 @@ export const waitsFor = (m: Message) =>
     (d) => d.waitsSince && (d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.FAILED),
   );
 
+export const waitsText = "Waits for a connection";
+
 /** Why a message is still in Tutti. Empty when it leaves now. */
 export function waitWords(m: Message): string {
   const next = waitsFor(m).find((d) => d.nextTryAt);
   if (next) return `Not sent yet. Tries again at ${time(next.nextTryAt)}`;
-  return waitsFor(m).length > 0 ? "Waits for a connection" : "";
+  return waitsFor(m).length > 0 ? waitsText : "";
 }
 
 /** True while the message is still in Tutti. */
@@ -67,12 +69,12 @@ export const moves = (m: Message) =>
   m.deliveries.some((d) => d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.SENDING);
 
 /**
- * The step that each person reached. A deleted message has none, and one that a person missed.
+ * The step that each person reached. One that a person missed has none.
  * A message of a different app has no delivery, and its own times. A private answer to an email
  * tells who got it instead.
  */
 export function stepOf(m: Message): Step | undefined {
-  if (!m.fromMe || m.held || m.deleted || m.onlyPersonId) return undefined;
+  if (!m.fromMe || m.held || m.onlyPersonId) return undefined;
   if (m.deliveries.some((d) => d.status !== DeliveryStatus.SENT)) return undefined;
   const copies = m.deliveries.length > 0 ? m.deliveries : [m];
   if (copies.every((c) => c.readAt)) return "read";
@@ -84,8 +86,10 @@ export function progress(m: Message): string {
   const { deliveries } = m;
   if (m.held || deliveries.some((d) => d.status === DeliveryStatus.SENDING)) return "sending";
   if (moves(m)) return "waiting";
-  const sent = deliveries.filter((d) => d.status === DeliveryStatus.SENT).length;
-  return sent > 0 && sent < deliveries.length ? `${sent} of ${deliveries.length} people` : "";
+  const people = (some: Delivery[]) => some.reduce((n, d) => n + d.people, 0);
+  const sent = people(deliveries.filter((d) => d.status === DeliveryStatus.SENT));
+  const all = people(deliveries);
+  return sent > 0 && sent < all ? `${sent} of ${all} people` : "";
 }
 
 /** What the user loses with the option for the read receipts. */
@@ -108,6 +112,8 @@ const FullMark: Icon = (props) => {
 const beside =
   (Mark: Icon): Icon =>
   (props) => <Mark {...props} size={16} strokeWidth={1.8} />;
+
+const SmallDots = beside(LineDots);
 
 const marks: Record<Step, { label: string; icon: Icon }> = {
   sent: { label: "Sent", icon: beside(Tick) },
@@ -164,7 +170,15 @@ export function StatusLine(props: {
             onPress={flip}
           />
         )}
-        {many && <LineButton icon={More} label="More about this message" open={open} onPress={flip} />}
+        {many && (
+          <LineButton
+            icon={SmallDots}
+            after={Boolean(step)}
+            label="More about this message"
+            open={open}
+            onPress={flip}
+          />
+        )}
       </View>
       {open && (
         <Details phone={phone} many={many} right={right} anchor={place.anchor} onClose={() => onOpen(false)}>
@@ -179,9 +193,16 @@ export function StatusLine(props: {
 }
 
 /** A button that does not make the line higher. */
-function LineButton(props: { icon: Icon; label: string; open: boolean; onPress: () => void }) {
+function LineButton(props: {
+  icon: Icon;
+  label: string;
+  /** It is beside an other button, and a finger must find each one. */
+  after?: boolean;
+  open: boolean;
+  onPress: () => void;
+}) {
   return (
-    <View style={{ marginVertical: -6, marginHorizontal: -8 }}>
+    <View style={{ marginVertical: -6, marginLeft: props.after ? -4 : -8, marginRight: -8 }}>
       <IconButton
         quiet
         size={32}
@@ -217,14 +238,15 @@ function Details(props: {
       </Card>
     );
   if (!anchor) return null;
-  const width = 310;
   return (
     <Popover
       dialog
       label="This message"
       radius={16}
-      width={width}
-      anchor={props.right ? { ...anchor, x: anchor.x + anchor.width - width } : anchor}
+      minWidth={250}
+      gap={4}
+      end={props.right}
+      anchor={anchor}
       onClose={onClose}
     >
       <View style={{ paddingVertical: 2, paddingHorizontal: 8 }}>{children}</View>

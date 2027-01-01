@@ -14,6 +14,7 @@ import {
 import { keepText } from "./Keep";
 import { Card, Column, ErrorText, FactRow, Header, ListRow, Page, Section, SwitchRow, T } from "./kit";
 import { names } from "./names";
+import { PinnedMessages } from "./Pinned";
 import { changeChat, PrefsContext } from "./prefs";
 import { sectionName, useSections } from "./Sections";
 import { hasRollChoice, savesPhotos } from "./saving";
@@ -54,6 +55,7 @@ export function AboutPage(
       facts?: Fact[];
       buttons?: ReactNode;
       topics?: ReactNode;
+      pinned: Message[];
       /** More rows of "Go to", for the pages that only this kind of chat has. */
       moreWays?: ReactNode;
       children: ReactNode;
@@ -92,6 +94,7 @@ export function AboutPage(
         </Column>
         <Column gap={gap}>
           {props.topics}
+          <PinnedMessages messages={props.pinned} onOpen={props.onMessage} />
           <View style={{ gap: 10 }}>
             <FilesAndLinks id={id} networks={networks} onReply={props.onReply} onMessage={props.onMessage} />
             {chat && <RollCard chat={chat} networks={networks} run={run} />}

@@ -31,3 +31,5 @@ The two colors keep their meaning. The icon of the network that gets the next me
 A set of colors was one list of colors, so it replaced the light and the dark theme. Each of the eight sets now has a light and a dark version, and the theme selects the version. Black is the dark version on a black page. `colorSets.ts` holds the values of the mockups, and the theme calculates the other grays, for example of a button below the mouse. `themes.spec.ts` measures the contrast of each text in each set, and names the few values of the mockups that are below 4.5 to 1.
 
 A network icon is now a white sign on a tile in the color of its network. The network that gets the next message has a line in the highlight color around its tile. With this line, the icon keeps its color, and the highlight color still has one meaning. The option "Network icons" makes all the tiles gray.
+
+A name in a message opens a card about the person, the group, or everyone. The card never sends by itself, and a new chat starts with its first message. When the network does not tell who is in a group, the card says so. The pinned messages are on the page about the chat, and not above the messages.

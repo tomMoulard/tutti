@@ -1,10 +1,15 @@
-import type { MessageInitShape } from "@bufbuild/protobuf";
-import { Fragment, useState } from "react";
-import { ScrollView, type TextInputKeyPressEvent, type TextStyle, View } from "react-native";
+import { createContext, Fragment, useContext, useState } from "react";
+import {
+  type GestureResponderEvent,
+  ScrollView,
+  type TextInputKeyPressEvent,
+  type TextStyle,
+  View,
+} from "react-native";
 import type { NamePick } from "./drafts";
-import type { Chat, Mention, MentionSchema, Network, Team } from "./gen/tutti/v1/tutti_pb";
+import type { Chat, Mention, Message, Network, Team } from "./gen/tutti/v1/tutti_pb";
 import { Group } from "./icons";
-import { Net, T, Tap } from "./kit";
+import { type Anchor, Net, T, Tap } from "./kit";
 import { firstName } from "./names";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
@@ -15,8 +20,10 @@ export type Choice = {
   name: string;
   /** The name in Tutti. A search finds it, but it never leaves. */
   known?: string;
-  /** Empty for everyone. */
+  /** Empty for everyone, and for a group. */
   identityId: string;
+  /** A group of persons that the network has. */
+  groupId?: string;
   network: string;
 };
 
@@ -33,6 +40,30 @@ export function choicesOf(team: Team | undefined, networks: Network[]): Choice[]
   return canAll ? [...all, { name: "everyone", identityId: "", network: "" }] : all;
 }
 
+/** The groups of the networks that the messages of a team name. The user can name them too. */
+export function groupsIn(messages: Message[] | undefined, teamId: string): Choice[] {
+  const found = new Map<string, Choice>();
+  for (const m of messages ?? [])
+    for (const x of m.teamId === teamId ? m.mentions : [])
+      if (x.groupId)
+        found.set(x.groupId, {
+          name: m.body.slice(x.start + 1, x.start + x.length),
+          identityId: "",
+          groupId: x.groupId,
+          network: m.network,
+        });
+  return [...found.values()];
+}
+
+type Naming = { start: number; length: number } & ReturnType<typeof meaning>;
+
+/** Who a choice is, in the message that leaves. */
+const meaning = (c: Choice) => ({
+  identityId: c.identityId,
+  groupId: c.groupId ?? "",
+  everyone: !c.identityId && !c.groupId,
+});
+
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const letter = /[\p{L}\p{N}_]/u;
 
@@ -40,13 +71,9 @@ const letter = /[\p{L}\p{N}_]/u;
  * Finds the names after an "@". Two members can have one name, so `picks` has
  * the member that the user selected for the name at each place.
  */
-export function mentionsIn(
-  text: string,
-  choices: Choice[],
-  picks: NamePick[],
-): MessageInitShape<typeof MentionSchema>[] {
+export function mentionsIn(text: string, choices: Choice[], picks: NamePick[]): Naming[] {
   const longest = [...choices].sort((a, b) => b.name.length - a.name.length);
-  const out: MessageInitShape<typeof MentionSchema>[] = [];
+  const out: Naming[] = [];
   for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
     if (letter.test(text[at - 1] ?? "")) continue; // It is an email address.
     const has = (c: Choice) => {
@@ -57,8 +84,7 @@ export function mentionsIn(
     const picked = picks.find((p) => p.at === at)?.id;
     const first = found.find((c) => c.identityId && c.identityId === picked) ?? found[0];
     if (!first) continue;
-    const { identityId, name } = first;
-    out.push({ start: at, length: name.length + 1, identityId, everyone: !identityId });
+    out.push({ start: at, length: first.name.length + 1, ...meaning(first) });
   }
   return out;
 }
@@ -135,11 +161,7 @@ export function useMentions(props: {
       const own = mentionsIn(text, choices, picks);
       const out = mentionsIn(body, choices, []);
       if (out.length !== own.length) return out;
-      return out.map((m, i) => ({
-        ...m,
-        identityId: own[i]?.identityId ?? "",
-        everyone: !own[i]?.identityId,
-      }));
+      return own.map((m, i) => ({ ...m, start: out[i]?.start ?? 0 }));
     },
     /** Uses a key for the list. It returns false when the key is for the text. */
     onKey: (e: TextInputKeyPressEvent) => {
@@ -192,7 +214,7 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
         <View id="mentions" {...list} aria-label="Members to name" style={{ padding: 6 }}>
           {props.found.map((c, i) => (
             <Tap
-              key={c.identityId || c.name}
+              key={c.identityId || c.groupId || c.name}
               id={`mention-${i}`}
               ref={(el) => {
                 if (i === props.at)
@@ -218,7 +240,7 @@ export function MentionList(props: Pick<ReturnType<typeof useMentions>, "found" 
               </T>
               {(!c.identityId || (c.known && c.known !== c.name)) && (
                 <T size={13} muted lines={1}>
-                  {c.identityId ? c.known : "All the members"}
+                  {c.identityId ? c.known : c.groupId ? "Group" : "All the members"}
                 </T>
               )}
             </Tap>
@@ -235,13 +257,20 @@ const area = 0xe000;
 const places = /([\ue000-\ue0ff])/;
 
 /** `who` is `Mention.identityId`. */
-export type Named = { text: string; me: boolean; who: string };
+export type Named = { text: string; me: boolean; who: string; start: number };
 
 /** The chat of the member that a message names, or the one of the team for everyone else. */
 export function chatOfName(teams: Team[], who: string, team: Chat["target"]): Chat["target"] {
   const member = teams.flatMap((x) => x.members).find((x) => x.identityId === who);
   return member ? { case: "personId", value: member.personId } : team;
 }
+
+/** A name that the user pressed, with its place on the screen. */
+export type PressedName = { text: string; start: number; anchor: Anchor };
+
+const Press = createContext<((name: PressedName) => void) | undefined>(undefined);
+/** Makes each name below it open something. */
+export const NamePress = Press.Provider;
 
 /** Takes the names out of a text. `showNames` puts them back. */
 export function takeNames(body: string, mentions: Mention[]): { text: string; names: Named[] } {
@@ -252,7 +281,12 @@ export function takeNames(body: string, mentions: Mention[]): { text: string; na
   for (const m of mentions) {
     text += body.slice(from, m.start) + String.fromCharCode(area + names.length);
     from = m.start + m.length;
-    names.push({ text: body.slice(m.start, from), me: m.me || m.everyone, who: m.identityId });
+    names.push({
+      text: body.slice(m.start, from),
+      me: m.me || m.everyone,
+      who: m.identityId,
+      start: m.start,
+    });
   }
   return { text: text + body.slice(from), names };
 }
@@ -266,6 +300,11 @@ export const withNames = (text: string, names: Named[]) =>
 
 const underlined = { textDecorationLine: "underline", textUnderlineOffset: 3 } as TextStyle;
 
+const placeOn = (e: GestureResponderEvent): Anchor => {
+  const { x, y, width, height } = (e.currentTarget as unknown as HTMLElement).getBoundingClientRect();
+  return { x, y, width, height };
+};
+
 /** A text with its names. The name of the user is stronger. */
 export function ShowNames(props: {
   text: string;
@@ -276,6 +315,7 @@ export function ShowNames(props: {
 }) {
   const { shortMentions } = usePrefs();
   const { color, onName } = props;
+  const press = useContext(Press);
   return props.text.split(places).map((s, i) => {
     const name = props.names[s.charCodeAt(0) - area];
     return (
@@ -285,9 +325,20 @@ export function ShowNames(props: {
           <T
             bold
             color={color}
-            onPress={onName && (() => onName(name.who))}
+            onPress={
+              onName
+                ? () => onName(name.who)
+                : press && ((e) => press({ text: name.text, start: name.start, anchor: placeOn(e) }))
+            }
             style={
-              onName ? underlined : { borderRadius: 5, backgroundColor: `${color}${name.me ? "3D" : "14"}` }
+              onName
+                ? underlined
+                : {
+                    borderRadius: 5,
+                    backgroundColor: `${color}${name.me ? "3D" : "14"}`,
+                    color,
+                    textDecorationLine: "none",
+                  }
             }
           >
             {shortMentions ? firstName(name.text) : name.text}

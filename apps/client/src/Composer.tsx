@@ -48,18 +48,17 @@ import type {
 import { HasGifs } from "./gifs";
 import { useOffline } from "./hubState";
 import {
+  Again,
   Attach,
   Check,
   Clock,
   Close,
   Draft,
-  Hide,
   Mic,
   Move,
   Next,
   Pencil,
   Plus,
-  Redo,
   Send as SendIcon,
 } from "./icons";
 import {
@@ -165,6 +164,8 @@ export type Put = {
   undo?: Stopped;
   /** A text that the user reads, changes, and sends. */
   text?: string;
+  /** A name with its "@" that comes after the text of the field. */
+  name?: string;
   /** Opens the live location on this target. */
   live?: string;
 };
@@ -311,10 +312,6 @@ export function Composer(props: {
   asksNetwork?: boolean;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
-  /** Opens the options of the messages that delete themselves. Undefined when no network has them. */
-  onTimer?: () => void;
-  /** The option that always uses this network for the person. */
-  fixes?: (network: string, onDone: () => void) => ReactNode;
   /** Asks the assistant for a text. Undefined when the user stopped the assistant. */
   onDraft?: (target: string, draft: { draft: string; change: string; messageId?: string }) => Promise<string>;
   /** What the assistant wrote by itself. It waits in the field until the user sends it. */
@@ -376,7 +373,8 @@ export function Composer(props: {
   const clientId = useRef(start.clientId ?? newClientId());
   const [cursor, setCursor] = useState(text.length);
   const lastTyping = useRef(0);
-  const menu = useAnchor();
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const menu = useAnchor(box);
   const { run, error, busy } = useAction();
   const chat = props.thread?.chat;
   // Set after the user stopped the message, or after a different window sent or
@@ -529,7 +527,6 @@ export function Composer(props: {
     receivers,
     setReceivers,
   );
-  const networkRule = target && !noNetwork && props.fixes?.(target.network, menu.close);
   const people = useAnchor();
   const [warns, setWarns] = useState<Waiting>();
   // The user writes the subject of a new email. An answer has the one of its question.
@@ -750,6 +747,7 @@ export function Composer(props: {
       setPicked(put.live);
       setLocates("live");
     }
+    if (put.name) setText((old) => `${old.trimEnd()} ${put.name} `.trimStart());
     if (put.text) setText((old) => [old, put.text].filter(Boolean).join("\n"));
     if (put.target) {
       setPicked(put.target);
@@ -759,7 +757,6 @@ export function Composer(props: {
     input.current?.focus();
   }, [put, setList, props.draftKey]);
 
-  const box = useRef<ComponentRef<typeof View>>(null);
   // Files can also come from the clipboard, and from a drag onto the field.
   useEffect(() => {
     const el = box.current as unknown as HTMLElement | null;
@@ -1279,7 +1276,7 @@ export function Composer(props: {
                             ? "Another draft"
                             : "Draft a reply"
                       }
-                      icon={drafted ? Redo : Draft}
+                      icon={drafted ? Again : Draft}
                       width={width}
                       disabled={drafting.busy || offline}
                       onPress={() => draft("")}
@@ -1308,7 +1305,7 @@ export function Composer(props: {
                 <IconButton label="Attach" icon={Attach} width={width} onPress={() => setAttach(true)} />
               )}
               {!phone && !voice && (
-                <EmojiMenu action="emoji" width={width} around={box} onPick={addEmoji} onGif={onGif} />
+                <EmojiMenu stays action="emoji" width={width} around={box} onPick={addEmoji} onGif={onGif} />
               )}
               {canRecord() && !voice && !(phone && drafted) && target && (target.files || voiceText) && (
                 <IconButton
@@ -1438,7 +1435,15 @@ export function Composer(props: {
         />
       )}
       {menu.anchor && target && (
-        <Popover anchor={menu.anchor} label="Send with" width={300} onClose={menu.close}>
+        <Popover
+          anchor={menu.anchor}
+          label="Send with"
+          width={300}
+          gap={8}
+          padding={10}
+          radius={18}
+          onClose={menu.close}
+        >
           {props.targets.map((x) => {
             const discussion = x.discussion === undefined ? undefined : lineOf(x, props.targets, to, phone);
             return (
@@ -1447,6 +1452,8 @@ export function Composer(props: {
                 label={discussion?.title ?? x.label}
                 hint={discussion ? whereOf(x, to) : `Send with ${x.label}${x.from ? ` from ${x.from}` : ""}`}
                 detail={discussion?.note ?? route(x)}
+                height={48}
+                size={14}
                 left={targetMark(x, x.id === target.id && !noNetwork)}
                 selected={x.id === target.id && !noNetwork}
                 onPress={() => {
@@ -1459,28 +1466,14 @@ export function Composer(props: {
           <MenuLine />
           <MenuRow
             label="Send later"
+            height={44}
+            size={14}
             left={<Clock color={t.ink} />}
             onPress={() => {
               menu.close();
               setLater(true);
             }}
           />
-          {props.onTimer && (
-            <MenuRow
-              label="Delete after"
-              left={<Hide color={t.ink} />}
-              onPress={() => {
-                menu.close();
-                props.onTimer?.();
-              }}
-            />
-          )}
-          {networkRule && (
-            <>
-              <MenuLine />
-              {networkRule}
-            </>
-          )}
         </Popover>
       )}
       {people.anchor && mail && <PeopleSheet reply={mail} anchor={people.anchor} onClose={people.close} />}

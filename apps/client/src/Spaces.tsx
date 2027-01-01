@@ -225,15 +225,15 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
         <Tap
           label={label}
           aria-haspopup="menu"
-          kind="list"
           corner="control"
+          opened={menu.anchor !== undefined}
           onPress={menu.open}
           style={{
             maxWidth: "100%",
             minHeight: sizes.touch,
             flexDirection: "row",
             alignItems: "center",
-            gap: 8,
+            gap: 6,
             marginLeft: -8,
             paddingHorizontal: 8,
           }}
@@ -241,7 +241,7 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
           <T bold size={size} heading lines={1} style={{ flexShrink: 1 }}>
             {name}
           </T>
-          <Down size={16} color={t.ink} />
+          <Down size={phone ? 18 : 16} color={t.ink} />
           <ClosedMark unread={spaces.reduce((n, s) => n + s.unread, 0)} />
         </Tap>
       )}
@@ -254,6 +254,7 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
           <Popover
             anchor={{ ...menu.anchor, x: 12 }}
             label="Spaces"
+            gap={0}
             width={props.folded ? 280 : 312}
             onClose={menu.close}
           >

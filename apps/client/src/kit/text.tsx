@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Text, type TextStyle, View } from "react-native";
+import { type GestureResponderEvent, Text, type TextStyle, View } from "react-native";
 import { fontStyle, type Weight } from "../fonts";
 import { ErrorMark } from "../icons";
 import { spaced } from "../phone";
@@ -24,7 +24,7 @@ export function T(props: {
   texts?: string[];
   heading?: boolean;
   /** Makes the text a link. */
-  onPress?: () => void;
+  onPress?: (e: GestureResponderEvent) => void;
   style?: TextStyle;
 }) {
   const t = useTheme();

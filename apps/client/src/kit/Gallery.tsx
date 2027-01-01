@@ -4,6 +4,7 @@ import { ScrollView, View } from "react-native";
 import { useFont } from "../fonts";
 import { SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
 import {
+  Calls,
   Check,
   Clock,
   Close,
@@ -63,6 +64,7 @@ import {
   Header,
   IconButton,
   InfoBox,
+  InfoCard,
   Input,
   KeptFrame,
   LineLink,
@@ -381,6 +383,20 @@ function PopoverExample() {
   );
 }
 
+function InfoCardExample() {
+  const { ref, anchor, open, close } = useAnchor();
+  return (
+    <View ref={ref}>
+      <Button label="Open the card" onPress={open} />
+      {anchor && (
+        <InfoCard anchor={anchor} title="Person" width={300} onBack={close} onClose={close}>
+          <ListRow title="Noor Haddad" onPress={close} />
+        </InfoCard>
+      )}
+    </View>
+  );
+}
+
 const kinds = ["solid", "soft", "quiet", "light", "danger", "inside", "raised"] as const;
 const networks =
   "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky gvoice x googlechat discord phone";
@@ -532,7 +548,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       ),
       EmojiButton: () => (
         <>
-          {(["grid", "bar", "large"] as const).map((look) => (
+          {(["grid", "bar", "strip", "large"] as const).map((look) => (
             <Line key={look}>
               <Presses of={look}>
                 <EmojiButton look={look} width={52} emoji="👍" label="React with 👍" onPress={nothing} />
@@ -540,7 +556,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             </Line>
           ))}
           <Shown name="Opens the list of all of them">
-            <EmojiButton look="large" width={52} label="Other reaction" onPress={nothing} />
+            <EmojiButton look="large" width={52} label="Add a reaction" onPress={nothing} />
           </Shown>
         </>
       ),
@@ -885,7 +901,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <PlaceRow label="Threads" icon={Thread} count={2} onPress={nothing} />
           </Shown>
           <Shown name="The open page" wide>
-            <PlaceRow label="Calls" icon={Phone} on onPress={nothing} />
+            <PlaceRow label="Calls" icon={Calls} on onPress={nothing} />
           </Shown>
           <Shown name="A question" wide>
             <PlaceRow quiet label="Same person?" icon={Merge} note="3 to check" onPress={nothing} />
@@ -1211,6 +1227,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Checked" wide>
             <MenuRow left={<CheckExample />} label="Newest first" checked onPress={nothing} />
           </Shown>
+          <Shown name="At a message" wide>
+            <MenuRow height={44} size={14} weight="medium" label="Pin" onPress={nothing} />
+          </Shown>
           <Shown name="Deletes" wide>
             <MenuRow danger label="Disconnect" detail="Your messages stay in Tutti" onPress={nothing} />
           </Shown>
@@ -1267,6 +1286,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
   {
     title: "Sheets",
     parts: {
+      InfoCard: () => (
+        <Shown name="Beside its thing">
+          <InfoCardExample />
+        </Shown>
+      ),
       Sheet: () => (
         <>
           <Shown name="Without a grabber and a cross on a phone">

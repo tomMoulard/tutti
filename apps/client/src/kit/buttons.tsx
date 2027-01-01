@@ -121,6 +121,8 @@ const emojiLooks = (t: Theme) => ({
   grid: { height: sizes.touch, corner: corners.inner, size: 24, rest: "transparent", over: t.soft },
   /** In the toolbar of a message. */
   bar: { height: 38, corner: corners.inner, size: 18, rest: "transparent", over: t.soft },
+  /** In the row of reactions at a message. */
+  strip: { height: sizes.touch, corner: corners.control, size: 22, rest: "transparent", over: t.soft },
   /** In the sheet of a message. */
   large: { height: 48, corner: corners.bar, size: 24, rest: t.soft, over: t.tile },
 });

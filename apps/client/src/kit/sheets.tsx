@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Modal, ScrollView, useWindowDimensions, View } from "react-native";
-import { Close, type Icon } from "../icons";
+import { Back, Close, type Icon } from "../icons";
 import { corners, spaces, useTheme } from "../theme";
 import { Header } from "./bars";
 import { IconButton } from "./buttons";
+import { type Anchor, Popover } from "./menus";
 import { Backdrop, Tap } from "./press";
 import { T } from "./text";
 
@@ -152,6 +153,8 @@ export function Sheet(props: {
   text?: string;
   /** A phone shows no grabber and no cross. */
   bare?: "question" | "list";
+  /** Returns to what the sheet showed before. */
+  onBack?: () => void;
   onClose: () => void;
   children: ReactNode;
   /** Comes after the children. A phone shows only its start, until the user scrolls. */
@@ -193,12 +196,13 @@ export function Sheet(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingLeft: title.start,
+          paddingLeft: props.onBack ? 8 : title.start,
           paddingRight: title.end,
           paddingTop: title.top,
           paddingBottom: text ? title.text : title.bottom,
         }}
       >
+        {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
         <T bold size={17} heading lines={1} style={{ flex: 1 }}>
           {props.title}
         </T>
@@ -336,5 +340,50 @@ export function FullScreen(props: { title: string; onClose: () => void; children
         {props.children}
       </View>
     </Modal>
+  );
+}
+
+/** A card beside the thing that it explains, and a sheet from the bottom on a phone. */
+export function InfoCard(props: {
+  anchor: Anchor;
+  title: string;
+  width: number;
+  height?: number;
+  radius?: number;
+  /** It ends where the thing ends. */
+  end?: boolean;
+  onBack?: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { title, onBack, onClose, children } = props;
+  const phone = useWindowDimensions().width < 600;
+  if (phone)
+    return (
+      <Sheet title={title} onBack={onBack} onClose={onClose}>
+        {/* The faces start below the title. */}
+        <View style={{ marginHorizontal: -6 }}>{children}</View>
+      </Sheet>
+    );
+  return (
+    <Popover
+      dialog
+      anchor={props.anchor}
+      label={title}
+      width={props.width}
+      height={props.height}
+      radius={props.radius}
+      end={props.end}
+      onClose={onClose}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: onBack ? 0 : 10 }}>
+        {onBack && <IconButton label="Back" icon={Back} onPress={onBack} />}
+        <T bold heading style={{ flex: 1 }}>
+          {title}
+        </T>
+        <IconButton label="Close" icon={Close} onPress={onClose} />
+      </View>
+      {children}
+    </Popover>
   );
 }

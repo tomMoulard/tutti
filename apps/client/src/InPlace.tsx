@@ -2,7 +2,7 @@
 import { useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, useAction } from "./api";
-import { type Chat, type Message, type NetworkRules, ReplyBy } from "./gen/tutti/v1/tutti_pb";
+import type { Message, NetworkRules } from "./gen/tutti/v1/tutti_pb";
 import { type Icon, Next, Refresh, Thread } from "./icons";
 import {
   type Anchor,
@@ -260,40 +260,5 @@ export function FailOptions(props: { network: string; label: string; run: Run; o
         </Popover>
       )}
     </>
-  );
-}
-
-const usualNetworks: Record<ReplyBy, string> = {
-  [ReplyBy.UNSPECIFIED]: "the network of the last message",
-  [ReplyBy.MOST_USED]: "the network that you use most",
-  [ReplyBy.ASK]: "Tutti asks each time",
-};
-
-/** The last row of the menu of the networks: each new message to this person goes by the selected one. */
-export function FixedNetwork(props: {
-  chat: Chat;
-  network: string;
-  /** The name of the network. */
-  label: string;
-  /** The first name of the person. */
-  to: string;
-  run: Run;
-  onDone: () => void;
-}) {
-  const { chat, network, label, to } = props;
-  const { replyBy, replyByLastUsed } = useContext(PrefsContext);
-  const usual = replyByLastUsed && !replyBy ? "the network that you used last" : usualNetworks[replyBy];
-  const own = chat.options?.replyBy ?? "";
-  return (
-    <MenuSwitch
-      label={`Always use ${label} for ${to}`}
-      detail={own ? undefined : `Now: ${usual}`}
-      on={own === network}
-      onChange={(on) => {
-        props.onDone();
-        const text = on ? `${label} is now fixed for ${to}` : `The network for ${to} is no longer fixed`;
-        void props.run(() => changeChatHere(text, chat, { replyBy: on ? network : "" }));
-      }}
-    />
   );
 }

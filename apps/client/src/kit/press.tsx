@@ -102,6 +102,7 @@ export function Tap({
   corner,
   edge,
   selected,
+  opened,
   style,
   ...rest
 }: Omit<PressableProps, "style" | "aria-label"> & {
@@ -114,6 +115,8 @@ export function Tap({
   /** For a card. */
   edge?: Edge;
   selected?: boolean;
+  /** What it opened is on the screen, so it looks as if the pointer is still on it. */
+  opened?: boolean;
   "aria-current"?: "page" | "true";
   style?: Layout;
   children: ReactNode;
@@ -132,7 +135,7 @@ export function Tap({
         borderRadius: corner && { ...corners, card: t.radius, frame: Math.max(t.radius - 1, 0) }[corner],
         ...(kind === "card" && borderOf(t, on, edge, style)),
         opacity: rest.disabled ? 0.5 : kind === "bare" && (pressed || hovered) ? 0.8 : 1,
-        backgroundColor: pressed ? look.down : on ? look.on : hovered ? look.over : look.rest,
+        backgroundColor: pressed ? look.down : on ? look.on : hovered || opened ? look.over : look.rest,
       })}
     />
   );

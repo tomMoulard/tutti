@@ -166,10 +166,13 @@ export const endOfDay = (days: number) => new Date(at(days + 1, 0).getTime() - 6
 
 type Later = { label: string; date: Date };
 
+/** When a reminder comes that the user set with one press. */
+export const tomorrowMorning = () => at(1, 8);
+
 /** The usual times for a message that leaves later. "Tomorrow morning" is always the last one. */
 export const sendLaterChoices = (): Later[] => [
   ...(onClock(new Date()).getUTCHours() < 17 ? [{ label: "Tonight", date: at(0, 18) }] : []),
-  { label: "Tomorrow morning", date: at(1, 8) },
+  { label: "Tomorrow morning", date: tomorrowMorning() },
 ];
 
 export function remindChoices(): Later[] {

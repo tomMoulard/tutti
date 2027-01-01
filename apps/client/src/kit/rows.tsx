@@ -152,6 +152,7 @@ export function PlaceRow(props: {
       label={props.label}
       aria-current={props.on ? "page" : undefined}
       aria-expanded={props.expanded}
+      opened={props.expanded}
       aria-describedby={news && newsId}
       onPress={props.onPress}
       style={{

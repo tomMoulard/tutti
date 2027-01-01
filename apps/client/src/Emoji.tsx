@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useActions } from "./actions";
-import { onlyTouch } from "./device";
 import { Emoji, Search } from "./icons";
 import { EmojiButton, Field, IconButton, Popover, Segments, Sheet, T, useAnchor } from "./kit";
 import { useKept } from "./prefs";
@@ -57,6 +56,8 @@ export function EmojiPickerSheet(props: {
 /** Opens a window with a search, the emoji that the user picks often, and the common ones. */
 export function EmojiMenu(props: {
   onPick: (emoji: string) => void;
+  /** Stays open after a pick, because a message can have many of them. */
+  stays?: boolean;
   /** Opens the search of the GIFs. */
   onGif?: () => void;
   label?: string;
@@ -72,7 +73,7 @@ export function EmojiMenu(props: {
   const { ref, anchor, open, close } = useAnchor(props.around);
   const phone = useWindowDimensions().width < 600;
   const pick = (emoji: string) => {
-    close();
+    if (!props.stays) close();
     props.onPick(emoji);
   };
   useActions(props.action ? [{ id: props.action, run: open }] : []);
@@ -103,6 +104,7 @@ export function EmojiMenu(props: {
           width={440}
           height={450}
           radius={20}
+          gap={props.around ? 8 : undefined}
           end={Boolean(props.around)}
           onClose={close}
         >
@@ -172,7 +174,6 @@ function Picker(props: { columns: number; onPick: (emoji: string) => void; onGif
         hideLabel
         icon={Search}
         placeholder="Search emojis"
-        autoFocus={!onlyTouch()}
         value={text}
         onChangeText={setText}
       />

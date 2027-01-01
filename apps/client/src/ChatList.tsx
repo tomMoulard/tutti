@@ -22,6 +22,7 @@ import {
   Archive,
   Bell,
   Bot,
+  Calls,
   Chats,
   Down,
   Draft,
@@ -33,7 +34,6 @@ import {
   Next,
   Group as People,
   Person,
-  Phone,
   Pin,
   Plus,
   Search,
@@ -289,7 +289,7 @@ export function ChatRail(props: ListProps) {
           props.place === "calls",
           () => props.onPlace("calls"),
           <>
-            <Phone color={t.ink} />
+            <Calls color={t.ink} />
             <RailBadge value={props.newCalls} />
           </>,
           44,
@@ -562,7 +562,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       <View
         key={g.id}
         id={g.id === "archived" || g.id === "hidden" ? undefined : `${dropPrefix}${g.id}`}
-        style={{ gap: 2, borderRadius: 14, boxShadow: over ? `inset 0 0 0 2px ${t.ink}` : undefined }}
+        style={{
+          gap: props.wide ? 2 : 0,
+          borderRadius: 14,
+          boxShadow: over ? `inset 0 0 0 2px ${t.ink}` : undefined,
+        }}
       >
         {title && (
           <SectionHead
@@ -590,9 +594,9 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           flexDirection: "row",
           alignItems: "center",
           paddingLeft: 20,
-          paddingRight: 12,
+          paddingRight: props.wide ? 12 : 8,
           paddingTop: props.wide ? 14 : 18,
-          paddingBottom: 6,
+          paddingBottom: props.wide ? 6 : 4,
         }}
       >
         <SpaceTitle onSettings={props.onSpaces} />
@@ -615,7 +619,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         {props.onFold && <IconButton label="Fold the chat list" icon={Fold} onPress={props.onFold} />}
       </View>
       <View
-        style={{ paddingHorizontal: 16, paddingBottom: 10, gap: 8 }}
+        style={{ paddingHorizontal: 16, paddingBottom: props.wide || view ? 10 : 0, gap: 8 }}
         onFocus={() => setFinds(true)}
         onBlur={(e) => {
           const { currentTarget, relatedTarget } = e as unknown as FocusEvent;
@@ -689,7 +693,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             />
             <PlaceRow
               label="Calls"
-              icon={Phone}
+              icon={Calls}
               on={props.place === "calls"}
               count={props.newCalls}
               onPress={() => props.onPlace("calls")}
@@ -699,7 +703,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             <View
               style={{
                 height: 1,
-                marginTop: 6,
+                marginTop: 8,
+                marginBottom: 2,
                 marginHorizontal: spaces.near,
                 backgroundColor: t.line,
               }}
@@ -715,7 +720,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           />
         )}
         <NearList scroll={scroll}>
-          <View role="list" aria-label="Chats" style={{ gap: 2 }}>
+          <View role="list" aria-label="Chats" style={{ gap: props.wide ? 2 : 0 }}>
             {text ? (
               rows(found)
             ) : (

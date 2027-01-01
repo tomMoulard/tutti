@@ -22,7 +22,7 @@ import {
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { messageActions } from "./gestures";
-import { FixedNetwork, useThreadBeside } from "./InPlace";
+import { useThreadBeside } from "./InPlace";
 import { Dots, More, Phone } from "./icons";
 import {
   Avatar,
@@ -44,12 +44,11 @@ import { MessageList, maxMessages } from "./Messages";
 import { useDrafts } from "./Models";
 import { aiRows } from "./MoreOptions";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
-import { chatOfName, choicesOf } from "./mentions";
+import { chatOfName, choicesOf, groupsIn } from "./mentions";
 import { firstName, firstNames, names } from "./names";
 import { BelowBar, OfflineBar } from "./OfflineBar";
 import { sendOrWait, useOutbox } from "./outbox";
 import { PersonPage } from "./PersonPage";
-import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { PresenceLine } from "./Safety";
@@ -504,6 +503,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       <BelowBar>
         <PersonPage
           data={data}
+          pinned={data.pinned}
           chat={props.chat}
           networks={props.networks}
           topics={topics}
@@ -603,7 +603,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       {data && <Elsewhere name={name} places={data.elsewhere} />}
       <Problem text={error || callError || older.error} />
       <TimerBar {...timers} to={shortName} onOpen={openTimers} />
-      {data && <PinnedBar messages={data.pinned} onOpen={showMessage} />}
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -684,27 +683,10 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         )
           .flatMap((x) => mailTargets(x, data?.mailThreads ?? [], newEmail))
           .map((x) => ({ ...x, timer: timerOf(timers, x.id, shortName) }))}
-        onTimer={timers.timers.length > 0 ? openTimers : undefined}
         defaultTarget={
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
         }
         filterKey={filterKey}
-        fixes={(id, onDone) => {
-          const to = readTarget(id).network;
-          return (
-            props.chat &&
-            known.networks.length > 1 && (
-              <FixedNetwork
-                chat={props.chat}
-                network={to}
-                label={label(to)}
-                to={shortName}
-                run={run}
-                onDone={onDone}
-              />
-            )
-          );
-        }}
         // The user already selected the network of this chat, or of a filter with one network.
         asksNetwork={asksNetwork && networks.length !== 1 && !data?.options?.replyBy}
         put={put}
@@ -856,7 +838,7 @@ function TeamView(props: Common & { teamId: string }) {
       ),
       signature: props.networks.find((n) => n.id === network)?.signature,
       mail: x.mail && x,
-      names: choicesOf(x, props.networks),
+      names: [...choicesOf(x, props.networks), ...groupsIn(data?.messages, x.id)],
     };
   });
   const nets = props.networks.filter((n) => teams.some((x) => x.members.some((m) => m.network === n.id)));
@@ -975,6 +957,7 @@ function TeamView(props: Common & { teamId: string }) {
           networks={props.networks}
           name={name}
           avatar={avatar(sizes.avatar.page)}
+          pinned={data?.pinned ?? []}
           nameOf={nameOfPlace}
           onOnly={(id) => {
             setPage(undefined);
@@ -1043,7 +1026,6 @@ function TeamView(props: Common & { teamId: string }) {
       <FilterBar only={shownPlaces} onClear={() => setOnly([])} />
       <Problem text={error || flagError || older.error} />
       <TimerBar {...timers} to={"The group"} onOpen={openTimers} />
-      {data && <PinnedBar messages={data.pinned} onOpen={showMessage} />}
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -1091,6 +1073,7 @@ function TeamView(props: Common & { teamId: string }) {
             onKept={setKept}
             onThread={setThread}
             onUndo={(message) => setPut({ undo: { message, target: message.teamId } })}
+            onWriteName={(name) => setPut({ name })}
             onShareLive={(m) => setPut({ live: m.teamId })}
           />
         )}
@@ -1117,7 +1100,6 @@ function TeamView(props: Common & { teamId: string }) {
               "the group",
             ),
           }))}
-          onTimer={timers.timers.length > 0 ? openTimers : undefined}
           defaultTarget={data?.defaultTeamId}
           filterKey={filterKey}
           put={put}

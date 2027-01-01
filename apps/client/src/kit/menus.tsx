@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { Modal, ScrollView, type TextStyle, useWindowDimensions, View } from "react-native";
+import type { Weight } from "../fonts";
 import { Check, Down, type Icon, Plus } from "../icons";
 import { corners, sizes, spaces, useTheme } from "../theme";
 import { Switch } from "./fields";
@@ -25,7 +26,7 @@ const placeOf = (box: Box, found: (place: Anchor) => void) =>
 
 /**
  * Finds the place of a button, so that a menu can open beside it. With `around`, a box
- * that has the button, the menu does not cover the box.
+ * that has the button, the menu opens beside the box.
  */
 export function useAnchor(around?: Box) {
   const ref = useRef<ComponentRef<typeof View>>(null);
@@ -33,19 +34,21 @@ export function useAnchor(around?: Box) {
   return {
     ref,
     anchor,
-    open: () =>
-      placeOf(ref, (button) =>
-        around ? placeOf(around, ({ y, height }) => setAnchor({ ...button, y, height })) : setAnchor(button),
-      ),
+    open: () => placeOf(around ?? ref, setAnchor),
     close: () => setAnchor(undefined),
   };
 }
 
-/** A small window beside a button. It opens on the side that has more space. */
+/** The space between a small window and the edge of the screen. */
+const margin = 8;
+
+/** A small window beside a button: below it, or above it when it does not fit there. */
 export function Popover(props: {
   anchor: Anchor;
   label: string;
-  width: number;
+  width?: number;
+  /** In place of a fixed width, when its content gives it. */
+  minWidth?: number;
   /** It holds a form, and not a list of choices. */
   dialog?: boolean;
   /** The largest height. The rest comes with a scroll. */
@@ -53,6 +56,11 @@ export function Popover(props: {
   radius?: number;
   /** It ends where the button ends, and does not start with it. */
   end?: boolean;
+  /** It covers the top of the anchor, and is not beside it. */
+  over?: boolean;
+  /** The space between the edge of the anchor and the window. */
+  gap?: number;
+  padding?: number;
   /** Its rows are less high, for a menu with many short commands. */
   low?: boolean;
   onClose: () => void;
@@ -60,28 +68,40 @@ export function Popover(props: {
 }) {
   const t = useTheme();
   const screen = useWindowDimensions();
-  const { anchor: a } = props;
-  const width = Math.min(props.width, screen.width - 16);
+  const { anchor: a, gap = 6, padding = 6 } = props;
+  // Its place depends on its height. It stays there when its content changes.
+  const [height, setHeight] = useState<number>();
+  const width = Math.min(props.width ?? props.minWidth ?? 0, screen.width - 2 * margin);
   const start = props.end ? a.x + a.width - width : a.x;
-  const left = Math.max(8, Math.min(start, screen.width - width - 8));
-  const above = a.y > screen.height - a.y - a.height;
-  const place = above ? { bottom: screen.height - a.y + 6 } : { top: a.y + a.height + 6 };
+  const left = Math.max(margin, Math.min(start, screen.width - width - margin));
+  // With a width from its content, it grows away from the edge that it has with the anchor.
+  const side = props.width
+    ? { left, width }
+    : props.end
+      ? { right: screen.width - left - width, minWidth: width, maxWidth: left + width - margin }
+      : { left, minWidth: width, maxWidth: screen.width - left - margin };
+  const spaceAbove = a.y - gap - margin;
+  const spaceBelow = screen.height - a.y - a.height - gap - margin;
+  const needed = height ?? 0;
+  const above = !props.over && needed > spaceBelow && spaceAbove > spaceBelow;
+  const overTop = Math.max(margin, Math.min(a.y + gap, screen.height - needed - margin));
+  const space = props.over ? screen.height - overTop - margin : above ? spaceAbove : spaceBelow;
   return (
     <Modal transparent animationType="none" onRequestClose={props.onClose}>
       <Backdrop onPress={props.onClose} />
       <View
         role={props.dialog ? "dialog" : "menu"}
         aria-label={props.label}
+        onLayout={(e) => setHeight((known) => known ?? e.nativeEvent.layout.height)}
         style={{
           position: "absolute",
-          left,
-          width,
-          ...place,
-          maxHeight: Math.min(
-            (above ? a.y : screen.height - a.y - a.height) - 16,
-            props.height ?? screen.height,
-          ),
-          padding: 6,
+          ...side,
+          ...(above
+            ? { bottom: screen.height - a.y + gap }
+            : { top: props.over ? overTop : a.y + a.height + gap }),
+          maxHeight: height === undefined ? props.height : Math.min(space, props.height ?? space),
+          opacity: height === undefined ? 0 : 1,
+          padding,
           borderRadius: props.radius ?? corners.menu,
           borderWidth: 1,
           borderColor: t.edge,
@@ -104,6 +124,10 @@ export function MenuRow(props: {
   detail?: string;
   /** For a label that shows its own font. It is larger. */
   labelStyle?: TextStyle;
+  /** In place of the usual ones of the menu. */
+  height?: number;
+  size?: number;
+  weight?: Weight;
   left?: ReactNode;
   right?: ReactNode;
   selected?: boolean;
@@ -128,7 +152,7 @@ export function MenuRow(props: {
       aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{
-        minHeight: low ? 40 : props.detail || onPage ? (phone ? 60 : 56) : 48,
+        minHeight: props.height ?? (low ? 40 : props.detail || onPage ? (phone ? 60 : 56) : 48),
         flexDirection: "row",
         alignItems: "center",
         gap: onPage ? spaces.near : 10,
@@ -139,8 +163,8 @@ export function MenuRow(props: {
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T
-          size={props.labelStyle ? 19 : low ? sizes.text.second : sizes.text.normal}
-          weight={low ? "regular" : "medium"}
+          size={props.size ?? (props.labelStyle ? 19 : low ? sizes.text.second : sizes.text.normal)}
+          weight={props.weight ?? (low ? "regular" : "medium")}
           danger={props.danger}
           lines={1}
           // A name in Arabic starts on the side of the others.
@@ -149,7 +173,7 @@ export function MenuRow(props: {
           {props.label}
         </T>
         {props.detail && (
-          <T size={sizes.text.second} muted>
+          <T size={props.size ? sizes.text.small : sizes.text.second} muted>
             {props.detail}
           </T>
         )}

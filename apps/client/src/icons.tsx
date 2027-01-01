@@ -101,6 +101,10 @@ export const Analysis = icon(
     <Circle cx={15} cy={14} r={2.2} />
   </>,
 );
+/** One more time, in a different way. */
+export const Again = path(
+  "M4 8a6.3 6.3 0 0 1 11.5-1.5M16 3.5v3.3h-3.3M16 12a6.3 6.3 0 0 1-11.5 1.5M4 16.5v-3.3h3.3",
+);
 export const At = icon(
   <>
     <Circle cx={10} cy={10} r={3} />
@@ -108,9 +112,9 @@ export const At = icon(
   </>,
 );
 export const Attach = path(
-  "M14.5 9.5l-5 5a3 3 0 0 1-4.3-4.3l6-6a2 2 0 0 1 2.9 2.9l-5.8 5.8a1 1 0 0 1-1.4-1.4l5-5",
+  "M15.5 9.5l-5.7 5.7a3.5 3.5 0 0 1-5-5L11 4a2.3 2.3 0 0 1 3.3 3.3l-6 6a1.1 1.1 0 0 1-1.6-1.6l5.3-5.3",
 );
-export const Bell = path("M5 13.5V9a5 5 0 0 1 10 0v4.5l1.3 1.5H3.7zM8.3 17.3h3.4");
+export const Bell = path("M5.5 13V9a4.5 4.5 0 0 1 9 0v4l1.5 1.5H4zM8.5 17h3");
 export const Bot = icon(
   <>
     <Rect x={3.5} y={5.5} width={13} height={10} rx={3} />
@@ -121,6 +125,10 @@ export const Archive = path("M3 5h14v3H3zM4.5 8v7.5h11V8M8 11h4");
 export const Back = path("M12 4l-6 6 6 6");
 export const Chats = path(
   "M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 3v-3A1.5 1.5 0 0 1 3 12.5z",
+);
+/** The list of the calls. */
+export const Calls = path(
+  "M6.5 3.5l2 3.5-1.5 1.5c.8 1.8 2.2 3.2 4 4l1.5-1.5 3.5 2-.5 2.5c-6 1-12.5-5.5-11.5-11.5z",
 );
 export const Calendar = path("M4 5h12v11H4zM4 9h12M7 3v3M13 3v3");
 export const NoSignal = path("M3 7.5a10 10 0 0 1 14 0M5.5 10.5a6.5 6.5 0 0 1 9 0M10 14.5h.01M3 3l14 14");
@@ -160,7 +168,7 @@ export const Ticks = path("M1.5 10.5L5 14l7-8.5M9 13l1 1 7.5-8.5");
 /** A full mark. `on` is the color of its tick. */
 export const ReadMark = ({ size = 20, color, on }: { size?: number; color: string; on: string }) => (
   <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill="none">
-    <Circle cx={10} cy={10} r={8.9} fill={color} />
+    <Circle cx={10} cy={10} r={8} fill={color} />
     <Path
       d="M6 10.2l2.8 2.8 5.2-6"
       stroke={on}
@@ -212,9 +220,6 @@ export const Grip = icon(
   [5, 10, 15].flatMap((y) => [7.5, 12.5].map((x) => <Circle key={`${x}/${y}`} cx={x} cy={y} r={0.8} />)),
 );
 export const Hide = path("M3 10s2.5-4.5 7-4.5S17 10 17 10s-2.5 4.5-7 4.5S3 10 3 10zM4 16L16 4");
-export const Keyboard = path(
-  "M4 8a6.3 6.3 0 0 1 11.5-1.5M16 3.5v3.3h-3.3M16 12a6.3 6.3 0 0 1-11.5 1.5M4 16.5v-3.3h3.3",
-);
 export const Lock = icon(
   <>
     <Rect x={4.5} y={9} width={11} height={8} rx={2} />
@@ -245,10 +250,18 @@ export const More = icon(
     <Circle cx={16} cy={10} r={0.8} />
   </>,
 );
+/** The same for the line below a message. */
+export const LineDots: Icon = ({ size = 20, color }) => (
+  <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>
+    <Circle cx={4} cy={10} r={1.5} />
+    <Circle cx={10} cy={10} r={1.5} />
+    <Circle cx={16} cy={10} r={1.5} />
+  </Svg>
+);
 export const Mic = icon(
   <>
-    <Rect x={7.5} y={3} width={5} height={8.5} rx={2.5} />
-    <Path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7V17" />
+    <Rect x={7.5} y={3} width={5} height={9} rx={2.5} />
+    <Path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2" />
   </>,
 );
 export const MicOff = path(
@@ -270,7 +283,7 @@ export const Next = path("M8 5l5 5-5 5");
 export const OtherApp = path("M8 4.5H4.5v11h11V12M11.5 4.5h4v4M15 5l-6 6");
 export const Outgoing = path("M6 14l8-8M8 6h6v6");
 export const Incoming = path("M14 6l-8 8M12 14H6V8");
-export const Pencil = path("M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2zM11.3 6.1l2.6 2.6");
+export const Pencil = path("M4 16l.8-3.5L13 4.3 15.7 7l-8.2 8.2z");
 export const Person = icon(
   <>
     <Circle cx={10} cy={7} r={3} />
@@ -379,5 +392,5 @@ export const Workflow = icon(
     <Path d="M7 5h5a2.5 2.5 0 0 1 0 5H8a2.5 2.5 0 0 0 0 5h5" />
   </>,
 );
-export const Merge = path("M5 3.5v3.2c0 2 5 2.6 5 5v4.8M15 3.5v3.2c0 2-5 2.6-5 5");
+export const Merge = path("M7 4v3.5a3 3 0 0 0 3 3h0a3 3 0 0 0 3-3V4M10 10.5V16");
 export const Split = path("M10 3.5v4.8c0 2.4-5 3-5 5v3.2M10 8.3c0 2.4 5 3 5 5v3.2");

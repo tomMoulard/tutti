@@ -411,7 +411,8 @@ export function installWebStyles(t: Theme, still = false) {
     /* The toolbar of a message covers the message above it. */
     [role="toolbar"] { opacity: 0; pointer-events: none; }
     [role="log"] > :hover, [role="log"] > :focus-within { z-index: 1; }
-    [role="article"]:hover [role="toolbar"], [role="article"]:focus-within [role="toolbar"] {
+    [role="article"]:hover [role="toolbar"], [role="article"]:focus-within [role="toolbar"],
+    [role="toolbar"][data-stays] {
       opacity: 1; pointer-events: auto;
     }
     @media (hover: none) { [role="toolbar"] { display: none !important; } }

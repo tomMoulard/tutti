@@ -100,23 +100,26 @@ export function Failed(
   const ways = waysOf(d, props).slice(0, buttons);
   const notes = ways.flatMap((w) => w.note || []).join(" ");
   const textAlign = right ? "right" : "left";
+  // The line below the message tells how many people have it, so one quiet button is enough.
+  const others = !nobody(m);
   return (
     <View style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
-      <View role="alert" style={{ paddingHorizontal: 4 }}>
-        <T size={13} danger style={{ textAlign }}>
-          {reasonOf(m, d)}
-        </T>
-      </View>
+      {!others && (
+        <View role="alert" style={{ paddingHorizontal: 4 }}>
+          <T size={13} danger style={{ textAlign }}>
+            {reasonOf(m, d)}
+          </T>
+        </View>
+      )}
       <Row end={right}>
         {ways.map((w, i) => (
           <Button
             key={w.hint}
-            // Soft when the other people got the message.
-            kind={i === 0 && nobody(m) ? "solid" : "soft"}
             space="roomy"
+            kind={i === 0 && !others ? "solid" : "soft"}
             network={w.network}
             label={w.label}
-            hint={w.hint}
+            hint={others ? `${w.hint}. ${reasonOf(m, d)}` : w.hint}
             onPress={w.send}
           />
         ))}

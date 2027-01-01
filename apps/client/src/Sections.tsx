@@ -607,7 +607,7 @@ function Content(props: {
   run: Run;
 }) {
   const { group: g, section: s, run } = props;
-  const { sectionOrders } = useContext(PrefsContext);
+  const { sectionOrders, emptySections } = useContext(PrefsContext);
   const [picks, setPicks] = useState(false);
   const menu = useAnchor();
   const byHand = props.chats.filter((c) => (s ? c.sectionByHand && c.sectionId === s.id : c.flags?.pinned));
@@ -639,6 +639,18 @@ function Content(props: {
             options={ownOrders}
           />
         </OptionRow>
+        <SwitchRow
+          title="Hide when empty"
+          on={!emptySections.includes(g.id)}
+          onChange={(hides) =>
+            void run(() =>
+              changeSettings((now) => {
+                const shown = now.emptySections.filter((id) => id !== g.id);
+                return { emptySections: hides ? shown : [...shown, g.id] };
+              }),
+            )
+          }
+        />
         <SwitchRow
           title="Mute at night and on weekends"
           subtitle="From 22:00 to 07:00, and on Saturday and Sunday"

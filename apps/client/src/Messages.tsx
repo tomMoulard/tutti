@@ -1,5 +1,5 @@
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
 import {
   type ComponentRef,
@@ -79,10 +79,11 @@ import {
   Chip,
   EmojiButton,
   ErrorText,
-  Field,
   IconButton,
   ListRow,
+  MenuRow,
   MessageBox,
+  Popover,
   QuoteBox,
   Reaction,
   Row,
@@ -92,15 +93,17 @@ import {
   T,
   Tap,
   Toolbar,
+  useAnchor,
   useBubble,
   useBubbleColors,
 } from "./kit";
 import { LinkCard } from "./LinkCard";
 import { useUser } from "./Login";
 import { Backdrop, Written } from "./look";
+import { MentionCard } from "./MentionCard";
 import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
-import { ShowNames, takeNames } from "./mentions";
+import { NamePress, type PressedName, ShowNames, takeNames } from "./mentions";
 import { firstName, names, senderOf, writerOf } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
@@ -125,10 +128,11 @@ import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
 import { useTheme } from "./theme";
-import { day, dayKey, dayTime, onDate, time, timeInside, whenLater } from "./time";
+import { day, dayAt, dayKey, dayTime, onDate, time, timeInside, tomorrowMorning, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
-import { LateCard, Outbox, StopButton, type Stopped } from "./Waiting";
+import { offerUndo } from "./undo";
+import { LateCard, Outbox, type Stopped } from "./Waiting";
 
 export type Common = {
   networks: Network[];
@@ -165,6 +169,8 @@ export type Common = {
   mail?: Team;
   /** Shares the live location of the user, on the network of this message. */
   onShareLive?: (m: Message) => void;
+  /** Puts a name with its "@" in the message field. */
+  onWriteName?: (name: string) => void;
   /** Opens a different chat. */
   onChat?: (target: Chat["target"]) => void;
   /** Opens the member that a message names, by `Mention.identityId`. */
@@ -184,6 +190,7 @@ const handlers = [
   "onChat",
   "onName",
   "onShareLive",
+  "onWriteName",
 ] as const;
 type Handler = (typeof handlers)[number];
 
@@ -287,6 +294,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     !a.onlySome &&
     !b.onlySome &&
     a.authorDeleted === b.authorDeleted &&
+    a.deleted === b.deleted &&
     a.topicId === b.topicId &&
     a.automated === b.automated &&
     a.workflowName === b.workflowName &&
@@ -689,6 +697,8 @@ function kindOf(m: Message): BubbleKind {
   return moves(m) ? "waits" : "mine";
 }
 
+const allActions = "All actions";
+
 const sides = {
   [MessageAction.QUOTE]: { label: "Reply", icon: Reply },
   [MessageAction.COPY]: { label: "Copy", icon: Copy },
@@ -696,7 +706,7 @@ const sides = {
   [MessageAction.FORWARD]: { label: "Forward", icon: Forward },
   [MessageAction.REMIND]: { label: "Remind me", icon: Clock },
   [MessageAction.LIKE]: { label: "My top emoji", icon: Emoji },
-  [MessageAction.MENU]: { label: "All actions", icon: More },
+  [MessageAction.MENU]: { label: allActions, icon: More },
   [MessageAction.PIN]: { label: "Pin", icon: Pin },
   [MessageAction.STAR]: { label: "Star", icon: Star },
   [MessageAction.EDIT]: { label: "Edit", icon: Pencil },
@@ -731,7 +741,7 @@ function thingsOf(m: Message, run: (action: () => Promise<unknown>) => unknown):
     });
   if (m.remindAt) {
     things.push({
-      word: tellsAlarm(m) ? undefined : `reminder ${timeInside(m.remindAt)}`,
+      word: tellsAlarm(m) ? undefined : "reminder",
       title: "Reminder",
       value: dayTime(m.remindAt),
       undo: { label: "Cancel", run: () => run(() => api.setReminder({ messageId: m.id })) },
@@ -768,6 +778,12 @@ type BubbleProps = Common & {
 
 const noTap = Number.NEGATIVE_INFINITY;
 
+/** The reactions that "Add a reaction" offers. All the other ones are in "All actions". */
+const usualReactions = ["👍", "❤️", "😂", "🎉", "🙏", "😮"];
+
+/** Tells for a moment what an action did. */
+const say = (text: string) => offerUndo({ text, always: true, seconds: 4 });
+
 export const Bubble = memo(function Bubble(props: BubbleProps) {
   const t = useTheme();
   const { message: m, topics, first, last } = props;
@@ -775,7 +791,17 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const [sheet, setSheet] = useState(false);
   // The look of the details stays until they close, also when they lose a line.
   const [told, setTold] = useState<"few" | "many">();
-  const [copied, setCopied] = useState(false);
+  // What a button of the toolbar opened at the message.
+  const [menu, setMenu] = useState<"react" | "more">();
+  const at = useAnchor();
+  const openMenu = (next: typeof menu) => {
+    setMenu(next);
+    at.open();
+  };
+  const closeMenu = () => {
+    setMenu(undefined);
+    at.close();
+  };
   const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
   const [emoji, setEmoji] = useState("");
   const oldCode = useOldCode(m);
@@ -785,6 +811,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const [original, setOriginal] = useState(false);
   const [translates, setTranslates] = useState(false);
   const article = useRef<ComponentRef<typeof View>>(null);
+  // The name in the text that the user opened.
+  const [name, setName] = useState<PressedName>();
   const [needs, setNeeds] = useState<{ language: string; into: string }>();
   const automatic = useTranslation({ id: m.id, into: m.translateInto, text: m.body }, article);
   const translation = m.deleted
@@ -892,23 +920,23 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // An answer or a reaction would tell the author that the message is still here.
   const onReply = m.authorDeleted || props.canReply?.(m) === false ? undefined : props.onReply;
   const refused = refusals(m).length > 0;
-  const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
+  const when = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
   // With lines, the time is beside the name.
   const timeAbove = lines && named;
   const by = m.workflowName && `by the workflow ${m.workflowName}`;
   const linkEnd = m.attachments[0]?.linkEndsAt;
-  const about = (when: string) =>
+  const about = (shown: string) =>
     [
       props.placeOf?.(m) ?? "",
       networkNames && m.network ? networkLabel(props.networks, m.network) : "",
-      [when, by].filter(Boolean).join(" "),
+      [shown, by].filter(Boolean).join(" "),
       showsWords ? "text by the assistant" : "",
       m.loginCode?.validUntil && oldCode ? "code expired" : "",
       topics?.find((x) => x.id === m.topicId)?.name ?? "",
       m.automated && !m.workflowName ? "by a workflow" : "",
       linkEnd ? `link works until ${onDate(timestampDate(linkEnd))}` : "",
     ].filter(Boolean);
-  const context = about(at);
+  const context = about(when);
   const things = thingsOf(m, run);
   if (translation)
     things.push({
@@ -924,7 +952,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     told === "many" || (!m.deleted && !moves(m) && !nobody(m) && things.length + (step ? 1 : 0) > 2);
   // A message on its way tells only this, unless there is more to tell than its time.
   const plain = moves(m) && context.length === 1 && words.length === 0 && failed.length === 0;
-  const timeBelow = timeAbove ? "" : at;
+  const timeBelow = timeAbove ? "" : when;
   const details = (
     m.deleted
       ? [timeBelow]
@@ -933,9 +961,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         : [...about(timeBelow), ...(many ? [] : words), note]
   ).filter(Boolean);
   // The reason of the failure takes the place of the time.
-  const onlyTime = (refused || (failed.length > 0 && nobody(m))) && details.every((x) => x === at);
+  const onlyTime = (refused || (failed.length > 0 && nobody(m))) && details.every((x) => x === when);
   const untold = details.length === 0 && !step && !many && !m.expiresAt && !m.authorDeleted && !someHaveIt(m);
-  const noLine = (onlyTime || untold) && !copied && m.onlyPersonId === "";
+  const noLine = (onlyTime || untold) && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
   const places = placesOf(m);
   const canReact = !m.deleted && !m.authorDeleted && !m.held && props.canReact?.(m);
@@ -946,6 +974,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const canPick = canReact || (!m.deleted && !m.held && canEmoji);
   const react = (emoji: string) => {
     setSheet(false);
+    closeMenu();
     if (!canReact) return setEmoji(emoji);
     const remove = m.reactions.some((r) => r.mine && r.emoji === emoji);
     void run(() => api.setReaction({ messageId: m.id, emoji, remove }));
@@ -971,6 +1000,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   };
   const act = (action: MessageAction) => {
     setSheet(false);
+    closeMenu();
     if (action === MessageAction.BACK) goBack();
     if (m.deleted) return;
     if (action === MessageAction.QUOTE) onReply?.(m);
@@ -983,31 +1013,39 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       void run(() => api.starMessage({ messageId: m.id, starred: !m.starred }));
     if (action === MessageAction.LIKE && canPick) react(topEmoji);
     if (action === MessageAction.PIN && !m.held)
-      void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned }));
-    if (action === MessageAction.UNREAD && !mine) props.onUnread?.(m);
+      void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned })).then(
+        (ok) => ok && say(m.pinned ? "Not pinned any more" : "Pinned in this chat"),
+      );
+    if (action === MessageAction.UNREAD && !mine && props.onUnread) {
+      props.onUnread(m);
+      say("Marked as unread");
+    }
     if (action === MessageAction.SELECT && !m.held) props.onSelect?.(m);
     if (action === MessageAction.MENU) setSheet(true);
     if (action === MessageAction.COPY) {
-      void run(() => Clipboard.setStringAsync(body)).then((ok) => {
-        setCopied(ok);
-        setTimeout(() => setCopied(false), 1500);
-      });
+      void run(() => Clipboard.setStringAsync(body)).then((ok) => ok && say("Copied"));
     }
   };
   onAct.current = (action) => act(action ?? onMessage.twoFingers);
+  // A reminder that is there opens its page, so a second press never moves it.
+  const remindTomorrow = () => {
+    if (m.remindAt) return setDialog("remind");
+    const date = tomorrowMorning();
+    void run(() => api.setReminder({ messageId: m.id, at: timestampFromDate(date) })).then(
+      (ok) => ok && say(`Tutti reminds you ${dayAt(timestampFromDate(date))}`),
+    );
+  };
   const onTap = (e: GestureResponderEvent) => {
     const now = (e.nativeEvent as unknown as Event).timeStamp;
-    // Two clicks of a mouse select a word, and the other person sees a thumb.
-    const mouse = (e.nativeEvent as unknown as { pointerType?: string }).pointerType === "mouse";
-    if (now - lastTap.current < times.tap && !(mouse && onMessage.double === MessageAction.LIKE)) {
+    if (now - lastTap.current < times.tap) {
       lastTap.current = noTap;
       act(onMessage.double);
     } else lastTap.current = now;
   };
   // The second click of a mouse selects a word, and the library then ends the press without a
   // tap. The first tap still waits for this one.
-  onDoubleClick.current = (at) => {
-    if (at - lastTap.current >= times.tap || onMessage.double === MessageAction.LIKE) return;
+  onDoubleClick.current = (clicked) => {
+    if (clicked - lastTap.current >= times.tap) return;
     lastTap.current = noTap;
     act(onMessage.double);
   };
@@ -1063,6 +1101,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // The replies of an email with many people are in the chat already.
   const thread =
     m.thread && !(m.thread.fromQuotes && quotesInChat) && !props.inThread && props.onThread !== undefined;
+  const deletes =
+    waiting.length > late.length
+      ? { label: "Do not send", run: stop }
+      : { label: "Delete", run: () => act(MessageAction.DELETE) };
+  const row = { height: 44, size: 14, weight: "medium" } as const;
   const kind = kindOf(m);
   const colors = useBubbleColors(kind);
   // An outline still tells that a message did not leave.
@@ -1081,7 +1124,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       {timeAbove && !oneLine && (
         <T size={13} muted>
           {" "}
-          {at}
+          {when}
         </T>
       )}
       {stranger && (
@@ -1123,7 +1166,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       >
         {oneLine && (
           <T size={13} muted style={{ paddingTop: lineTop + 1 }}>
-            {at}
+            {when}
           </T>
         )}
         <SenderMark
@@ -1136,6 +1179,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         />
         {oneLine && <View style={{ paddingTop: lineTop }}>{title}</View>}
         <View
+          ref={at.ref}
           style={{
             flexShrink: 1,
             minWidth: 0,
@@ -1230,24 +1274,30 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 )}
                 {card && <RichCard message={m} />}
                 <Written email={m.network === "email"}>
-                  <View aria-busy={translates || automatic.busy || undefined}>
-                    {m.deleted || plainText ? (
-                      <T color={color} style={{ userSelect: textSelect() }}>
-                        {m.deleted ? goneText(m) : <ShowNames {...takeNames(text, mentions)} color={color} />}
-                      </T>
-                    ) : (
-                      text !== "" && (
-                        <Markdown body={text} color={color} mentions={mentions} code={m.loginCode?.text} />
-                      )
-                    )}
-                  </View>
+                  <NamePress value={setName}>
+                    <View aria-busy={translates || automatic.busy || undefined}>
+                      {m.deleted || plainText ? (
+                        <T color={color} style={{ userSelect: textSelect() }}>
+                          {m.deleted ? (
+                            goneText(m)
+                          ) : (
+                            <ShowNames {...takeNames(text, mentions)} color={color} />
+                          )}
+                        </T>
+                      ) : (
+                        text !== "" && (
+                          <Markdown body={text} color={color} mentions={mentions} code={m.loginCode?.text} />
+                        )
+                      )}
+                    </View>
+                  </NamePress>
                 </Written>
               </MessageBox>
             )}
             {!oldCode && <CodeButton message={m} />}
           </View>
           {!m.deleted && !m.held && (
-            <Toolbar label="Message actions" right={right}>
+            <Toolbar label="Message actions" right={right} stays={menu !== undefined}>
               {canPick && (
                 <>
                   {quickReactions.slice(0, 3).map((e) => (
@@ -1260,19 +1310,79 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                       onPress={() => react(e)}
                     />
                   ))}
-                  <EmojiMenu label="Other reaction" size={38} onPick={react} />
+                  <IconButton
+                    label="Add a reaction"
+                    icon={Emoji}
+                    size={38}
+                    onPress={() => openMenu("react")}
+                  />
                 </>
               )}
-              {onReply && <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />}
-              {forward && <IconButton label="Forward" icon={Forward} size={38} onPress={forward} />}
-              <IconButton
-                label="Remind me"
-                icon={Clock}
-                size={38}
-                onPress={() => act(MessageAction.REMIND)}
-              />
-              <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
+              {onReply && !nobody(m) && (m.teamId !== "" || !props.threads?.(m)) && (
+                <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />
+              )}
+              {forward && !nobody(m) && (
+                <IconButton label="Forward" icon={Forward} size={38} onPress={forward} />
+              )}
+              <IconButton label="Remind me" icon={Clock} size={38} onPress={remindTomorrow} />
+              <IconButton label="More actions" icon={More} size={38} onPress={() => openMenu("more")} />
             </Toolbar>
+          )}
+          {at.anchor && menu === "react" && (
+            <Popover
+              over
+              gap={8}
+              end={right}
+              anchor={at.anchor}
+              label="Add a reaction"
+              width={6 * 44 + 5 * 2 + 10}
+              padding={4}
+              radius={16}
+              onClose={closeMenu}
+            >
+              <View style={{ flexDirection: "row", gap: 2 }}>
+                {usualReactions.map((e) => (
+                  <EmojiButton key={e} look="strip" width={44} emoji={e} label={e} onPress={() => react(e)} />
+                ))}
+              </View>
+            </Popover>
+          )}
+          {at.anchor && menu === "more" && (
+            <Popover
+              over
+              gap={8}
+              end={right}
+              anchor={at.anchor}
+              label="More actions"
+              width={200}
+              radius={16}
+              onClose={closeMenu}
+            >
+              <MenuRow {...row} label={m.pinned ? "Unpin" : "Pin"} onPress={() => act(MessageAction.PIN)} />
+              {m.body !== "" && (
+                <MenuRow {...row} label="Copy the text" onPress={() => act(MessageAction.COPY)} />
+              )}
+              {props.onUnread && !mine && (
+                <MenuRow {...row} label="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
+              )}
+              <MenuRow
+                {...row}
+                label={allActions}
+                onPress={() => {
+                  closeMenu();
+                  setSheet(true);
+                }}
+              />
+              <MenuRow
+                {...row}
+                danger
+                label={deletes.label}
+                onPress={() => {
+                  closeMenu();
+                  deletes.run();
+                }}
+              />
+            </Popover>
           )}
           {automatic.error && !translation && (
             <T size={12} muted>
@@ -1328,7 +1438,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               onOpen={(open) => setTold(open ? (many ? "many" : "few") : undefined)}
             >
               <T size={13} muted style={{ flexShrink: 1 }}>
-                {copied ? "copied" : details.join(", ")}
+                {details.join(", ")}
                 {m.authorDeleted && (
                   <T size={13} onPress={explain} style={{ color: t.muted, textDecorationLine: "none" }}>
                     {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${networkLabel(props.networks, m.network)}.`}
@@ -1399,7 +1509,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               }
             />
           )}
-          {waiting.length > late.length && <StopButton onPress={stop} />}
           {late[0]?.waitsSince && (
             <LateCard
               text={summary(m)}
@@ -1460,7 +1569,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 ))}
                 <View style={{ flex: 1 }}>
                   <EmojiMenu onPick={react}>
-                    {(pick) => <EmojiButton look="large" label="Other reaction" onPress={pick} />}
+                    {(pick) => <EmojiButton look="large" label="Add a reaction" onPress={pick} />}
                   </EmojiMenu>
                 </View>
               </View>
@@ -1487,9 +1596,27 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {props.onUnread && !mine && (
                 <ListRow icon={Hide} title="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
               )}
-              <ListRow deletes icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
+              <ListRow
+                deletes
+                icon={Trash}
+                title={deletes.label}
+                onPress={() => {
+                  setSheet(false);
+                  deletes.run();
+                }}
+              />
             </Card>
           </Sheet>
+        )}
+        {name && (
+          <MentionCard
+            {...name}
+            message={m}
+            networks={props.networks}
+            onChat={props.onChat}
+            onWriteName={props.onWriteName}
+            onClose={() => setName(undefined)}
+          />
         )}
         {needs && (
           <TranslationSheet
@@ -1566,7 +1693,6 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
 function Scheduled(props: Common & { message: Message }) {
   const bubble = useBubble("later");
   const { message: m } = props;
-  const [text, setText] = useState<string>();
   const { run, error, busy } = useAction();
   const place = props.placeOf?.(m);
   const goes = m.scheduledAt ? whenLater(timestampDate(m.scheduledAt)) : "";
@@ -1579,55 +1705,33 @@ function Scheduled(props: Common & { message: Message }) {
         <Mark places={placesOf(m)} networks={props.networks} />
       </View>
       <View style={{ flexShrink: 1, maxWidth: 560, minWidth: 220, gap: 5, alignItems: "flex-end" }}>
-        {text === undefined ? (
-          <View style={bubble}>
-            <T>{summary(m)}</T>
-            {m.body !== "" && m.attachments.length > 0 && (
-              <T size={13} muted>
-                With {m.attachments.map((a) => a.name).join(", ")}
-              </T>
-            )}
-          </View>
-        ) : (
-          <View style={{ width: "100%" }}>
-            <Field label="Scheduled text" hideLabel multiline autoFocus value={text} onChangeText={setText} />
-          </View>
-        )}
+        <View style={bubble}>
+          <T>{summary(m)}</T>
+          {m.body !== "" && m.attachments.length > 0 && (
+            <T size={13} muted>
+              With {m.attachments.map((a) => a.name).join(", ")}
+            </T>
+          )}
+        </View>
         <T size={13} muted style={{ paddingHorizontal: 4 }}>
           {place ? `${place}, goes ${goes}` : `Goes ${goes}`}
         </T>
         <Row end>
-          {text === undefined ? (
-            <>
-              <Button
-                label="Send now"
-                network={m.network || undefined}
-                disabled={busy}
-                onPress={() => void run(() => api.updateScheduled({ messageId: m.id, sendNow: true }))}
-              />
-              <Button label="Edit" onPress={() => setText(m.body)} />
-            </>
-          ) : (
-            <Button
-              kind="solid"
-              label="Save"
-              disabled={busy || text.trim() === ""}
-              onPress={() =>
-                void run(() => api.updateScheduled({ messageId: m.id, body: text.trim() })).then(
-                  (ok) => ok && setText(undefined),
-                )
-              }
-            />
-          )}
+          <Button
+            space="roomy"
+            label="Send now"
+            network={m.network || undefined}
+            disabled={busy}
+            onPress={() => void run(() => api.updateScheduled({ messageId: m.id, sendNow: true }))}
+          />
           <Button
             kind="quiet"
             label="Cancel"
-            hint={text === undefined ? "Cancel the message" : "Cancel the change"}
+            hint="Cancel the message"
             disabled={busy}
+            // The text returns to the field, where the user can change it.
             onPress={() =>
-              text === undefined
-                ? void run(() => api.cancelScheduled({ messageId: m.id }))
-                : setText(undefined)
+              void run(() => api.cancelScheduled({ messageId: m.id })).then((ok) => ok && props.onUndo?.(m))
             }
           />
         </Row>

@@ -59,8 +59,7 @@ export function mailLine(mail: MailTeam): string {
  * The people of an email, with their faces above each other. The IDs are in the
  * order of the names.
  */
-export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: number; selected?: boolean }) {
-  const t = useTheme();
+export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: number }) {
   const size = props.size ?? 46;
   const more = props.names.length > 3 ? props.names.length - 2 : 0;
   // Three circles are smaller than two, so that they do not cover each other.
@@ -78,22 +77,13 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
   return (
     <View aria-hidden style={{ width: size, height: size }}>
       {places.map((place, i) => (
-        <View
-          key={JSON.stringify(place)}
-          style={{
-            position: "absolute",
-            ...place,
-            borderRadius: small,
-            borderWidth: more ? 0 : 1,
-            borderColor: props.selected ? t.selected : t.surface,
-          }}
-        >
+        <View key={JSON.stringify(place)} style={{ position: "absolute", ...place }}>
           <Avatar
+            strong
             name={props.names[i] ?? ""}
             of={{ case: "personId", value: props.ids[i] ?? "" }}
             short={i === 2 ? `+${more}` : undefined}
             size={small}
-            selected={props.selected}
             letters={more ? (i === 2 ? 9 : 8) : Math.max(9, small * 0.3)}
           />
         </View>
@@ -104,11 +94,11 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
 
 /** The people of an email, or the photo of a chat. */
 export function ChatAvatar(props: { chat: Chat; size: number; selected?: boolean }) {
-  const { chat: c, ...look } = props;
+  const { chat: c, size, selected } = props;
   return c.people.length > 1 ? (
-    <PeopleAvatar names={c.people} ids={c.peopleIds} {...look} />
+    <PeopleAvatar names={c.people} ids={c.peopleIds} size={size} />
   ) : (
-    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} {...look} />
+    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={size} selected={selected} />
   );
 }
 

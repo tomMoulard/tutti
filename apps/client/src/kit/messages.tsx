@@ -122,6 +122,7 @@ export function LineLink(props: {
   muted?: boolean;
   /** In a line with the height of a button. */
   large?: boolean;
+  bold?: boolean;
   onPress: () => void;
 }) {
   return (
@@ -139,7 +140,7 @@ export function LineLink(props: {
     >
       <T
         size={props.large ? sizes.text.second : sizes.text.small}
-        weight={props.muted ? "regular" : "medium"}
+        weight={props.muted ? "regular" : props.bold ? "semibold" : "medium"}
         muted={props.muted}
         style={{ textDecorationLine: props.plain ? "none" : "underline" }}
       >
@@ -151,7 +152,7 @@ export function LineLink(props: {
 
 /** The bubble of a message in a chat. The user can act on it with a tap or a long press. */
 export function MessageBox(
-  props: Pick<PressableProps, "onPress" | "onLongPress" | "delayLongPress"> & {
+  props: Pick<PressableProps, "onPress" | "onLongPress" | "delayLongPress" | "tabIndex"> & {
     kind: BubbleKind;
     /** "bare" is only the text, and "frame" is around a content with its own surface. */
     look?: "bare" | "frame";
@@ -165,7 +166,7 @@ export function MessageBox(
     frame: { borderRadius: bubble.borderRadius },
     bubble,
   }[look ?? "bubble"];
-  // The keyboard has the buttons of the message.
+  // The keyboard has the buttons of the message, when it has some.
   return <Touch tabIndex={-1} {...rest} style={() => ({ ...shape, cursor: "auto" })} />;
 }
 
@@ -193,8 +194,7 @@ export function SelectableRow(props: {
         padding: 8,
         marginTop: props.first ? 6 : 2,
         borderRadius: Math.max(t.radius - 2, 0),
-        // Lighter than a message of the other person, so its edge stays visible.
-        backgroundColor: on || hovered ? mix(t.surface, t.soft, on ? 0.5 : 0.25) : "transparent",
+        backgroundColor: on ? t.soft : hovered ? mix(t.surface, t.soft, 0.5) : "transparent",
       })}
     >
       <CheckBox on={on} />
@@ -204,12 +204,19 @@ export function SelectableRow(props: {
 }
 
 /** The buttons that show above a message while the pointer is on it. */
-export function Toolbar(props: { label: string; right?: boolean; children: ReactNode }) {
+export function Toolbar(props: {
+  label: string;
+  right?: boolean;
+  /** Stays while one of its buttons has a menu on the screen. */
+  stays?: boolean;
+  children: ReactNode;
+}) {
   const t = useTheme();
   return (
     <View
       role="toolbar"
       aria-label={props.label}
+      {...(props.stays && { dataSet: { stays: "" } })}
       style={{
         position: "absolute",
         top: -44,
@@ -360,7 +367,13 @@ export function NewLine(props: {
     >
       <View style={{ flex: 1, height: 1.5, backgroundColor: t.ink }} />
       <View ref={props.menu.ref}>
-        <LineLink plain label={`${props.count} new`} hint="Options of this line" onPress={props.menu.open} />
+        <LineLink
+          plain
+          bold
+          label={`${props.count} new`}
+          hint="Options of this line"
+          onPress={props.menu.open}
+        />
       </View>
     </View>
   );

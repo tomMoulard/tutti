@@ -93,7 +93,7 @@ export function LinkCard(props: { message: Message }) {
               style={{ width: "100%", height: 118 }}
             />
           )}
-          <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+          <View style={{ paddingHorizontal: 14, paddingVertical: 11 }}>
             <T size={14} weight="medium" lines={2}>
               {preview.title}
             </T>

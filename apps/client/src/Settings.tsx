@@ -44,6 +44,7 @@ import {
   WeekStart,
 } from "./gen/tutti/v1/tutti_pb";
 import {
+  Again,
   Bell,
   Chats,
   Draft,
@@ -53,7 +54,6 @@ import {
   Group,
   Hide,
   type Icon,
-  Keyboard,
   Look as LookIcon,
   Person,
   Refresh,
@@ -232,7 +232,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         title: "Shortcuts",
         text: "The keys of each action",
         words: "keyboard quick access",
-        icon: Keyboard,
+        icon: Again,
       },
       {
         id: "advanced",

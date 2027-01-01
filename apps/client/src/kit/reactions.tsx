@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWindowDimensions, View } from "react-native";
-import { Close } from "../icons";
 import { names as listOf } from "../names";
 import { corners, sizes, useTheme } from "../theme";
 import { Avatar } from "./avatars";
-import { Button, IconButton } from "./buttons";
-import { type Anchor, Popover, useAnchor } from "./menus";
+import { Button } from "./buttons";
+import { type Anchor, useAnchor } from "./menus";
 import { Touch } from "./press";
-import { Sheet } from "./sheets";
+import { InfoCard } from "./sheets";
 import { T } from "./text";
 
 /** Who put one emoji on a message. */
@@ -155,11 +154,20 @@ function WhoReacted(props: {
   onToggle?: () => void;
   onClose: () => void;
 }) {
-  const phone = useWindowDimensions().width < 600;
+  const screen = useWindowDimensions();
   const { anchor, first, onToggle, onClose } = props;
   useMoveBelow(onClose);
-  const people = (
-    <>
+  return (
+    <InfoCard
+      anchor={anchor}
+      title={title}
+      width={270}
+      height={340}
+      radius={16}
+      // A chip on the right has its card on its left.
+      end={anchor.x > screen.width * 0.6}
+      onClose={onClose}
+    >
       <Everybody {...props} />
       {onToggle && (
         <View style={{ paddingTop: 4 }}>
@@ -173,25 +181,7 @@ function WhoReacted(props: {
           />
         </View>
       )}
-    </>
-  );
-  if (phone)
-    return (
-      <Sheet title={title} onClose={onClose}>
-        {/* The faces start below the title. */}
-        <View style={{ marginHorizontal: -6 }}>{people}</View>
-      </Sheet>
-    );
-  return (
-    <Popover dialog anchor={anchor} label={title} width={270} height={340} radius={16} onClose={onClose}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 10 }}>
-        <T bold heading style={{ flex: 1 }}>
-          {title}
-        </T>
-        <IconButton label="Close" icon={Close} onPress={onClose} />
-      </View>
-      {people}
-    </Popover>
+    </InfoCard>
   );
 }
 

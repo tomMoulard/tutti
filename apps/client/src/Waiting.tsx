@@ -1,10 +1,25 @@
 import { create } from "@bufbuild/protobuf";
 import { View } from "react-native";
 import { cardWords } from "./cards";
-import { thisDevice } from "./device";
+import { waitsText } from "./delivery";
+import { textSelect } from "./device";
 import { type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
 import { useOffline } from "./hubState";
-import { Beside, BubbleText, Button, Card, ErrorText, fullSentence, Net, Row, T } from "./kit";
+import {
+  Beside,
+  Button,
+  Card,
+  ErrorText,
+  fullSentence,
+  MenuRow,
+  MessageBox,
+  Net,
+  Popover,
+  Row,
+  T,
+  useAnchor,
+  useBubbleColors,
+} from "./kit";
 import { cardOf, filesOf, type Kept, remove, sendKept, subjectOf, useLeaving, waitedLong } from "./outbox";
 import { plural } from "./Topics";
 
@@ -58,7 +73,7 @@ export function LateCard(props: {
 }
 
 /** Takes a message back that did not leave yet. */
-export const StopButton = (props: { onPress: () => void }) => (
+const StopButton = (props: { onPress: () => void }) => (
   <Button kind="quiet" small space="tight" label="Do not send" onPress={props.onPress} />
 );
 
@@ -71,6 +86,8 @@ const wordsOf = (x: Kept) =>
 function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
   const { message: x } = props;
   const offline = useOffline();
+  const menu = useAnchor();
+  const { color } = useBubbleColors(x.error ? "failed" : "later");
   const leaves = useLeaving() === x.clientId;
   const stop = () => {
     remove(x);
@@ -93,31 +110,58 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
         onStop={stop}
       />
     );
-  const waits = `Waits on this ${thisDevice()}. Goes ${x.way}.${x.tried ? " Your server possibly has it." : ""}`;
   return (
     <View role="article" aria-label={`You, waiting, ${x.way}`}>
       <Beside right icon={<Net network={x.network} />}>
-        <BubbleText kind={x.error ? "failed" : "later"} selectable>
-          {wordsOf(x)}
-        </BubbleText>
+        <View ref={menu.ref}>
+          <MessageBox
+            tabIndex={0}
+            kind={x.error ? "failed" : "later"}
+            onPress={leaves || x.error ? undefined : menu.open}
+          >
+            <T exact color={color} style={{ userSelect: textSelect() }}>
+              {wordsOf(x)}
+            </T>
+          </MessageBox>
+        </View>
+        {menu.anchor && (
+          <Popover
+            end
+            gap={4}
+            anchor={menu.anchor}
+            label="This message"
+            width={250}
+            radius={16}
+            onClose={menu.close}
+          >
+            <MenuRow
+              label="Do not send"
+              detail={x.tried ? "Your server possibly has it" : undefined}
+              height={44}
+              size={14}
+              onPress={() => {
+                menu.close();
+                stop();
+              }}
+            />
+          </Popover>
+        )}
         {x.error ? (
           <ErrorText text={`Not sent. ${fullSentence(x.error)}`} />
         ) : (
           <T size={13} muted style={{ paddingHorizontal: 4 }}>
-            {leaves ? "Sending" : waits}
+            {leaves ? "Sending" : waitsText}
           </T>
         )}
-        {!leaves && (
+        {x.error && !leaves && (
           <Row end>
-            {x.error && (
-              <Button
-                kind="solid"
-                space="roomy"
-                network={x.network}
-                label="Retry"
-                onPress={() => sendKept(x)}
-              />
-            )}
+            <Button
+              kind="solid"
+              space="roomy"
+              network={x.network}
+              label="Retry"
+              onPress={() => sendKept(x)}
+            />
             <StopButton onPress={stop} />
           </Row>
         )}

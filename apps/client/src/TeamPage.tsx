@@ -3,7 +3,14 @@ import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { AboutPage, type Fact, type Ways } from "./AboutChat";
 import { api, useAction, useLive } from "./api";
-import { type Chat, type Network, type Team, type TeamMember, TeamMode } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Chat,
+  type Message,
+  type Network,
+  type Team,
+  type TeamMember,
+  TeamMode,
+} from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import {
   Avatar,
@@ -39,6 +46,7 @@ export function TeamPage(
     networks: Network[];
     name: string;
     avatar: ReactNode;
+    pinned: Message[];
     /** The name of one team of the chat. */
     nameOf: (team: Team) => string;
     /** Shows only the messages of one team of the chat. */
