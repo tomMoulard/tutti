@@ -315,7 +315,7 @@ export function MessageList(
     /** Asks for older messages. With `far`, for many, because a message far away must show. */
     onMore: (far?: boolean) => void;
     /** The messages that only the networks have. */
-    older: { has: boolean; busy: boolean; load: () => void; fill: () => void };
+    older: { has: boolean; busy: boolean; load: () => void; fill: () => Promise<void> };
     /** Shows this message in place of the last one. A new object shows it again. */
     jump?: { id: string };
     /** The messages that wait on this device, and what gets one that the user stops. */
@@ -336,7 +336,7 @@ export function MessageList(
   const common = useFixed(props);
   // The times of a message name the day, so a new day draws them again.
   const today = dayKey();
-  const { groupMinutes, networkOnChange, newLineStays } = usePrefs();
+  const { groupMinutes, networkOnChange, newLineStays, pauseImport } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
@@ -481,21 +481,27 @@ export function MessageList(
     keepTop.current();
   }, [first, jumpTo]);
   // A chat that leaves a part of the view empty gets older messages by itself, one time for each
-  // first message. The button is for a longer chat, and for a network that gives nothing.
+  // first message. The button is for a longer chat, for a network that gives nothing, and for a
+  // user who paused the import.
   const [fills, setFills] = useState<boolean>();
   const measure = () => {
     const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
     if (view) setFills(view.scrollHeight > view.clientHeight);
   };
+  const filling = useRef(false);
   const [filledFrom, setFilledFrom] = useState<string>();
   const { has: networkHasMore, fill } = props.older;
-  const mustFill = fills === false && networkHasMore && !hasMore && filledFrom !== first;
+  const leavesToUser = fills || pauseImport || filledFrom === first;
+  const mustFill = fills === false && networkHasMore && !hasMore && !leavesToUser;
   useEffect(() => {
-    if (!mustFill || !first) return;
-    setFilledFrom(first);
-    fill();
+    if (!mustFill || !first || filling.current) return;
+    filling.current = true;
+    void fill().then(() => {
+      filling.current = false;
+      setFilledFrom(first);
+    });
   }, [mustFill, first, fill]);
-  const canAsk = hasMore || (networkHasMore && (fills || filledFrom === first));
+  const canAsk = hasMore || (networkHasMore && leavesToUser);
   const held = props.scheduled.filter((m) => m.held);
   const ownLive = messages.findLast((m) => m.fromMe && runs(m));
   // The view opens at the last message, at the first new one, or at the one of a jump.

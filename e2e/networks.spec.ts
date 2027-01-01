@@ -229,6 +229,47 @@ test("a short chat gets its older messages by itself, and has a button when this
   await expect(button(page, "Show older messages")).toHaveCount(0);
 });
 
+test("a short chat shows no button while it gets its older messages", async ({ page, hub }) => {
+  await old(hub, 0, "New");
+  await old(hub, 50, "From the last month");
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  let asked = 0;
+  await page.route("**/LoadOlderMessages", async (r) => {
+    asked++;
+    await held;
+    await r.continue();
+  });
+  await page.getByRole("button", { name: /^Zoe Lind/ }).click();
+  await expect.poll(() => asked).toBe(1);
+  await expect(messages(page)).toContainText("New");
+  await expect(button(page, "Show older messages")).toHaveCount(0);
+  answer();
+  await expect(messages(page)).toContainText("From the last month");
+});
+
+test("a short chat asks for no older messages while the import is paused", async ({ page, hub }) => {
+  await old(hub, 0, "New");
+  await old(hub, 50, "From the last month");
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, pauseImport: true } });
+  let asked = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/LoadOlderMessages")) asked++;
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^Zoe Lind/ }).click();
+  await expect(messages(page)).toContainText("New");
+  await expect(button(page, "Show older messages")).toBeVisible();
+  // A request by itself leaves with the first layout.
+  await page.waitForTimeout(500);
+  expect(asked).toBe(0);
+  await button(page, "Show older messages").click();
+  await expect(messages(page)).toContainText("From the last month");
+});
+
 test("the import period and the signals are options of one network", async ({ page, hub }) => {
   await openNetwork(page, "SMS");
   await button(page, "Import older messages: 1 month").click();

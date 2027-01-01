@@ -118,6 +118,7 @@ export function usePrefs() {
     repliesInChat: s.repliesInChat,
     quotesInChat: s.quotesInChat,
     newLineStays: s.newLineStays,
+    pauseImport: s.pauseImport,
     threadsFull: s.threadsFull,
     /** A reply there goes in a thread: the one of the network, or the one that Tutti builds from quotes. */
     threadsOn: (n?: Network) => Boolean(n?.hasThreads) || !s.quotesInChat,

@@ -207,7 +207,7 @@ const grays = {
   edge: [0.28, 0.4],
   strong: [0.55, 0.6],
   muted: [0.76, 0.68],
-  hint: [0.6, 0.42],
+  hint: [0.72, 0.5],
 } as const;
 
 /** A complete theme from its page, its text, and the color of its buttons. */

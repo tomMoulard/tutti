@@ -27,6 +27,7 @@ function texts(t: Theme): [name: string, color: string, back: string][] {
     ...(["ink", "muted", "danger"] as const).flatMap((color) =>
       backs.map((back): [string, string, string] => [`${color} on ${back}`, t[color], t[back]]),
     ),
+    ["hint on surface", t.hint, t.surface],
     ["ink on thumb", t.ink, t.thumb],
     ["ink on pressed", t.ink, t.pressed],
     ["ink on softPressed", t.ink, t.softPressed],
@@ -43,8 +44,12 @@ function texts(t: Theme): [name: string, color: string, back: string][] {
   ];
 }
 
+/** The one value of the mockups that is below 4. They have the same hint in the light and the dark theme. */
+const faintest: Record<string, string[]> = { "Tutti, dark": ["hint on surface"] };
+
 /** The values of the mockups that are below 4.5, but above 4. High contrast repairs them. */
 const faint: Record<string, string[]> = {
+  ...faintest,
   "Midnight, light": ["muted on tile"],
   "Plum, light": ["muted on tile"],
   "Forest, dark": ["muted on tile"],
@@ -60,7 +65,7 @@ for (const { name, values } of looks) {
         .filter(([, color, back]) => contrastOf(color, back) < need)
         .map(([pair]) => pair);
     const high = themeOf({ ...values, contrast: highContrast });
-    expect(below(themeOf(values), 4)).toEqual([]);
+    expect(below(themeOf(values), 4)).toEqual(faintest[name] ?? []);
     expect(below(themeOf(values), 4.5)).toEqual(faint[name] ?? []);
     expect(below(high, 4.5)).toEqual([]);
     for (const back of [high.surface, high.panel, high.soft, high.selected]) {

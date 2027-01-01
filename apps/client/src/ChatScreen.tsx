@@ -224,11 +224,12 @@ function useOlder(
   has: boolean | undefined,
   chat: { personId?: string; teamId?: string; networks?: string[] },
   onDone: () => void,
+  reload: () => Promise<void>,
 ) {
   const { run, error, busy } = useAction();
   const load = () => void run(() => api.loadOlderMessages(chat)).then((ok) => ok && onDone());
   /** The user did not ask for these, so a problem shows only the button. */
-  const fill = () => void api.loadOlderMessages(chat).then(onDone, () => undefined);
+  const fill = () => api.loadOlderMessages(chat).then(reload, () => undefined);
   return { has: has ?? false, busy, error, load, fill };
 }
 
@@ -304,7 +305,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const canDraft = useDrafts();
   const waiting = useWorkflows().data?.waiting.find((r) => r.target.value === personId);
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
-  const older = useOlder(data?.hasOlder, { personId, networks }, more);
+  const older = useOlder(data?.hasOlder, { personId, networks }, more, reload);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = networksOf(props.networks, data?.person);
   const facts = {
@@ -792,7 +793,7 @@ function TeamView(props: Common & { teamId: string }) {
   const canDraft = useDrafts();
   const { run, error: flagError } = useAction();
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
-  const older = useOlder(data?.hasOlder, { teamId }, more);
+  const older = useOlder(data?.hasOlder, { teamId }, more, reload);
   const outbox = useOutbox(teamId);
   const reading = useReadUpTo({ case: "teamId", value: teamId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
