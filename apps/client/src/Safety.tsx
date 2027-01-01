@@ -4,7 +4,7 @@ import { api, useAction, useLive } from "./api";
 import { Preview } from "./ContactPhoto";
 import { pickFiles } from "./files";
 import { ChangeKind, type Chat, type Identity, type Network, type Presence } from "./gen/tutti/v1/tutti_pb";
-import { Picture } from "./icons";
+import { Picture, Plus } from "./icons";
 import {
   Button,
   Card,
@@ -12,9 +12,9 @@ import {
   Field,
   ListRow,
   Net,
+  PickList,
   Row,
   Section,
-  Select,
   Sheet,
   SheetButtons,
   T,
@@ -101,15 +101,39 @@ const blockable = (chats: Chat[], networks: Network[]): Block[] =>
       : [],
   );
 
-/** All the people that you blocked, on each network, and a menu to block one more. */
+/** Selects who to block, and on which network. */
+function BlockList(props: { people: Block[]; onPick: (b?: Block) => void; onClose: () => void }) {
+  const { people } = props;
+  return (
+    <Sheet title="Block a person" onClose={props.onClose}>
+      <PickList
+        alone
+        label="People"
+        search="Find a person"
+        none="No person matches this search."
+        selected={[]}
+        rows={people.map(({ name, identity, network }) => ({
+          id: identity.id,
+          label: name,
+          detail: network.label,
+          hint: `Block ${name} on ${network.label}`,
+          also: `${network.label} ${identity.address}`,
+        }))}
+        onPick={(id) => props.onPick(people.find((x) => x.identity.id === id))}
+      />
+    </Sheet>
+  );
+}
+
+/** All the people that you blocked, on each network, and a button to block one more. */
 export function BlockedPeople(props: { chats: Chat[] }) {
   const { data: nets } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
   const { data, error: missing } = useLive("blocked", [ChangeKind.DIRECTORY, ChangeKind.ACCOUNT], (hub) =>
     hub.listBlocked({}),
   );
   const { run, error, busy } = useAction();
+  const [selects, setSelects] = useState(false);
   const [asks, setAsks] = useState<Block>();
-  const known = blockable(props.chats, nets?.networks ?? []);
   const network = (id: string) => nets?.networks.find((n) => n.id === id);
   const label = (id: string) => network(id)?.label ?? id;
   if (nets && !nets.networks.some((n) => n.canBlock)) return null;
@@ -147,22 +171,18 @@ export function BlockedPeople(props: { chats: Chat[] }) {
         </Card>
       )}
       <Row>
-        <Select
-          look="add"
-          label="Block a person"
-          value=""
-          onChange={(id) => setAsks(known.find((x) => x.identity.id === id))}
-          options={[
-            { label: "Block a person", value: "" },
-            ...known.map((x) => ({
-              label: x.name,
-              hint: `Block ${x.name} on ${x.network.label}`,
-              value: x.identity.id,
-              network: x.network.id,
-            })),
-          ]}
-        />
+        <Button icon={Plus} label="Block a person" onPress={() => setSelects(true)} />
       </Row>
+      {selects && (
+        <BlockList
+          people={blockable(props.chats, nets?.networks ?? [])}
+          onPick={(person) => {
+            setSelects(false);
+            setAsks(person);
+          }}
+          onClose={() => setSelects(false)}
+        />
+      )}
       {asks && <BlockSheet {...asks} onClose={() => setAsks(undefined)} />}
       {failed.length > 0 && (
         <T size={14} muted>

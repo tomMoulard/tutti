@@ -234,8 +234,13 @@ export function ContactPhoto(props: { person: Pick<Person, "id" | "name">; onClo
         <Card>
           <SwitchRow
             title="Keep it up to date"
-            subtitle={`When ${person.name.split(" ")[0]} changes the photo`}
-            on={keeps}
+            subtitle={
+              changes
+                ? `When ${person.name.split(" ")[0]} changes the photo`
+                : `${picked === own ? "Your photo stays" : "The initials stay"} as it is`
+            }
+            on={changes && keeps}
+            disabled={!changes}
             onChange={setFollows}
           />
         </Card>

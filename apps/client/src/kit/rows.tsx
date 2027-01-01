@@ -6,6 +6,7 @@ import { sizes, spaces, useTheme } from "../theme";
 import { Below } from "./below";
 import { Card } from "./cards";
 import { CheckBox, Switch } from "./fields";
+import { useLineHeight } from "./lined";
 import { Tap, Touch } from "./press";
 import { T } from "./text";
 
@@ -51,8 +52,10 @@ export function ListRow(props: {
   onPress?: () => void;
 }) {
   const t = useTheme();
+  const line = useLineHeight();
   const Mark = props.icon;
   const { whole, inner } = props;
+  const space = inner ? spaces.tight : spaces.gap;
   const name = (
     <>
       {props.left}
@@ -101,7 +104,8 @@ export function ListRow(props: {
     columnGap: spaces.near,
     rowGap: spaces.gap,
     paddingHorizontal: inner ? spaces.near : spaces.side,
-    paddingVertical: inner ? spaces.tight : spaces.gap,
+    paddingTop: space + line,
+    paddingBottom: space,
   } as const;
   const row = props.onPress ? (
     <Tap
@@ -380,6 +384,8 @@ export function OptionRow(props: {
   children: ReactNode;
 }) {
   const phone = useWindowDimensions().width < 600;
+  const line = useLineHeight();
+  const space = props.bare ? 0 : props.below ? 14 : spaces.gap;
   return (
     <View
       role="group"
@@ -393,7 +399,8 @@ export function OptionRow(props: {
         columnGap: spaces.near,
         rowGap: props.below ? 10 : spaces.gap,
         paddingHorizontal: props.bare ? 0 : spaces.side,
-        paddingVertical: props.bare ? 0 : props.below ? 14 : spaces.gap,
+        paddingTop: space + line,
+        paddingBottom: space,
       }}
     >
       {props.left}

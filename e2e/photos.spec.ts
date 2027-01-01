@@ -147,8 +147,13 @@ test("the user selects the photo of a person", async ({ page, hub }, info) => {
 
   // The question stays with the initials, because a network has a photo.
   await picture(page, "Initials").click();
-  await expect(sheet.getByRole("switch", { name: "Keep it up to date" })).toBeVisible();
+  const follows = sheet.getByRole("switch", { name: "Keep it up to date" });
+  await expect(follows).toBeDisabled();
+  await expect(follows).toHaveAttribute("aria-checked", "false");
+  await expect(sheet.getByText("The initials stay as it is")).toBeVisible();
   await picture(page, "WhatsApp").click();
+  await expect(follows).toBeEnabled();
+  await expect(follows).toHaveAttribute("aria-checked", "true");
 
   // This photo stays when the person changes it.
   await sheet.getByRole("switch", { name: "Keep it up to date" }).click();

@@ -311,6 +311,8 @@ test("the user blocks a person, and ends the block", async ({ page, hub }, info)
   await page.getByText("Blocked people").scrollIntoViewIfNeeded();
   const block = async () => {
     await button(page, /^Block a person/).click();
+    await page.getByLabel("Find a person").fill("sam");
+    await expect(button(page, /^Block Bob Chen/)).toHaveCount(0);
     await expect(button(page, "Block Sam Rivera on SMS")).toHaveCount(0);
     await button(page, "Block Sam Rivera on WhatsApp").click();
   };

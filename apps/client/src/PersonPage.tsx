@@ -134,21 +134,21 @@ type Place = {
 
 /** The addresses in the order of the first look, so that a split and its way back move no row. */
 function usePlaces(identities: Identity[], next: string) {
-  const [cut, setCut] = useState<Record<string, { identity: Identity; personId: string }>>({});
+  const [cut, setCut] = useState<Record<string, { identity: Identity; split: string; personId: string }>>({});
   // The address that gets the next message is the first one.
   const [order] = useState(() =>
     identities.toSorted((a, b) => Number(b.id === next) - Number(a.id === next)).map((i) => i.id),
   );
   const at = (i: Identity) => (order.includes(i.id) ? order.indexOf(i.id) : order.length);
-  const apart = Object.values(cut).filter((c) => !identities.some((i) => i.id === c.identity.id));
-  const places: Place[] = [
-    ...identities.map((identity) => ({ identity })),
-    ...apart.map((c) => ({ identity: c.identity, apart: c.personId })),
-  ].toSorted((a, b) => at(a.identity) - at(b.identity));
+  const gone = Object.values(cut).filter((c) => !identities.some((i) => i.id === c.identity.id));
+  const places = [...identities, ...gone.map((c) => c.identity)]
+    .toSorted((a, b) => at(a) - at(b))
+    .map((identity): Place => ({ identity, apart: gone.find((c) => c.split === identity.id)?.personId }));
   const split = async (identity: Identity, from: string) => {
     const { personId } = await api.splitPerson({ personId: from, identityId: identity.id });
     // The hub decides who keeps this page, so each address can be the one that leaves.
-    const all = identities.map((i) => [i.id, { identity: i, personId }]);
+    // The row that the user pressed tells it.
+    const all = identities.map((i) => [i.id, { identity: i, split: identity.id, personId }]);
     setCut((now) => ({ ...now, ...Object.fromEntries(all) }));
   };
   return { places, split };
@@ -190,7 +190,9 @@ function Addresses(props: { person: Person; data: GetPersonChatResponse; network
                 ) : i.id === next ? (
                   <NextMark />
                 ) : (
-                  person.identities.length > 1 && button("Split", () => split(i, person.id))
+                  person.identities.length > 1 &&
+                  person.identities.includes(i) &&
+                  button("Split", () => split(i, person.id))
                 )
               }
             />

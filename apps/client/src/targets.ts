@@ -25,8 +25,10 @@ export function placeAtWork(i: Identity | undefined, n: Network | undefined): st
   const [workspace = "", ...others] = new Set(n?.accounts.map((a) => a.workspace));
   if (!i || !workspace || others.length > 0) return "";
   // People know each other by this name on Slack.
-  if (i.network === "slack") return `@${i.displayName} in ${workspace}`;
-  return `${i.email.split("@")[0] || i.displayName}, ${workspace}`;
+  const isSlack = i.network === "slack";
+  const name = (!isSlack && i.email.split("@")[0]) || nameThere(i);
+  if (!name) return "";
+  return isSlack ? `@${name} in ${workspace}` : `${name}, ${workspace}`;
 }
 
 /** The label of a network in a sentence. "Email" and "Phone" are words, and not names. */

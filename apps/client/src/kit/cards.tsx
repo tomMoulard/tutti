@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactNode } from "react";
 import { View, type ViewStyle } from "react-native";
 import { Info } from "../icons";
 import { sizes, spaces, useTheme } from "../theme";
+import { Lined } from "./lined";
 import { Net } from "./networks";
 import { T } from "./text";
 
@@ -62,7 +63,7 @@ export function Card(props: {
     <View style={[box, props.style]}>
       {Children.toArray(props.children).map((child, i) => (
         <View key={isValidElement(child) ? child.key : i}>
-          {child}
+          <Lined.Provider value={i > 0}>{child}</Lined.Provider>
           {i > 0 && <RowLine />}
         </View>
       ))}
@@ -70,7 +71,7 @@ export function Card(props: {
   );
 }
 
-/** The line above a row. It takes no space, so each row keeps its height. */
+/** The line above a row. It is in the height of the row. */
 function RowLine() {
   const t = useTheme();
   return (

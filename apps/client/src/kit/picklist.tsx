@@ -11,6 +11,8 @@ export type PickRow = {
   id: string;
   label: string;
   detail: string;
+  /** Read by a screen reader in place of the label. */
+  hint?: string;
   /** More words that the search finds. */
   also?: string;
   style?: () => TextStyle;
@@ -20,6 +22,7 @@ export type PickRow = {
 export function PickItem(props: {
   label: string;
   detail?: string;
+  hint?: string;
   /** For a label that shows its own font. It is larger. */
   labelStyle?: TextStyle;
   high?: boolean;
@@ -29,7 +32,7 @@ export function PickItem(props: {
   const t = useTheme();
   return (
     <Tap
-      label={props.label}
+      label={props.hint ?? props.label}
       corner="control"
       aria-pressed={props.selected}
       onPress={props.onPress}
@@ -137,6 +140,7 @@ export function PickList(props: {
           const row = {
             label: r.label,
             detail: r.detail,
+            hint: r.hint,
             labelStyle: r.style?.(),
             selected: props.selected.includes(r.id),
             onPress: () => props.onPick(r.id),

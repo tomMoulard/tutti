@@ -159,17 +159,17 @@ test("a chat merges from its options, and one network gets its own chat again", 
   await expect(page.getByText("Replies go here")).toHaveCount(1);
   await expect(button(page, "Split Slack, U0CAROL")).toHaveCount(0);
   await button(page, "Split SMS, +33 6 00 00 00 03").click();
-  // The page is about Bob, so the address of Carol leaves. Its row stays in its place, with the way back.
-  const row = page.getByText("Slack", { exact: true }).last().locator("../..");
+  // The page is about Bob, so the address of Carol leaves. The row that the user pressed has the way back.
+  const row = page.getByText("SMS", { exact: true }).last().locator("../..");
   await expect(row).toContainText("Its own chat now");
   await expect(page.getByText("One person, two addresses.")).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
   // Each of the two old chats is there again.
   await expect(chat(page, "Carol Diaz")).toHaveCount(1);
   await expect(chat(page, "Bob Chen")).toHaveCount(1);
-  await button(page, /^Join again Slack,/).click();
-  await expect(row).toContainText("Carol Diaz");
-  await expect(button(page, /^Join again Slack,/)).toHaveCount(0);
+  await button(page, "Join again SMS, +33 6 00 00 00 03").click();
+  await expect(row).not.toContainText("Its own chat now");
+  await expect(button(page, "Join again SMS, +33 6 00 00 00 03")).toHaveCount(0);
   await expect(chat(page, "Carol Diaz")).toHaveCount(0);
 });
 
@@ -177,6 +177,18 @@ const addTo = async (page: Page, ...names: string[]) => {
   await button(page, "Add a person").click();
   for (const name of names) await box(page, `Member ${name}`).click();
 };
+
+test("a new team shows no code of a person without a name on Slack", async ({ page, hub }) => {
+  // Slack refuses the profile of a person of a different company, so its code takes the place of the name.
+  await hub.call("Receive", { network: "slack", fromAddress: "U0NEW", fromName: "U0NEW", body: "Hello" });
+  await button(page, "New").click();
+  await button(page, "New team").click();
+  await addTo(page, "U0NEW, Slack");
+  await button(page, "Done").click();
+  await expect(button(page, "Network for U0NEW: Slack")).toBeVisible();
+  await expect(page.getByText("@U0NEW")).toHaveCount(0);
+  await expect(page.getByText("in Northlight")).toHaveCount(0);
+});
 
 test("a new team has a preview, and each person has a network", async ({ page, hub }) => {
   await button(page, "New").click();
@@ -201,6 +213,10 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   // A person on Slack is in a workspace.
   await expect(page.getByText("@Carol Diaz in Northlight")).toBeVisible();
   await expect(button(page, "Network for Bob Chen: SMS")).toBeVisible();
+  // The button of the network fills its row, and the line between two rows is outside of it.
+  const top = async (name: string) =>
+    (await button(page, `Network for ${name}`).boundingBox())?.y ?? Number.NaN;
+  expect((await top("Carol Diaz: Slack")) - (await top("Bob Chen: SMS"))).toBe(61);
   await button(page, "Create team").click();
   await expect(dialog(page)).toContainText("Messages from Slack leave the company");
   await expect(dialog(page)).toContainText("start your message with #studiomove");
