@@ -127,9 +127,9 @@ func TestFormLogin(t *testing.T) {
 	if step.Next != v1.LoginStep_LOGIN_STEP_SCAN || !strings.HasPrefix(string(step.QrCode), "\x89PNG") || step.Text != "" {
 		t.Fatalf("first step = %v", step)
 	}
-	// The page puts the white around the code, so the picture has none.
-	if code := Must(png.Decode(bytes.NewReader(step.QrCode)))(t); color.GrayModel.Convert(code.At(0, 0)) != (color.Gray{}) || code.Bounds().Dx()%6 != 0 {
-		t.Errorf("the code has a white side: %v", code.Bounds())
+	// The page puts the white around the code, so the picture has none. The squares have the color of its text.
+	if code := Must(png.Decode(bytes.NewReader(step.QrCode)))(t); color.NRGBAModel.Convert(code.At(0, 0)) != (color.NRGBA{0x18, 0x19, 0x1B, 0xFF}) || code.Bounds().Dx()%6 != 0 {
+		t.Errorf("the code starts with %v, in %v", code.At(0, 0), code.Bounds())
 	}
 	d.next <- errors.New("the phone refused")
 	if _, err := do("", true); err == nil || !strings.Contains(err.Error(), "the phone refused") {

@@ -102,7 +102,10 @@ test.describe("on an Android phone", () => {
     await expect(form).toContainText("Only when you press send, with your phone plan");
     await page.screenshot({ path: info.outputPath("ask.png") });
     await button(page, "Continue").click();
-    await expect(form.getByRole("status")).toContainText("SMS works on this phone");
+    const works = form.getByRole("status");
+    await expect(works).toContainText("SMS works on this phone");
+    expect((await works.boundingBox())?.height).toBe(70);
+    expect((await works.getByText("SMS works on this phone").boundingBox())?.x).toBe(64);
     await page.screenshot({ path: info.outputPath("works.png") });
     await button(page, "Done").click();
     await expect(form).toHaveCount(0);

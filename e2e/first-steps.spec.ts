@@ -268,6 +268,7 @@ test("the old messages tell the time, the number, and the space that are left", 
     for (const text of texts) await expect(region(page, name)).toContainText(text);
   await expect(page.getByText("About 1.6 GB on your server.")).toBeVisible();
   await expect(button(page, "Pause")).toBeVisible();
+  expect((await button(page, "Pause").boundingBox())?.width).toBeCloseTo(73, 0);
   await page.screenshot({ path: info.outputPath("time-left.png") });
 
   // One network alone, in the card of a phone.
@@ -278,6 +279,11 @@ test("the old messages tell the time, the number, and the space that are left", 
   await expect(card).toContainText("0 of 1 network is done. You can write now.");
   await card.click();
   await expect(page.getByText("so old messages need little space on your server")).toBeVisible();
+  // All the known chats are here, but the network can still find more of them.
+  answer = { imports: [network("Telegram", { chats: 5, chatsDone: 5 })] };
+  await page.reload();
+  await expect(card).toContainText("0 of 1 network is done.");
+  await expect(card.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "95");
   answer = { imports: [email, network("Telegram", {})] };
   await page.reload();
   await expect(card).toContainText("1 of 2 networks is done.");

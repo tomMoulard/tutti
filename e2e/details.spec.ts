@@ -1530,7 +1530,7 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await expect(button(page, "Save the passphrase")).toBeDisabled();
   await page.getByLabel("New passphrase again").fill("open sesame 2");
   await button(page, "Save the passphrase").click();
-  await expect(page.getByText("This passphrase is not right. You can try 4 more times.")).toBeVisible();
+  await expect(page.getByText("You can try 4 more times.", { exact: true })).toBeVisible();
   await button(page, "Cancel").click();
   await expect(page.getByText("Set today", { exact: true })).toBeVisible();
   await page.clock.runFor(61_000);

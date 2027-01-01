@@ -190,6 +190,14 @@ test("a message that waited more than one hour asks before it leaves", async ({
   await expect(card.first()).toContainText("Send “Lunch?”?");
   await expect(card.first()).toContainText("It waited 3 hours. It goes to Bob by SMS.");
   await page.screenshot({ path: info.outputPath("late.png") });
+  for (const [name, width] of [
+    ["Do not send", 114.2],
+    ["Send it now", 66.3],
+  ] as const)
+    expect((await card.first().getByRole("button", { name, exact: true }).boundingBox())?.width).toBeCloseTo(
+      width,
+      0,
+    );
   await card.first().getByRole("button", { name: "Do not send" }).click();
   await expect(card).toHaveCount(1);
   await expect(field(page)).toHaveValue("");
@@ -313,8 +321,11 @@ test("the bar tells that the server does not answer, and tries on demand", async
     .poll(async () => (await bar(page, "Your server does not answer").boundingBox())?.height)
     .toBe(74);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await silent.getByRole("button", { name: "Try now" }).click();
+  const tryNow = silent.getByRole("button", { name: "Try now" });
+  expect((await tryNow.boundingBox())?.width).toBeCloseTo(84.8, 0);
+  await tryNow.click();
   await expect(bar(page, "Calling your server")).toContainText("127.0.0.1");
+  await page.screenshot({ path: info.outputPath("calling.png") });
   await expect(silent).toBeVisible();
   await page.unroute("**/tutti.v1.*/**");
   await expect(bar(page, "Your server is back")).toBeVisible();

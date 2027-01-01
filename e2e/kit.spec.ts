@@ -110,6 +110,29 @@ test.describe("the gallery of the parts", () => {
     await expect(dialog(page)).toHaveCSS("border-radius", "22px");
   });
 
+  test("a wait, a notice, and an empty field have the look of the mockups", async ({ page }) => {
+    const ring = (name: string) => state(page, "Spinner", name).locator("svg");
+    await expect(ring("In a card")).toHaveAttribute("width", "22");
+    await expect(ring("In a bar")).toHaveAttribute("width", "20");
+    for (const [name, track] of [
+      ["In a card", "rgb(228, 228, 226)"],
+      ["In a bar", "rgb(196, 197, 194)"],
+    ] as const) {
+      await expect(ring(name).locator("circle")).toHaveCSS("stroke", track);
+      await expect(ring(name).locator("path")).toHaveCSS("stroke", "rgb(24, 25, 27)");
+      await expect(ring(name).locator("..")).toHaveCSS("animation-duration", "1s");
+    }
+    const notice = (name: string) => state(page, "Notice", name).getByRole("status");
+    await expect(notice("Rest")).toHaveCSS("background-color", "rgb(247, 247, 246)");
+    await expect(notice("Rest")).toHaveCSS("border-top-width", "0px");
+    expect((await notice("Rest").boundingBox())?.height).toBe(70);
+    await expect(notice("A bar below the top of a page")).toHaveCSS("background-color", "rgb(239, 239, 237)");
+    const field = state(page, "Field", "Rest").locator("input");
+    expect(await field.evaluate((e) => getComputedStyle(e, "::placeholder").color)).toBe(
+      "rgb(117, 117, 117)",
+    );
+  });
+
   test("the parts have the sizes and the names of the mockups", async ({ page }) => {
     const height = async (of: Locator) => (await of.boundingBox())?.height;
     expect(await height(state(page, "Button", "solid, rest").getByRole("button"))).toBe(44);
@@ -126,7 +149,9 @@ test.describe("the gallery of the parts", () => {
     const asButton = state(page, "Segments", "As high as a button").getByRole("button");
     expect(await height(asButton.first())).toBe(40);
     for (const [name, side] of [
-      ["soft, rest", "15px"],
+      ["solid, rest", "14px"],
+      ["soft, rest", "14px"],
+      ["light, rest", "16px"],
       ["Less space at its sides", "9px"],
       ["More space at its sides", "16px"],
     ] as const)

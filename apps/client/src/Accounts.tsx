@@ -26,7 +26,6 @@ import {
   Row,
   Section,
   Sheet,
-  Spinner,
   T,
 } from "./kit";
 import { PageCode, PageWait, untilBack } from "./LoginWith";

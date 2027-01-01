@@ -55,6 +55,12 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   await expect(page.getByText(`On ${new URL(hub.url).host}`, { exact: true })).toBeVisible();
   expect((await button(page, "Create an account").boundingBox())?.width).toBeCloseTo(137.8, 0);
+  const size = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText("With your Tutti account.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^On /)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("log-in-phone.png") });
+  await page.setViewportSize(size);
   await page.screenshot({ path: info.outputPath("log-in.png") });
   await field(page, "Name").fill("tom");
   await field(page, "Password").fill("a wrong password");
@@ -493,6 +499,7 @@ test.describe("with a registration at Google and Apple", () => {
     );
     expect(boxes[0]?.y).toBe(boxes[1]?.y);
     expect(boxes[0]?.width).toBe(boxes[1]?.width);
+    await expect(button(page, "Continue with Google")).toHaveCSS("border-radius", "12px");
     await page.screenshot({ path: info.outputPath("sign-up.png") });
     const refused = await atApple(page, "Refuse");
     await expect(refused.getByRole("heading")).toHaveText("You are not logged in");

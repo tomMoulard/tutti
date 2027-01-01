@@ -463,7 +463,6 @@ export function NotifyPage(
               <OptionRow title="Who can still reach you" subtitle={reach.names}>
                 <Button
                   space="roomy"
-                  space="roomy"
                   kind="quiet"
                   label="Change"
                   hint="Change who can still reach you"

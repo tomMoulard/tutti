@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   button,
   dialog,
@@ -80,7 +80,7 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await expect.poll(async () => (await options(hub)).lockMinutes).toBe(60);
 });
 
-test("the screen locks after a time, and opens with the passphrase", async ({ page, hub, context }) => {
+test("the screen locks after a time, and opens with the passphrase", async ({ page, hub, context }, info) => {
   await page.clock.install();
   await openPrivacy(page, hub);
   await select(page, "Lock Tutti", "After 1 minute");
@@ -109,8 +109,22 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   answer.resolve();
-  await expect(page.getByRole("alert")).toHaveText("This passphrase is not right. You can try 4 more times.");
+  await expect(page.getByRole("alert")).toHaveText("This passphrase is not right.You can try 4 more times.");
   await expect(text).toBeFocused();
+  // On a phone, the two sentences stand beside each other, and the icon is in their middle.
+  const size = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: 393, height: 852 });
+  const box = async (of: Locator) => (await of.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const alert = page.getByRole("alert");
+  const wrong = await box(alert.getByText("This passphrase is not right."));
+  const left = await box(alert.getByText("You can try 4 more times."));
+  const icon = await box(alert.locator("svg"));
+  expect([wrong.height, left.height]).toEqual([40, 40]);
+  expect(left.y).toBe(wrong.y);
+  expect(left.x - wrong.x - wrong.width).toBeCloseTo(8, 0);
+  expect(icon.y + icon.height / 2).toBeCloseTo(wrong.y + wrong.height / 2, 0);
+  await page.screenshot({ path: info.outputPath("wrong-passphrase.png") });
+  await page.setViewportSize(size);
   await text.fill(passphrase);
   await button(page, "Unlock").click();
   await expect(row(page, "Bob Chen")).toBeVisible();
@@ -123,6 +137,8 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await button(page, "Log out").click();
   const question = page.getByRole("dialog", { name: "Log out of Tutti?" });
   await expect(question).toContainText("You need your name and account password to come back.");
+  expect((await box(question.getByRole("button", { name: "Cancel" }))).width).toBeCloseTo(78.8, 0);
+  expect((await box(button(page, "Log out now"))).width).toBeCloseTo(82.9, 0);
   await question.getByRole("button", { name: "Cancel" }).click();
   // A user who never had a password comes back with the connected account.
   await page.route("**/ListDevices", (r) =>
