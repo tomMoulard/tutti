@@ -301,8 +301,6 @@ export function Composer(props: {
     /** The ID of the chat. A draft in a hidden chat stays in memory. */
     chat?: string;
   };
-  /** The address of the person that this answers, in an email. */
-  sender?: string;
   /** The user selects the network of each message. An answer has the one of its question. */
   asksNetwork?: boolean;
   /** Tells the network that the user writes. The hub looks at the options. */
@@ -521,7 +519,7 @@ export function Composer(props: {
   }, [fixed, picked]);
   const mail = useMailReply(
     noNetwork ? undefined : target?.mail,
-    props.sender ?? reply?.senderAddress,
+    reply?.senderAddress,
     receivers,
     setReceivers,
   );
@@ -976,7 +974,7 @@ export function Composer(props: {
   const sendButton = (label: string) => (
     <IconButton
       solid
-      strong={!props.besideThread}
+      strong={!props.besideThread && (!mail || mail.ready)}
       round
       label={label}
       icon={SendIcon}

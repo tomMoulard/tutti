@@ -68,11 +68,12 @@ export const moves = (m: Message) =>
 
 /**
  * The step that each person reached. A deleted message has none, and one that a person missed.
- * A message of a different app has no delivery, and its own times.
+ * A message of a different app has no delivery, and its own times. A private answer to an email
+ * tells who got it instead.
  */
 export function stepOf(m: Message): Step | undefined {
-  if (!m.fromMe || m.held || m.deleted || m.deliveries.some((d) => d.status !== DeliveryStatus.SENT))
-    return undefined;
+  if (!m.fromMe || m.held || m.deleted || m.onlyPersonId) return undefined;
+  if (m.deliveries.some((d) => d.status !== DeliveryStatus.SENT)) return undefined;
   const copies = m.deliveries.length > 0 ? m.deliveries : [m];
   if (copies.every((c) => c.readAt)) return "read";
   return copies.every((c) => c.readAt || c.receivedAt) ? "received" : "sent";

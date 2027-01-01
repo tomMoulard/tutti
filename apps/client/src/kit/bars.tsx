@@ -67,6 +67,8 @@ export function Header(props: {
   const tight = phone && props.onBack !== undefined;
   // Above the tabs of a page, a large title is less high.
   const low = tight && props.large;
+  // The line below the title needs the title nearer.
+  const near = Boolean(props.foot);
   const start = props.start ?? (tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28);
   return (
     <View
@@ -81,10 +83,11 @@ export function Header(props: {
           minHeight: low ? 52 : 68,
           flexDirection: "row",
           alignItems: "center",
-          gap: low ? 0 : tight ? 4 : 10,
+          gap: low ? 0 : tight ? 4 : near ? 12 : 10,
           paddingLeft: start,
           paddingRight: tight ? 8 : props.large || props.narrow ? 12 : 20,
-          paddingVertical: low ? 4 : 10,
+          paddingTop: low ? 4 : 10,
+          paddingBottom: low ? 4 : near ? 6 : 10,
         }}
       >
         {props.onBack && (
@@ -118,7 +121,7 @@ export function Header(props: {
             style={({ hovered }) => ({
               flex: 1,
               minWidth: 0,
-              gap: 2,
+              gap: near ? 0 : 2,
               borderRadius: corners.inner,
               backgroundColor: hovered ? t.soft : "transparent",
             })}

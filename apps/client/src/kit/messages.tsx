@@ -276,7 +276,8 @@ export function QuoteBox(props: {
   onPress?: () => void;
 }) {
   const t = useTheme();
-  const body = props.body || "File";
+  // The empty line below the subject of an email takes the place of its text.
+  const body = props.body.replace(/\n\s*\n/g, "\n") || "File";
   const words = props.name ? `${props.name}: ${body}` : body;
   const { color = t.ink, on = t.surface } = props;
   const softer = mix(on, color, 0.8);

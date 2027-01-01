@@ -831,8 +831,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     !m.deleted &&
     !startsMail(m) &&
     (m.body === m.subject || m.body.startsWith(`${m.subject}\n\n`));
-  // The first message of a topic shows its name. The other ones are in its thread.
-  const topic = !withSubject && !m.deleted && m.network !== "email" && !m.threadId ? m.subject : "";
+  // The first message of a topic shows its name. The other ones are in its thread, and a private
+  // answer names its email below it.
+  const startsTopic = m.network !== "email" && !m.threadId && !m.onlyPersonId;
+  const topic = startsTopic && !withSubject && !m.deleted ? m.subject : "";
   const body = shown?.body ?? m.body;
   // A translation keeps the empty line below the subject, or it has no subject.
   const end = shown ? body.indexOf("\n\n") : m.subject.length;
@@ -1278,7 +1280,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 m.reactions.length > 0 ||
                 failed.length > 0))) && (
             <StatusLine message={m} networks={props.networks} things={things} many={many} right={right}>
-              <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
+              <T size={13} muted style={{ flexShrink: 1 }}>
                 {copied ? "copied" : details.join(", ")}
                 {m.authorDeleted && (
                   <T size={13} onPress={explain} style={{ color: t.muted, textDecorationLine: "none" }}>
