@@ -47,7 +47,7 @@ export function EmojiPickerSheet(props: {
   onClose: () => void;
 }) {
   return (
-    <Sheet title="Emoji" onClose={props.onClose}>
+    <Sheet page title="Emoji" onClose={props.onClose}>
       <Picker columns={7} onPick={props.onPick} onGif={props.onGif} />
     </Sheet>
   );

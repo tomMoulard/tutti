@@ -1609,7 +1609,7 @@ function LaterSheet(props: {
   const date = chosen && chosen.getTime() > Date.now() ? chosen : undefined;
   const tick = (i: number) => (i === at ? <Check color={t.ink} /> : <Next color={t.ink} />);
   return (
-    <Sheet title="Send later" onClose={props.onClose}>
+    <Sheet page title="Send later" onClose={props.onClose}>
       {props.text ? (
         <BubbleText kind="later" lines={6}>
           {props.text}

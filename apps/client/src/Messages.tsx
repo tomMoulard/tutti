@@ -953,6 +953,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const when = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
   // With lines, the time is beside the name.
   const timeAbove = lines && named;
+  // The style "Lines" has the name above the text, and both are near each other.
+  const nameAbove = lines && !oneLine;
+  const leading = nameAbove ? 1.4 : undefined;
   const by = m.workflowName && `by the workflow ${m.workflowName}`;
   const linkEnd = m.attachments[0]?.linkEndsAt;
   const about = (shown: string) =>
@@ -992,9 +995,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   ).filter(Boolean);
   // The reason of the failure takes the place of the time.
   const onlyTime = (refused || (failed.length > 0 && nobody(m))) && details.every((x) => x === when);
-  const untold = details.length === 0 && !step && !many && !m.expiresAt && !m.authorDeleted && !someHaveIt(m);
-  const noLine = (onlyTime || untold) && m.onlyPersonId === "";
-  const gap = lines ? 1 : compact ? 3 : 5;
+  const usual = !many && !m.expiresAt && !m.authorDeleted && !someHaveIt(m) && m.onlyPersonId === "";
+  const nothingToTell = usual && details.length === 0;
+  const untold = nothingToTell && !step;
+  const noLine = untold || (onlyTime && m.onlyPersonId === "");
+  // The mark of a message that left needs no line of its own.
+  const besideName =
+    nameAbove && named && (nothingToTell || (usual && plain)) && !translation && !automatic.offer;
+  const gap = compact || lines ? 3 : 5;
   const places = placesOf(m);
   const canReact = !m.deleted && !m.authorDeleted && !m.held && props.canReact?.(m);
   // An email with one emoji helps nobody, and a private answer stays private.
@@ -1142,13 +1150,19 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const colors = useBubbleColors(kind);
   // An outline still tells that a message did not leave.
   const bare = lines && (kind === "mine" || kind === "theirs");
+  const noFile = m.attachments.length === 0;
   const { color, back } = bare ? { color: t.ink, back: t.surface } : colors;
   const map = !m.deleted && Boolean(m.place || m.live);
   const card = !m.deleted && m.card !== undefined;
   const event = card ? m.card?.event : undefined;
   const ways = { message: m, networks: props.networks, others: props.others?.(m) ?? [], run };
   const title = named && (
-    <T size={lines ? undefined : 13} bold style={{ paddingHorizontal: oneLine ? 0 : lines ? 3 : 4 }}>
+    <T
+      size={lines ? undefined : 13}
+      bold
+      leading={leading}
+      style={{ paddingHorizontal: oneLine ? 0 : lines ? 3 : 4 }}
+    >
       {mine
         ? "You"
         : fullSenderNames || props.fullName || writer?.outside
@@ -1167,6 +1181,77 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         </T>
       )}
     </T>
+  );
+  const status = (told ||
+    translation ||
+    automatic.offer ||
+    (!noLine &&
+      (last ||
+        open ||
+        m.authorDeleted ||
+        m.expiresAt ||
+        m.remindAt ||
+        m.pinned ||
+        m.reactions.length > 0 ||
+        failed.length > 0))) && (
+    <StatusLine
+      message={m}
+      networks={props.networks}
+      step={step}
+      things={things}
+      many={many}
+      right={right}
+      open={told !== undefined}
+      error={error}
+      onOpen={(open) => setTold(open ? (many ? "many" : "few") : undefined)}
+    >
+      {!nothingToTell && (
+        <T size={13} muted style={{ flexShrink: 1 }}>
+          {details.join(", ")}
+          {m.authorDeleted && (
+            <T size={13} onPress={explain} style={{ color: t.muted, textDecorationLine: "none" }}>
+              {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${networkLabel(props.networks, m.network)}.`}
+            </T>
+          )}
+          {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, places[0] ?? "")}.`}
+          {m.onlyPersonId !== "" && !m.deleted && !(props.mail && m.onlySome) && (
+            <>
+              .{" "}
+              {props.mail
+                ? `${unseen.length > 3 ? `The other ${unseen.length}` : names(unseen)} ${unseen.length === 1 ? "does" : "do"} not see it. `
+                : "From "}
+              <T
+                size={13}
+                onPress={() =>
+                  props.onChat?.(
+                    props.mail
+                      ? { case: "personId", value: m.onlyPersonId }
+                      : { case: "teamId", value: m.teamId },
+                  )
+                }
+              >
+                {props.mail ? `Also in your chat with ${onlyName}` : m.subject}
+              </T>
+            </>
+          )}
+        </T>
+      )}
+      {translation && !many && (
+        <TranslationLine
+          translation={translation}
+          teamId={m.teamId}
+          shown={!original}
+          onPress={() => setOriginal(!original)}
+          onInto={translate}
+          run={run}
+        />
+      )}
+      {automatic.offer && !translation && (
+        <TranslationOffer language={automatic.offer} into={m.translateInto} />
+      )}
+      {someHaveIt(m) && <StillThere message={m} networks={props.networks} />}
+      {m.expiresAt && !over && !m.deleted && <TimeLeft message={m} networks={props.networks} />}
+    </StatusLine>
   );
   // On one line, the words are at the middle of the photo.
   const lineTop = oneLine && photos && first && !mine ? 7 : 0;
@@ -1192,7 +1277,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           flexDirection: right ? "row-reverse" : "row",
           flexWrap: oneLine ? "wrap" : "nowrap",
           columnGap: 8,
-          paddingTop: props.flat ? 0 : oneLine ? 6 : first ? (compact ? 8 : 14) : gap,
+          paddingTop: props.flat ? 0 : oneLine ? 8 : first ? (compact ? 8 : 14) : gap,
           borderRadius: t.radius,
           backgroundColor: props.found ? t.selected : "transparent",
         }}
@@ -1224,7 +1309,12 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             ...(oneLine && { flexDirection: "row", flexWrap: "wrap", marginLeft: -8 }),
           }}
         >
-          {!oneLine && title}
+          {!oneLine && named && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: bare && noFile ? -gap : 0 }}>
+              {title}
+              {besideName && status}
+            </View>
+          )}
           {(m.onlyPersonId !== "" || m.onlySome) && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 4 }}>
               <Lock size={16} color={t.ink} />
@@ -1312,7 +1402,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   <NamePress value={setName}>
                     <View aria-busy={translates || automatic.busy || undefined}>
                       {m.deleted || plainText ? (
-                        <T color={color} style={{ userSelect: textSelect() }}>
+                        <T color={color} leading={leading} style={{ userSelect: textSelect() }}>
                           {m.deleted ? (
                             goneText(m)
                           ) : (
@@ -1324,6 +1414,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                           <Markdown
                             body={text}
                             color={color}
+                            leading={leading}
                             mentions={mentions}
                             code={oldCode ? undefined : m.loginCode?.text}
                           />
@@ -1447,75 +1538,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           )}
           {!mine && !m.deleted && <Suggestions message={m} />}
           {thread && !props.mail && <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />}
-          {(told ||
-            translation ||
-            automatic.offer ||
-            (!noLine &&
-              (last ||
-                open ||
-                m.authorDeleted ||
-                m.expiresAt ||
-                m.remindAt ||
-                m.pinned ||
-                m.reactions.length > 0 ||
-                failed.length > 0))) && (
-            <StatusLine
-              message={m}
-              networks={props.networks}
-              step={step}
-              things={things}
-              many={many}
-              right={right}
-              open={told !== undefined}
-              error={error}
-              onOpen={(open) => setTold(open ? (many ? "many" : "few") : undefined)}
-            >
-              <T size={13} muted style={{ flexShrink: 1 }}>
-                {details.join(", ")}
-                {m.authorDeleted && (
-                  <T size={13} onPress={explain} style={{ color: t.muted, textDecorationLine: "none" }}>
-                    {`. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${networkLabel(props.networks, m.network)}.`}
-                  </T>
-                )}
-                {over && `. Kept in Tutti. Gone from ${networkLabel(props.networks, places[0] ?? "")}.`}
-                {m.onlyPersonId !== "" && !m.deleted && !(props.mail && m.onlySome) && (
-                  <>
-                    .{" "}
-                    {props.mail
-                      ? `${unseen.length > 3 ? `The other ${unseen.length}` : names(unseen)} ${unseen.length === 1 ? "does" : "do"} not see it. `
-                      : "From "}
-                    <T
-                      size={13}
-                      onPress={() =>
-                        props.onChat?.(
-                          props.mail
-                            ? { case: "personId", value: m.onlyPersonId }
-                            : { case: "teamId", value: m.teamId },
-                        )
-                      }
-                    >
-                      {props.mail ? `Also in your chat with ${onlyName}` : m.subject}
-                    </T>
-                  </>
-                )}
-              </T>
-              {translation && !many && (
-                <TranslationLine
-                  translation={translation}
-                  teamId={m.teamId}
-                  shown={!original}
-                  onPress={() => setOriginal(!original)}
-                  onInto={translate}
-                  run={run}
-                />
-              )}
-              {automatic.offer && !translation && (
-                <TranslationOffer language={automatic.offer} into={m.translateInto} />
-              )}
-              {someHaveIt(m) && <StillThere message={m} networks={props.networks} />}
-              {m.expiresAt && !over && !m.deleted && <TimeLeft message={m} networks={props.networks} />}
-            </StatusLine>
-          )}
+          {!besideName && status}
           {open && topics && (
             <Row gap={6} end={right}>
               {topics.map((x) => (
@@ -1570,7 +1593,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {!told && <ErrorText text={error} />}
         </View>
         {sheet && (
-          <Sheet title="Message" more={rareActions()} onClose={() => setSheet(false)}>
+          <Sheet page title="Message" more={rareActions()} onClose={() => setSheet(false)}>
             <View
               style={{
                 backgroundColor: t.panel,

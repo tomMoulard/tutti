@@ -136,7 +136,7 @@ export function UnlockSheet(props: {
   const phone = useWindowDimensions().width < 600;
   const devices = phone ? "Face ID, Touch ID and Android" : "Touch ID, Face ID, Windows Hello and Android";
   return (
-    <Sheet title={title} width={420} onClose={props.onClose}>
+    <Sheet page title={title} width={420} onClose={props.onClose}>
       <View style={{ gap: 6 }}>
         <T>{note}</T>
         <T size={14} muted>

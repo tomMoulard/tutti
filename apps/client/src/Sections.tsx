@@ -9,9 +9,22 @@ import {
   type Section as ChatSection,
   type Network,
 } from "./gen/tutti/v1/tutti_pb";
-import { ArrowDown, Bell, Grip, More, Mute, Pencil, Pin, Plus, Search, Send, Trash } from "./icons";
 import {
-  Avatar,
+  ArrowDown,
+  Bell,
+  Eye,
+  Grip,
+  Hide,
+  More,
+  Mute,
+  Pencil,
+  Pin,
+  Plus,
+  Search,
+  Send,
+  Trash,
+} from "./icons";
+import {
   Button,
   Card,
   CheckBox,
@@ -32,6 +45,7 @@ import {
   Tap,
   useAnchor,
 } from "./kit";
+import { ChatAvatar } from "./mail";
 import { arrange, firstOnes, ownOrders, withSectionOrder } from "./order";
 import { changeSettings, chatKey, PrefsContext, restoreFlags, toggleFlag, useKept } from "./prefs";
 import { useSpaces } from "./Spaces";
@@ -274,6 +288,12 @@ export function SectionsSheet(props: {
       s ? api.saveSection({ section: { ...s, quiet } }) : changeSettings(() => ({ quietPinned: quiet })),
     );
   };
+  const changeHides = (g: Group) =>
+    void run(() =>
+      changeSettings(({ emptySections: shown }) => ({
+        emptySections: shown.includes(g.id) ? shown.filter((id) => id !== g.id) : [...shown, g.id],
+      })),
+    );
   const move = (from: number, to: number) => {
     if (from === to) return;
     const sectionIds = moved(order, from, to);
@@ -316,7 +336,7 @@ export function SectionsSheet(props: {
     return to <= i && i < from ? height : 0;
   };
   return (
-    <Sheet title="Sections" width={540} onClose={props.onClose}>
+    <Sheet page title="Sections" width={540} onClose={props.onClose}>
       <ErrorText text={error} />
       <T size={14} muted>
         Drag a section to move it. Drag a chat onto a section to put it there.
@@ -349,6 +369,8 @@ export function SectionsSheet(props: {
             onDelete={() => void run(() => api.deleteSection({ sectionId: g.id }))}
             quiet={quietOf(g)}
             onQuiet={() => setQuiet(g, !quietOf(g))}
+            hides={!options.emptySections.includes(g.id)}
+            onHides={() => changeHides(g)}
             onDrag={(dy) => setDrag({ from: i, to: place(i, dy), dy })}
             onDrop={(dy) => {
               setDrag(undefined);
@@ -441,6 +463,9 @@ function GroupRow(props: {
   onDelete: () => void;
   quiet?: boolean;
   onQuiet: () => void;
+  /** It is not in the chat list while it has no chat. */
+  hides: boolean;
+  onHides: () => void;
   onDrag: (dy: number) => void;
   onDrop: (dy?: number) => void;
 }) {
@@ -559,6 +584,11 @@ function GroupRow(props: {
             left={props.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
             onPress={act(props.onQuiet)}
           />
+          <MenuRow
+            label={props.hides ? "Show when empty" : "Hide when empty"}
+            left={props.hides ? <Eye color={t.ink} /> : <Hide color={t.ink} />}
+            onPress={act(props.onHides)}
+          />
           {s && (
             <MenuRow
               label="Delete section"
@@ -619,7 +649,7 @@ function Content(props: {
   run: Run;
 }) {
   const { group: g, section: s, run } = props;
-  const { sectionOrders, emptySections } = useContext(PrefsContext);
+  const { sectionOrders } = useContext(PrefsContext);
   const [picks, setPicks] = useState(false);
   const menu = useAnchor();
   const byHand = props.chats.filter((c) => (s ? c.sectionByHand && c.sectionId === s.id : c.flags?.pinned));
@@ -657,18 +687,6 @@ function Content(props: {
             options={ownOrders}
           />
         </OptionRow>
-        <SwitchRow
-          title="Hide when empty"
-          on={!emptySections.includes(g.id)}
-          onChange={(hides) =>
-            void run(() =>
-              changeSettings((now) => {
-                const shown = now.emptySections.filter((id) => id !== g.id);
-                return { emptySections: hides ? shown : [...shown, g.id] };
-              }),
-            )
-          }
-        />
         <SwitchRow title="Mute at night and on weekends" on={props.quiet ?? false} onChange={props.onQuiet} />
       </Card>
       {menu.anchor && s && (
@@ -741,13 +759,7 @@ function PickChats(props: {
                 left={
                   <>
                     <CheckBox on={on} />
-                    <Avatar
-                      name={c.title}
-                      of={c.target}
-                      size={36}
-                      group={c.target.case === "teamId"}
-                      selected={on}
-                    />
+                    <ChatAvatar chat={c} size={36} selected={on} />
                   </>
                 }
                 title={c.title}

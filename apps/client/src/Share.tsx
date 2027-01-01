@@ -3,7 +3,8 @@ import { View } from "react-native";
 import { carriers, useChatSearch } from "./Forward";
 import { sizeText } from "./files";
 import type { Chat, Network } from "./gen/tutti/v1/tutti_pb";
-import { Avatar, Card, ErrorText, ListRow, Sheet, T } from "./kit";
+import { Card, ErrorText, ListRow, Sheet, T } from "./kit";
+import { ChatAvatar } from "./mail";
 import { chatKey } from "./prefs";
 import { readShared, type Shared } from "./shell";
 import { useTheme } from "./theme";
@@ -90,7 +91,7 @@ export function ShareSheet(props: {
               return (
                 <ListRow
                   key={chatKey(c)}
-                  left={<Avatar name={c.title} of={c.target} group={!person} size={36} />}
+                  left={<ChatAvatar chat={c} size={36} />}
                   title={c.title}
                   subtitle={off ? `${all.join(" and ")} cannot carry files` : all.join(", ")}
                   onPress={files && !off ? () => props.onOpen(c.target, files) : undefined}

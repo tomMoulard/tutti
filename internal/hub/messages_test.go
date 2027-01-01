@@ -484,6 +484,17 @@ func TestActivity(t *testing.T) {
 	}
 }
 
+func TestActivityTellsWhatAMessageWithoutTextHas(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	photo := carol("")
+	photo.Files = []*v1.FakeFile{{Name: "van.png", MediaType: "image/png", Data: []byte("x")}}
+	receive(t, e, photo)
+	if a := activity(t, e).Items; len(a) != 1 || a[0].Body != "van.png" {
+		t.Errorf("activity = %v", a)
+	}
+}
+
 func TestFindInTheActivity(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

@@ -166,7 +166,7 @@ export function MessageBox(
   const { kind, look, ...rest } = props;
   const bubble = useBubble(kind);
   const shape = {
-    bare: { ...bubble, paddingHorizontal: 3, paddingVertical: 0, backgroundColor: "transparent" },
+    bare: { paddingHorizontal: 3 },
     frame: { borderRadius: bubble.borderRadius },
     bubble,
   }[look ?? "bubble"];

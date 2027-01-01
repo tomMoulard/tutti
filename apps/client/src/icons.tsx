@@ -223,6 +223,9 @@ export const Face = path(
   "M4 7V5.5A1.5 1.5 0 0 1 5.5 4H7M13 4h1.5A1.5 1.5 0 0 1 16 5.5V7M16 13v1.5a1.5 1.5 0 0 1-1.5 1.5H13M7 16H5.5A1.5 1.5 0 0 1 4 14.5V13M7.5 8v1M12.5 8v1M7.5 12a3.6 3.6 0 0 0 5 0",
 );
 export const Fingerprint = path("M5 13.5V10a5 5 0 0 1 10 0v2M8 16v-6a2 2 0 0 1 4 0v3.5M10 10v5M15 14.5v1");
+export const Eye = path(
+  "M3 10s2.5-4.5 7-4.5S17 10 17 10s-2.5 4.5-7 4.5S3 10 3 10zM12 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
+);
 export const Gesture = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
 export const Grip = icon(
   [5, 10, 15].flatMap((y) => [7.5, 12.5].map((x) => <Circle key={`${x}/${y}`} cx={x} cy={y} r={0.8} />)),

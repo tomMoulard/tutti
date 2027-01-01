@@ -57,7 +57,7 @@ export function CallSheet(props: {
   const inside = options.filter((o) => o.inApp);
   const others = options.filter((o) => !o.inApp);
   return (
-    <Sheet title={`Call ${firstName(props.name)}`} width={540} roomy onClose={props.onClose}>
+    <Sheet title={`Call ${firstName(props.name)}`} width={540} page roomy onClose={props.onClose}>
       <ErrorText text={props.error || error} />
       {props.options?.length === 0 && <T muted>There is no way to call {props.name} on your networks.</T>}
       {inside.length > 0 && (
@@ -138,7 +138,7 @@ export function TeamCallSheet(props: {
     (m, i, all) => m.personId && all.findIndex((x) => x.personId === m.personId) === i,
   );
   return (
-    <Sheet title={`Call ${props.name}`} width={540} roomy onClose={props.onClose}>
+    <Sheet title={`Call ${props.name}`} width={540} page roomy onClose={props.onClose}>
       <Section note="A call is with one person. Select who you want to call.">
         <Card>
           {members.map((m) => (

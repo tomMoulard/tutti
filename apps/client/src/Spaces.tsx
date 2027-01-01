@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, type RefObject, useContext, useEffect, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useActions } from "./actions";
 import { api, inOrder, useAction, useLive } from "./api";
@@ -170,8 +170,23 @@ function ClosedMark(props: { unread: number }) {
   );
 }
 
+/** The name of the button that changes the space. */
+const changeLabel = (open?: Space) => `Space: ${open?.name ?? "Everything"}. Change`;
+
+/** The spaces in the folded list. Their menu needs the width of the open list. */
+export function SpaceButton(props: { onPress: () => void }) {
+  const { spaces, open } = useSpaces();
+  const some = spaces.length > 0;
+  useActions(some ? [{ id: "space", run: props.onPress }] : []);
+  return some && <IconButton label={changeLabel(open)} icon={Grid} onPress={props.onPress} />;
+}
+
 /** The name on top of the chat list. With spaces, it opens their menu. */
-export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) {
+export function SpaceTitle(props: {
+  /** True when the menu opens together with the list, one time. */
+  asked: RefObject<boolean>;
+  onSettings: () => void;
+}) {
   const t = useTheme();
   const { hideEverything } = useContext(PrefsContext);
   const { spaces, open, isLocked, go } = useSpaces();
@@ -179,14 +194,17 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
   const size = width >= 820 ? 20 : 26;
   const menu = useAnchor();
   useActions(spaces.length > 0 ? [{ id: "space", run: menu.open }] : []);
+  const { asked } = props;
+  useEffect(() => {
+    if (asked.current) menu.open();
+    asked.current = false;
+  });
   if (spaces.length === 0)
-    return props.folded ? null : (
+    return (
       <T bold size={size} heading style={{ flex: 1 }}>
         Tutti
       </T>
     );
-  const name = open?.name ?? "Everything";
-  const label = `Space: ${name}. Change`;
   const then = (act: () => void) => () => {
     menu.close();
     act();
@@ -225,46 +243,35 @@ export function SpaceTitle(props: { folded?: boolean; onSettings: () => void }) 
     </View>
   );
   return (
-    <View ref={menu.ref} style={props.folded ? undefined : { flex: 1, alignItems: "flex-start" }}>
-      {props.folded ? (
-        <IconButton label={label} icon={Grid} onPress={menu.open} />
-      ) : (
-        <Tap
-          label={label}
-          aria-haspopup="menu"
-          corner="control"
-          opened={menu.anchor !== undefined}
-          onPress={menu.open}
-          style={{
-            maxWidth: "100%",
-            minHeight: sizes.touch,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            marginLeft: -8,
-            paddingHorizontal: 8,
-          }}
-        >
-          <T bold size={size} heading lines={1} style={{ flexShrink: 1 }}>
-            {name}
-          </T>
-          <Down size={phone ? 18 : 16} color={t.ink} />
-          <ClosedMark unread={spaces.reduce((n, s) => n + s.unread, 0)} />
-        </Tap>
-      )}
+    <View ref={menu.ref} style={{ flex: 1, alignItems: "flex-start" }}>
+      <Tap
+        label={changeLabel(open)}
+        aria-haspopup="menu"
+        corner="control"
+        onPress={menu.open}
+        style={{
+          maxWidth: "100%",
+          minHeight: sizes.touch,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          marginLeft: -8,
+          paddingHorizontal: 8,
+        }}
+      >
+        <T bold size={size} heading lines={1} style={{ flexShrink: 1 }}>
+          {open?.name ?? "Everything"}
+        </T>
+        <Down size={phone ? 18 : 16} color={t.ink} />
+        <ClosedMark unread={spaces.reduce((n, s) => n + s.unread, 0)} />
+      </Tap>
       {menu.anchor &&
         (phone ? (
           <Sheet bare="list" title="Spaces" onClose={menu.close}>
             {rows}
           </Sheet>
         ) : (
-          <Popover
-            anchor={{ ...menu.anchor, x: 12 }}
-            label="Spaces"
-            gap={0}
-            width={props.folded ? 280 : 312}
-            onClose={menu.close}
-          >
+          <Popover anchor={{ ...menu.anchor, x: 12 }} label="Spaces" gap={0} width={312} onClose={menu.close}>
             {rows}
           </Popover>
         ))}
@@ -406,9 +413,12 @@ export function NotSentElsewhere() {
 }
 
 function SpaceCard(props: { title: string; children: ReactNode }) {
+  const t = useTheme();
   return (
     <View role="region" aria-label={props.title} style={{ margin: 8 }}>
-      <Card padded>{props.children}</Card>
+      <Card padded style={{ borderColor: t.edge, paddingVertical: 14, gap: 12 }}>
+        {props.children}
+      </Card>
     </View>
   );
 }

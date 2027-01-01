@@ -6,7 +6,6 @@ import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network, type OtherSpace } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
 import {
-  Avatar,
   Button,
   Card,
   CheckRow,
@@ -23,6 +22,7 @@ import {
   SwitchRow,
   T,
 } from "./kit";
+import { ChatAvatar } from "./mail";
 import { firstName, firstNames } from "./names";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
@@ -296,6 +296,7 @@ export function ForwardSheet(props: {
       : `${chosen.map(place).join(", ")} get it.`;
   return (
     <Sheet
+      page
       title="Forward"
       width={500}
       openFooter
@@ -381,7 +382,7 @@ export function ForwardSheet(props: {
                   : (on && changesFor(c)) || place
               }
               hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}
-              left={<Avatar name={c.title} of={c.target} group={!person} size={40} />}
+              left={<ChatAvatar chat={c} size={40} />}
               on={on}
               disabled={off}
               onPress={() => toggle(c)}

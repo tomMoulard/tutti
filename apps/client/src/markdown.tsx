@@ -106,9 +106,16 @@ const boldCode = (text: string, code: string) =>
   text.replace(new RegExp(`(^|\\s)${code}(?=$|[\\s.,!?;:)\\]"'])`), `$1**${code}**`);
 
 /** The text of a message, with its bold words, its lists, and its code. code is the code of a login. */
-export function Markdown(props: { body: string; color: string; mentions: Mention[]; code?: string }) {
+export function Markdown(props: {
+  body: string;
+  color: string;
+  mentions: Mention[];
+  code?: string;
+  /** As in T. */
+  leading?: number;
+}) {
   const t = useTheme();
-  const { color } = props;
+  const { color, leading } = props;
   // The positions of the names are for the text without the new marks.
   const { text, names } = takeNames(props.body, props.mentions);
   const body = props.code ? boldCode(text, props.code) : text;
@@ -116,7 +123,7 @@ export function Markdown(props: { body: string; color: string; mentions: Mention
   // Most messages have no marks, and an old message can have a strange layout.
   if (!/[*_~`]|^\s*(?:[-•]|\d+[.)])\s/m.test(body)) {
     return (
-      <T color={color} style={select}>
+      <T color={color} leading={leading} style={select}>
         <ShowNames text={body} names={names} color={color} />
       </T>
     );
@@ -136,15 +143,17 @@ export function Markdown(props: { body: string; color: string; mentions: Mention
             <View role="list" style={{ gap: 2 }}>
               {b.items.map((x, n) => (
                 <View key={n} role="listitem" style={{ flexDirection: "row", gap: 8 }}>
-                  <T color={color}>{x.mark}</T>
-                  <T color={color} style={{ ...select, flexShrink: 1 }}>
+                  <T color={color} leading={leading}>
+                    {x.mark}
+                  </T>
+                  <T color={color} leading={leading} style={{ ...select, flexShrink: 1 }}>
                     <Words text={x.text} color={color} names={names} />
                   </T>
                 </View>
               ))}
             </View>
           ) : (
-            <T color={color} style={select}>
+            <T color={color} leading={leading} style={select}>
               <Words text={b.text} color={color} names={names} />
             </T>
           )}

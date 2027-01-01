@@ -250,6 +250,8 @@ function Main(props: {
     setOpened(!to);
     if (!narrow || !to) setByHand(to);
   };
+  // True until the list that opens now shows the menu of the spaces.
+  const spaceMenu = useRef(false);
   // It also stays after a new start of the page, until the user opens Tutti.
   const [first, setFirst] = useKept<"" | "alone" | "beside the chats">("first-steps", "");
   const hasNoNetwork = networks?.networks.length === 0 && !networks.hasClosed;
@@ -488,6 +490,11 @@ function Main(props: {
     onSpaces: () => {
       go("settings");
       setTab("spaces");
+    },
+    spaceMenu,
+    onSpaceMenu: () => {
+      spaceMenu.current = true;
+      setFolded(false);
     },
     onPalette: () => setSheet("palette"),
     paletteKeys: actions

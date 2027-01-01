@@ -1,5 +1,14 @@
 import { equals } from "@bufbuild/protobuf";
-import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  memo,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ScrollView, View, type ViewStyle } from "react-native";
 import { keyLabels, useActions } from "./actions";
 import { refresh, useAction } from "./api";
@@ -74,7 +83,15 @@ import { spaced } from "./phone";
 import { chatKey, flagOf, isMuted, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import { SectionMenu } from "./SectionMenu";
 import { type Group, moveGroup, orderOf, others, putChat, type Sections, SectionsSheet } from "./Sections";
-import { LockedSpace, NotSentElsewhere, SpaceQuestion, SpaceTitle, SwitchBar, useSpaces } from "./Spaces";
+import {
+  LockedSpace,
+  NotSentElsewhere,
+  SpaceButton,
+  SpaceQuestion,
+  SpaceTitle,
+  SwitchBar,
+  useSpaces,
+} from "./Spaces";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { plural } from "./Topics";
 import { corners, spaces, type Theme, textFont, useTheme } from "./theme";
@@ -190,6 +207,10 @@ type ListProps = Nav & {
   onUnlock: () => void;
   /** Opens the page of the spaces. */
   onSpaces: () => void;
+  /** True when the list opens with the menu of the spaces. */
+  spaceMenu: RefObject<boolean>;
+  /** Opens the folded list with the menu of the spaces. */
+  onSpaceMenu: () => void;
   onPalette: () => void;
   paletteKeys: string;
   /** The user looks at the list now, so it must not move. */
@@ -248,7 +269,7 @@ export function ChatRail(props: ListProps) {
       <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 4 }}>
         <IconButton label="Open the chat list" icon={Fold} onPress={() => props.onFold?.()} />
         <View>
-          <SpaceTitle folded onSettings={props.onSpaces} />
+          <SpaceButton onPress={props.onSpaceMenu} />
           <RailBadge value={0} failed={notSent.length > 0} />
         </View>
         <LockButton {...props} />
@@ -562,7 +583,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       <View
         key={g.id}
         id={g.id === "archived" || g.id === "hidden" ? undefined : `${dropPrefix}${g.id}`}
-        style={{ gap: props.wide ? 2 : 0 }}
+        style={{ gap: 2 }}
       >
         {title && (
           <SectionHead
@@ -596,7 +617,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           paddingBottom: props.wide ? 6 : 4,
         }}
       >
-        <SpaceTitle onSettings={props.onSpaces} />
+        <SpaceTitle asked={props.spaceMenu} onSettings={props.onSpaces} />
         <LockButton {...props} />
         {!props.wide && <IconButton label="Search" icon={Search} onPress={() => props.onSearch("")} />}
         <View ref={add.ref}>
@@ -711,7 +732,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           )}
           {text !== "" && <PlaceRow label="Search messages and files" icon={Search} onPress={openSearch} />}
           <NearList scroll={scroll}>
-            <View role="list" aria-label="Chats" style={{ gap: props.wide ? 2 : 0 }}>
+            <View role="list" aria-label="Chats" style={{ gap: 2 }}>
               {text ? (
                 rows(found)
               ) : (
@@ -985,6 +1006,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
   const { compact, roomy, hidePreviews, longPreviews, showDrafts } = usePrefs();
   const { onChat, times, trackpad, hoverActions } = usePrefs();
   const [over, setOver] = useState(false);
+  const [down, setDown] = useState(false);
   const corner = compact ? "inner" : "bar";
   const acts = over && hoverActions && !props.lifted;
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
@@ -1041,6 +1063,8 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
           label={`${spaced(c.title)}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}${isVip(c) ? ", VIP" : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress(c)}
+          onPressIn={() => setDown(true)}
+          onPressOut={() => setDown(false)}
           delayLongPress={times.hold}
           onLongPress={() => {
             // The mouse moves a chat with a long press.
@@ -1131,7 +1155,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               borderBottomRightRadius: corners[corner],
               flexDirection: "row",
               alignItems: "center",
-              backgroundColor: props.selected ? t.selected : t.hover,
+              backgroundColor: down ? t.pressed : props.selected ? t.selected : t.hover,
             }}
           >
             {[ChatAction.ARCHIVE, ChatAction.PIN, ChatAction.DRAFT].map((action) => {

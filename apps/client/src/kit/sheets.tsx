@@ -174,7 +174,7 @@ export function Sheet(props: {
   text?: string;
   /** In gray after the title, for example "1 of 2". */
   step?: string;
-  /** It is a page of its own, for example all the options of a chat. */
+  /** It has many parts, for example all the options of a chat, and they start at another place. */
   page?: boolean;
   /** A phone shows no grabber and no cross. */
   bare?: "question" | "list";
@@ -241,7 +241,7 @@ export function Sheet(props: {
           paddingLeft: !props.onBack ? title.start : props.step ? 6 : 8,
           paddingRight: title.end,
           paddingTop: title.top,
-          paddingBottom: below + (roomy && !text ? 2 : 0),
+          paddingBottom: below,
         }}
       >
         {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
