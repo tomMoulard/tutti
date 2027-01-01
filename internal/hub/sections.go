@@ -400,16 +400,16 @@ func checkSettings(s *tuttiv1.Settings) error {
 	}{
 		{"the size of the text", s.TextPx, minTextPx, maxTextPx},
 		{"the round corners", s.GetCorners(), 0, 24},
-		{"the width of the chat list", s.ListWidth, 280, 460},
-		{"the longest line", s.LineWidth, 360, 960},
+		{"the width of the chat list", s.ListWidth, 260, 480},
+		{"the longest line", s.LineWidth, 320, 960},
 		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
 		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
 		{"the days before a message goes away", s.KeepDays, minKeepDays, maxKeepDays},
 		{"the days before a photo goes to the camera roll", s.CameraRollAfterDays, 0, maxRollDays},
 		{"the number of new tries", s.SendTries, 0, maxSendTries},
 		{"the minutes before the lock", s.LockMinutes, -1, 60},
-		{"the distance of a swipe", s.SwipeDistance, 15, 60},
-		{"the distance of a long swipe", s.LongSwipe, 40, 90},
+		{"the distance of a swipe", s.SwipeDistance, 5, 100},
+		{"the distance of a long swipe", s.LongSwipe, 5, 100},
 		{"the time to undo a gesture", s.GetGestureUndoSeconds(), 0, 30},
 	} {
 		if x.value != 0 && (x.value < x.from || x.value > x.to) {

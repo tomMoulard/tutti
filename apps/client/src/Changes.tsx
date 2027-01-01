@@ -52,6 +52,7 @@ const titles: { [name in keyof Settings]?: string } = {
   emailFont: "Font of emails",
   emptySections: "Hide when empty",
   enterIsSend: "Send with",
+  phoneEnterSends: "Return key sends",
   foldedNames: "When the chat list is folded",
   followThreads: "Follow a thread",
   font: "Font of Tutti itself",

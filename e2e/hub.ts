@@ -112,16 +112,21 @@ export async function startMailServer(address = "me@example.com") {
   return { ...login, stop: () => server.kill("SIGTERM") };
 }
 
+/** The options that the tests start with. */
+const plain = JSON.stringify({ enterIsSend: true, autoLockMinutes: 5 });
+
 /**
  * Gives each test its own hub, with the example data and simulated networks.
  * With simulated: false, the hub is empty and accepts real accounts. With
- * signedIn: false, the hub has no user.
+ * signedIn: false, the hub has no user. With startValues: true, the user has
+ * the options of a new user. One of them holds each message for five seconds.
  */
 export const test = base.extend<
   {
     hub: Hub;
     simulated: boolean;
     signedIn: boolean;
+    startValues: boolean;
     bridges: string;
     web: string;
     freeTranslation: boolean;
@@ -153,6 +158,7 @@ export const test = base.extend<
   ],
   simulated: [true, { option: true }],
   signedIn: [true, { option: true }],
+  startValues: [false, { option: true }],
   // The folder of the programs for the networks that are not in the hub.
   bridges: ["", { option: true }],
   web: ["apps/client/dist-cover", { option: true }],
@@ -208,6 +214,7 @@ export const test = base.extend<
         sql,
         simulated,
         signedIn,
+        startValues,
         bridges,
         web,
         freeTranslation,
@@ -347,6 +354,13 @@ export const test = base.extend<
             { timeout: 15_000, intervals: [50] },
           )
           .toBe(true);
+        if (!startValues) {
+          // The psql of the worker goes to this database and back, which is faster than a new one.
+          await sql(
+            `\\c ${db}\nALTER TABLE settings ALTER COLUMN options SET DEFAULT '${plain}';
+            UPDATE settings SET options = '${plain}';\n\\c tutti\nSELECT 1`,
+          );
+        }
         if (signedIn) {
           await call("SetUp", user);
           await logIn(page.context());
@@ -453,6 +467,13 @@ export async function openChat(page: Page, name: string) {
     .getByRole("button", { name: new RegExp(`^${name}`) })
     .first()
     .click();
+}
+
+/** Opens what few people change, in each place of the page that has it. */
+export async function unfold(page: Page) {
+  const more = page.getByRole("button", { name: "More options", exact: true, expanded: false });
+  await expect(more.first()).toBeVisible();
+  while ((await more.count()) > 0) await more.first().click();
 }
 
 /** Opens the settings from the first screen, which has no navigation. */

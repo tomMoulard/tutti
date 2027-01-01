@@ -1,7 +1,8 @@
 import { type ReactNode, useId, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { onlyTouch } from "../device";
-import { type Icon, Next } from "../icons";
+import { Down, type Icon, Next, Up } from "../icons";
+import { foldedTitle } from "../options";
 import { sizes, spaces, useTheme } from "../theme";
 import { Below } from "./below";
 import { Card } from "./cards";
@@ -44,6 +45,8 @@ export function ListRow(props: {
   bold?: boolean;
   /** Shows an arrow, because the row opens something. */
   opens?: boolean;
+  /** For a row that opens something below it. */
+  expanded?: boolean;
   /** Shows the complete subtitle. The controls on the right go below it when they leave no space for a word. */
   whole?: boolean;
   height?: number;
@@ -61,7 +64,7 @@ export function ListRow(props: {
       {props.left}
       {Mark && <Mark color={props.deletes ? t.danger : t.ink} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight={props.bold ? "semibold" : "medium"} danger={props.deletes} lines={1}>
+        <T weight={props.bold ? "semibold" : "medium"} danger={props.deletes} lines={props.opens ? 2 : 1}>
           {props.title}
         </T>
         {props.subtitle && (
@@ -94,6 +97,7 @@ export function ListRow(props: {
       )}
       {whole ? <View style={{ marginLeft: "auto" }}>{props.right}</View> : props.right}
       {props.opens && <Next color={t.ink} />}
+      {props.expanded !== undefined && (props.expanded ? <Up color={t.ink} /> : <Down color={t.ink} />)}
     </>
   );
   const style = {
@@ -112,6 +116,7 @@ export function ListRow(props: {
       kind="row"
       label={props.hint ?? props.title}
       selected={props.selected}
+      aria-expanded={props.expanded}
       onPress={props.onPress}
       style={style}
     >
@@ -126,6 +131,19 @@ export function ListRow(props: {
       <View style={{ flex: 1, minWidth: 0 }}>{row}</View>
       {props.beside}
     </View>
+  );
+}
+
+/** What few people change. It stays closed until the user, or the search of the settings, opens it. */
+export function Folded(props: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Card>
+        <ListRow title={foldedTitle} expanded={open} onPress={() => setOpen(!open)} />
+      </Card>
+      {open && props.children}
+    </>
   );
 }
 
@@ -250,7 +268,7 @@ export function CheckRow(props: {
 type Choices<V> = {
   /** Read by a screen reader. */
   label: string;
-  value: V;
+  value?: V;
   options: { title: string; text: string; value: V }[];
   onChange: (value: V) => void;
 };
@@ -458,7 +476,9 @@ export function SwitchRow(props: {
 }) {
   return (
     <OptionRow title={props.title} subtitle={props.subtitle} left={props.left} bare={props.bare}>
-      <Switch label={props.title} on={props.on} disabled={props.disabled} onChange={props.onChange} />
+      <View style={{ paddingHorizontal: 2 }}>
+        <Switch label={props.title} on={props.on} disabled={props.disabled} onChange={props.onChange} />
+      </View>
     </OptionRow>
   );
 }

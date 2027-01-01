@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView } from "react-native";
 import { Search } from "./icons";
 import { Button, Field, Picker, PickItem, Sheet, T } from "./kit";
 import { languages, ownName } from "./languages";
@@ -48,6 +48,7 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
   return (
     <Sheet
       title={props.title}
+      openFooter
       onClose={onClose}
       footer={<Button wide kind="solid" label="Done" onPress={onClose} />}
     >
@@ -60,8 +61,8 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
         value={search}
         onChangeText={setSearch}
       />
-      {/* The sheet keeps its height during a search. */}
-      <View role="group" aria-label="Languages" style={{ minHeight: 320 }}>
+      {/* Eight rows. The sheet keeps its height during a search. */}
+      <ScrollView role="group" aria-label="Languages" style={{ height: 384 }}>
         {found.map((x) => (
           <PickItem
             key={x.value}
@@ -76,7 +77,7 @@ export function LanguageSheet(props: List & { onClose: () => void }) {
             No language has this name.
           </T>
         )}
-      </View>
+      </ScrollView>
     </Sheet>
   );
 }

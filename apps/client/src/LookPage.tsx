@@ -20,10 +20,11 @@ import {
 import { Send } from "./icons";
 import {
   Avatar,
-  Button,
   Card,
+  Folded,
   Net,
   OptionRow,
+  Picker,
   Section,
   Segments,
   Select,
@@ -34,8 +35,17 @@ import {
 } from "./kit";
 import { BackgroundRow, ColorSetRow, colorsNote, OwnColors } from "./look";
 import { Bubble } from "./Messages";
-import { DatesRow, LanguagesRow, RegionSection, TimeZoneRow, TranslateRow, WeekRow } from "./Region";
+import {
+  DatesRow,
+  LanguageRow,
+  LanguagesRow,
+  RegionSection,
+  TimeZoneRow,
+  TranslateRow,
+  WeekRow,
+} from "./Region";
 import type { Common } from "./Rules";
+import { networkLabel } from "./Sender";
 import type { SetOptions } from "./Settings";
 import { contrastWanted, textPx, themeOfSet, useTheme } from "./theme";
 import { fromClock, time } from "./time";
@@ -80,6 +90,8 @@ function FewRow<V>(props: {
   value: V;
   /** The name in the menu of a phone can be longer. */
   options: { label: string; long?: string; value: V }[];
+  /** The width of the menu of a phone. Without this, it comes from the options. */
+  width?: number;
   onChange: (value: V) => void;
 }) {
   const { title, value, options, onChange } = props;
@@ -88,6 +100,7 @@ function FewRow<V>(props: {
       <OptionRow title={title}>
         <Select
           label={title}
+          width={props.width}
           value={value}
           onChange={onChange}
           options={options.map((o) => ({ label: o.long ?? o.label, value: o.value }))}
@@ -96,7 +109,7 @@ function FewRow<V>(props: {
     );
   return (
     <OptionRow title={title} subtitle={props.subtitle}>
-      <Segments value={value} onChange={onChange} options={options} />
+      <Segments high="button" value={value} onChange={onChange} options={options} />
     </OptionRow>
   );
 }
@@ -131,7 +144,7 @@ function PhoneLook(props: Props) {
             options={allThemes}
           />
         </OptionRow>
-        <OptionRow below title="Colors" subtitle={colorsNote}>
+        <OptionRow below title="Colours" subtitle={colorsNote}>
           <ColorSetRow settings={s} set={set} />
         </OptionRow>
         <OptionRow below title="Density">
@@ -153,7 +166,7 @@ function PhoneLook(props: Props) {
             options={[
               { label: "Same as device", value: 0 },
               ...textSizes,
-              // The computer has each size between 12 and 22.
+              // The computer has each size between 13 and 20.
               ...(textSizes.some((x) => x.value === size)
                 ? []
                 : [{ label: px(size), value: size, old: true }]),
@@ -174,26 +187,20 @@ function PhoneLook(props: Props) {
         <MotionRow settings={s} set={set} />
         <FontsRow {...props} />
       </Card>
-      <Section title="More options">
+      <Folded>
         <Card>
           <FollowRow settings={s} set={set} />
           <MarkRow settings={s} set={set} />
           <ContrastRow settings={s} set={set} />
-          <TilesRow settings={s} set={set} />
           <IconRow settings={s} set={set} />
-          <FaceRow settings={s} set={set} />
           <GroupRow settings={s} set={set} />
-          <PictureRow settings={s} set={set} />
-        </Card>
-      </Section>
-      <OwnColors settings={s} set={set} />
-      <Section title="Dates and time">
-        <Card>
+          <LanguageRow />
           <DatesRow settings={s} set={set} />
           <WeekRow settings={s} set={set} />
           <TimeZoneRow settings={s} set={set} />
         </Card>
-      </Section>
+        <RareLook settings={s} set={set} />
+      </Folded>
     </>
   );
 }
@@ -210,28 +217,36 @@ function ComputerLook(props: Props) {
       <Section title="Theme">
         <Card>
           <OptionRow title="Theme">
-            <Segments value={s.theme} onChange={(theme) => set({ theme })} options={allThemes} />
+            <Segments
+              high="button"
+              value={s.theme}
+              onChange={(theme) => set({ theme })}
+              options={allThemes}
+            />
           </OptionRow>
           <MarkRow settings={s} set={set} />
-          <TilesRow settings={s} set={set} />
           <ContrastRow settings={s} set={set} />
           <FontsRow {...props} />
-          <PictureRow settings={s} set={set} />
         </Card>
       </Section>
-      <Section title="Colors" note={colorsNote}>
-        <View role="group" aria-label="Colors">
+      <Section title="Colours" note={colorsNote}>
+        <View role="group" aria-label="Colours">
           <ColorSetRow settings={s} set={set} />
         </View>
-        <OwnColors settings={s} set={set} />
       </Section>
       <Section title="Size">
         <Card>
           <OptionRow title="Density">
-            <Segments value={s.density} onChange={(density) => set({ density })} options={densities} />
+            <Segments
+              high="button"
+              value={s.density}
+              onChange={(density) => set({ density })}
+              options={densities}
+            />
           </OptionRow>
           <OptionRow title="Text">
             <Segments
+              high="button"
               value={own(s)}
               onChange={(mine) => set({ textPx: mine ? 15 : 0, textSize: TextSize.UNSPECIFIED })}
               options={[
@@ -243,8 +258,8 @@ function ComputerLook(props: Props) {
           <OptionRow title="My size" subtitle="Moving this turns off Device">
             <Slider
               label="Text size"
-              from={12}
-              to={22}
+              from={13}
+              to={20}
               value={Math.round(textPx(s))}
               text={px}
               onChange={(n) => set({ textPx: n, textSize: TextSize.UNSPECIFIED })}
@@ -254,8 +269,8 @@ function ComputerLook(props: Props) {
           <OptionRow title="Chat list width">
             <Slider
               label="Chat list width"
-              from={280}
-              to={460}
+              from={260}
+              to={480}
               step={4}
               value={s.listWidth || 344}
               text={px}
@@ -283,8 +298,8 @@ function ComputerLook(props: Props) {
           <OptionRow title="Longest line of a message">
             <Slider
               label="Longest line"
-              from={360}
-              to={960}
+              from={320}
+              to={900}
               step={20}
               value={s.lineWidth || 560}
               text={px}
@@ -299,10 +314,10 @@ function ComputerLook(props: Props) {
           <PhotosRow settings={s} set={set} />
           <SenderRow settings={s} set={set} />
           <MentionRow settings={s} set={set} />
-          <FaceRow settings={s} set={set} />
           <IconRow settings={s} set={set} />
           <OptionRow title="Network names" subtitle="Next to the icon">
             <Segments
+              high="button"
               value={s.networkNames}
               onChange={(networkNames) => set({ networkNames })}
               options={[
@@ -317,6 +332,23 @@ function ComputerLook(props: Props) {
         </Card>
       </Section>
       <RegionSection settings={s} set={set} />
+      <Folded>
+        <RareLook settings={s} set={set} />
+      </Folded>
+    </>
+  );
+}
+
+/** The parts of the look that few people change. */
+function RareLook({ settings: s, set }: Common) {
+  return (
+    <>
+      <Card>
+        <TilesRow settings={s} set={set} />
+        <FaceRow settings={s} set={set} />
+        <PictureRow settings={s} set={set} />
+      </Card>
+      <OwnColors settings={s} set={set} />
     </>
   );
 }
@@ -331,7 +363,7 @@ function FollowRow({ settings: s, set }: Common) {
   return (
     <SwitchRow
       title="Follow this device"
-      subtitle="Theme, clock, dates, text size, and contrast. A change of any of them turns this off."
+      subtitle="Theme, clock, text size, contrast, dates. Change any of them below."
       on={follows}
       onChange={(on) =>
         set(
@@ -355,7 +387,7 @@ function FollowRow({ settings: s, set }: Common) {
 function MarkRow({ settings: s, set }: Common) {
   const t = useTheme();
   return (
-    <OptionRow title="Destination color" subtitle="Marks where the next message goes">
+    <OptionRow title="Destination colour" subtitle="Marks where the next message goes">
       <View style={{ flexDirection: "row", gap: 2 }}>
         {marks.map((m) => (
           <Swatch
@@ -410,7 +442,7 @@ function FontsRow({ fonts, onFonts }: Props) {
   const text = `${fonts} in use`;
   return (
     <OptionRow title="Fonts">
-      <Button small opens kind="light" label={text} hint={`Fonts, ${text}`} onPress={onFonts} />
+      <Picker label={`Fonts, ${text}`} text={text} onPress={onFonts} />
     </OptionRow>
   );
 }
@@ -428,7 +460,7 @@ function CornersRow({ settings: s, set }: Common) {
       <Slider
         label="Corners"
         from={0}
-        to={24}
+        to={22}
         value={s.corners ?? 16}
         text={px}
         onChange={(corners) => set({ corners })}
@@ -474,6 +506,7 @@ function SenderRow({ settings: s, set }: Common) {
     <FewRow
       title="Name of the sender"
       subtitle="In teams, and in Lines and Compact"
+      width={166}
       value={s.fullSenderNames}
       onChange={(fullSenderNames) => set({ fullSenderNames })}
       options={[
@@ -488,7 +521,8 @@ function MentionRow({ settings: s, set }: Common) {
   return (
     <FewRow
       title="Names in a mention"
-      subtitle="After the @. The network always gets the full name."
+      subtitle="After the @"
+      width={166}
       value={s.shortMentions}
       onChange={(shortMentions) => set({ shortMentions })}
       options={[
@@ -569,7 +603,7 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
   const t = useTheme();
   return (
     <Tap
-      label={`Destination color ${props.name}`}
+      label={`Destination colour ${props.name}`}
       kind="bare"
       selected={props.on}
       onPress={props.onPress}
@@ -639,7 +673,7 @@ export function SampleStrip(props: { networks: Network[] }) {
       }}
     >
       {onePerson.map((m) => (
-        <Bubble key={m.id} message={m} first last networks={props.networks} />
+        <Bubble key={m.id} message={m} first last sample="timed" networks={props.networks} />
       ))}
     </View>
   );
@@ -648,7 +682,7 @@ export function SampleStrip(props: { networks: Network[] }) {
 /** A small chat list and a small chat that show each option immediately. */
 export function Sample(props: { settings: Settings; networks: Network[] }) {
   const t = useTheme();
-  const { density } = props.settings;
+  const { density, networkNames } = props.settings;
   const compact = density === Density.COMPACT;
   return (
     <View
@@ -667,28 +701,34 @@ export function Sample(props: { settings: Settings; networks: Network[] }) {
           <View
             key={p.name}
             style={{
-              minHeight: compact ? 36 : density === Density.ROOMY ? 76 : 62,
+              minHeight: compact ? 38 : density === Density.ROOMY ? 78 : 62,
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
               paddingHorizontal: 10,
               borderRadius: Math.min(12, t.radius),
-              backgroundColor: i === 0 ? t.selected : "transparent",
+              backgroundColor: i === 0 ? t.soft : "transparent",
             }}
           >
-            {compact ? <Net network={p.network} /> : <Avatar name={p.name} size={36} selected={i === 0} />}
-            <View style={{ flex: 1, minWidth: 0 }}>
+            {!compact && <Avatar name={p.name} size={36} />}
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                flexDirection: compact ? "row" : "column",
+                columnGap: 10,
+                rowGap: 2,
+              }}
+            >
               <T weight="medium" lines={1}>
                 {p.name}
               </T>
-              {!compact && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Net network={p.network} />
-                  <T size={14} muted lines={1}>
-                    {p.text}
-                  </T>
-                </View>
-              )}
+              <View style={{ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Net network={p.network} />
+                <T muted lines={1} style={{ flexShrink: 1 }}>
+                  {networkNames ? `${networkLabel(props.networks, p.network)} ${p.text}` : p.text}
+                </T>
+              </View>
             </View>
             <T size={13} muted>
               {time(p.at)}
@@ -736,7 +776,15 @@ function SampleChat(props: { title: string; messages: Message[]; networks: Netwo
         {props.title}
       </T>
       {props.messages.map((m) => (
-        <Bubble key={m.id} message={m} first last showSender={m.teamId !== ""} networks={props.networks} />
+        <Bubble
+          key={m.id}
+          message={m}
+          first
+          last
+          sample="bare"
+          showSender={m.teamId !== ""}
+          networks={props.networks}
+        />
       ))}
     </View>
   );

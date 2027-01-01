@@ -61,6 +61,7 @@ import {
   FactRow,
   FailedMark,
   Field,
+  Folded,
   FullScreen,
   Header,
   IconButton,
@@ -1076,6 +1077,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             </Section>
           </Shown>
         </>
+      ),
+      Folded: () => (
+        <Shown name="Closed" wide>
+          <Folded>
+            <Card>
+              <ListRow title="Telegram" subtitle="What few people change" />
+            </Card>
+          </Folded>
+        </Shown>
       ),
       InfoBox: () => (
         <Shown name="Rest" wide>

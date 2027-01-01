@@ -41,9 +41,9 @@ test("the mark beside the time tells how far a message is", async ({ page, hub }
   const mine = bubble(page, "See you at ten");
   await button(page, "Sent. Show when").click();
   const card = dialog(page);
-  await expect(card).toHaveText(/^Sent.*MReceivedNot yetReadNot yet$/);
+  await expect(card).toHaveText(/^Sent.*mReceivedNot yetReadNot yet$/);
   await reach({ onlyReceived: true });
-  await expect(card).toHaveText(/Received.*MReadNot yet$/);
+  await expect(card).toHaveText(/Received.*mReadNot yet$/);
   await expect(mine).toHaveAccessibleName(/, received$/);
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
@@ -51,7 +51,7 @@ test("the mark beside the time tells how far a message is", async ({ page, hub }
   await reach();
   await expect(mine).toHaveAccessibleName(/, read$/);
   await button(page, "Read. Show when").click();
-  await expect(card).toHaveText(/^Sent.*MReceived.*MRead.*M$/);
+  await expect(card).toHaveText(/^Sent.*mReceived.*mRead.*m$/);
 });
 
 test("Tutti does not guess that a message is read", async ({ page, hub }) => {
@@ -67,12 +67,12 @@ test("in a team, each person has one line", async ({ page, hub }) => {
   const reach = await send(page, hub, { id: "whatsapp", label: "WhatsApp: Climbing" }, "I come");
   await button(page, "Sent. Show when").click();
   const line = (name: string) => dialog(page).getByText(`${name}, WhatsApp`).locator("..");
-  await expect(line("Alice Martin")).toContainText(/Sent .*\d\d:\d\d/);
+  await expect(line("Alice Martin")).toContainText(/Sent .*\d?\d:\d\d/);
   await reach({ fromAddress: "+33600000002" });
-  await expect(line("Alice Martin")).toContainText(/Read .*\d\d:\d\d/);
-  await expect(line("Dan Okafor")).toContainText(/Sent .*\d\d:\d\d/);
+  await expect(line("Alice Martin")).toContainText(/Read .*\d?\d:\d\d/);
+  await expect(line("Dan Okafor")).toContainText(/Sent .*\d?\d:\d\d/);
   await reach({ fromAddress: "+33600000004", onlyReceived: true });
-  await expect(line("Dan Okafor")).toContainText(/Received .*\d\d:\d\d/);
+  await expect(line("Dan Okafor")).toContainText(/Received .*\d?\d:\d\d/);
   await expect(bubble(page, "I come")).toHaveAccessibleName(/, received$/);
   await reach({ fromAddress: "+33600000004" });
   await expect(bubble(page, "I come")).toHaveAccessibleName(/, read$/);
@@ -128,7 +128,7 @@ test("three things at a message go behind the dots, and each has its way back", 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   // Two things have space beside the time again.
-  await expect(mine.getByText(/^\d\d:\d\d.*, reminder/)).toBeVisible();
+  await expect(mine.getByText(/^\d?\d:\d\d.*, reminder/)).toBeVisible();
   await expect(mine.getByRole("button", { name: "More about this message" })).toHaveCount(0);
   const messageOf = async () =>
     (await hub.call("GetPersonChat", await chatOf(hub, "Bob Chen"))).messages.at(-1);

@@ -290,6 +290,10 @@ export const Person = icon(
 export const Phone = path(
   "M4 3.5h3l1.5 4-2 1.3a9 9 0 0 0 4.7 4.7l1.3-2 4 1.5v3a1.2 1.2 0 0 1-1.3 1.2A13 13 0 0 1 2.8 4.8 1.2 1.2 0 0 1 4 3.5z",
 );
+export const Mobile = path(
+  "M7 2.5h6a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1M9 15h2",
+);
+export const Chat = path("M3 4h14v10H9l-4 3v-3H3zM7 8h6M7 10.5h4");
 export const Pin = path("M7 3h6l-.6 6 2.6 3H5l2.6-3zM10 12v5");
 export const MapPin = icon(
   <>

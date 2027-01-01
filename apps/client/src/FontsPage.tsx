@@ -3,7 +3,7 @@ import { useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { pickFiles } from "./files";
-import { addOwnFont, deviceFont, fontStyle, includedFonts, isIncluded, sampleStyle } from "./fonts";
+import { addOwnFont, deviceFont, fontStyle, sampleStyle } from "./fonts";
 import {
   type Chat,
   type Font,
@@ -22,6 +22,7 @@ import {
   Column,
   ErrorText,
   IconButton,
+  Net,
   OptionRow,
   Picker,
   PickList,
@@ -32,7 +33,7 @@ import {
   T,
   Tap,
 } from "./kit";
-import { ChatLook } from "./look";
+import { ChatLook, Written } from "./look";
 import { Bubble } from "./Messages";
 import { changeChat, chatKey, PrefsContext } from "./prefs";
 import type { SetOptions } from "./Settings";
@@ -150,17 +151,17 @@ export function FontsPage(props: {
     );
   return (
     <>
-      <Column width={432}>
+      <Column width={400}>
         {errors}
         <Section title="Where each font goes" note="Choose a place, then a font">
           {choices}
+          <View style={{ marginTop: 10 }}>{buttons}</View>
         </Section>
-        {buttons}
         {chats}
         <Section title="Preview">{preview}</Section>
         {sources}
       </Column>
-      <Column width={320} stays>
+      <Column width={400} stays>
         {list}
       </Column>
     </>
@@ -216,7 +217,7 @@ function PlaceCard(props: { name: string; font: string; on: boolean; onPress: ()
     <Tap
       role="radio"
       kind="card"
-      corner="sheet"
+      corner="card"
       edge="faint"
       label={`${props.name}: ${props.font}`}
       selected={props.on}
@@ -258,13 +259,6 @@ const samples = [
     senderName: "Inès Carrel",
   }),
   create(MessageSchema, { id: "2", network: "whatsapp", fromMe: true, body: "It is `4071-B`, from 17:30." }),
-  create(MessageSchema, {
-    id: "3",
-    network: "email",
-    subject: "Lease for rue Oberkampf",
-    body: "Lease for rue Oberkampf\n\nHere is the lease from Camille. Please read clause 7 about the deposit.",
-    senderName: "Inès Carrel",
-  }),
 ];
 
 function Preview(props: { chat?: Chat; networks: Network[] }) {
@@ -285,8 +279,29 @@ function Preview(props: { chat?: Chat; networks: Network[] }) {
       </T>
       <ChatLook chat={props.chat}>
         {samples.map((m) => (
-          <Bubble key={m.id} message={m} first last networks={props.networks} />
+          <Bubble key={m.id} message={m} first last sample="bare" networks={props.networks} />
         ))}
+        <View style={{ flexDirection: "row", gap: 8, paddingTop: 14 }}>
+          <View style={{ paddingTop: 12 }}>
+            <Net network="email" />
+          </View>
+          <View
+            style={{
+              flex: 1,
+              gap: 4,
+              paddingVertical: 14,
+              paddingHorizontal: 16,
+              borderWidth: 1,
+              borderColor: t.edge,
+              borderRadius: t.radius,
+            }}
+          >
+            <Written email>
+              <T bold>Lease for rue Oberkampf</T>
+              <T>Here is the lease from Camille. Please read clause 7 about the deposit.</T>
+            </Written>
+          </View>
+        </View>
       </ChatLook>
     </View>
   );
@@ -308,8 +323,9 @@ function Sources(props: {
       props.onAdd();
     });
   };
+  const phone = useWindowDimensions().width < 600;
   return (
-    <Section title="Where fonts come from">
+    <Section title={phone ? undefined : "Where fonts come from"}>
       <Card>
         <OptionRow title="Google Fonts" subtitle="All of them, free">
           <T size={14} muted>
@@ -352,19 +368,37 @@ const kindNames: Record<FontKind, string> = {
 };
 const filters = [FontKind.SANS, FontKind.SERIF, FontKind.MONO, FontKind.HAND];
 
-/** All the fonts: the ones of the user, the ones of the app, and then the popular ones. */
+/** The fonts at the start of the list. */
+const chosenFonts = [
+  textFont,
+  "Inter",
+  "Atkinson Hyperlegible Next",
+  "IBM Plex Sans",
+  "Nunito",
+  "Source Serif 4",
+  "Lora",
+  "Literata",
+  "Fira Code",
+  codeFont,
+  "Caveat",
+  "Comic Neue",
+];
+
+const isGoogle = (f: Pick<Font, "kind">) => ![FontKind.OWN, FontKind.UNSPECIFIED].includes(f.kind);
+
+/** All the fonts: the ones of the user, the chosen ones, and then the popular ones. */
 function useFonts() {
   const { data, error, reload } = useLive("fonts", [], (hub) => hub.listFonts({}));
   const all = data?.fonts ?? [];
   const own = all.filter((f) => f.kind === FontKind.OWN);
-  const google = all.filter((f) => f.kind !== FontKind.OWN);
+  const google = all.filter(isGoogle);
   return {
     own,
     all: [
       ...own,
-      ...includedFonts.flatMap((name) => google.find((f) => f.name === name) ?? []),
+      ...chosenFonts.flatMap((name) => google.find((f) => f.name === name) ?? []),
       { name: deviceFont, kind: FontKind.UNSPECIFIED },
-      ...google.filter((f) => !isIncluded(f.name)),
+      ...google.filter((f) => !chosenFonts.includes(f.name)),
     ],
     error,
     reload,
@@ -382,7 +416,13 @@ function FontList(props: {
   const [kind, setKind] = useState<FontKind>();
   const rows = props.fonts
     .filter((f) => kind === undefined || f.kind === kind)
-    .map((f) => ({ id: f.name, label: f.name, detail: kindNames[f.kind], style: () => sampleStyle(f.name) }));
+    .map((f) => ({
+      id: f.name,
+      label: f.name,
+      detail: kindNames[f.kind],
+      rare: isGoogle(f) && !chosenFonts.includes(f.name) && f.name !== props.selected,
+      style: () => sampleStyle(f.name),
+    }));
   return (
     <PickList
       label="Fonts"

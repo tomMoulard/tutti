@@ -13,6 +13,8 @@ export function Proof(props: {
   label: string;
   account?: ListDevicesResponse;
   value: string;
+  /** It is always on the page, so it does not take the keyboard. */
+  onPage?: boolean;
   onChange: (value: string) => void;
 }) {
   const { account } = props;
@@ -20,7 +22,7 @@ export function Proof(props: {
     return (
       <Field
         label={props.label}
-        autoFocus
+        autoFocus={!props.onPage}
         secureTextEntry
         autoComplete="current-password"
         value={props.value}

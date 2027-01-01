@@ -16,6 +16,8 @@ const newSecret = () =>
 /** Connects the SMS of the phone that shows this page. The app asks Android for the permission. */
 export function PhoneSmsPage(props: {
   phone: PhoneSms;
+  /** The name of the new account in Tutti. */
+  accountName: string;
   /** The accounts of SMS. */
   accounts: Account[];
   onGoogle: () => void;
@@ -29,7 +31,10 @@ export function PhoneSmsPage(props: {
     run(async () => {
       if (!(await phone.allow())) return setStep("denied");
       const secret = newSecret();
-      await api.connectAccount({ login: { case: "phoneSms", value: { secret, phone: phone.name } } });
+      await api.connectAccount({
+        accountName: props.accountName,
+        login: { case: "phoneSms", value: { secret, phone: phone.name } },
+      });
       phone.start(secret);
       setStep("connect");
     });

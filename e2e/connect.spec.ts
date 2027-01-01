@@ -45,6 +45,21 @@ test.describe("with the programs of the networks", () => {
     await page.screenshot({ path: info.outputPath("scan.png") });
   });
 
+  test("the way back from the code to the number is no error", async ({ page }) => {
+    await button(page, "Connect WhatsApp").click();
+    const form = page.getByRole("dialog", { name: "Add a WhatsApp number" });
+    // The phone scans nothing, so the first code stays.
+    let requests = 0;
+    await page.route("**/ConnectAccount", (r) => (++requests === 1 ? r.continue() : undefined));
+    await button(page, "Show the code").click();
+    await expect(form.getByLabel("QR code")).toBeVisible();
+    await button(page, "Use the phone number").click();
+    await expect(form.getByLabel("Phone number")).toBeVisible();
+    await expect(button(page, "Show the code")).toBeEnabled();
+    await expect(form.getByRole("alert")).toHaveCount(0);
+    await expect(form).not.toContainText(/abort|cancel/i);
+  });
+
   test("a phone that ended the pairing needs only the emoji", async ({ page }, info) => {
     await button(page, "Connect SMS").click();
     const form = dialog(page);
@@ -63,7 +78,7 @@ test.describe("with the programs of the networks", () => {
     await page.screenshot({ path: info.outputPath("again.png") });
     await form.getByRole("button", { name: "Use a new login" }).click();
     await expect(form.getByLabel("The copied request")).toBeVisible();
-    await form.getByRole("button", { name: "Cancel" }).click();
+    await form.getByRole("button", { name: "Close" }).click();
     await button(page, "Sign in again").click();
     await form.getByRole("button", { name: "Sign in again" }).click();
     await expect(form).toContainText("🦊");
@@ -115,7 +130,7 @@ test.describe("with the apps of the server", () => {
     // No click here, because the hub then calls the real Telegram.
     await expect(send).toBeEnabled();
     await page.screenshot({ path: info.outputPath("telegram.png") });
-    await form.getByRole("button", { name: "Cancel" }).click();
+    await form.getByRole("button", { name: "Close" }).click();
 
     await button(page, "Connect Teams").click();
     await expect(form).toContainText("Tutti shows a code, and you enter it on the page of Microsoft.");

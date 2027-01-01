@@ -391,6 +391,7 @@ test.describe("with real accounts", () => {
       await openSettings(page, "Networks");
       await button(page, "Add an account").first().click();
       await dialog(page).getByRole("button", { name: /^IRC/ }).click();
+      await button(page, "Sign in to IRC").click();
       await page.getByLabel("Server", { exact: true }).fill(server.irc);
       await page.getByLabel("Nickname", { exact: true }).fill("sam");
       await page.getByLabel("Password of the nickname").fill(server.password);
@@ -421,7 +422,7 @@ test.describe("with real accounts", () => {
 
 /** The time of the hub some minutes from now, as the clock of the page shows it. */
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000);
-const text = (d: Date) => d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+const text = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
 const minuteOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
 const everyDay = [0, 1, 2, 3, 4, 5, 6];
 

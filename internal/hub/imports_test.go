@@ -229,6 +229,30 @@ func TestPausedImportWithoutAChatIsNotDone(t *testing.T) {
 	}
 }
 
+func TestStartValuesOfANewUser(t *testing.T) {
+	t.Parallel()
+	e := StartNew(t)
+	s := Must(e.GetSettings(t.Context(), &v1.GetSettingsRequest{}))(t).Settings
+	if !s.EnterIsSend || s.PhoneEnterSends || !s.AskFirst || s.UndoSendSeconds != 5 || s.ArchiveAfterDays != 30 {
+		t.Errorf("the options of a new user: %v", s)
+	}
+	// The hub accepts its own start values.
+	setOptions(t.Context(), t, e, func(s *v1.Settings) { s.KeepOrder = false })
+}
+
+// Before the update, a phone and a computer had one option for the Return key.
+func TestTheUpdateKeepsTheReturnKeyOfAPhone(t *testing.T) {
+	t.Parallel()
+	for _, sends := range []bool{true, false} {
+		e, ctx := Start(t), t.Context()
+		setOptions(ctx, t, e, func(s *v1.Settings) { s.EnterIsSend = sends })
+		migrateAgain(t, e, "start_values")
+		if s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings; s.PhoneEnterSends != sends {
+			t.Errorf("the key sent: %v, and after the update: %v", sends, s.PhoneEnterSends)
+		}
+	}
+}
+
 func TestImportOfANewAccount(t *testing.T) {
 	t.Parallel()
 	e, ctx := StartReal(t), t.Context()

@@ -3,6 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Image, Linking, View } from "react-native";
 import { api, useAction } from "./api";
+import { onlyTouch } from "./device";
 import {
   type Account,
   AccountState,
@@ -11,7 +12,21 @@ import {
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
 import { LoginWith } from "./gen/tutti/v1/users_pb";
-import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } from "./kit";
+import { Chat, Mobile, OtherApp } from "./icons";
+import {
+  Button,
+  Card,
+  ChoiceRows,
+  ErrorText,
+  Field,
+  ListRow,
+  Net,
+  Row,
+  Section,
+  Sheet,
+  Spinner,
+  T,
+} from "./kit";
 import { PageCode, PageWait, untilBack } from "./LoginWith";
 import { NameField, type useAccounts } from "./NetworksPage";
 import { PhoneSmsPage } from "./PhoneSms";
@@ -72,6 +87,19 @@ const titles: Record<string, string> = {
   imessage: "Add Apple Messages",
 };
 
+/** The button after the name of the account. */
+const nextLabels: Record<string, string> = {
+  whatsapp: "Show the code",
+  signal: "Show the code",
+  sms: "Next",
+  email: "Next",
+  linkedin: "Next",
+  imessage: "Next",
+};
+
+/** Who carries the SMS. */
+export type SmsSource = "phone" | "google";
+
 const isConnecting = (a: Account) => a.state === AccountState.CONNECTING;
 
 /** Connects one account: the network, its login, and the wait for its first answer. */
@@ -81,17 +109,20 @@ export function AddAccount(props: {
   network?: string;
   /** An account that needs a new login. */
   account?: Account;
+  /** The user selected it on the page of SMS. */
+  source?: SmsSource;
   /** The first screen tells the progress in the row of the network, and asks for the space there. */
   first?: boolean;
   onClose: () => void;
 }) {
-  const t = useTheme();
   const { account, first, onClose } = props;
   const { all, networks, google, telegramApp, reload } = props.accounts;
   const [picked, setPicked] = useState(props.network);
   const [name, setName] = useState("");
   const [done, setDone] = useState(false);
-  const [byGoogle, setByGoogle] = useState(false);
+  // The first screen has the name above the login.
+  const [named, setNamed] = useState(Boolean(account || first));
+  const [source, setSource] = useState(props.source ?? sourceOf(account, first));
   const n = networks.find((x) => x.id === picked);
   // The list from before the login does not have the new account.
   const [isNewList, setNewList] = useState(false);
@@ -126,13 +157,15 @@ export function AddAccount(props: {
       </Sheet>
     );
   }
-  const phone = n.id === "sms" && !byGoogle ? phoneSms() : undefined;
+  const bySms = named && n.id === "sms";
+  const phone = bySms && source === "phone" ? phoneSms() : undefined;
   if (phone && (!account || account.address === phone.name)) {
     return (
       <PhoneSmsPage
         phone={phone}
+        accountName={name}
         accounts={n.accounts}
-        onGoogle={() => setByGoogle(true)}
+        onGoogle={() => setSource("google")}
         onClose={onClose}
       />
     );
@@ -153,39 +186,129 @@ export function AddAccount(props: {
   return (
     <Sheet title={title} network={n.id} onClose={cancel}>
       {done ? (
-        <View
-          role="status"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            paddingHorizontal: 16,
-            paddingVertical: 14,
-            borderRadius: t.radius,
-            backgroundColor: t.panel,
-          }}
-        >
-          <Spinner />
-          <View style={{ flex: 1 }}>
-            <T weight="medium">Connecting to {n.id === "email" ? "your email" : n.label}</T>
-            <T size={14} muted>
-              Old messages come next. You can close this window.
-            </T>
-          </View>
-        </View>
+        <Connecting to={n.id === "email" ? "your email" : n.label} />
+      ) : !named ? (
+        <>
+          <T>{wayOf(n.id, n.accounts.length > 0)}.</T>
+          {form && startsAlone(n.id, form) && <Warning form={form} />}
+          <NameField network={n.id} value={name} onChange={setName} onSubmit={() => setNamed(true)} />
+          <Button
+            wide
+            kind="solid"
+            label={nextLabels[n.id] ?? `Sign in to ${n.label}`}
+            onPress={() => setNamed(true)}
+          />
+        </>
+      ) : bySms && !source ? (
+        <SmsSources onPick={setSource} />
+      ) : bySms && source === "phone" ? (
+        <T>
+          Open the Tutti app on your Android phone. In its settings, open Networks, then SMS, and add the
+          number there.
+        </T>
       ) : (
         <>
           {!form && nameField}
           {n.id === "telegram" && <TelegramForm hasApp={telegramApp} {...login} />}
           {n.id === "email" && <EmailForm google={google} address={account?.address ?? ""} {...login} />}
           {form && (
-            <NetworkForm network={n.id} label={n.label} form={form} account={account} {...login}>
+            <NetworkForm
+              network={n.id}
+              label={n.label}
+              form={form}
+              account={account}
+              alone={!first && !account && startsAlone(n.id, form)}
+              {...login}
+            >
               {nameField}
             </NetworkForm>
           )}
         </>
       )}
     </Sheet>
+  );
+}
+
+/** An account keeps its source. The first screen asks no question, and takes what this device can do. */
+function sourceOf(account?: Account, first?: boolean): SmsSource | undefined {
+  if (account) return account.onPhone ? "phone" : "google";
+  return first ? (phoneSms() ? "phone" : "google") : undefined;
+}
+
+/** The user has nothing to enter, so the code comes at once. Apple Messages asks the owner of the Mac first. */
+const startsAlone = (network: string, form: LoginForm) =>
+  network !== "imessage" && !form.window && form.fields.every((f) => f.optional);
+
+function Connecting(props: { to: string }) {
+  const t = useTheme();
+  return (
+    <View
+      role="status"
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        borderRadius: t.radius,
+        backgroundColor: t.panel,
+      }}
+    >
+      <Spinner />
+      <View style={{ flex: 1 }}>
+        <T weight="medium">Connecting to {props.to}</T>
+        <T size={14} muted>
+          Old messages come next. You can close this window.
+        </T>
+      </View>
+    </View>
+  );
+}
+
+const otherNetwork = "Apple Messages is a separate network.";
+
+function SmsSources(props: { onPick: (source: SmsSource) => void }) {
+  return (
+    <>
+      <T>Choose where your SMS come from.</T>
+      <Card>
+        <ListRow
+          opens
+          icon={Mobile}
+          title="Your Android phone"
+          subtitle="Open Tutti on the phone and allow SMS there"
+          onPress={() => props.onPick("phone")}
+        />
+        <ListRow
+          opens
+          icon={Chat}
+          title="Google Messages"
+          subtitle="Select an emoji in Google Messages on the phone"
+          onPress={() => props.onPick("google")}
+        />
+      </Card>
+      <T size={14} muted>
+        {otherNetwork}
+      </T>
+    </>
+  );
+}
+
+/** The same question on the page of SMS. A different answer connects the other source. */
+export function SmsSourceChoice(props: { accounts: Account[]; onPick: (source: SmsSource) => void }) {
+  const now = props.accounts.find((a) => a.newChats) ?? props.accounts[0];
+  return (
+    <Section title="Where your SMS come from" note={otherNetwork}>
+      <ChoiceRows
+        label="Where your SMS come from"
+        value={sourceOf(now)}
+        onChange={props.onPick}
+        options={[
+          { title: "Android phone", text: "Tutti on the phone reads and sends the SMS", value: "phone" },
+          { title: "Google Messages", text: "Tutti uses Google Messages on the phone", value: "google" },
+        ]}
+      />
+    </Section>
   );
 }
 
@@ -277,7 +400,7 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState(props.address);
   const [password, setPassword] = useState("");
-  const [servers, setServers] = useState(false);
+  const [more, setMore] = useState(false);
   const [imapServer, setImap] = useState("");
   const [smtpServer, setSmtp] = useState("");
   const { run, error, busy } = useAction();
@@ -287,12 +410,11 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
     name,
     address,
     password,
-    imapServer: servers ? imapServer : "",
-    smtpServer: servers ? smtpServer : "",
+    imapServer: more ? imapServer : "",
+    smtpServer: more ? smtpServer : "",
   };
   return (
     <View style={{ gap: 12 }}>
-      {!atGoogle && <Field label="Your name, as other people see it" value={name} onChangeText={setName} />}
       {props.google && (
         <GoogleForm
           name={name}
@@ -305,6 +427,7 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
       )}
       {!atGoogle && (
         <>
+          <T>Sign in to your email.</T>
           <Field
             label="Email address"
             autoCapitalize="none"
@@ -314,7 +437,7 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
             onChangeText={setAddress}
           />
           <Field label="App password" secureTextEntry value={password} onChangeText={setPassword} />
-          <T size={13} muted>
+          <T size={14} muted>
             Most providers need an app password: a second password that you create for one program. {kept}
           </T>
           {help && (
@@ -322,8 +445,9 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
               <Button label={help.label} onPress={() => void Linking.openURL(help.url)} />
             </Row>
           )}
-          {servers && (
-            <Row>
+          {more && (
+            <>
+              <Field label="Your name, as other people see it" value={name} onChangeText={setName} />
               <Field
                 label="IMAP server"
                 placeholder="imap.example.com:993"
@@ -338,25 +462,23 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
                 value={smtpServer}
                 onChangeText={setSmtp}
               />
-            </Row>
+              <T size={14} muted>
+                Tutti ignores newsletters and automatic mail.
+              </T>
+            </>
           )}
-          <T size={13} muted>
-            Tutti reads the mail of the last year from people. It ignores newsletters and automatic mail.
-          </T>
-          <Row>
-            <Button
-              kind="solid"
-              label={busy ? "Connecting" : "Connect account"}
-              disabled={busy || !address.trim() || !password}
-              onPress={() =>
-                void run(() =>
-                  api.connectAccount({ accountName, login: { case: "email", value: email } }),
-                ).then((ok) => ok && onDone())
-              }
-            />
-            <Button kind="quiet" label="Cancel" onPress={onClose} />
-            {!servers && <Button kind="quiet" label="Enter the servers" onPress={() => setServers(true)} />}
-          </Row>
+          <Button
+            wide
+            kind="solid"
+            label={busy ? "Connecting" : "Sign in"}
+            disabled={busy || !address.trim() || !password}
+            onPress={() =>
+              void run(() =>
+                api.connectAccount({ accountName, login: { case: "email", value: email } }),
+              ).then((ok) => ok && onDone())
+            }
+          />
+          {!more && <Button kind="quiet" label="Your name and the servers" onPress={() => setMore(true)} />}
           <ErrorText text={error} />
         </>
       )}
@@ -374,17 +496,20 @@ function NetworkForm(
     label: string;
     form: LoginForm;
     account?: Account;
+    /** Starts at once, without an answer of the user. */
+    alone?: boolean;
     /** Above the form, until it is sent. */
     children: ReactNode;
   },
 ) {
-  const { form, network, account, accountName, onClose, onDone } = props;
+  const { form, network, account, accountName, onDone } = props;
   const page = form.window;
   const openPage = page && loginWindow();
   const newLogin: Way = openPage ? "page" : "fields";
   const [way, setWay] = useState<Way>(account?.signedOut && form.renew ? "renew" : newLogin);
   const [values, setValues] = useState<Record<string, string>>({});
   const [step, setStep] = useState<ConnectAccountResponse>();
+  const [scanned, setScanned] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
   const trip = useTrip();
   const ask = (value: { values?: Record<string, string>; renew?: string; wait?: boolean }) =>
@@ -419,13 +544,30 @@ function NetworkForm(
   };
   const backToForm = (e: unknown) => {
     setStep(undefined);
+    if (trip.signal().aborted) return; // The user went back.
     const isRefused = ConnectError.from(e).code === Code.InvalidArgument;
     if (isRefused && way === "renew") setWay(newLogin);
     throw e;
   };
   const connect = () => void run(() => start[way]().catch(backToForm));
+  // A phone cannot scan its own screen, so there the user can enter a number first.
+  useEffect(() => {
+    if (props.alone && !(onlyTouch() && form.fields.length > 0)) connect();
+  }, []);
   const ready = way !== "fields" || form.fields.every((f) => f.optional || values[f.key]?.trim());
-  if (step) return <StepView step={step} label={props.label} />;
+  if (step && step === scanned) return <Connecting to={props.label} />;
+  if (step)
+    return (
+      <View style={{ gap: 12 }}>
+        <StepView step={step} label={props.label} />
+        {step.next === LoginStep.SCAN && (
+          <Button wide kind="solid" label="I scanned it" onPress={() => setScanned(step)} />
+        )}
+        {step.next === LoginStep.SCAN && form.fields.length > 0 && (
+          <Button kind="quiet" label="Use the phone number" onPress={trip.end} />
+        )}
+      </View>
+    );
   return (
     <View style={{ gap: 12 }}>
       {props.children}
@@ -444,21 +586,16 @@ function NetworkForm(
           )}
         </>
       )}
-      <Row>
-        <Button
-          kind="solid"
-          label={busy ? "Please wait" : action[way]}
-          disabled={busy || !ready}
-          onPress={connect}
-        />
-        {way === "renew" && (
-          <Button label="Use a new login" disabled={busy} onPress={() => setWay(newLogin)} />
-        )}
-        {way === "page" && (
-          <Button label="Paste a request" disabled={busy} onPress={() => setWay("fields")} />
-        )}
-        <Button kind="quiet" label="Cancel" onPress={onClose} />
-      </Row>
+      <Button
+        wide
+        kind="solid"
+        icon={way === "page" ? OtherApp : undefined}
+        label={busy ? "Please wait" : action[way]}
+        disabled={busy || !ready}
+        onPress={connect}
+      />
+      {way === "renew" && <Button label="Use a new login" disabled={busy} onPress={() => setWay(newLogin)} />}
+      {way === "page" && <Button label="Paste a request" disabled={busy} onPress={() => setWay("fields")} />}
       <ErrorText text={error} />
     </View>
   );
@@ -468,12 +605,16 @@ function FormHelp({ form }: { form: LoginForm }) {
   return (
     <>
       {form.help !== "" && <T size={14}>{form.help}</T>}
-      {form.warning !== "" && (
-        <T size={14} weight="medium">
-          {form.warning}
-        </T>
-      )}
+      <Warning form={form} />
     </>
+  );
+}
+
+function Warning({ form }: { form: LoginForm }) {
+  return form.warning === "" ? null : (
+    <T size={14} weight="medium">
+      {form.warning}
+    </T>
   );
 }
 
@@ -517,7 +658,7 @@ function FormValues(props: {
         />
       ))}
       {form.fields.some((f) => f.secret) && (
-        <T size={13} muted>
+        <T size={14} muted>
           {kept}
         </T>
       )}
@@ -653,15 +794,13 @@ function TelegramForm(props: Login & { /** The server has its own API ID. */ has
           />
         </>
       )}
-      <Row>
-        <Button
-          kind="solid"
-          label={busy ? "Connecting" : step === undefined ? "Send the code" : "Continue"}
-          disabled={busy || !ready}
-          onPress={connect}
-        />
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
-      </Row>
+      <Button
+        wide
+        kind="solid"
+        label={busy ? "Connecting" : step === undefined ? "Send the code" : "Continue"}
+        disabled={busy || !ready}
+        onPress={connect}
+      />
       <ErrorText text={error} />
     </View>
   );

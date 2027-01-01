@@ -128,6 +128,8 @@ const marks: Record<Step, { label: string; icon: Icon }> = {
 export function StatusLine(props: {
   message: Message;
   networks: Network[];
+  /** Without this, no mark tells how far the message is. */
+  step?: Step;
   things: Thing[];
   many: boolean;
   right: boolean;
@@ -138,10 +140,9 @@ export function StatusLine(props: {
   onOpen: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const { message: m, many, right, open, onOpen } = props;
+  const { message: m, step, many, right, open, onOpen } = props;
   const phone = useWindowDimensions().width < 600;
   const place = useAnchor();
-  const step = stepOf(m);
   const flip = () => {
     if (!open) place.open();
     onOpen(!open);

@@ -102,5 +102,5 @@ function useCodeLook() {
   const { scale, codeFont } = useTheme();
   const phone = useWindowDimensions().width < 600;
   const fontSize = (phone ? 13 : 14) * scale;
-  return { ...fontStyle(codeFont), fontSize, lineHeight: Math.round(fontSize * 1.55) };
+  return { ...fontStyle(codeFont), fontSize, lineHeight: fontSize * 1.55 };
 }

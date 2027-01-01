@@ -18,18 +18,20 @@ import { useTheme } from "./theme";
 import { time } from "./time";
 import { offerUndo, UndoBar } from "./undo";
 
-/** The actions of a gesture on a chat. `on` is the text when the flag is set. */
-export const chatActions: Partial<Record<ChatAction, { label: string; on?: string; icon: Icon }>> = {
-  [ChatAction.DRAFT]: { label: "Draft a reply", icon: Draft },
+/** The actions of a gesture on a chat. `on` is the text when the flag is set, and `short` is for a small place. */
+export const chatActions: Partial<
+  Record<ChatAction, { label: string; short?: string; on?: string; icon: Icon }>
+> = {
+  [ChatAction.DRAFT]: { label: "Draft a reply", short: "Draft", icon: Draft },
   [ChatAction.PIN]: { label: "Pin", on: "Unpin", icon: Pin },
   [ChatAction.ARCHIVE]: { label: "Archive", on: "Unarchive", icon: Archive },
   [ChatAction.HIDE]: { label: "Hide", on: "Show", icon: Hide },
   [ChatAction.MUTE]: { label: "Mute", on: "Unmute", icon: Mute },
-  [ChatAction.READ]: { label: "Mark as read", icon: Check },
+  [ChatAction.READ]: { label: "Mark as read", short: "Read", icon: Check },
   [ChatAction.CALL]: { label: "Call", icon: Phone },
   [ChatAction.PREVIEW]: { label: "Preview", icon: Look },
   [ChatAction.NEXT_UNREAD]: { label: "Next unread", icon: Next },
-  [ChatAction.NEW_WINDOW]: { label: "Open in a new window", icon: Plus },
+  [ChatAction.NEW_WINDOW]: { label: "Open in a new window", short: "Window", icon: Plus },
 };
 
 const done: Partial<Record<ChatAction, { off: string; on: string }>> = {

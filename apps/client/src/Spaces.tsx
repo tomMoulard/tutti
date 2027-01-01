@@ -306,13 +306,17 @@ export function LockedSpace() {
 export function SpaceChoice(props: { account: Account }) {
   const { spaces, change } = useSpaces();
   const { id } = props.account;
+  const chosen = spaces.filter((s) => s.accountIds.includes(id)).map((s) => s.id);
   return (
     <Segments
+      edged
       options={spaces.map((s) => ({ label: s.name, value: s.id }))}
-      values={spaces.filter((s) => s.accountIds.includes(id)).map((s) => s.id)}
-      onChange={(spaceId) =>
-        change(() => putAccount(id, (s) => s.accountIds.includes(id) !== (s.id === spaceId)))
-      }
+      values={chosen}
+      onChange={(spaceId) => {
+        // An account without a space is in none of the lists of its user.
+        if (chosen.join() === spaceId) return;
+        change(() => putAccount(id, (s) => s.accountIds.includes(id) !== (s.id === spaceId)));
+      }}
     />
   );
 }

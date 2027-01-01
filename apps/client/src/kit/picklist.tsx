@@ -15,6 +15,8 @@ export type PickRow = {
   hint?: string;
   /** More words that the search finds. */
   also?: string;
+  /** A list that has all its height shows it only in a search, so that the page below stays near. */
+  rare?: boolean;
   style?: () => TextStyle;
 };
 
@@ -86,18 +88,21 @@ export function PickList(props: {
   onPick: (id: string) => void;
   /** Between the search and the list, for example a filter. */
   filter?: ReactNode;
-  /** On a page, the list is a card. */
+  /** On a page, the list is a card. On a phone, it has all its height, and the page scrolls. */
   card?: boolean;
   /** The sheet has only the list, so it is higher and has no lines around it. */
   alone?: boolean;
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
+  const whole = phone && props.card;
   const [search, setSearch] = useState("");
   const [most, setMost] = useState(atOnce);
   const text = search.trim().toLowerCase();
-  const found = props.rows.filter((r) => `${r.label} ${r.also ?? ""}`.toLowerCase().includes(text));
-  return (
+  const found = props.rows.filter((r) =>
+    text ? `${r.label} ${r.also ?? ""}`.toLowerCase().includes(text) : !(whole && r.rare),
+  );
+  const list = (
     <>
       <Field
         label={props.search}
@@ -113,6 +118,7 @@ export function PickList(props: {
         role="group"
         aria-label={props.label}
         scrollEventThrottle={100}
+        contentContainerStyle={props.card && { paddingVertical: 6 }}
         onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
           const left = contentSize.height - contentOffset.y - layoutMeasurement.height;
           if (left < layoutMeasurement.height) setMost((n) => Math.min(n, found.length) + atOnce);
@@ -120,7 +126,12 @@ export function PickList(props: {
         style={{
           borderColor: t.line,
           ...(props.card
-            ? { maxHeight: 514, borderWidth: 1, borderRadius: t.radius, paddingHorizontal: 6 }
+            ? {
+                maxHeight: whole ? undefined : 514,
+                borderWidth: 1,
+                borderRadius: t.radius,
+                paddingHorizontal: 6,
+              }
             : props.alone
               ? { maxHeight: aloneHeight, minHeight: Math.min(aloneHeight, props.rows.length * pickHeight) }
               : {
@@ -147,8 +158,8 @@ export function PickList(props: {
           };
           if (props.alone) return <PickItem key={r.id} high {...row} />;
           return (
-            <View key={r.id} style={{ marginTop: 2, marginBottom: props.card ? 2 : 0 }}>
-              <MenuRow {...row} height={!props.card && r.detail ? 60 : undefined} />
+            <View key={r.id} style={!r.style && { marginTop: 2, marginBottom: props.card ? 2 : 0 }}>
+              <MenuRow {...row} height={r.style || (!props.card && r.detail) ? 60 : undefined} />
             </View>
           );
         })}
@@ -167,4 +178,5 @@ export function PickList(props: {
       </ScrollView>
     </>
   );
+  return props.card ? <View style={{ gap: 12 }}>{list}</View> : list;
 }

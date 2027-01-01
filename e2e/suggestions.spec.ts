@@ -169,7 +169,7 @@ test("a bar leads to the first new message above the view", async ({ page, hub }
   await page.getByLabel("Find a chat").press("Enter");
   await page.getByRole("button", { name: /Line 50\./ }).click();
   const bar = page.getByRole("status").filter({ hasText: "new since" });
-  await expect(bar).toContainText(/^61 new since \d\d:\d\d/);
+  await expect(bar).toContainText(/^61 new since \d?\d:\d\d/);
   await page.screenshot({ path: info.outputPath("bar.png") });
   await button(page, "Go to the first new message").click();
   await expect(messages(page).getByText("in the train")).toBeInViewport();

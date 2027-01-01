@@ -275,7 +275,7 @@ function SetButton(props: { name: string; value: ColorSet; on: boolean; onPress:
   const { surface, main, signal } = themeOfSet(props.value, t.version);
   return (
     <Tap
-      label={`Colors ${props.name}`}
+      label={`Colours ${props.name}`}
       kind="card"
       corner="bar"
       edge="faint"
@@ -286,8 +286,10 @@ function SetButton(props: { name: string; value: ColorSet; on: boolean; onPress:
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        paddingLeft: 13,
-        paddingRight: 15,
+        paddingLeft: 12,
+        paddingRight: 14,
+        // The line is as thick as the one of the set in use.
+        boxShadow: `inset 0 0 0 1px ${t.line}`,
       }}
     >
       {[surface, main, signal].map((color) => (

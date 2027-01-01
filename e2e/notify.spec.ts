@@ -275,7 +275,7 @@ test("the user tests and removes a different device", async ({ page, hub }, info
   await save(false);
   await openSettings(page, "Notifications");
   const remove = button(page, "Remove Firefox on Linux");
-  await expect(page.getByText(/^Last seen today, \d\d:\d\d/)).toBeVisible();
+  await expect(page.getByText(/^Last seen today, \d?\d:\d\d/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("devices.png"), fullPage: true });
   await button(page, "Test Firefox on Linux").click();
   await expect(page.getByText("Test sent to Firefox on Linux.")).toBeVisible();

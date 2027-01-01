@@ -1,9 +1,8 @@
 import { type ComponentRef, type ReactNode, useEffect, useState } from "react";
 import { useWindowDimensions, View, type ViewStyle } from "react-native";
-import { AddAccount } from "./Accounts";
+import { AddAccount, type SmsSource, SmsSourceChoice } from "./Accounts";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
-import { receiptsNote } from "./delivery";
 import { idBelow, useGrab } from "./drag";
 import {
   type Account,
@@ -15,23 +14,22 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { ImportPage, periodOf, periods, useImports } from "./Import";
-import { Down, More, Next, Pencil, Person, Plus, Trash, Up } from "./icons";
+import { Down, More, Next, Plus, Up } from "./icons";
 import {
   Button,
   Card,
   Column,
   ErrorText,
   Field,
+  Folded,
   Header,
   IconButton,
   ListRow,
-  MenuRow,
   Net,
   Notice,
   OptionRow,
   Page,
   Picker,
-  Popover,
   Row,
   Section,
   Select,
@@ -40,14 +38,13 @@ import {
   Spinner,
   SwitchRow,
   T,
-  useAnchor,
 } from "./kit";
 import { spaced } from "./phone";
 import { type Common, clearNetworkPage, failNote, failOptions, hasNetworkPage, withRule } from "./Rules";
 import { ProfileSheet } from "./Safety";
 import { SpaceChoice, SpaceQuestion, useSpaces } from "./Spaces";
-import { canRoll, fileChoices, rollNote } from "./saving";
-import { useTheme } from "./theme";
+import { canRoll, fileChoices } from "./saving";
+import { sizes, useTheme } from "./theme";
 import { day, dayTime, time } from "./time";
 
 /** What an account of a network is called. */
@@ -126,7 +123,7 @@ export function NetworksPage(
   const both = width >= 1100;
   const accounts = useAccounts();
   const { all, networks, error } = accounts;
-  const [add, setAdd] = useState<{ network?: string; account?: Account }>();
+  const [add, setAdd] = useState<{ network?: string; account?: Account; source?: SmsSource }>();
   const { imports, bytes } = useImports();
   const [oldMessages, setOldMessages] = useState(false);
   const now = networks.find((n) => n.id === props.open) ?? (both ? networks[0] : undefined);
@@ -146,7 +143,8 @@ export function NetworksPage(
       settings={s}
       set={set}
       order={networks.map((n) => n.id)}
-      onAdd={(account) => setAdd({ network: now.id, account })}
+      onAdd={(login) => setAdd({ network: now.id, ...login })}
+      onOldMessages={() => setOldMessages(true)}
     />
   );
   const sheet = add && <AddAccount accounts={accounts} {...add} onClose={() => setAdd(undefined)} />;
@@ -174,7 +172,12 @@ export function NetworksPage(
         onBack={props.onBack}
         reset={
           (s.networkOrder.length > 0 || hasNetworkPage(s)) && (
-            <Button kind="quiet" label="Reset this page" onPress={() => set(clearNetworkPage)} />
+            <Button
+              space="roomy"
+              kind="quiet"
+              label="Reset this page"
+              onPress={() => set(clearNetworkPage)}
+            />
           )
         }
       />
@@ -192,18 +195,6 @@ export function NetworksPage(
               onOpen={props.onOpen}
               onOrder={(networkOrder) => set({ networkOrder })}
             />
-            {imports.length > 0 && (
-              <View role="group" aria-label="Old messages">
-                <Card>
-                  <ListRow
-                    title="Old messages"
-                    subtitle="How far back Tutti reads, for all your networks"
-                    opens
-                    onPress={() => setOldMessages(true)}
-                  />
-                </Card>
-              </View>
-            )}
             {simulated ? (
               <T size={14} muted>
                 These networks are simulated, so you cannot connect a real account here. Start Tutti with
@@ -349,7 +340,8 @@ function OnePage(
     known?: Network;
     /** The IDs of all the networks. */
     order: string[];
-    onAdd: (account?: Account) => void;
+    onAdd: (login?: { account?: Account; source?: SmsSource }) => void;
+    onOldMessages: () => void;
   },
 ) {
   const { settings: s, network: n, known } = props;
@@ -371,7 +363,7 @@ function OnePage(
   return (
     <View role="region" aria-label={n.label} style={{ gap: 28 }}>
       {accounts.filter(isBroken).map((a) => (
-        <Broken key={a.id} account={a} many={many} onLogin={() => props.onAdd(a)} />
+        <Broken key={a.id} account={a} many={many} onLogin={() => props.onAdd({ account: a })} />
       ))}
       <Section
         title={`Your ${more}`}
@@ -381,7 +373,7 @@ function OnePage(
         {(accounts.length > 0 || !simulated) && (
           <Card>
             {accounts.map((a) => (
-              <OneAccount key={a.id} account={a} many={many} hasProfile={known?.hasProfile ?? false} />
+              <OneAccount key={a.id} account={a} many={many} />
             ))}
             {!simulated && !(accounts.length > 0 && accounts[0]?.single) && (
               <PlusRow
@@ -396,6 +388,9 @@ function OnePage(
           </Card>
         )}
       </Section>
+      {id === "sms" && !simulated && (
+        <SmsSourceChoice accounts={accounts} onPick={(source) => props.onAdd({ source })} />
+      )}
       {accounts.length > 0 && (
         <Section
           title="Settings"
@@ -407,21 +402,6 @@ function OnePage(
               on={!rule?.hideInComposer}
               onChange={(on) => change({ hideInComposer: !on })}
             />
-            {/* The same as a drag in the list, for the keyboard. */}
-            <OptionRow title="Place in the list">
-              <IconButton
-                label={`Move ${n.label} up`}
-                icon={Up}
-                disabled={place === 0}
-                onPress={() => move(-1)}
-              />
-              <IconButton
-                label={`Move ${n.label} down`}
-                icon={Down}
-                disabled={place === props.order.length - 1}
-                onPress={() => move(1)}
-              />
-            </OptionRow>
             {accounts.some((a) => a.canImport) && (
               <OptionRow title="Import older messages">
                 <Select
@@ -439,7 +419,6 @@ function OnePage(
                     ? `Mark messages as read in ${n.label} too`
                     : "Tell people you read their message"
                 }
-                subtitle={known.ownReceipts ? "Other people do not see it." : receiptsNote}
                 on={rule?.readReceipts ?? s.readReceipts}
                 onChange={(readReceipts) => change({ readReceipts })}
               />
@@ -452,7 +431,7 @@ function OnePage(
               />
             )}
             {known?.canSendFiles && (
-              <OptionRow title="Save files by itself" subtitle="Up to 10 MB">
+              <OptionRow title="Save files by itself" subtitle="Up to 10 MB, on your server">
                 <Select
                   label="Save files by itself"
                   value={rule?.saveFiles || s.saveFiles || SaveFiles.NEVER}
@@ -464,7 +443,6 @@ function OnePage(
             {known && canRoll(known) && (
               <SwitchRow
                 title="Save photos to the camera roll"
-                subtitle={rollNote()}
                 on={rule?.cameraRoll ?? s.cameraRoll}
                 onChange={(cameraRoll) => change({ cameraRoll })}
               />
@@ -472,7 +450,6 @@ function OnePage(
             {known?.canSendFiles && (
               <SwitchRow
                 title="Send photos in full quality"
-                subtitle="You can change it for each message"
                 on={!rule?.smallPhotos}
                 onChange={(on) => change({ smallPhotos: !on })}
               />
@@ -488,6 +465,7 @@ function OnePage(
             <OptionRow title="Signature">
               <Picker
                 opens="dialog"
+                width={169}
                 text={signature.split("\n")[0]?.slice(0, 24) || "None"}
                 label={`Signature: ${signature || "None"}`}
                 onPress={() => setSigns(true)}
@@ -495,6 +473,38 @@ function OnePage(
             </OptionRow>
           </Card>
         </Section>
+      )}
+      {accounts.length > 0 && (
+        <Folded>
+          <Card>
+            {accounts.map((a) => (
+              <OwnNames key={a.id} account={a} hasProfile={known?.hasProfile ?? false} />
+            ))}
+            {/* The same as a drag in the list, for the keyboard. */}
+            <OptionRow title="Place in the list">
+              <IconButton
+                label={`Move ${n.label} up`}
+                icon={Up}
+                disabled={place === 0}
+                onPress={() => move(-1)}
+              />
+              <IconButton
+                label={`Move ${n.label} down`}
+                icon={Down}
+                disabled={place === props.order.length - 1}
+                onPress={() => move(1)}
+              />
+            </OptionRow>
+            {accounts.some((a) => a.canImport) && (
+              <ListRow
+                title="Old messages"
+                subtitle="How far back Tutti reads, for all your networks"
+                opens
+                onPress={props.onOldMessages}
+              />
+            )}
+          </Card>
+        </Folded>
       )}
       {signs && (
         <Signature
@@ -515,29 +525,32 @@ function PlusRow(props: { label: string; onPress: () => void }) {
   return <ListRow icon={Plus} title={props.label} onPress={props.onPress} />;
 }
 
-function OneAccount(props: { account: Account; many: boolean; hasProfile: boolean }) {
-  const t = useTheme();
+function OneAccount(props: { account: Account; many: boolean }) {
   const { account: a, many } = props;
   const { spaces } = useSpaces();
-  const menu = useAnchor();
-  const [renames, setRenames] = useState(false);
-  const [profile, setProfile] = useState(false);
+  const [open, setOpen] = useState(false);
   const { run, error, busy } = useAction();
-  const act = (f: () => void) => () => {
-    menu.close();
-    f();
-  };
   const name = nameOf(a);
   return (
-    <View role="group" aria-label={name} style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
+    <View role="group" aria-label={name}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          minHeight: sizes.row,
+          paddingLeft: 16,
+          paddingRight: 8,
+          paddingVertical: 8,
+        }}
+      >
         <View style={{ flex: 1, minWidth: 0 }}>
           <T weight="medium" lines={1}>
             {name}
           </T>
           {a.name !== "" && a.address !== "" && (
-            <T size={14} muted lines={1}>
-              {a.address}
+            <T size={14} muted>
+              {spaced(a.address)}
             </T>
           )}
         </View>
@@ -546,59 +559,100 @@ function OneAccount(props: { account: Account; many: boolean; hasProfile: boolea
             New chats
           </T>
         )}
-        <View ref={menu.ref}>
-          <IconButton label={`Options for ${name}`} icon={More} disabled={busy} onPress={menu.open} />
-        </View>
+        <IconButton
+          label={`Options for ${name}`}
+          icon={More}
+          active={open}
+          expanded={open}
+          onPress={() => setOpen(!open)}
+        />
       </View>
       {spaces.length > 0 && (
         <View
           role="group"
           aria-label={`Space of ${name}`}
-          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 16,
+            paddingBottom: 12,
+          }}
         >
-          <T style={{ flexGrow: 1 }}>Space</T>
+          <T size={14} muted style={{ flexGrow: 1 }}>
+            Space
+          </T>
           <SpaceChoice account={a} />
         </View>
       )}
-      <ErrorText text={error} />
-      {menu.anchor && (
-        <Popover anchor={menu.anchor} label={`Options for ${name}`} width={240} onClose={menu.close}>
-          <MenuRow
-            label="Name in Tutti"
-            left={<Pencil color={t.ink} />}
-            onPress={act(() => setRenames(true))}
-          />
-          {props.hasProfile && (
-            <MenuRow
-              label="Your profile"
-              detail={`What people see on ${a.label}`}
-              left={<Person color={t.ink} />}
-              onPress={act(() => setProfile(true))}
-            />
-          )}
+      {open && (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: 8,
+            rowGap: 4,
+            paddingHorizontal: 16,
+            paddingBottom: 12,
+          }}
+        >
           {many && !a.newChats && (
-            <MenuRow
+            <Button
               label="Start new chats here"
-              left={<Plus color={t.ink} />}
-              onPress={act(() => void run(() => api.updateAccount({ accountId: a.id, newChats: true })))}
+              disabled={busy}
+              onPress={() =>
+                void run(() => api.updateAccount({ accountId: a.id, newChats: true })).then(() =>
+                  setOpen(false),
+                )
+              }
             />
           )}
-          {!a.simulated && (
-            <MenuRow
-              danger
-              label="Disconnect"
-              detail="Your messages stay in Tutti"
-              left={<Trash color={t.danger} />}
-              onPress={act(
-                () => void run(() => api.disconnectAccount({ network: a.network, accountId: a.id })),
-              )}
-            />
-          )}
-        </Popover>
+          <Button
+            danger
+            kind="quiet"
+            label="Disconnect"
+            disabled={busy || a.simulated}
+            onPress={() => void run(() => api.disconnectAccount({ network: a.network, accountId: a.id }))}
+          />
+        </View>
       )}
-      {profile && <ProfileSheet accountId={a.id} label={a.label} onClose={() => setProfile(false)} />}
-      {renames && <Rename account={a} onClose={() => setRenames(false)} />}
+      {error && (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+          <ErrorText text={error} />
+        </View>
+      )}
     </View>
+  );
+}
+
+/** The name of an account in Tutti, and what the people on its network see. */
+function OwnNames(props: { account: Account; hasProfile: boolean }) {
+  const { account: a } = props;
+  const [open, setOpen] = useState<"name" | "profile">();
+  const close = () => setOpen(undefined);
+  const name = nameOf(a);
+  return (
+    <>
+      <ListRow
+        opens
+        title="Name in Tutti"
+        hint={`Name of ${name} in Tutti`}
+        subtitle={name}
+        onPress={() => setOpen("name")}
+      />
+      {props.hasProfile && (
+        <ListRow
+          opens
+          title={`Your profile on ${a.label}`}
+          hint={`Your profile on ${a.label}, ${name}`}
+          subtitle={name}
+          onPress={() => setOpen("profile")}
+        />
+      )}
+      {open === "profile" && <ProfileSheet accountId={a.id} label={a.label} onClose={close} />}
+      {open === "name" && <Rename account={a} onClose={close} />}
+    </>
   );
 }
 
@@ -634,7 +688,7 @@ export function NameField(props: {
   onSubmit?: () => void;
 }) {
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 16 }}>
       <Field
         label="Name in Tutti"
         placeholder={examples[props.network] ?? "Work"}
@@ -643,7 +697,7 @@ export function NameField(props: {
         onChangeText={props.onChange}
         onSubmitEditing={props.onSubmit}
       />
-      <T size={13} muted>
+      <T size={14} muted>
         The composer shows this name when a network has more than one account.
       </T>
     </View>
@@ -693,7 +747,7 @@ function Broken(props: { account: Account; many: boolean; onLogin: () => void })
     ? `New messages wait on ${a.label} until you sign in.`
     : `${a.lastSync ? `Last answer ${lastAnswer(a)}. ` : ""}Your messages wait on ${mac ? "the Mac" : a.label}.`;
   return (
-    <View role="region" aria-label={title} style={{ gap: 14 }}>
+    <View role="region" aria-label={title} style={{ gap: 26 }}>
       <Notice state="danger" title={title} text={many ? `${nameOf(a)}. ${text}` : text} />
       <Row>
         <Repair account={a} onLogin={props.onLogin} />

@@ -10,6 +10,7 @@ import {
   recording,
   setPassphrase,
   test,
+  unfold,
 } from "./hub.ts";
 
 // This device translates the messages. The program and the packs of e2e/device
@@ -174,6 +175,7 @@ test("a device tells that it has no pack into a language, and offers no download
   await expect(messages(page)).toContainText("No translation: This device cannot translate into Swedish.");
   await expect(button(page, get("French"))).toHaveCount(0);
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await expect(page.getByRole("group", { name: "Where Tutti translates" })).toContainText(
     "This device cannot translate into Swedish. No message goes to a server.",
   );
@@ -273,6 +275,7 @@ test("a device that cannot translate tells so, and no server gets the message", 
   await expect(messages(page)).toContainText("No translation: This device is too old to translate");
   expect(requests).toEqual([]);
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await expect(page.getByRole("group", { name: "Where Tutti translates" })).toContainText(
     "This device is too old to translate, or has too little memory. No message goes to a server.",
   );
@@ -284,6 +287,7 @@ test("the settings select who translates, get the languages, and give the space 
 }) => {
   await change(hub, { translateOnDevice: false });
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   const place = page.getByRole("group", { name: "Where Tutti translates" });
   await button(page, "Where Tutti translates: With the assistant").click();
   await button(page, "On this device").click();
@@ -309,6 +313,7 @@ test.describe("with the free translation", () => {
   test("the settings name the server", async ({ page, hub }) => {
     await change(hub, { translateOnDevice: false });
     await openSettings(page, "Chats and messages");
+    await unfold(page);
     await expect(button(page, "Where Tutti translates: On the server")).toBeVisible();
   });
 });

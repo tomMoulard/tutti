@@ -27,13 +27,25 @@ import { clock, minutesOfDay } from "./time";
 type Value = string | number | boolean | Value[] | Table;
 type Table = { [key: string]: Value };
 
-/** A hub gives these options to a new user. */
-const given = { enterIsSend: true, autoLockMinutes: 5 };
-export const startSettings = create(SettingsSchema, given);
+/** A hub gives these options to a new user, see the column "options" of the table "settings". */
+export const startValues = {
+  enterIsSend: true,
+  autoLockMinutes: 5,
+  autoFold: true,
+  noMotion: true,
+  openLastChat: true,
+  keepOrder: true,
+  archiveAfterDays: 30,
+  askFirst: true,
+  undoSendSeconds: 5,
+  composerSwipe: true,
+};
+export const startSettings = create(SettingsSchema, startValues);
 
 /** The places of the options in the file. A place that ends with a point also gets the name of the option. */
 const places: Record<string, string> = {
   enter_is_send: "composer.send_with",
+  phone_enter_sends: "composer.",
   undo_send_seconds: "composer.",
   reply_by: "composer.",
   reply_by_last_used: "composer.",
@@ -112,6 +124,7 @@ const places: Record<string, string> = {
   ask_save_place: "chats.",
   network_order: "chats.",
   pause_import: "chats.",
+  import_days: "chats.",
   views: "chats.",
   section_orders: "chats.section_orders",
   language: "languages.",
@@ -543,7 +556,7 @@ export type Config = { settings: Settings; chats: Map<Chat, ChatOptions> };
  */
 export function read(text: string, now: Settings, chats: Chat[]): Config {
   const file = parse(text) as Table;
-  const init: Fields = { ...given };
+  const init: Fields = { ...startValues };
   // The ones inside a different section come first.
   for (const { field, path } of options.toSorted((a, b) => b.path.length - a.path.length)) {
     const value = take(file, path);

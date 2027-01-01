@@ -402,31 +402,35 @@ test("the first filter for files does not close the open chat", async ({ page, h
   await expect(page.getByRole("heading", { name: "Bob Chen", exact: true })).toBeVisible();
 });
 
-test("each changed option has its way back", async ({ page, hub }, info) => {
-  await change(hub, {
-    density: "DENSITY_COMPACT",
-    undoSendSeconds: 10,
-    shortcuts: { call: "alt+z" },
-    networkRules: { sms: { sendTries: 2 } },
-    notifications: { soundByNetwork: true },
+test.describe("with the values of a new user", () => {
+  test.use({ startValues: true });
+
+  test("each changed option has its way back", async ({ page, hub }, info) => {
+    await change(hub, {
+      density: "DENSITY_COMPACT",
+      undoSendSeconds: 10,
+      shortcuts: { call: "alt+z" },
+      networkRules: { sms: { sendTries: 2 } },
+      notifications: { soundByNetwork: true },
+    });
+    await openSettings(page, "Appearance");
+    await button(page, "Changed by you, 5").click();
+    const sheet = page.getByRole("dialog", { name: "Changed by you" });
+    await expect(button(page, "Open Rules of SMS")).toBeVisible();
+    // The page of the rules asks before a network loses old messages.
+    await expect(button(page, "Reset Rules of SMS")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("changes.png") });
+    for (const name of ["Undo send", "Keys of Call", "Notifications", "Density"]) {
+      await button(page, `Reset ${name}`).click();
+      await expect(button(page, `Reset ${name}`)).toHaveCount(0);
+    }
+    await expect.poll(async () => (await settings(hub)).undoSendSeconds).toBe(5);
+    await button(page, "Open Rules of SMS").click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Rules by network" })).toBeVisible();
+    await change(hub, { networkRules: {} });
+    await expect(page.getByRole("button", { name: /^Changed by you/ })).toHaveCount(0);
   });
-  await openSettings(page, "Appearance");
-  await button(page, "Changed by you, 5").click();
-  const sheet = page.getByRole("dialog", { name: "Changed by you" });
-  await expect(button(page, "Open Rules of SMS")).toBeVisible();
-  // The page of the rules asks before a network loses old messages.
-  await expect(button(page, "Reset Rules of SMS")).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("changes.png") });
-  for (const name of ["Undo send", "Keys of Call", "Notifications", "Density"]) {
-    await button(page, `Reset ${name}`).click();
-    await expect(button(page, `Reset ${name}`)).toHaveCount(0);
-  }
-  await expect.poll(async () => (await settings(hub)).undoSendSeconds ?? 0).toBe(0);
-  await button(page, "Open Rules of SMS").click();
-  await expect(sheet).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Rules by network" })).toBeVisible();
-  await change(hub, { networkRules: {} });
-  await expect(page.getByRole("button", { name: /^Changed by you/ })).toHaveCount(0);
 });
 
 test("each changed option has a name", async ({ page, hub }) => {
@@ -629,6 +633,14 @@ test.describe("on a phone", () => {
     await page.screenshot({ path: info.outputPath("shortcuts.png") });
     await keysOf(page, "Next network").tap();
     await expect(keysOf(page, "Next network")).not.toContainText("Press the new keys");
+    // The phone has its own key for "Send", and the computer keeps its one.
+    await keysOf(page, "Send").tap();
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await settings(hub)).phoneEnterSends).toBe(true);
+    await keysOf(page, "Send").tap();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect.poll(async () => (await settings(hub)).phoneEnterSends ?? false).toBe(false);
+    expect((await settings(hub)).enterIsSend).toBe(true);
     await button(page, /^All \d+$/).click();
     await expect(keysOf(page, "Calls")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

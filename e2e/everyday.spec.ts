@@ -43,6 +43,7 @@ test("the settings open on the everyday page, and its options are the ones of th
   // A value opens the option on its page.
   for (const [line, title, option] of [
     ["Text size: As on this device", "Appearance", "Text"],
+    ["Language of Tutti: English", "Appearance", "Language"],
     ["Undo send: Off", "Chats and messages", "Undo send"],
     ["Quiet hours: As on this device", "Notifications", "Also every night"],
   ] as const) {
@@ -63,7 +64,17 @@ test("the settings open on the everyday page, and its options are the ones of th
   await expect(button(page, "Who can still reach you: Bob Chen")).toBeVisible();
 });
 
-test("one choice changes what tells the user, and there is a way back", async ({ page, hub }) => {
+test("a phone also shows the language of Tutti", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Everyday settings");
+  await button(page, "Language of Tutti: English").click();
+  await expect(page.getByRole("heading", { name: "Appearance", exact: true })).toBeVisible();
+  const language = page.getByRole("group", { name: "Language", exact: true });
+  await expect(language).toHaveCSS("outline-style", "solid");
+  await expect(language).toContainText("English");
+});
+
+test("one choice changes what tells the user", async ({ page, hub }) => {
   await button(page, "Settings").click();
   const ways = async () => (await settings(hub)).notifications?.ways ?? {};
   await expect(button(page, "People")).toHaveCount(2); // Also the page in the menu.
@@ -76,7 +87,8 @@ test("one choice changes what tells the user, and there is a way back", async ({
   await expect.poll(async () => Object.keys(await ways()).includes("failed")).toBe(false);
   await expect.poll(async () => (await ways()).person).toBeDefined();
   expect((await ways()).person.banner ?? false).toBe(false);
-  await undone(page).getByRole("button", { name: "Undo" }).click();
+  await expect(undone(page)).toHaveCount(0);
+  await amount("People").click();
   await expect(amount("People")).toHaveAttribute("aria-pressed", "true");
   await amount("Everything").click();
   await expect.poll(async () => (await ways()).team?.banner).toBe(true);

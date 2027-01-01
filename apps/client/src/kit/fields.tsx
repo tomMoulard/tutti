@@ -28,7 +28,7 @@ export function Input(
   return (
     <TextInput
       aria-label={label}
-      placeholderTextColor={t.muted}
+      placeholderTextColor={t.hint}
       style={[{ color: t.ink, fontSize: sizes.text.normal * t.scale, ...fontStyle(t.font, weight) }, style]}
       {...rest}
     />
@@ -196,11 +196,13 @@ export function Slider(props: {
   from: number;
   to: number;
   step?: number;
+  /** The smallest value that it gives, when the line starts before it. */
+  least?: number;
   /** The text beside it, for example "15 px". */
   text: (value: number) => string;
   onChange: (value: number) => void;
 }) {
-  const { from, to, onChange } = props;
+  const { from, to, least = from, onChange } = props;
   const [moved, setMoved] = useState<number>();
   const value = moved ?? props.value;
   const last = useRef(onChange);
@@ -225,10 +227,10 @@ export function Slider(props: {
         from={from}
         to={to}
         step={props.step}
-        width={128}
-        onChange={setMoved}
+        width={120}
+        onChange={(n) => setMoved(Math.max(n, least))}
       />
-      <T size={sizes.text.second} style={{ minWidth: 46, textAlign: "right" }}>
+      <T size={sizes.text.second} style={{ minWidth: 44, textAlign: "right" }}>
         {props.text(value)}
       </T>
     </View>

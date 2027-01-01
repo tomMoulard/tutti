@@ -16,6 +16,7 @@ import {
 import { KeySet, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, Column, ErrorText, Net, Row, Section, Select, T, Tap, useTip } from "./kit";
 import { Keys } from "./Palette";
+import { sendKey } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { useGlobalKeyChoice } from "./shell";
 import { corners, sizes, spaces, useTheme } from "./theme";
@@ -86,7 +87,7 @@ export function ShortcutsPage(props: {
   const refused = useGlobalKeyChoice(waiting !== undefined);
   const save = (a: ActionInfo, keys: string) => {
     const { [a.id]: _, ...others } = shortcuts;
-    if (isFieldKey(a.id, keys)) return set({ enterIsSend: keys === "enter", shortcuts: others });
+    if (isFieldKey(a.id, keys)) return set({ [sendKey()]: keys === "enter", shortcuts: others });
     const own = keptKeys(a.id, keys);
     // Nothing takes the key of the message field away, because each message needs it.
     const isDefault = own === a.keys || (a.id === "send" && !own);

@@ -9,11 +9,9 @@ import { showOption, type Tab } from "./options";
 import { orders } from "./order";
 import { SuggestRow } from "./People";
 import { LockOnLeaveRow } from "./PrivacyPage";
-import { changeSettings } from "./prefs";
 import { useReach } from "./Reach";
 import { type Common, notifications, quietText } from "./Rules";
 import { textPx, useTheme } from "./theme";
-import { offerUndo } from "./undo";
 
 const amounts: { label: string; value: Amount }[] = [
   { label: "Everything", value: "everything" },
@@ -71,13 +69,8 @@ export function EverydayPage(
       props.onTab(tab);
       showOption(option, t.ink);
     });
-  const notifyMe = (amount: Amount) => {
-    const before = notifications(s).ways;
-    const change = (ways: typeof before) =>
-      changeSettings((now) => ({ notifications: { ...notifications(now), ways } }));
+  const notifyMe = (amount: Amount) =>
     set((now) => ({ notifications: { ...notifications(now), ways: waysOf(amount) } }));
-    offerUndo({ text: `Notify me: ${labelOf(amounts, amount)}`, always: true, run: () => change(before) });
-  };
   const look = (
     <Section title="Look">
       <Card>
@@ -94,11 +87,7 @@ export function EverydayPage(
         </OptionRow>
         {link("Text size", own(s) ? `${Math.round(textPx(s))} px` : "As on this device", "look", "Text")}
         {row("Fonts", `${fontsInUse(s, props.chats)} in use`, () => props.onTab("fonts"))}
-        <OptionRow title="Language of Tutti">
-          <T size={14} muted>
-            English
-          </T>
-        </OptionRow>
+        {link("Language of Tutti", "English", "look", "Language")}
       </Card>
     </Section>
   );
@@ -137,7 +126,7 @@ export function EverydayPage(
           "chats",
           "Translate messages",
         )}
-        <AutoDraftRow settings={s} set={set} />
+        <AutoDraftRow open settings={s} set={set} />
         <SuggestRow settings={s} set={set} />
         <QuoteThreadsRow settings={s} set={set} />
         {link("Order of the chats", labelOf(orders, s.chatOrder), "chats", "Order")}
@@ -147,8 +136,8 @@ export function EverydayPage(
   const writing = (
     <Section title="Writing">
       <Card>
-        <OptionRow title="Send with">
-          <SendKeys settings={s} set={set} />
+        <OptionRow title="Send with" below={phone}>
+          <SendKeys fill={phone} settings={s} set={set} />
         </OptionRow>
         {link("Undo send", s.undoSendSeconds ? `${s.undoSendSeconds} seconds` : "Off", "chats", "Undo send")}
         {link("Reply by", labelOf(replyRules, replyRule(s)), "chats", "Reply by")}

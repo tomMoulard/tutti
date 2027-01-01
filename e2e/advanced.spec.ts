@@ -24,53 +24,96 @@ async function saveFile(page: Page) {
   await expect(button(page, "Cancel")).toHaveCount(0);
 }
 
-test("the config file has each option, and changes them", async ({ page, hub }) => {
-  const bob = await optionsOf(hub, "Bob Chen");
-  await hub.call("SetChatOptions", { personId: bob.personId, options: { alwaysNotify: true } });
-  await openSettings(page, "Advanced");
-  await expect(file(page)).toHaveValue(
-    /^# Tutti reads this file when you save it\.\n\[composer\]\nsend_with/,
-  );
-  await expect(file(page)).toHaveValue(/\[person\."Bob Chen"\]\nnotify {7}= "always"/);
-  await expect(page.getByText("No errors. 1 value differs from the default.")).toBeVisible();
-  await expect(save(page)).toBeDisabled();
-  await expect(button(page, "Reset all settings")).toHaveCount(0);
+test.describe("with the values of a new user", () => {
+  test.use({ startValues: true });
 
-  await change(page, "undo_send", '"10s"');
-  await change(page, "group", '"0m"');
-  await change(page, "density", '"compact"');
-  await change(page, "notify", '"normal"');
-  await change(page, "summary_times", '["08:00", "18:30"]');
-  await file(page).fill(
-    `${await file(page).inputValue()}\n[network.slack]\nquiet_hours = "18:00-09:00"\non_message = "draft"\n`,
-  );
-  await saveFile(page);
-  expect(await settings(hub)).toMatchObject({
-    undoSendSeconds: 10,
-    density: "DENSITY_COMPACT",
-    enterIsSend: true,
-    notifications: { summaryMinutes: [480, 1110] },
-    networkRules: {
-      slack: { quiet: { startMinute: 1080, endMinute: 540 }, assistant: "ASSISTANT_LEVEL_DRAFT" },
-    },
+  test("the config file has each option, and changes them", async ({ page, hub }) => {
+    const bob = await optionsOf(hub, "Bob Chen");
+    await hub.call("SetChatOptions", { personId: bob.personId, options: { alwaysNotify: true } });
+    await openSettings(page, "Advanced");
+    await expect(file(page)).toHaveValue(
+      /^# Tutti reads this file when you save it\.\n\[composer\]\nsend_with/,
+    );
+    await expect(file(page)).toHaveValue(/\[person\."Bob Chen"\]\nnotify {7}= "always"/);
+    await expect(page.getByText("No errors. 1 value differs from the default.")).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    await expect(button(page, "Reset all settings")).toHaveCount(0);
+
+    await change(page, "undo_send", '"10s"');
+    await change(page, "group", '"0m"');
+    await change(page, "density", '"compact"');
+    await change(page, "notify", '"normal"');
+    await change(page, "summary_times", '["08:00", "18:30"]');
+    await file(page).fill(
+      `${await file(page).inputValue()}\n[network.slack]\nquiet_hours = "18:00-09:00"\non_message = "draft"\n`,
+    );
+    await saveFile(page);
+    expect(await settings(hub)).toMatchObject({
+      undoSendSeconds: 10,
+      density: "DENSITY_COMPACT",
+      enterIsSend: true,
+      notifications: { summaryMinutes: [480, 1110] },
+      networkRules: {
+        slack: { quiet: { startMinute: 1080, endMinute: 540 }, assistant: "ASSISTANT_LEVEL_DRAFT" },
+      },
+    });
+    expect((await optionsOf(hub, "Bob Chen")).options?.alwaysNotify ?? false).toBe(false);
+
+    await button(page, "Reset all settings").click();
+    await dialog(page).getByRole("button", { name: "Reset all settings" }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await settings(hub)).toMatchObject({ enterIsSend: true, autoLockMinutes: 5 });
+    expect((await settings(hub)).undoSendSeconds).toBe(5);
+    expect((await settings(hub)).groupMinutes).toBeUndefined();
+
+    // The file has no time zone, but it is also a setting of the user.
+    await hub.call("UpdateSettings", {
+      settings: { ...(await settings(hub)), ownTimeZone: true, timeZone: "Pacific/Auckland" },
+    });
+    await button(page, "Reset all settings").click();
+    await dialog(page).getByRole("button", { name: "Reset all settings" }).click();
+    await expect(button(page, "Reset all settings")).toHaveCount(0);
+    await expect.poll(async () => (await settings(hub)).timeZone).not.toBe("Pacific/Auckland");
   });
-  expect((await optionsOf(hub, "Bob Chen")).options?.alwaysNotify ?? false).toBe(false);
 
-  await button(page, "Reset all settings").click();
-  await dialog(page).getByRole("button", { name: "Reset all settings" }).click();
-  await expect(dialog(page)).toHaveCount(0);
-  expect(await settings(hub)).toMatchObject({ enterIsSend: true, autoLockMinutes: 5 });
-  expect((await settings(hub)).undoSendSeconds).toBeUndefined();
-  expect((await settings(hub)).groupMinutes).toBeUndefined();
+  test("the config file leaves and comes back, and its history stays", async ({ page, hub }) => {
+    await openSettings(page, "Advanced");
+    await button(page, "History").click();
+    await expect(dialog(page)).toContainText("You did not change a setting yet.");
+    await button(page, "Close").click();
+    await button(page, "Compare with default").click();
+    await expect(dialog(page)).toContainText("No value differs from the default.");
+    await button(page, "Close").click();
 
-  // The file has no time zone, but it is also a setting of the user.
-  await hub.call("UpdateSettings", {
-    settings: { ...(await settings(hub)), ownTimeZone: true, timeZone: "Pacific/Auckland" },
+    const [exported] = await Promise.all([page.waitForEvent("download"), button(page, "Export").click()]);
+    expect(exported.suggestedFilename()).toBe("tutti.toml");
+    const text = await readFile(await exported.path(), "utf8");
+    expect(text).toBe(await file(page).inputValue());
+
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button(page, "Import").click()]);
+    await chooser.setFiles({
+      name: "other.toml",
+      mimeType: "application/toml",
+      buffer: Buffer.from(text.replace(/^corners .*$/m, "corners = 4")),
+    });
+    await expect(file(page)).toHaveValue(/corners = 4/);
+    // An import changes nothing before the user saves it.
+    expect((await settings(hub)).corners).toBeUndefined();
+    await saveFile(page);
+    expect((await settings(hub)).corners).toBe(4);
+
+    await button(page, "Compare with default").click();
+    await expect(dialog(page)).toContainText("look.corners4. The default is 16.");
+    await button(page, "Close").click();
+    await button(page, "History").click();
+    await dialog(page)
+      .getByRole("button", { name: /^Until / })
+      .filter({ hasText: "1 value differs from now" })
+      .click();
+    await expect(file(page)).toHaveValue(/corners += 16/);
+    await saveFile(page);
+    expect((await settings(hub)).corners).toBeUndefined();
   });
-  await button(page, "Reset all settings").click();
-  await dialog(page).getByRole("button", { name: "Reset all settings" }).click();
-  await expect(button(page, "Reset all settings")).toHaveCount(0);
-  await expect.poll(async () => (await settings(hub)).timeZone).not.toBe("Pacific/Auckland");
 });
 
 test("the config file shows each value as it is", async ({ page, hub }) => {
@@ -128,45 +171,6 @@ test("the config file tells what is wrong in it", async ({ page }) => {
   await expect(page.getByRole("alert")).toBeVisible();
   await change(page, "css", '""');
   await expect(page.getByRole("alert")).toHaveCount(0);
-});
-
-test("the config file leaves and comes back, and its history stays", async ({ page, hub }) => {
-  await openSettings(page, "Advanced");
-  await button(page, "History").click();
-  await expect(dialog(page)).toContainText("You did not change a setting yet.");
-  await button(page, "Close").click();
-  await button(page, "Compare with default").click();
-  await expect(dialog(page)).toContainText("No value differs from the default.");
-  await button(page, "Close").click();
-
-  const [exported] = await Promise.all([page.waitForEvent("download"), button(page, "Export").click()]);
-  expect(exported.suggestedFilename()).toBe("tutti.toml");
-  const text = await readFile(await exported.path(), "utf8");
-  expect(text).toBe(await file(page).inputValue());
-
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button(page, "Import").click()]);
-  await chooser.setFiles({
-    name: "other.toml",
-    mimeType: "application/toml",
-    buffer: Buffer.from(text.replace(/^corners .*$/m, "corners = 4")),
-  });
-  await expect(file(page)).toHaveValue(/corners = 4/);
-  // An import changes nothing before the user saves it.
-  expect((await settings(hub)).corners).toBeUndefined();
-  await saveFile(page);
-  expect((await settings(hub)).corners).toBe(4);
-
-  await button(page, "Compare with default").click();
-  await expect(dialog(page)).toContainText("look.corners4. The default is 16.");
-  await button(page, "Close").click();
-  await button(page, "History").click();
-  await dialog(page)
-    .getByRole("button", { name: /^Until / })
-    .filter({ hasText: "1 value differs from now" })
-    .click();
-  await expect(file(page)).toHaveValue(/corners += 16/);
-  await saveFile(page);
-  expect((await settings(hub)).corners).toBeUndefined();
 });
 
 test("a file that deletes messages asks first", async ({ page, hub }) => {

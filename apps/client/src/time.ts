@@ -54,8 +54,18 @@ export function firstWeekday(): number {
   return (place.getWeekInfo?.().firstDay ?? 1) % 7;
 }
 
+const halfDays = () =>
+  hourCycle ? hourCycle === "h12" : new Intl.DateTimeFormat([], { hour: "numeric" }).resolvedOptions().hour12;
+/** "09:42", or "9:42 am" on a clock with 12 hours. */
 const hours = (d: Date, zone = timeZone) =>
-  d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle, timeZone: zone });
+  d
+    .toLocaleTimeString([], {
+      hour: halfDays() ? "numeric" : "2-digit",
+      minute: "2-digit",
+      hourCycle,
+      timeZone: zone,
+    })
+    .toLowerCase();
 const weekday = (d: Date, form: "long" | "short" = "long") =>
   d.toLocaleDateString([], { weekday: form, timeZone });
 

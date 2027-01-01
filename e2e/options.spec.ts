@@ -12,6 +12,7 @@ import {
   openSettings,
   sendWith,
   test,
+  unfold,
 } from "./hub.ts";
 
 const field = "Message";
@@ -390,10 +391,11 @@ test.describe("in Paris", () => {
     await hub.call("Receive", { ...bob, body: "What time is it?" });
     const chat = list(page).getByRole("button", { name: row("Bob Chen") });
     await expect(chat).toContainText("What time is it?");
-    const shown = async () => /\d\d:\d\d( [AP]M)?/.exec((await chat.textContent()) ?? "")?.[0];
+    const shown = async () => /\d?\d:\d\d( [ap]m)?/.exec((await chat.textContent()) ?? "")?.[0];
     const before = await shown();
 
     await openSettings(page, "Appearance");
+    await unfold(page);
     await button(page, "Time zone: Same as device").click();
     await page.getByLabel("Search a city").fill("zzz");
     await expect(dialog(page)).toContainText("No city has this name.");

@@ -19,6 +19,7 @@ import {
   sendWith,
   setPassphrase,
   test,
+  unfold,
 } from "./hub.ts";
 
 const field = "Message";
@@ -845,9 +846,10 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await expect.poll(() => style("font-family")).toContain("Geist");
 
   await openSettings(page, "Appearance");
-  await button(page, "Colors Ocean").click();
-  await expect(button(page, "Colors Ocean")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Colours Ocean").click();
+  await expect(button(page, "Colours Ocean")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: info.outputPath("colors.png"), fullPage: true });
+  await unfold(page);
   const mine = page.getByLabel("Color code: My messages");
   await mine.fill("#aa0066");
   await page.getByLabel("Color code: Text and buttons").fill("#F5FAFD");
@@ -855,7 +857,7 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await expect
     .poll(async () => (await hub.call("GetSettings")).settings.colors)
     .toMatchObject({ myMessages: "#AA0066", text: "#F5FAFD" });
-  await button(page, "Colors Midnight").click();
+  await button(page, "Colours Midnight").click();
   await expect(page.getByText("The text is hard to read")).toHaveCount(0);
   await button(page, "Chats").click();
   await page
@@ -877,6 +879,7 @@ test("a background stays on the devices, and moves when two of them are online",
   test.slow(); // The hub waits for a device.
   const first = page.context();
   await openSettings(page, "Appearance");
+  await unfold(page);
   const chooser = page.waitForEvent("filechooser");
   await button(page, "Select a background picture").click();
   const buffer = Buffer.from(await picture(page), "base64");
@@ -900,6 +903,7 @@ test("a background stays on the devices, and moves when two of them are online",
   const shown = await openBob(other);
   await expect(shown).toHaveCount(0);
   await openSettings(other, "Appearance");
+  await unfold(other);
   await expect(other.getByText("The picture is on your other device.")).toBeVisible();
   await button(other, "Chats").click();
   // Both are online now.

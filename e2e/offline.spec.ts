@@ -152,7 +152,7 @@ test("a message that the hub has is on its way, also when this device has no con
   json = await queued();
   await page.reload();
   await row(page, "Bob Chen").click();
-  await expect(mine.getByText(/^\d\d:\d\d.*, pinned, waiting$/)).toBeVisible();
+  await expect(mine.getByText(/^\d?\d:\d\d.*, pinned, waiting$/)).toBeVisible();
 });
 
 test("a chat from the device moves to its first new message when the hub answers", async ({

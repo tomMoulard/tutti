@@ -27,7 +27,7 @@ async function spaces(hub: Hub) {
 test("the page about a person tells what Tutti has of the chat", async ({ page, hub }) => {
   await spaces(hub);
   await openAbout(page, "Carol Diaz");
-  await expect(page.getByText(/^Last message at \d\d:\d\d/)).toBeVisible();
+  await expect(page.getByText(/^Last message at \d?\d:\d\d/)).toBeVisible();
   await expect(fact(page, "First message")).toContainText(/\d{4}, by Slack$/);
   await expect(fact(page, "Messages")).toContainText("1, and 1 file");
   await expect(fact(page, "Threads").last()).toContainText("1");

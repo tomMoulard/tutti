@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, openSettings, select, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, openSettings, select, test, unfold } from "./hub.ts";
 
 const settingsOf = async (hub: Hub): Promise<Json> => (await hub.call("GetSettings")).settings;
 const change = async (hub: Hub, values: Json) =>
@@ -33,6 +33,36 @@ const openPicture = async (page: Page) => {
   return page.getByRole("dialog", { name: "dot.png" });
 };
 
+test.describe("with a finger", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("the pages have no words about a mouse, and the filters are last", async ({ page, hub }) => {
+    await openSettings(page, "Chats and messages");
+    await page.getByRole("switch", { name: "Return key sends" }).click();
+    await expect.poll(async () => (await settingsOf(hub)).phoneEnterSends).toBe(true);
+    // A computer keeps its own key.
+    expect((await settingsOf(hub)).enterIsSend).toBe(true);
+    await select(page, "Play videos and GIFs", "On Wi-Fi only");
+    expect(await settingsOf(hub)).toMatchObject({ autoplay: true, autoplayOnWifi: true });
+    await expect(page.getByText(/click|mouse/i)).toHaveCount(0);
+    const top = async (text: string) => (await page.getByText(text, { exact: true }).boundingBox())?.y ?? 0;
+    expect(await top("Your filters")).toBeGreaterThan(await top("Files and previews"));
+    await button(page, "Back").click();
+    await button(page, "Gestures").click();
+    await expect(row(page, "Swipe distance")).toHaveCount(0);
+    await unfold(page);
+    await expect(row(page, "Swipe distance")).toBeAttached();
+    await expect(page.getByText("Mouse and trackpad")).toHaveCount(0);
+    await button(page, "Back").click();
+    await button(page, "Advanced").click();
+    await expect(page.getByText("Webhooks", { exact: true })).toBeVisible();
+    await expect(page.getByText("For your scripts")).toHaveCount(0);
+    await button(page, "Back").click();
+    await page.getByLabel("Search the settings").fill("middle click");
+    await expect(page.getByRole("list", { name: "Options" })).toHaveCount(0);
+  });
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -54,28 +84,6 @@ test.describe("on a phone", () => {
     await expect(banner).toHaveAttribute("aria-checked", "false");
     // A phone shows its banners with the part "phone".
     expect((await settingsOf(hub)).notifications.ways.vip).toMatchObject({ banner: true, phone: false });
-  });
-
-  test("the pages have no words about a mouse, and the filters are last", async ({ page, hub }) => {
-    await openSettings(page, "Chats and messages");
-    await page.getByRole("switch", { name: "Return key sends" }).click();
-    await expect.poll(async () => (await settingsOf(hub)).enterIsSend ?? false).toBe(false);
-    await select(page, "Play videos and GIFs", "On Wi-Fi only");
-    expect(await settingsOf(hub)).toMatchObject({ autoplay: true, autoplayOnWifi: true });
-    await expect(page.getByText(/click|mouse/i)).toHaveCount(0);
-    const top = async (text: string) => (await page.getByText(text, { exact: true }).boundingBox())?.y ?? 0;
-    expect(await top("Your filters")).toBeGreaterThan(await top("Files and previews"));
-    await button(page, "Back").click();
-    await button(page, "Gestures").click();
-    await expect(row(page, "Swipe distance")).toBeAttached();
-    await expect(page.getByText("Mouse and trackpad")).toHaveCount(0);
-    await button(page, "Back").click();
-    await button(page, "Advanced").click();
-    await expect(page.getByText("Webhooks", { exact: true })).toBeVisible();
-    await expect(page.getByText("For your scripts")).toHaveCount(0);
-    await button(page, "Back").click();
-    await page.getByLabel("Search the settings").fill("middle click");
-    await expect(page.getByRole("list", { name: "Options" })).toHaveCount(0);
   });
 
   test("the space of an account is below its name", async ({ page, hub }) => {
@@ -274,7 +282,7 @@ test("the menu gives each page 50 pixels, and the stop of the assistant is below
   await openSettings(page, "Assistant");
   const y = async (name: string) => (await button(page, name).first().boundingBox())?.y ?? 0;
   expect((await y("Chats and messages")) - (await y("Appearance"))).toBe(50);
-  const changed = await rightEnd(page.getByText("Changed by you, 1", { exact: true }));
+  const changed = await rightEnd(page.getByText(/^Changed by you, \d+$/, { exact: true }));
   expect(Math.abs(changed - 320)).toBeLessThan(3);
   expect(await y("Stop the assistant")).toBeGreaterThan(await y("Local model: Set up"));
 });

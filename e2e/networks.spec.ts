@@ -14,6 +14,7 @@ import {
   quotesInChat,
   startMailServer,
   test,
+  unfold,
 } from "./hub.ts";
 
 const rows = (page: Page) => page.locator('[id^="network-"]');
@@ -77,7 +78,8 @@ test("an account has a name, and the user selects the one for new chats", async 
   const email = page.getByRole("region", { name: "Email", exact: true });
   await expect(email).toContainText("A reply goes from the one that got the message.");
   await expect(email).toContainText("The same for all your addresses");
-  await menu(page, "me@work.example", "Name in Tutti");
+  await unfold(page);
+  await button(page, "Name of me@work.example in Tutti").click();
   await expect(dialog(page)).toContainText(
     "The composer shows this name when a network has more than one account.",
   );
@@ -133,6 +135,7 @@ test("the user drags the networks into an order", async ({ page, hub }, info) =>
 
   // The page of a network has buttons for the keyboard.
   await telegram.getByRole("button").click();
+  await unfold(page);
   await expect(button(page, "Move Telegram up")).toBeDisabled();
   await button(page, "Move Telegram down").click();
   await expect.poll(() => order(page)).toEqual([first, "telegram", second]);
@@ -280,7 +283,6 @@ test("the import period and the signals are options of one network", async ({ pa
     "Keep it here and ask me",
   );
   await button(page, /^WhatsApp\. /).click();
-  await expect(page.getByText("some networks also hide what other people read")).toBeVisible();
   for (const name of ["Tell people you read their message", "Show when you are typing"]) {
     const one = page.getByRole("switch", { name });
     await expect(one).toHaveAttribute("aria-checked", "false");
@@ -290,9 +292,6 @@ test("the import period and the signals are options of one network", async ({ pa
   await button(page, "Save files by itself: Never").click();
   await page.getByRole("menu").getByRole("button", { name: "All", exact: true }).click();
   await expect(button(page, "Save files by itself: All")).toBeVisible();
-  await expect(page.getByRole("group", { name: "Save photos to the camera roll" })).toContainText(
-    "In the Android app.",
-  );
   for (const [name, on] of [
     ["Save photos to the camera roll", "true"],
     ["Send photos in full quality", "false"],
@@ -394,13 +393,14 @@ test.describe("with real accounts", () => {
       await dialog(page).getByRole("button", { name: "Email" }).click();
       await expect(page.getByRole("dialog", { name: "Add an email address" })).toBeVisible();
       await page.getByLabel("Name in Tutti").fill("Personal");
+      await button(page, "Next").click();
       await page.getByLabel("Email address", { exact: true }).fill(mail.address);
       await page.getByLabel("App password").fill(mail.password);
-      await button(page, "Enter the servers").click();
+      await button(page, "Your name and the servers").click();
       await page.getByLabel("IMAP server").fill(mail.imap);
       await page.getByLabel("SMTP server").fill(mail.smtp);
       await page.screenshot({ path: info.outputPath("email.png") });
-      await button(page, "Connect account").click();
+      await button(page, "Sign in").click();
       await expect(dialog(page)).toHaveCount(0);
       await button(page, /^Email\. Connected/).click();
       await expect(page.getByRole("group", { name: "Personal" })).toContainText(mail.address);

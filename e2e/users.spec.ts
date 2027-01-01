@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { record } from "./coverage.ts";
-import { button, dialog, expect, openSettings, test, user } from "./hub.ts";
+import { button, dialog, expect, openSettings, test, unfold, user } from "./hub.ts";
 
 test.use({ signedIn: false });
 
@@ -128,28 +128,31 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
 
   await openSettings(ana, "Account");
   await expect(button(ana, "Add a person")).toHaveCount(0);
+  await unfold(ana);
   await expect(ana.getByText("Logged in on 1 device")).toBeVisible();
-  await button(ana, "Change the password").click();
-  await button(ana, "Cancel").click();
-  await button(ana, "Change the password").click();
+  await field(ana, "New password").fill("another password");
+  await button(ana, "Empty the fields of the password").click();
+  await expect(field(ana, "New password")).toHaveValue("");
   await field(ana, "Password now").fill("wrong password");
   await field(ana, "New password").fill("another password");
   await field(ana, "New password again").fill("another password");
   await expect(ana.getByText("Missing: one capital letter, one digit.")).toBeVisible();
-  await expect(button(ana, "Save")).toBeDisabled();
+  await expect(button(ana, "Save the password")).toBeDisabled();
   await field(ana, "New password").fill("Another-password-2");
   await expect(ana.getByText(/^Missing:/)).toHaveCount(0);
   await field(ana, "New password again").fill("another");
   await expect(ana.getByText("The two are not the same.")).toBeVisible();
   await field(ana, "New password again").fill("Another-password-2");
-  await button(ana, "Save").click();
+  await button(ana, "Save the password").click();
   await expect(ana.getByText("the current password is wrong")).toBeVisible();
   await field(ana, "Password now").fill("Password-of-Ana-1");
-  await button(ana, "Save").click();
-  await expect(ana.getByText("Changed today")).toBeVisible();
+  await button(ana, "Save the password").click();
+  await expect(ana.getByText("Your password is new.")).toBeVisible();
+  await expect(field(ana, "Password now")).toHaveValue("");
 
   // A reset logs out Ana at once, without a touch.
   await openSettings(page, "Account");
+  await unfold(page);
   await button(page, "New password for Ana").click();
   await field(page, "Password").fill("reset");
   await expect(dialog(page).getByText(/^Missing: 12 characters or more, one capital letter/)).toBeVisible();
@@ -215,11 +218,13 @@ test("a user logs out a lost device", async ({ page, hub, browser }, info) => {
   await expect(chat(phone, "Bob Chen")).toBeVisible();
 
   await openSettings(page, "Account");
+  await unfold(page);
   await expect(page.getByText("Logged in on 2 devices")).toBeVisible();
   await expect(page.getByText("This device", { exact: true })).toHaveCount(1);
   await expect(page.getByText("Logged in today, last seen today")).toHaveCount(2);
   await page.screenshot({ path: info.outputPath("devices.png") });
   await page.setViewportSize({ width: 390, height: 844 });
+  await unfold(page);
   await page.screenshot({ path: info.outputPath("devices-phone.png") });
   await save();
   await button(page, "Log out Chrome on Android").click();
@@ -244,6 +249,7 @@ test("the first user closes the sign-up, and removes a person", async ({ page, h
   const save = record(claire);
   await claire.goto(hub.url);
   await expect(button(claire, "Create an account")).toBeVisible();
+  await unfold(page);
   const join = page.getByRole("switch", { name: "New people can join" });
   await expect(join).toHaveAttribute("aria-checked", "true");
   await join.click();
@@ -287,7 +293,7 @@ test("without a registration at Google and Apple, nothing about them shows", asy
   await expect(page.getByText(/Google|Apple/)).toHaveCount(0);
   await setUp(page);
   await openSettings(page, "Account");
-  await expect(button(page, "Change the password")).toBeVisible();
+  await expect(field(page, "Password now")).toBeVisible();
   await expect(page.getByText("Log in with")).toHaveCount(0);
 });
 
@@ -358,7 +364,6 @@ test.describe("with a registration at Google", () => {
     await expect(page.getByText("You log in with Google only")).toBeVisible();
     await expect(button(page, "Remove Google")).toBeDisabled();
     await page.screenshot({ path: info.outputPath("google-account.png") });
-    await button(page, "Set a password").click();
     await allow(page);
     await field(page, "New password").fill(user.password);
     await field(page, "New password again").fill(user.password);
@@ -372,13 +377,13 @@ test.describe("with a registration at Google", () => {
         }),
       { times: 1 },
     );
-    await button(page, "Save").click();
+    await button(page, "Save the password").click();
     await expect(page.getByRole("alert")).toContainText("confirm that it is you first");
     await allow(page);
-    await button(page, "Save").click();
-    await expect(page.getByText("Changed today")).toBeVisible();
+    await button(page, "Save the password").click();
+    await expect(page.getByText("Your password is new.")).toBeVisible();
     await button(page, "Remove Google").click();
-    await field(page, "Password now").fill(user.password);
+    await dialog(page).getByLabel("Password now").fill(user.password);
     await button(page, "Remove").click();
     await expect(page.getByText("Not connected")).toBeVisible();
   });
@@ -391,10 +396,11 @@ test.describe("with a registration at Google", () => {
     await openSettings(page, "Account");
     await button(page, "Connect Google").click();
     await expect(button(page, "Continue with Google")).toBeDisabled();
-    await field(page, "Password now").fill("a wrong password");
+    const proof = dialog(page).getByLabel("Password now");
+    await proof.fill("a wrong password");
     await button(page, "Continue with Google").click();
     await expect(page.getByText("the current password is wrong")).toBeVisible();
-    await field(page, "Password now").fill(user.password);
+    await proof.fill(user.password);
 
     // This page has the number of the address, and Google opens its name. For
     // the browser these are two sites, as for an app that opens a browser.
@@ -427,14 +433,14 @@ test.describe("with a registration at Google", () => {
     // A person who changes the password sees who else can log in.
     await page.setViewportSize({ width: 1280, height: 900 });
     await openSettings(page, "Account");
-    await button(page, "Change the password").click();
+    await field(page, "New password").fill(user.password);
     await expect(page.getByText(`${mail?.address} can log in as you`)).toBeVisible();
     await page.getByRole("switch", { name: "Also remove Google" }).click();
     await page.screenshot({ path: info.outputPath("google-password.png") });
     await field(page, "Password now").fill(user.password);
     await field(page, "New password").fill(user.password);
     await field(page, "New password again").fill(user.password);
-    await button(page, "Save").click();
+    await button(page, "Save the password").click();
     await expect(page.getByText("Not connected")).toBeVisible();
   });
 
@@ -459,11 +465,11 @@ test.describe("with a registration at Google", () => {
 test.describe("with a registration at Google and Apple", () => {
   test.use({ google: true, withAppleLogin: true });
 
-  /** Selects an answer on the page of Apple, and gives the page after it. */
+  /** Selects an answer on the page of Apple, and gives the page after it. A sheet is the last part of the page. */
   async function atApple(page: Page, answer: "Allow" | "Refuse") {
     const [apple] = await Promise.all([
       page.waitForEvent("popup"),
-      button(page, "Continue with Apple").click(),
+      button(page, "Continue with Apple").last().click(),
     ]);
     await apple.getByRole("button", { name: answer }).click();
     return apple;
@@ -505,7 +511,6 @@ test.describe("with a registration at Google and Apple", () => {
       await route.fulfill({ response: res, json: { ...(await res.json()), apple: false } });
     });
     await openSettings(page, "Account");
-    await button(page, "Set a password").click();
     await expect(page.getByText("This server cannot ask Apple who you are.")).toBeVisible();
     await page.unroute("**/ListDevices");
     await page.reload();
@@ -530,7 +535,6 @@ test.describe("with a registration at Google and Apple", () => {
     await google.close();
     await expect(page.getByText("You log in with Google and Apple only")).toBeVisible();
 
-    await button(page, "Set a password").click();
     await allow(page);
     await expect(page.getByText("Apple confirmed that it is you.")).toBeVisible();
     await field(page, "New password").fill(user.password);
@@ -539,7 +543,7 @@ test.describe("with a registration at Google and Apple", () => {
     await removesGoogle.click();
     await removesGoogle.click();
     await page.getByRole("switch", { name: "Also remove Apple" }).click();
-    await button(page, "Save").click();
+    await button(page, "Save the password").click();
     await expect(button(page, "Connect Apple")).toBeVisible();
     await expect(button(page, "Remove Google")).toBeEnabled();
   });

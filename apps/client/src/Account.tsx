@@ -15,7 +15,7 @@ import {
   Column,
   ErrorText,
   Field,
-  IconButton,
+  Folded,
   ListRow,
   OptionRow,
   Row,
@@ -50,7 +50,6 @@ export function Account() {
               left={<Avatar name={user.name} size={40} />}
               title={user.name}
               subtitle={count ? `Logged in on ${count} ${count === 1 ? "device" : "devices"}` : undefined}
-              right={<Button label="Edit" hint="Change your name" onPress={() => setRenames(true)} />}
             />
             <ListRow title="Server" subtitle={location.host} />
             <OptionRow title="Log out" subtitle="Your messages stay on the server">
@@ -58,11 +57,16 @@ export function Account() {
             </OptionRow>
           </Card>
           <ErrorText text={error} />
-          {renames && <NameSheet name={user.name} onClose={() => setRenames(false)} />}
         </Section>
-        {data && <Devices data={data} onChange={load} />}
         {data && <LogInWith data={data} onChange={load} />}
-        <Password data={data} onChange={load} />
+        <Password account={data} onChange={load} />
+        <Folded>
+          <Card>
+            <ListRow opens title="Change your name" subtitle={user.name} onPress={() => setRenames(true)} />
+          </Card>
+          {data && <Devices data={data} onChange={load} />}
+        </Folded>
+        {renames && <NameSheet name={user.name} onClose={() => setRenames(false)} />}
       </Column>
       {user.admin && (
         <Column width={400}>
@@ -147,39 +151,6 @@ function Devices(props: { data: ListDevicesResponse; onChange: () => Promise<unk
   );
 }
 
-function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<unknown> }) {
-  const [open, setOpen] = useState(false);
-  const changed = props.data?.passwordChangedAt;
-  const none = props.data?.noPassword;
-  const names = props.data && connectedTo(props.data).map(serviceName).join(" and ");
-  return (
-    <Section title="Password">
-      {open ? (
-        <PasswordForm
-          account={props.data}
-          onClose={(saved) => {
-            setOpen(false);
-            if (saved) void props.onChange(); // The other devices are logged out.
-          }}
-        />
-      ) : (
-        <Card>
-          <OptionRow
-            title="Account password"
-            subtitle={none ? `You log in with ${names} only` : changed && `Changed ${onDay(changed)}`}
-          >
-            <Button
-              label={none ? "Set" : "Change"}
-              hint={none ? "Set a password" : "Change the password"}
-              onPress={() => setOpen(true)}
-            />
-          </OptionRow>
-        </Card>
-      )}
-    </Section>
-  );
-}
-
 /** The accounts of other services that log in this user. */
 function LogInWith(props: { data: ListDevicesResponse; onChange: () => Promise<unknown> }) {
   const { data } = props;
@@ -216,6 +187,7 @@ function LogInWith(props: { data: ListDevicesResponse; onChange: () => Promise<u
               }
             >
               <Button
+                space="roomy"
                 label={address ? "Remove" : "Connect"}
                 hint={address ? `Remove ${name}` : `Connect ${name}`}
                 disabled={address ? data.noPassword : !here.includes(service)}
@@ -284,68 +256,102 @@ function ServiceSheet(props: { account: ListDevicesResponse; service: LoginWith;
   );
 }
 
-function PasswordForm(props: { account?: ListDevicesResponse; onClose: (saved: boolean) => void }) {
+function Password(props: { account?: ListDevicesResponse; onChange: () => Promise<unknown> }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [removed, setRemoved] = useState<LoginWith[]>([]);
+  const [saved, setSaved] = useState(false);
   const { run, error, busy } = useAction();
   const { account } = props;
   const connected = account ? connectedTo(account) : [];
   const different = again !== "" && next !== again;
+  const empty = () => {
+    setCurrent("");
+    setNext("");
+    setAgain("");
+    setRemoved([]);
+  };
+  const save = async () => {
+    const ok = await run(() =>
+      withProof(account, setCurrent, () =>
+        users.changePassword({
+          current,
+          new: next,
+          disconnectGoogle: removed.includes(LoginWith.GOOGLE),
+          disconnectApple: removed.includes(LoginWith.APPLE),
+        }),
+      ),
+    );
+    if (!ok) return;
+    empty();
+    setSaved(true);
+    void props.onChange(); // The other devices are logged out.
+  };
   return (
-    <Card padded>
-      <Proof label="Password now" account={props.account} value={current} onChange={setCurrent} />
-      <Field
-        label="New password"
-        secureTextEntry
-        autoComplete="new-password"
-        value={next}
-        onChangeText={setNext}
-      />
-      <Field
-        label="New password again"
-        secureTextEntry
-        autoComplete="new-password"
-        value={again}
-        onChangeText={setAgain}
-      />
-      {account && connected.length > 0 && (
-        <View style={{ marginHorizontal: -16 }}>
-          {connected.map((service) => (
-            <SwitchRow
-              key={service}
-              title={`Also remove ${serviceName(service)}`}
-              subtitle={`${addressAt(account, service)} can log in as you`}
-              on={removed.includes(service)}
-              onChange={(on) => setRemoved(on ? [...removed, service] : removed.filter((x) => x !== service))}
-            />
-          ))}
-        </View>
-      )}
-      <ErrorText text={different ? "The two are not the same." : error} />
-      <PasswordRule password={next} then="Your other devices must log in again." />
-      <Row>
-        <Button
-          kind="solid"
-          label="Save"
-          disabled={busy || !current || !isStrong(next) || next !== again}
-          onPress={() =>
-            void run(() =>
-              withProof(account, setCurrent, () =>
-                users.changePassword({
-                  current,
-                  new: next,
-                  disconnectGoogle: removed.includes(LoginWith.GOOGLE),
-                  disconnectApple: removed.includes(LoginWith.APPLE),
-                }),
-              ),
-            ).then((ok) => ok && props.onClose(true))
-          }
+    <Section
+      title="Password"
+      note={
+        account?.noPassword ? `You log in with ${connected.map(serviceName).join(" and ")} only` : undefined
+      }
+    >
+      <Card padded>
+        <Proof onPage label="Password now" account={account} value={current} onChange={setCurrent} />
+        <Field
+          label="New password"
+          secureTextEntry
+          autoComplete="new-password"
+          value={next}
+          onChangeText={(x) => {
+            setNext(x);
+            setSaved(false);
+          }}
         />
-        <Button kind="quiet" label="Cancel" onPress={() => props.onClose(false)} />
-      </Row>
-    </Card>
+        <Field
+          label="New password again"
+          secureTextEntry
+          autoComplete="new-password"
+          value={again}
+          onChangeText={setAgain}
+        />
+        {account && connected.length > 0 && next !== "" && (
+          <View style={{ marginHorizontal: -16 }}>
+            {connected.map((service) => (
+              <SwitchRow
+                key={service}
+                title={`Also remove ${serviceName(service)}`}
+                subtitle={`${addressAt(account, service)} can log in as you`}
+                on={removed.includes(service)}
+                onChange={(on) =>
+                  setRemoved(on ? [...removed, service] : removed.filter((x) => x !== service))
+                }
+              />
+            ))}
+          </View>
+        )}
+        <ErrorText text={different ? "The two are not the same." : error} />
+        {saved ? (
+          <View role="status">
+            <T size={14} muted>
+              Your password is new. Your other devices must log in again.
+            </T>
+          </View>
+        ) : (
+          <PasswordRule password={next} then="Your other devices must log in again." />
+        )}
+        <Row>
+          <Button
+            strong
+            kind="solid"
+            label="Save"
+            hint="Save the password"
+            disabled={busy || !current || !isStrong(next) || next !== again}
+            onPress={() => void save()}
+          />
+          <Button kind="quiet" label="Cancel" hint="Empty the fields of the password" onPress={empty} />
+        </Row>
+      </Card>
+    </Section>
   );
 }
 
@@ -383,20 +389,13 @@ function People(props: { me: string }) {
                   You
                 </T>
               ) : (
-                <Row gap={0} wrap={false}>
-                  <IconButton
-                    icon={I.Lock}
-                    label={`New password for ${u.name}`}
-                    onPress={() => setSheet({ kind: "password", user: u })}
-                  />
-                  <Button
-                    kind="quiet"
-                    danger
-                    label="Remove"
-                    hint={`Remove ${u.name}`}
-                    onPress={() => setSheet({ kind: "remove", user: u })}
-                  />
-                </Row>
+                <Button
+                  kind="quiet"
+                  danger
+                  label="Remove"
+                  hint={`Remove ${u.name}`}
+                  onPress={() => setSheet({ kind: "remove", user: u })}
+                />
               )
             }
           />
@@ -404,14 +403,26 @@ function People(props: { me: string }) {
         <ListRow icon={I.Plus} title="Add a person" onPress={() => setSheet({ kind: "add" })} />
       </Card>
       {data && (
-        <Card>
-          <SwitchRow
-            title="New people can join"
-            subtitle="Each person who opens the address of this server can create an account"
-            on={!data.signUpClosed}
-            onChange={(on) => void run(() => users.setSignUp({ closed: !on })).then((ok) => ok && load())}
-          />
-        </Card>
+        <Folded>
+          <Card>
+            <SwitchRow
+              title="New people can join"
+              subtitle="Each person who opens the address of this server can create an account"
+              on={!data.signUpClosed}
+              onChange={(on) => void run(() => users.setSignUp({ closed: !on })).then((ok) => ok && load())}
+            />
+            {data.users
+              .filter((u) => u.id !== props.me)
+              .map((u) => (
+                <ListRow
+                  key={u.id}
+                  opens
+                  title={`New password for ${u.name}`}
+                  onPress={() => setSheet({ kind: "password", user: u })}
+                />
+              ))}
+          </Card>
+        </Folded>
       )}
       <ErrorText text={error} />
       {sheet?.kind === "remove" ? (
@@ -428,9 +439,11 @@ function RemoveSheet(props: { user: User; onClose: () => void }) {
   const { user, onClose } = props;
   return (
     <Sheet title={`Remove ${user.name}?`} onClose={onClose}>
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: 16 }}>
         <T>This deletes their messages and settings from this server. The networks keep their copy.</T>
-        <T>You cannot undo this.</T>
+        <T size={14} muted>
+          You cannot undo this.
+        </T>
       </View>
       <ErrorText text={error} />
       <SheetButtons>

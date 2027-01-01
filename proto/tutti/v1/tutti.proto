@@ -914,6 +914,8 @@ message Account {
   bool signed_out = 213;
   // True when Tutti can read the messages from before the connection.
   bool can_import = 214;
+  // True when an Android phone carries the SMS itself.
+  bool on_phone = 3180;
 }
 
 message ListAccountsRequest {}
@@ -1494,6 +1496,8 @@ message Settings {
   Theme theme = 1;
   TextSize text_size = 2;
   bool enter_is_send = 3;
+  // The same for the Return key of a phone.
+  bool phone_enter_sends = 3181;
   // Hidden chats lock again after this time without activity, 1 to 60. 0 means
   // as soon as the user leaves Tutti, and -1 means never.
   int32 auto_lock_minutes = 4;
@@ -1572,13 +1576,13 @@ message Settings {
   int32 text_px = 34;
   // The round corners of a message and of a card, 0 to 24. The default is 16.
   optional int32 corners = 35;
-  // The width of the chat list, 280 to 460. 0 means 344.
+  // The width of the chat list, 260 to 480. 0 means 344.
   int32 list_width = 36;
   // The folded chat list shows no chats.
   bool hide_folded_chats = 37;
   // Folds the chat list when the window is narrow.
   bool auto_fold = 38;
-  // The longest line of a message, 360 to 960. 0 means 560.
+  // The longest line of a message, 320 to 960. 0 means 560.
   int32 line_width = 39;
   // Shows each message as a line with its name, and not in a bubble.
   bool message_lines = 40;
@@ -1645,9 +1649,9 @@ message Settings {
   MessageAction message_long_left = 69;
   // Default: all the actions.
   MessageAction message_hold = 70;
-  // The part of the width before a swipe acts, in percent, 15 to 60. 0 means 30.
+  // The part of the width before a swipe acts, in percent, 5 to 100. 0 means 30.
   int32 swipe_distance = 71;
-  // The part of the width of a long swipe, in percent, 40 to 90. 0 means 60.
+  // The part of the width of a long swipe, in percent, 5 to 100. 0 means 60.
   int32 long_swipe = 72;
   bool no_vibration = 73;
   TapSpeed tap_speed = 74;

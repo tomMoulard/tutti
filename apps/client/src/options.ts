@@ -17,11 +17,14 @@ export type Tab =
   | "advanced"
   | "version";
 
+/** The row that holds what few people change. */
+export const foldedTitle = "More options";
+
 /** The options of each page, with more words for the search after a colon. */
 const byPage: Partial<Record<Tab, string[]>> = {
   everyday: ["Notify me: notifications everything people nothing", "Language of Tutti: english"],
   account: [
-    "Account password: change login",
+    "Password: account change login",
     "Google: connect remove log in account",
     "Apple: connect remove log in account",
     "New people can join: sign up register",
@@ -45,10 +48,11 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   look: [
     "Follow this device: system automatic",
+    "Language: english",
     "Theme: dark light black",
-    "Destination color: highlight yellow",
+    "Destination colour: color highlight yellow",
     "High contrast",
-    "Colors: set palette theme own sepia ocean forest rose midnight plum monokai",
+    "Colours: colors set palette theme own sepia ocean forest rose midnight plum monokai",
     "Density: compact comfortable space",
     "Text: size letters",
     "Text size: letters",
@@ -89,6 +93,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Lines of text for each chat: preview",
     "Show drafts that are ready",
     "Archive quiet chats: old days",
+    "Archive a quiet chat after: days old",
     "Open Tutti on: start last chat activity",
     "Send with: enter key",
     "Return key sends: enter",
@@ -276,6 +281,10 @@ export function showOption(title: string, color: string) {
       (x) => x.getAttribute("aria-label") === title,
     );
     if (!row) {
+      for (const folded of document.querySelectorAll<HTMLElement>(
+        `[aria-label="${foldedTitle}"][aria-expanded="false"]`,
+      ))
+        folded.click();
       // Some options need another one, or a value of the hub such as its
       // registration at Google. Then only the page opens.
       if (tries++ < 40) setTimeout(find, 50);

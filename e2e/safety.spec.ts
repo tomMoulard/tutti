@@ -12,6 +12,7 @@ import {
   openNetwork,
   openSettings,
   test,
+  unfold,
 } from "./hub.ts";
 
 const row = (page: Page, name: string) =>
@@ -381,8 +382,8 @@ test("the page asks again who is online", async ({ page, hub }) => {
 test("the user changes the own profile on a network", async ({ page, hub }, info) => {
   await openSettings(page, "Networks");
   await openNetwork(page, "Telegram");
-  await button(page, "Options for First account").click();
-  await button(page, "Your profile").click();
+  await unfold(page);
+  await button(page, "Your profile on Telegram, First account").click();
   const sheet = dialog(page);
   await expect(sheet).toContainText("The people on Telegram see this.");
   await expect(sheet.getByLabel("Name", { exact: true })).toHaveValue("Owner");
@@ -410,8 +411,7 @@ test("the user changes the own profile on a network", async ({ page, hub }, info
   expect(await signals(hub)).toContain("telegram name Tom M");
   expect(await signals(hub)).toContain("telegram photo 400x400");
 
-  await button(page, "Options for First account").click();
-  await button(page, "Your profile").click();
+  await button(page, "Your profile on Telegram, First account").click();
   await expect(sheet.getByLabel("About you")).toHaveValue("At sea");
   await button(page, "Remove the photo").click();
   await expect(sheet.getByRole("img", { name: "No photo" })).toBeVisible();
@@ -421,6 +421,7 @@ test("the user changes the own profile on a network", async ({ page, hub }, info
 
 test("the user changes the name in Tutti", async ({ page }) => {
   await openSettings(page, "Account");
+  await unfold(page);
   await button(page, "Change your name").click();
   await dialog(page).getByLabel("Name", { exact: true }).fill("Thomas");
   await button(page, "Save").click();

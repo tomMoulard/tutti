@@ -134,7 +134,7 @@ test.describe("in the apps", () => {
     const form = dialog(page);
     await form.getByRole("button", { name: "Log in to X" }).click();
     await expect(form.getByRole("button", { name: "Please wait" })).toBeVisible();
-    await form.getByRole("button", { name: "Cancel" }).click();
+    await form.getByRole("button", { name: "Close" }).click();
     await expect(form).toHaveCount(0);
     await expect.poll(() => closed).toBe(1);
     logIn({ cookies: { auth_token: "new", ct0: "c", twid: "u%3D1" } });

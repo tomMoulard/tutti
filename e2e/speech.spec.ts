@@ -9,6 +9,7 @@ import {
   recording,
   setPassphrase,
   test,
+  unfold,
 } from "./hub.ts";
 
 // This device writes voice messages as text. The programs of e2e/device take
@@ -259,6 +260,7 @@ test("without a connection, a language without a pack gets no wrong text", async
 test("a download that stops keeps the files that are complete", async ({ page }) => {
   await page.route("**/device/en-es-it-pt.tzf.gz", (r) => r.fulfill({ status: 502, body: "no space\n" }));
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await button(page, "Get languages for voice messages").click();
   await dialog(page).getByRole("button", { name: "French, German", exact: true }).click();
   await button(page, "Download 71.2 MB").click();
@@ -272,6 +274,7 @@ test("a download that stops keeps the files that are complete", async ({ page })
 
 test("the settings get the languages, and the storage gives the space back", async ({ page, hub }) => {
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   const place = page.getByRole("group", { name: "Voice messages become text" });
   await expect(place).toContainText("needs the programs whisper-cpp and ffmpeg first");
   await expect(button(page, "Voice messages become text: On this device")).toBeVisible();
@@ -310,6 +313,7 @@ test.describe("with the programs of the hub", () => {
 
   test("the settings select who writes the text", async ({ page, hub }) => {
     await openSettings(page, "Chats and messages");
+    await unfold(page);
     const select = async (from: string, to: string) => {
       await button(page, `Voice messages become text: ${from}`).click();
       await button(page, to).click();
@@ -359,6 +363,7 @@ test.describe("with the programs of the hub", () => {
     await openBob(page);
     await expect(message(page, "one.wav")).toContainText(heard);
     await openSettings(page, "Chats and messages");
+    await unfold(page);
     await expect(page.getByRole("group", { name: "Voice messages become text" })).toContainText(
       "This device is too old for it, or has too little memory. The computer of Tutti writes them.",
     );

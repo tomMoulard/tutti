@@ -1081,7 +1081,6 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                 </T>
               </LastOrTyping>
               {marks}
-              <Badge value={c.unread} />
               <T size={13} muted>
                 {whenShort(c.lastAt)}
               </T>
@@ -1089,7 +1088,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
           ) : (
             <>
               <ChatAvatar chat={c} size={46} selected={props.selected} />
-              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <T weight={c.unread > 0 ? "semibold" : "medium"} lines={1} style={{ flex: 1 }}>
                     {c.title}
@@ -1101,7 +1100,8 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                     </T>
                   </View>
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                {/* The lines of a text have space around them, and the two lines stay near each other. */}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 7, marginTop: -2 }}>
                   <LastOrTyping withNetwork chat={typingIn}>
                     {(c.failed || preview !== "" ? [network] : c.networks).map((n) => (
                       <Net key={n} network={n} />

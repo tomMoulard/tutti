@@ -91,11 +91,10 @@ test("a chat of Bluesky sends no file, and an ended session needs the user", asy
   await expect(button(page, "Bluesky. Signed out")).toBeVisible();
 });
 
-test("the switch for read messages tells that only the user sees them in Bluesky", async ({ page }) => {
+test("Bluesky has one switch for the read messages, and it tells where they are read", async ({ page }) => {
   await openSettings(page, "Networks");
   await button(page, /^Bluesky\. /).click();
   const reads = page.getByRole("switch", { name: "Mark messages as read in Bluesky too" });
-  await expect(page.getByText("Other people do not see it.")).toBeVisible();
   await expect(page.getByRole("switch", { name: "Tell people you read their message" })).toHaveCount(0);
   await reads.click();
   await expect(reads).toHaveAttribute("aria-checked", "true");

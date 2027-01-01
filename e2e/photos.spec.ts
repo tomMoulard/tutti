@@ -1,5 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
-import { box, button, dialog, expect, type Hub, lockAgain, openHidden, openSettings, test } from "./hub.ts";
+import {
+  box,
+  button,
+  dialog,
+  expect,
+  type Hub,
+  lockAgain,
+  openHidden,
+  openSettings,
+  test,
+  unfold,
+} from "./hub.ts";
 
 const alice = { network: "whatsapp", address: "+33600000002" };
 const list = (page: Page) => page.getByRole("list", { name: "Chats" });
@@ -75,6 +86,7 @@ test("a photo of a network takes the place of the initials", async ({ page, hub 
   await expect.poll(() => colorOf(aliceRow(page)), { timeout: 15_000 }).toBe("green");
 
   await openSettings(page, "Appearance");
+  await unfold(page);
   await button(page, "Contact photo: Photo, or initials").click();
   await button(page, "Initials only").click();
   await expect(button(page, "Contact photo: Initials only")).toBeVisible();

@@ -10,6 +10,7 @@ import { ChangesSheet, type OneChange } from "./Changes";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { isAnyChanged, ResetAll } from "./ConfigEditor";
+import { startSettings } from "./configFile";
 import { EverydayPage } from "./EverydayPage";
 import { FontsPage, fontsInUse } from "./FontsPage";
 import { GesturesPage, gestureNote } from "./GesturesPage";
@@ -200,7 +201,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       {
         id: "assistant",
         title: "Assistant",
-        text: "Model, permissions and limits",
+        text: "Model, permissions, limits",
         words:
           "ai llm claude openai local calendar busy endpoint model api key permission level stop topic sort",
         icon: Workflow,
@@ -371,7 +372,7 @@ export function SettingsMenu(props: {
           />
         )}
       </View>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+      <View style={{ paddingHorizontal: 16, paddingBottom: props.wide ? 6 : 14 }}>
         <Field
           label="Search the settings"
           hideLabel
@@ -441,6 +442,7 @@ export function SettingsMenu(props: {
                   <ListRow
                     key={p.id}
                     opens
+                    height={59}
                     icon={p.icon}
                     title={p.title}
                     subtitle={textOf(p)}
@@ -495,7 +497,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     listWidth: 0,
     hideFoldedChats: false,
     foldedNames: false,
-    autoFold: false,
+    autoFold: startSettings.autoFold,
     lineWidth: 0,
     messageLines: false,
     compactMessages: false,
@@ -508,7 +510,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     initialsOnly: false,
     networkNames: false,
     groupMinutes: undefined,
-    noMotion: false,
+    noMotion: startSettings.noMotion,
     dates: DateStyle.UNSPECIFIED,
     weekStart: WeekStart.UNSPECIFIED,
     ownTimeZone: false,
@@ -526,15 +528,16 @@ const defaults: Partial<Record<Tab, Change>> = {
   },
   // The filters stay, because the user wrote them.
   chats: {
-    enterIsSend: true,
+    enterIsSend: startSettings.enterIsSend,
+    phoneEnterSends: false,
     hidePreviews: false,
     longPreviews: false,
-    undoSendSeconds: 0,
+    undoSendSeconds: startSettings.undoSendSeconds,
     sendTries: 0,
     repliesInChat: false,
     quotesInChat: false,
     textEmoji: false,
-    openLastChat: false,
+    openLastChat: startSettings.openLastChat,
     openActivity: false,
     newLineStays: false,
     threadsFull: false,
@@ -542,11 +545,11 @@ const defaults: Partial<Record<Tab, Change>> = {
     chatOrder: ChatOrder.UNSPECIFIED,
     sectionOrders: {},
     noVipFirst: false,
-    keepOrder: false,
+    keepOrder: startSettings.keepOrder,
     followThreads: FollowThreads.UNSPECIFIED,
     hideDrafts: false,
-    archiveAfterDays: 0,
-    askFirst: false,
+    archiveAfterDays: startSettings.archiveAfterDays,
+    askFirst: startSettings.askFirst,
     mailReply: 0,
     warnPeople: 0,
     noSpelling: false,
@@ -590,7 +593,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     chatSwipeLeft: ChatAction.UNSPECIFIED,
     messageSwipe: MessageAction.UNSPECIFIED,
     messageDoubleTap: MessageAction.UNSPECIFIED,
-    composerSwipe: false,
+    composerSwipe: startSettings.composerSwipe,
     chatLongRight: ChatAction.UNSPECIFIED,
     chatLongLeft: ChatAction.UNSPECIFIED,
     chatDoubleTap: ChatAction.UNSPECIFIED,
@@ -627,7 +630,7 @@ const defaults: Partial<Record<Tab, Change>> = {
   },
   keys: { shortcuts: {}, keySet: KeySet.UNSPECIFIED },
   privacy: {
-    autoLockMinutes: 5,
+    autoLockMinutes: startSettings.autoLockMinutes,
     lockMinutes: 0,
     lockOnLeave: false,
     lockPassphraseOnly: false,
@@ -761,6 +764,9 @@ export function SettingsPage(props: {
   const keyControls = tab === "keys" && (
     <KeyControls settings={s} set={set} count={props.actions.length} all={allKeys} onAll={setAllKeys} />
   );
+  const resetAll = all && (
+    <Button space="roomy" kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />
+  );
   const clear = () => start && set(start.clear);
   const reset = async () => {
     if (tab === "rules") {
@@ -779,12 +785,19 @@ export function SettingsPage(props: {
         onBack={tab === "fonts" && phone ? toLook : props.onBack}
         reset={
           tab === "fonts" && !phone ? (
-            <Button kind="quiet" label="Back to Appearance" onPress={toLook} />
+            <Button space="roomy" kind="quiet" label="Back to Appearance" onPress={toLook} />
           ) : (
             (all || changed) && (
               <>
-                {all && <Button kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />}
-                {changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
+                {!phone && resetAll}
+                {changed && (
+                  <Button
+                    space="roomy"
+                    kind="quiet"
+                    label="Reset this page"
+                    onPress={() => void run(reset)}
+                  />
+                )}
               </>
             )
           )
@@ -856,7 +869,7 @@ export function SettingsPage(props: {
             onAssistant={() => props.onTab("assistant")}
           />
         ) : tab === "advanced" ? (
-          <AdvancedPage settings={s} set={set} chats={props.chats} error={error} />
+          <AdvancedPage settings={s} set={set} chats={props.chats} error={error} reset={resetAll} />
         ) : tab === "account" ? (
           <Account />
         ) : tab === "assistant" ? (

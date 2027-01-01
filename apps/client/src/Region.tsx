@@ -62,6 +62,7 @@ export function RegionSection({ settings: s, set }: Common) {
   return (
     <Section title="Language and region">
       <Card>
+        <LanguageRow />
         <TranslateRow settings={s} set={set} />
         <LanguagesRow settings={s} set={set} />
         <DatesRow settings={s} set={set} />
@@ -69,6 +70,21 @@ export function RegionSection({ settings: s, set }: Common) {
         <TimeZoneRow settings={s} set={set} />
       </Card>
     </Section>
+  );
+}
+
+/** The language of Tutti itself. */
+export function LanguageRow() {
+  return (
+    <OptionRow title="Language">
+      <Select
+        label="Language"
+        width={153}
+        value="en"
+        onChange={() => undefined}
+        options={[{ label: "English", value: "en" }]}
+      />
+    </OptionRow>
   );
 }
 

@@ -181,12 +181,12 @@ test("the clock of the user changes only the times that the hub wrote", async ({
   await hub.call("UpdateSettings", { settings: { ...settings, clock: "CLOCK_12" } });
   await write(hub, "Bob Chen");
   const run = await openRun(page);
-  await expect(run).toContainText(/\d\d:\d\d\s[AP]M by SMS/);
+  await expect(run).toContainText(/\d?\d:\d\d\s[ap]m by SMS/);
   await expect(run.getByText("Tuesday, 10:30 AM, 13:45:10, ratio 16:10", { exact: true })).toBeVisible();
   await button(page, "Back").click();
   await button(page, "Assistant").click();
   await expect(
-    page.getByText(/^A message came at \d\d:\d\d\s[AP]M and I have an answer ready/),
+    page.getByText(/^A message came at \d?\d:\d\d\s[ap]m and I have an answer ready/),
   ).toBeVisible();
 });
 

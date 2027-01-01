@@ -186,9 +186,9 @@ const equalParts = {
 export function Segments<V>(props: {
   /**
    * The hint is for a screen reader, when the label is a sign. A network shows only its icon.
-   * In a control with `fill`, a choice with a larger share is wider.
+   * In a control with `fill`, a choice with a larger share is wider. Without it, a sign can have a width.
    */
-  options: { label: string; hint?: string; value: V; network?: string; share?: number }[];
+  options: { label: string; hint?: string; value: V; network?: string; share?: number; width?: number }[];
   value?: V;
   /** The active choices, when more than one can be active. */
   values?: V[];
@@ -205,6 +205,8 @@ export function Segments<V>(props: {
    * button with its frame, and its active choice has the color of the page.
    */
   high?: boolean | "button";
+  /** A line around each active choice, where more than one can be active. */
+  edged?: boolean;
   disabled?: boolean;
   /** Uses the complete width. The parts are equal, but never smaller than their text. */
   fill?: boolean;
@@ -241,11 +243,12 @@ export function Segments<V>(props: {
               flexShrink: 1,
               flexBasis: props.fill ? 0 : "auto",
               minHeight: props.high === "button" ? 40 : props.high ? sizes.touch : 38,
-              minWidth: props.fill ? "auto" : below ? 34 : 0,
-              paddingHorizontal: side,
+              minWidth: props.fill ? "auto" : (o.width ?? (below ? 34 : 0)),
+              paddingHorizontal: o.width && !props.fill ? 0 : side,
               borderRadius: corners.inner,
               alignItems: "center",
               justifyContent: "center",
+              ...(props.edged && { borderWidth: 1, borderColor: on ? t.edge : "transparent" }),
               backgroundColor: on ? thumb : pressed || hovered ? t.pressed : "transparent",
             })}
           >

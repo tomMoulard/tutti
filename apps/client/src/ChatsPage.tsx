@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { receiptsNote } from "./delivery";
-import { tellsWifi, thisDevice } from "./device";
+import { onlyTouch, tellsWifi, thisDevice } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import {
@@ -22,6 +22,7 @@ import {
   type Choice,
   Column,
   ErrorText,
+  Folded,
   ListRow,
   OptionRow,
   Row,
@@ -44,12 +45,12 @@ import {
 } from "./languages";
 import { isStopped, levelEverywhere, withDrafts } from "./levels";
 import { orders } from "./order";
-import { reactionsOf } from "./prefs";
+import { reactionsOf, sendKey } from "./prefs";
 import { type Common, failNote, failOptions } from "./Rules";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
-import { fileChoices, rollNote } from "./saving";
+import { fileChoices } from "./saving";
 import { canAskPlace } from "./shell";
 import { canHear, possibleVoice, speechPacks } from "./speech";
 import { TranslationSheet } from "./Translation";
@@ -58,7 +59,9 @@ import { useViewCount, ViewSheet } from "./Views";
 
 /** No number of days, for the photos that stay in Tutti. */
 const never = -1;
-const quiet = [0, 14, 30, 90, 180];
+const quiet = [14, 30, 90, 180];
+/** The days without a message, when the user turns "Archive quiet chats" on. */
+const usualQuiet = 30;
 
 export const replyRules: Choice<ReplyBy | "used">[] = [
   { label: "Network of the last message", value: ReplyBy.UNSPECIFIED },
@@ -82,16 +85,20 @@ export function QuoteThreadsRow(props: Common) {
 }
 
 /** The option for a draft of the assistant, until the user stops the assistant. */
-export function AutoDraftRow(props: Common) {
+export function AutoDraftRow(
+  props: Common & {
+    /** Without the last point. */
+    open?: boolean;
+  },
+) {
   const level = levelEverywhere(props.settings);
   if (isStopped(props.settings)) return null;
+  const own = `A network or a chat can have its own choice${props.open ? "" : "."}`;
   return (
     <SwitchRow
       title="Write a draft when a message arrives"
       subtitle={
-        level === AssistantLevel.ALONE
-          ? "Now the assistant sends a reply. A network or a chat can have its own choice."
-          : "Everywhere. A network or a chat can have its own choice."
+        level === AssistantLevel.ALONE ? `Now the assistant sends a reply. ${own}` : `Everywhere. ${own}`
       }
       on={level === AssistantLevel.ASK}
       onChange={(on) => props.set(withDrafts(on))}
@@ -100,15 +107,19 @@ export function AutoDraftRow(props: Common) {
 }
 
 /** Selects the keys that send a message. */
-export function SendKeys(props: Common) {
+export function SendKeys(props: Common & { roomy?: boolean; fill?: boolean }) {
+  const { roomy, fill } = props;
+  const key = sendKey();
   const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
   return (
     <Segments
-      value={props.settings.enterIsSend}
-      onChange={(enterIsSend) => props.set({ enterIsSend })}
+      high={roomy && "button"}
+      fill={fill}
+      value={props.settings[key]}
+      onChange={(on) => props.set({ [key]: on })}
       options={[
-        { label: "↵", hint: "Enter", value: true },
-        { label: mac ? "⌘ ↵" : "Ctrl ↵", hint: "Command and Enter", value: false },
+        { label: "↵", hint: "Enter", width: roomy ? 40 : 38, value: true },
+        { label: mac ? "⌘ ↵" : "Ctrl ↵", hint: "Command and Enter", width: roomy ? 56 : 54, value: false },
       ]}
     />
   );
@@ -174,6 +185,140 @@ export function ChatsPage(props: {
       </Row>
     </Section>
   );
+  const undoSend = (
+    <OptionRow title="Undo send" subtitle="Holds each message">
+      <Slider
+        label="Undo send"
+        from={0}
+        // An older version permitted 60 seconds.
+        to={Math.max(30, s.undoSendSeconds)}
+        step={5}
+        value={s.undoSendSeconds}
+        text={(n) => (n ? `${n} s` : "Off")}
+        onChange={(undoSendSeconds) => set({ undoSendSeconds })}
+      />
+    </OptionRow>
+  );
+  const newEmail = (
+    <OptionRow title="Email from the main chat">
+      <Select
+        label="Email from the main chat"
+        value={s.newEmail}
+        onChange={(newEmail) => set({ newEmail })}
+        options={[
+          { label: "In the newest thread", value: false },
+          { label: "As a new email", value: true },
+        ]}
+      />
+    </OptionRow>
+  );
+  const rare = (
+    <Folded>
+      <Card>
+        {!phone && (
+          <OptionRow title="Open a thread" subtitle="On a large window">
+            <Select
+              label="Open a thread"
+              value={s.threadsFull}
+              onChange={(threadsFull) => set({ threadsFull })}
+              options={[
+                { label: "Beside the chat", value: false },
+                { label: "In the place of the chat", value: true },
+              ]}
+            />
+          </OptionRow>
+        )}
+        <OptionRow title="The line “New” goes away">
+          <Select
+            label="The line “New” goes away"
+            value={s.newLineStays}
+            onChange={(newLineStays) => set({ newLineStays })}
+            options={[
+              { label: "When I answer", value: false },
+              { label: "When I leave the chat", value: true },
+            ]}
+          />
+        </OptionRow>
+        <SwitchRow
+          title="Show drafts that are ready"
+          subtitle="A mark on each chat with a message in its field"
+          on={!s.hideDrafts}
+          onChange={(on) => set({ hideDrafts: !on })}
+        />
+        {s.archiveAfterDays > 0 && (
+          <OptionRow title="Archive a quiet chat after" subtitle="A new message brings a chat back">
+            <Select
+              label="Archive a quiet chat after"
+              value={s.archiveAfterDays}
+              onChange={(archiveAfterDays) => set({ archiveAfterDays })}
+              options={[...new Set([...quiet, s.archiveAfterDays])]
+                .toSorted((a, b) => a - b)
+                .map((n) => ({ label: `${n} days`, value: n }))}
+            />
+          </OptionRow>
+        )}
+        {phone ? undoSend : newEmail}
+        <OptionRow title="Quick reactions" subtitle={phone ? "" : "The mouse shows the first three"}>
+          <Row gap={2} wrap={false}>
+            {reactionsOf(s).map((emoji, i, all) => (
+              <EmojiMenu
+                // Two places can hold the same emoji.
+                key={`${i}-${emoji}`}
+                onPick={(e) => set({ quickReactions: all.with(i, e) })}
+              >
+                {(open) => (
+                  <Button
+                    kind="quiet"
+                    label={emoji}
+                    hint={`Quick reaction ${i + 1}, ${emoji}`}
+                    onPress={open}
+                  />
+                )}
+              </EmojiMenu>
+            ))}
+          </Row>
+        </OptionRow>
+        <TranslationPlace
+          settings={s}
+          free={props.freeTranslation}
+          onChange={(translateOnDevice) => set({ translateOnDevice })}
+        />
+        <OptionRow title="Save files by itself" subtitle="Up to 10 MB, before you open them">
+          <Select
+            label="Save files by itself"
+            value={s.saveFiles || SaveFiles.NEVER}
+            onChange={(saveFiles) => set({ saveFiles })}
+            options={fileChoices}
+          />
+        </OptionRow>
+        {!s.noVoiceText && (
+          <VoicePlace
+            settings={s}
+            hubCan={props.canTranscribe}
+            onChange={(voiceTextOnDevice) => set({ voiceTextOnDevice })}
+          />
+        )}
+      </Card>
+      <Section
+        title="What other people see"
+        note="Each network can have its own value, in Rules by network. SMS and email have no such signals."
+      >
+        <Card>
+          <SwitchRow
+            title="Tell people that you read their message"
+            subtitle={receiptsNote}
+            on={s.readReceipts}
+            onChange={(readReceipts) => set({ readReceipts })}
+          />
+          <SwitchRow
+            title="Show when you are typing"
+            on={s.typingSignal}
+            onChange={(typingSignal) => set({ typingSignal })}
+          />
+        </Card>
+      </Section>
+    </Folded>
+  );
   return (
     <>
       <Column width={400}>
@@ -203,7 +348,8 @@ export function ChatsPage(props: {
             <OptionRow title="Sections" subtitle={names}>
               <Button label="Organise" hint="Organise the sections" onPress={() => setSheet("sections")} />
             </OptionRow>
-            <OptionRow title="Show threads" subtitle="Email, Slack, Teams and Zulip">
+            {phone && <QuoteThreadsRow settings={s} set={set} />}
+            <OptionRow title="Show threads" subtitle={phone ? "Email and Slack" : "Slack, Teams and email"}>
               <Select
                 label="Show threads"
                 value={s.repliesInChat}
@@ -214,7 +360,7 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
-            <QuoteThreadsRow settings={s} set={set} />
+            {!phone && <QuoteThreadsRow settings={s} set={set} />}
             <OptionRow title="Follow a thread" subtitle="New replies show in Threads">
               <Select
                 label="Follow a thread"
@@ -231,54 +377,21 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
-            {!phone && (
-              <OptionRow title="Open a thread" subtitle="On a large window">
-                <Select
-                  label="Open a thread"
-                  value={s.threadsFull}
-                  onChange={(threadsFull) => set({ threadsFull })}
-                  options={[
-                    { label: "Beside the chat", value: false },
-                    { label: "In the place of the chat", value: true },
-                  ]}
-                />
-              </OptionRow>
-            )}
-            <OptionRow title="The line “New” goes away">
-              <Select
-                label="The line “New” goes away"
-                value={s.newLineStays}
-                onChange={(newLineStays) => set({ newLineStays })}
-                options={[
-                  { label: "When I answer", value: false },
-                  { label: "When I leave the chat", value: true },
-                ]}
-              />
-            </OptionRow>
             <OptionRow title="Lines of text for each chat">
               <Segments
+                high="button"
                 value={s.hidePreviews ? 0 : s.longPreviews ? 2 : 1}
                 onChange={(n) => set({ hidePreviews: n === 0, longPreviews: n === 2 })}
                 options={[0, 1, 2].map((n) => ({ label: `${n}`, hint: `Lines of text: ${n}`, value: n }))}
               />
             </OptionRow>
-            <SwitchRow
-              title="Show drafts that are ready"
-              subtitle="A mark on each chat with a message in its field"
-              on={!s.hideDrafts}
-              onChange={(on) => set({ hideDrafts: !on })}
-            />
             <AutoDraftRow settings={s} set={set} />
-            <OptionRow title="Archive quiet chats" subtitle="A new message brings a chat back">
-              <Select
-                label="Archive quiet chats"
-                value={s.archiveAfterDays}
-                onChange={(archiveAfterDays) => set({ archiveAfterDays })}
-                options={[...new Set([...quiet, s.archiveAfterDays])]
-                  .toSorted((a, b) => a - b)
-                  .map((n) => ({ label: n ? `After ${n} days` : "Never", value: n }))}
-              />
-            </OptionRow>
+            <SwitchRow
+              title="Archive quiet chats"
+              subtitle={`After ${s.archiveAfterDays || usualQuiet} days without a message`}
+              on={s.archiveAfterDays > 0}
+              onChange={(on) => set({ archiveAfterDays: on ? usualQuiet : 0 })}
+            />
             <OptionRow title="Open Tutti on">
               <Select
                 label="Open Tutti on"
@@ -298,30 +411,19 @@ export function ChatsPage(props: {
       <Column width={400}>
         <Section title="Writing and sending">
           <Card>
-            {phone ? (
+            {onlyTouch() ? (
               <SwitchRow
                 title="Return key sends"
                 subtitle="Off: it starts a new line"
-                on={s.enterIsSend}
-                onChange={(enterIsSend) => set({ enterIsSend })}
+                on={s.phoneEnterSends}
+                onChange={(phoneEnterSends) => set({ phoneEnterSends })}
               />
             ) : (
-              <OptionRow title="Send with" subtitle={s.enterIsSend ? "Shift and Enter makes a new line" : ""}>
-                <SendKeys settings={s} set={set} />
+              <OptionRow title="Send with">
+                <SendKeys roomy settings={s} set={set} />
               </OptionRow>
             )}
-            <OptionRow title="Undo send" subtitle="Holds each message">
-              <Slider
-                label="Undo send"
-                from={0}
-                // An older version permitted 60 seconds.
-                to={Math.max(30, s.undoSendSeconds)}
-                step={5}
-                value={s.undoSendSeconds}
-                text={(n) => (n ? `${n} s` : "Off")}
-                onChange={(undoSendSeconds) => set({ undoSendSeconds })}
-              />
-            </OptionRow>
+            {!phone && undoSend}
             <OptionRow title="Reply by">
               <Select
                 label="Reply by"
@@ -330,17 +432,7 @@ export function ChatsPage(props: {
                 options={replyRules}
               />
             </OptionRow>
-            <OptionRow title="Email from the main chat">
-              <Select
-                label="Email from the main chat"
-                value={s.newEmail}
-                onChange={(newEmail) => set({ newEmail })}
-                options={[
-                  { label: "In the newest thread", value: false },
-                  { label: "As a new email", value: true },
-                ]}
-              />
-            </OptionRow>
+            {phone && newEmail}
             <OptionRow
               below
               title="Reply to an email with several people"
@@ -410,26 +502,6 @@ export function ChatsPage(props: {
               on={!s.plainText}
               onChange={(on) => set({ plainText: !on })}
             />
-            <OptionRow title="Quick reactions" subtitle={phone ? "" : "The mouse shows the first three"}>
-              <Row gap={2} wrap={false}>
-                {reactionsOf(s).map((emoji, i, all) => (
-                  <EmojiMenu
-                    // Two places can hold the same emoji.
-                    key={`${i}-${emoji}`}
-                    onPick={(e) => set({ quickReactions: all.with(i, e) })}
-                  >
-                    {(open) => (
-                      <Button
-                        kind="quiet"
-                        label={emoji}
-                        hint={`Quick reaction ${i + 1}, ${emoji}`}
-                        onPress={open}
-                      />
-                    )}
-                  </EmojiMenu>
-                ))}
-              </Row>
-            </OptionRow>
             <OptionRow title="When you forward, say who wrote it">
               <Select
                 label="When you forward, say who wrote it"
@@ -445,26 +517,8 @@ export function ChatsPage(props: {
           </Card>
         </Section>
         <Section
-          title="What other people see"
-          note="Each network can have its own value, in Rules by network. SMS and email have no such signals."
-        >
-          <Card>
-            <SwitchRow
-              title="Tell people that you read their message"
-              subtitle={receiptsNote}
-              on={s.readReceipts}
-              onChange={(readReceipts) => set({ readReceipts })}
-            />
-            <SwitchRow
-              title="Show when you are typing"
-              on={s.typingSignal}
-              onChange={(typingSignal) => set({ typingSignal })}
-            />
-          </Card>
-        </Section>
-        <Section
           title="Translation"
-          note={`${whoTranslates(s.translateOnDevice, props.freeTranslation)} Each chat can have its own language. A hidden chat has no automatic translation.`}
+          note={`${whoTranslates(s.translateOnDevice, props.freeTranslation)} Each chat can have its own language.`}
         >
           <Card>
             <SwitchRow
@@ -485,11 +539,6 @@ export function ChatsPage(props: {
                 onPick={(into) => set({ translateInto: into })}
               />
             </OptionRow>
-            <TranslationPlace
-              settings={s}
-              free={props.freeTranslation}
-              onChange={(translateOnDevice) => set({ translateOnDevice })}
-            />
             <OptionRow title="Languages you read" subtitle="Tutti does not translate these">
               <LanguageSelect
                 label="Languages you read"
@@ -505,7 +554,6 @@ export function ChatsPage(props: {
           <Card>
             <SwitchRow
               title="Show link previews"
-              subtitle="Tutti opens the page of a link. It never opens a link of an email, or of a person that you never wrote to."
               on={!s.hideLinkPreviews}
               onChange={(on) => set({ hideLinkPreviews: !on })}
             />
@@ -521,17 +569,9 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
-            <OptionRow title="Save files by itself" subtitle="Up to 10 MB, before you open them">
-              <Select
-                label="Save files by itself"
-                value={s.saveFiles || SaveFiles.NEVER}
-                onChange={(saveFiles) => set({ saveFiles })}
-                options={fileChoices}
-              />
-            </OptionRow>
             <OptionRow
               title="Save photos to the camera roll"
-              subtitle={`${rollNote()} Each chat can differ.`.trim()}
+              subtitle={phone ? "Each chat can differ" : "On the phone. Each chat can differ."}
             >
               <Select
                 label="Save photos to the camera roll"
@@ -567,15 +607,9 @@ export function ChatsPage(props: {
               on={!s.noVoiceText}
               onChange={(on) => set({ noVoiceText: !on })}
             />
-            {!s.noVoiceText && (
-              <VoicePlace
-                settings={s}
-                hubCan={props.canTranscribe}
-                onChange={(voiceTextOnDevice) => set({ voiceTextOnDevice })}
-              />
-            )}
-            <OptionRow title="Voice speed" subtitle="On this device">
+            <OptionRow title="Voice speed">
               <Segments
+                high="button"
                 value={speed}
                 onChange={setSpeed}
                 options={speeds.map((n) => ({ label: `${n}×`, hint: `Voice speed ${n}`, value: n }))}
@@ -590,6 +624,7 @@ export function ChatsPage(props: {
           </Card>
         </Section>
         {phone && filters}
+        {rare}
       </Column>
       {sheet === "sections" && (
         <SectionsSheet chats={chats} networks={networks} onClose={() => setSheet(undefined)} />
@@ -707,5 +742,5 @@ function TranslationPlace(props: {
 function whoTranslates(onDevice: boolean, free: boolean): string {
   if (onDevice) return "This device translates, and your messages stay on it.";
   if (free) return "It is free, and the messages stay on the computer of Tutti.";
-  return "The model of the assistant translates. It gets each message that you look at.";
+  return "The model of the assistant translates.";
 }

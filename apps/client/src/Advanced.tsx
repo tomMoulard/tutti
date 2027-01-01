@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { Agents, Logs, OwnCSS, Webhooks, webhooksText } from "./AdvancedSheets";
 import { AssistantDetails } from "./AssistantDetails";
@@ -7,7 +7,19 @@ import { useLive } from "./api";
 import { ConfigEditor } from "./ConfigEditor";
 import { ChangeKind, type Chat, type Profile, ProfileSchema, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
-import { Button, Card, Column, ErrorText, ListRow, OptionRow, Row, Section, SwitchRow, T } from "./kit";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Folded,
+  ListRow,
+  OptionRow,
+  Row,
+  Section,
+  SwitchRow,
+  T,
+} from "./kit";
 import { useUser } from "./Login";
 import { ProfileSheet } from "./ProfileSheet";
 import type { SetOptions } from "./Settings";
@@ -16,7 +28,14 @@ import { useSpaces } from "./Spaces";
 type Common = { settings: Settings; set: SetOptions };
 
 /** The options as a file, the profiles, and what other programs can do. */
-export function AdvancedPage(props: Common & { chats: Chat[]; error?: string }) {
+export function AdvancedPage(
+  props: Common & {
+    chats: Chat[];
+    error?: string;
+    /** On a phone, the header has no space for it. */
+    reset?: ReactNode;
+  },
+) {
   const phone = useWindowDimensions().width < 600;
   const file = <ConfigEditor settings={props.settings} chats={props.chats} />;
   if (phone)
@@ -25,15 +44,16 @@ export function AdvancedPage(props: Common & { chats: Chat[]; error?: string }) 
         <ErrorText text={props.error} />
         <Profiles />
         {file}
-        <Section
-          title="More"
-          note="A computer also shows the API, the command line, the MCP server, your own CSS, and the logs."
-        >
+        <Section title="More">
           <Card>
             <WebhooksRow />
           </Card>
         </Section>
         <AssistantDetails {...props} />
+        <Folded>
+          <NewProfile />
+          {props.reset}
+        </Folded>
       </Column>
     );
   return (
@@ -88,11 +108,27 @@ function Profiles() {
           ))}
         </Card>
       )}
-      <Row>
-        <Button label="New profile" icon={Plus} onPress={() => setEdit(create(ProfileSchema))} />
-      </Row>
+      {!phone && <NewProfile />}
       {edit && <ProfileSheet profile={edit} others={profiles} onClose={() => setEdit(undefined)} />}
     </Section>
+  );
+}
+
+function NewProfile() {
+  const { data } = useLive("profiles", [ChangeKind.DIRECTORY], (hub) => hub.listProfiles({}));
+  const [profile, setProfile] = useState<Profile>();
+  return (
+    <Row>
+      <Button
+        space="roomy"
+        label="New profile"
+        icon={Plus}
+        onPress={() => setProfile(create(ProfileSchema))}
+      />
+      {profile && (
+        <ProfileSheet profile={profile} others={data?.profiles ?? []} onClose={() => setProfile(undefined)} />
+      )}
+    </Row>
   );
 }
 
@@ -186,7 +222,13 @@ function CssRow(props: Common) {
   return (
     <>
       <OptionRow title="Your own CSS">
-        <Button kind="quiet" small label="Edit" hint="Edit your own CSS" onPress={() => setOpen(true)} />
+        <Button
+          kind="quiet"
+          space="roomy"
+          label="Edit"
+          hint="Edit your own CSS"
+          onPress={() => setOpen(true)}
+        />
       </OptionRow>
       {open && <OwnCSS css={props.settings.css} onClose={() => setOpen(false)} />}
     </>
@@ -198,7 +240,7 @@ function LogsRow() {
   return (
     <>
       <OptionRow title="Logs" subtitle="Without message text">
-        <Button kind="quiet" small label="Open" hint="Open the logs" onPress={() => setOpen(true)} />
+        <Button kind="quiet" space="roomy" label="Open" hint="Open the logs" onPress={() => setOpen(true)} />
       </OptionRow>
       {open && <Logs onClose={() => setOpen(false)} />}
     </>

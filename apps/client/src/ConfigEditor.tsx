@@ -113,8 +113,11 @@ export function ConfigEditor(props: { settings: Settings; chats: Chat[] }) {
       buttons={
         <>
           {changed && <Button kind="quiet" small label="Cancel" onPress={() => setText(undefined)} />}
-          {!full && <Button kind="quiet" small label="Open in editor" onPress={() => setFull(true)} />}
+          {!full && (
+            <Button kind="quiet" small space="roomy" label="Open in editor" onPress={() => setFull(true)} />
+          )}
           <Button
+            strong
             kind="solid"
             small
             label="Save"
@@ -141,24 +144,32 @@ export function ConfigEditor(props: { settings: Settings; chats: Chat[] }) {
   );
   const importButton = (
     <Button
+      space="roomy"
       label="Import"
       onPress={() =>
         pickFiles((files) => files?.[0] && void files[0].text().then(show), { only: ".toml,text/plain" })
       }
     />
   );
-  const exportButton = <Button label="Export" onPress={() => void leaving.run(() => exportFile(saved))} />;
+  const exportButton = (
+    <Button space="roomy" label="Export" onPress={() => void leaving.run(() => exportFile(saved))} />
+  );
   return (
     <Section title="Config file" note={phone ? undefined : "Every setting is also a line in this file."}>
       {phone ? <CodeText label="Part of the config file" text={excerpt(settings)} /> : !full && editor}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: phone ? 0 : 16 }}>
-        {phone && <Button label="Edit" onPress={() => setFull(true)} />}
+        {phone && <Button space="roomy" label="Edit" onPress={() => setFull(true)} />}
         {importButton}
         {exportButton}
         {!phone && (
-          <Button label="Compare with default" disabled={isWrong} onPress={() => setSheet("compare")} />
+          <Button
+            space="roomy"
+            label="Compare with default"
+            disabled={isWrong}
+            onPress={() => setSheet("compare")}
+          />
         )}
-        {!phone && <Button label="History" icon={Clock} onPress={() => setSheet("history")} />}
+        {!phone && <Button space="roomy" label="History" icon={Clock} onPress={() => setSheet("history")} />}
       </View>
       <ErrorText text={leaving.error} />
       {full && (

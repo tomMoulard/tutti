@@ -106,7 +106,7 @@ type Env struct {
 func Start(t *testing.T) *Env {
 	t.Helper()
 	nets, log := fake.Defaults(20 * time.Millisecond)
-	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), Contacts: contacts.Simulated, World: worldmap.Simulated(), Gifs: gifs.Simulated(), t: t, fakes: nets, log: log}
+	e := &Env{Nets: map[string]*fake.Network{}, Pool: plain(t), Contacts: contacts.Simulated, World: worldmap.Simulated(), Gifs: gifs.Simulated(), t: t, fakes: nets, log: log}
 	for _, n := range nets {
 		e.Nets[n.Network()] = n
 	}
@@ -118,7 +118,16 @@ func Start(t *testing.T) *Env {
 // the networks that it can connect.
 func StartReal(t *testing.T, drivers ...connector.Driver) *Env {
 	t.Helper()
-	e := &Env{Pool: database(t), drivers: drivers, t: t}
+	e := &Env{Pool: plain(t), drivers: drivers, t: t}
+	e.run()
+	return e
+}
+
+// StartNew starts a hub without accounts, whose user has the start values of a
+// new user.
+func StartNew(t *testing.T) *Env {
+	t.Helper()
+	e := &Env{Pool: database(t), t: t}
 	e.run()
 	return e
 }
@@ -190,6 +199,17 @@ var template = sync.OnceValues(func() (string, error) {
 	_, err = conn.Exec(ctx, "ALTER DATABASE "+name+" ALLOW_CONNECTIONS false")
 	return name, err
 })
+
+// plain gives a database whose new users have only the options that they always
+// had. With the start values, a message waits five seconds before it leaves.
+func plain(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := database(t)
+	if _, err := pool.Exec(context.Background(), `ALTER TABLE settings ALTER COLUMN options SET DEFAULT '{"enterIsSend": true, "autoLockMinutes": 5}'`); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
 
 func database(t *testing.T) *pgxpool.Pool {
 	t.Helper()

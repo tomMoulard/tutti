@@ -771,6 +771,8 @@ type BubbleProps = Common & {
   noMark?: boolean;
   /** The result of a search. */
   found?: boolean;
+  /** An example in the settings. It tells nothing about its way, and "bare" has no time below it. */
+  sample?: "timed" | "bare";
   /** An other person of the chat has the same first name. */
   fullName?: boolean;
   /** The deliveries that failed, and that the end of the chat tells, see Missed. */
@@ -940,7 +942,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const about = (shown: string) =>
     [
       props.placeOf?.(m) ?? "",
-      networkNames && m.network ? networkLabel(props.networks, m.network) : "",
+      networkNames && props.sample !== "bare" && m.network ? networkLabel(props.networks, m.network) : "",
       [shown, by].filter(Boolean).join(" "),
       showsWords ? "text by the assistant" : "",
       m.loginCode?.validUntil && oldCode ? "code expired" : "",
@@ -957,14 +959,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       undo: { label: shown ? "Show original" : "Translate", run: () => setOriginal(!original) },
     });
   const words = things.flatMap((x) => x.word ?? []);
-  const step = stepOf(m);
-  const note = mine ? progress(m) : "";
+  const step = props.sample ? undefined : stepOf(m);
+  const note = mine && !props.sample ? progress(m) : "";
   // The mark of the step is one more thing beside the time.
   const many =
     told === "many" || (!m.deleted && !moves(m) && !nobody(m) && things.length + (step ? 1 : 0) > 2);
   // A message on its way tells only this, unless there is more to tell than its time.
   const plain = moves(m) && context.length === 1 && words.length === 0 && failed.length === 0;
-  const timeBelow = timeAbove ? "" : when;
+  const timeBelow = timeAbove || props.sample === "bare" ? "" : when;
   const details = (
     m.deleted
       ? [timeBelow]
@@ -1168,7 +1170,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         }
         style={{
           alignSelf: right ? "flex-end" : "flex-start",
-          maxWidth: "94%",
+          maxWidth: lines ? "100%" : "94%",
           flexDirection: right ? "row-reverse" : "row",
           flexWrap: oneLine ? "wrap" : "nowrap",
           columnGap: 8,
@@ -1450,6 +1452,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             <StatusLine
               message={m}
               networks={props.networks}
+              step={step}
               things={things}
               many={many}
               right={right}

@@ -32,11 +32,13 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages | Done. The list is a command of the command palette. On a phone, the search finds it by its name. |
 | Edit and delete a sent message | Done, on each network that permits it and during its time. Each message can go away only in Tutti. A deletion waits 6 seconds in Tutti, so you can undo it. When a network refuses, the message stays with the reason. |
-| Language of the app | Not planned yet |
+| Language of the app | English only. The page "Appearance" shows it. |
 
 ## More than WhatsApp
 
-Tutti also has these options for people who use it all day. The page "Everyday settings" has the 20 that most people change. Many of the others are also in the menu of the thing that they change: the icon of the network, a translation, a thread, a section, the line "New", and a message that did not leave. Each change there has a way back.
+Tutti also has these options for people who use it all day. The page "Everyday settings" has the 20 that most people change. Many of the others are also in the menu of the thing that they change: the icon of the network, a translation, a thread, a section, the line "New", and a message that did not leave. Each change there has a way back. On the other pages, "More options" holds what few people change, and the search of the settings opens it.
+
+A new user starts with some other values than the table. The order of the chats waits while you look, and the chat list folds by itself. A chat goes to the archived ones after 30 days without a message. Tutti opens on the last chat, and nothing moves. A question comes before the first message to a person on a network. Each message waits 5 seconds. A user from before this change keeps the values of the table until "Reset this page".
 
 The options of a chat have no such bar, because each of them shows its old value beside the new one. The rare options of one person or one team are in "Rules by network", below "Values by person".
 
@@ -118,6 +120,7 @@ The options of a chat have no such bar, because each of them shows its old value
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates, first day of the week, time zone | Same as the device |
 | The chat list folds in a narrow window, and shows no chats when it is folded. It can also show the names below the photos | Off |
+| The Return key of a phone sends. A computer has its own option | Off |
 | Order of the chats: newest, unread, or name. A section can have its own. The order can wait while you look | Newest first |
 | A new message of a VIP puts the chat at the top of its section | On |
 | Threads that tell you about a reply: yours, all, or none | Yours |

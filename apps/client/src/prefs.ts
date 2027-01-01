@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { type Timestamp, timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { createContext, useContext, useState } from "react";
 import { api, inOrder } from "./api";
-import { onWifi } from "./device";
+import { onlyTouch, onWifi } from "./device";
 import {
   type Chat,
   ChatAction,
@@ -103,6 +103,9 @@ export const vibrate = () => {
   if (!silent && typeof navigator !== "undefined") navigator.vibrate?.(10);
 };
 
+/** The option for the Enter key of this device. The Return key of a phone has its own one. */
+export const sendKey = () => (onlyTouch() ? "phoneEnterSends" : "enterIsSend");
+
 /** The options of the user, with the default of each gesture. */
 export function usePrefs() {
   const s = useContext(PrefsContext);
@@ -113,7 +116,7 @@ export function usePrefs() {
     compact: s.density === Density.COMPACT,
     roomy: s.density === Density.ROOMY,
     hidePreviews: s.hidePreviews,
-    enterIsSend: s.enterIsSend,
+    enterIsSend: s[sendKey()],
     composerSwipe: s.composerSwipe,
     repliesInChat: s.repliesInChat,
     quotesInChat: s.quotesInChat,

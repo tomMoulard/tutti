@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, expect, type Hub, messages, openSettings, startMailServer, test } from "./hub.ts";
+import { button, expect, type Hub, messages, openSettings, startMailServer, test, unfold } from "./hub.ts";
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
@@ -175,6 +175,8 @@ test("the page of the networks opens the old messages, also when all of them are
 }, info) => {
   await openSettings(page, "Networks");
   await page.screenshot({ path: info.outputPath("networks.png") });
+  await button(page, /^WhatsApp\. /).click();
+  await unfold(page);
   await button(page, "Old messages").click();
   await expect(page.getByRole("heading", { name: "Your old messages are here" })).toBeVisible();
   // A year is the period of a user who selects nothing.

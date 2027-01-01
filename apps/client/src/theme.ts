@@ -67,7 +67,7 @@ const light = {
   mainPressed: "#000000",
   onMain: "#FFFFFF",
   muted: "#5F6165",
-  /** What an empty message field says. */
+  /** What to write in an empty field. */
   hint: "#757575",
   signal: "#FFDD33",
   danger: "#A8231B",

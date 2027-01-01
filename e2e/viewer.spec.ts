@@ -99,7 +99,7 @@ test("a PDF opens in the viewer, with the other files of the chat", async ({ pag
   });
   expect(dark).toBeGreaterThan(1000);
   const open = viewer(page, "Plan B.pdf");
-  await expect(open).toContainText(/Sam, today at \d\d:\d\d/);
+  await expect(open).toContainText(/Sam, today at \d?\d:\d\d/);
   await page.screenshot({ path: info.outputPath("viewer.png") });
   await open.getByRole("img", { name: "Plan B.pdf, page 2" }).scrollIntoViewIfNeeded();
   await expect(open.getByRole("img", { name: "Plan B.pdf, page 2" })).toBeVisible();
@@ -511,7 +511,7 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   await expect(messages(page)).toContainText("Two rooms, 14 rue Oberkampf");
   await expect(messages(page)).not.toContainText("Third floor");
   await page.keyboard.press("ControlOrMeta+i");
-  await expect(page.getByText(/^Last message at \d\d:\d\d/)).toBeVisible();
+  await expect(page.getByText(/^Last message at \d?\d:\d\d/)).toBeVisible();
   // One address has the mark, and it is the one of the field for a new message.
   await expect(page.getByText("Replies go here")).toHaveCount(1);
   const list = page.getByRole("list", { name: "Files and links" });

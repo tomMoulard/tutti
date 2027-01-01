@@ -642,6 +642,7 @@ test.describe("with a sign-in at Google", () => {
     await openNetwork(page, "Email");
     await disconnect(page, String(mail?.address));
     await button(page, "Add an address").click();
+    await button(page, "Next").click();
 
     // Google opens the hub with the name of this computer. Without a session
     // there, as for an app that opens a browser, the page shows a code.
@@ -678,13 +679,13 @@ test.describe("with real accounts", () => {
       await page.getByLabel("Name in Tutti").fill("Home");
       await page.getByLabel("Email address", { exact: true }).fill(mail.address);
       await page.getByLabel("App password").fill("wrong");
-      await button(page, "Enter the servers").click();
+      await button(page, "Your name and the servers").click();
       await page.getByLabel("IMAP server").fill(mail.imap);
       await page.getByLabel("SMTP server").fill(mail.smtp);
-      await button(page, "Connect account").click();
+      await button(page, "Sign in").click();
       await expect(page.getByRole("alert")).toContainText("app password");
       await page.getByLabel("App password").fill(mail.password);
-      await button(page, "Connect account").click();
+      await button(page, "Sign in").click();
       await expect(account).toContainText("Connected");
       await button(page, "Open Tutti").click();
 
@@ -715,10 +716,10 @@ test.describe("with real accounts", () => {
       const connect = async (mail: typeof first) => {
         await page.getByLabel("Email address", { exact: true }).fill(mail.address);
         await page.getByLabel("App password").fill(mail.password);
-        await button(page, "Enter the servers").click();
+        await button(page, "Your name and the servers").click();
         await page.getByLabel("IMAP server").fill(mail.imap);
         await page.getByLabel("SMTP server").fill(mail.smtp);
-        await button(page, "Connect account").click();
+        await button(page, "Sign in").click();
       };
       await button(page, "Connect Email").click();
       await connect(first);
@@ -726,6 +727,7 @@ test.describe("with real accounts", () => {
       await leaveFirstScreen(page);
       await openNetwork(page, "Email");
       await button(page, "Add another address").click();
+      await button(page, "Next").click();
       await expect(page.getByLabel("Email address", { exact: true })).toHaveValue("");
       await connect(second);
       await expect(page.getByRole("button", { name: /^Email\. 2 addresses/ })).toBeVisible();

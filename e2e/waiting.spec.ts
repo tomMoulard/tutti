@@ -303,7 +303,9 @@ test("the bar tells that the server does not answer, and tries on demand", async
   await page.route("**/tutti.v1.*/**", (r) => r.abort());
   await page.reload();
   const silent = bar(page, "Your Tutti server does not answer");
-  await expect(silent).toContainText(/Last contact \d\d:\d\d.*\. You can read what this computer has kept\./);
+  await expect(silent).toContainText(
+    /Last contact \d?\d:\d\d.*\. You can read what this computer has kept\./,
+  );
   await page.screenshot({ path: info.outputPath("server.png") });
   await silent.getByRole("button", { name: "Try now" }).click();
   await expect(bar(page, "Calling your server")).toContainText("127.0.0.1");
@@ -371,7 +373,7 @@ test("Tutti tries again by itself when the user wants it", async ({ page, hub })
   };
   await say("Again", "WhatsApp");
   const mine = messages(page).getByRole("article").filter({ hasText: "Again" });
-  await expect(mine).toContainText(/Not sent yet\. Tries again at \d\d:\d\d/);
+  await expect(mine).toContainText(/Not sent yet\. Tries again at \d?\d:\d\d/);
   await expect((await openMore(mine)).getByRole("button", { name: "Do not send" })).toBeVisible();
   await page.keyboard.press("Escape");
   await say("Asks", "SMS");

@@ -177,7 +177,7 @@ test("Lines and Compact change the chat and its preview", async ({ page, hub }, 
   // The parts of a message, from the left to the right on one line.
   const places = (text: string) =>
     bubble(page, text).evaluate((el) =>
-      [/^\s*\d\d:\d\d/, /^Theo/, /^Is the van/].map((part) => {
+      [/^\s*\d?\d:\d\d/, /^Theo/, /^Is the van/].map((part) => {
         const own = [...el.querySelectorAll("div, span")].findLast(
           (x) => part.test(x.textContent ?? "") && x.getBoundingClientRect().width > 0,
         );
@@ -208,7 +208,7 @@ test("Lines and Compact change the chat and its preview", async ({ page, hub }, 
     expect(words?.y).toBeGreaterThan((name?.y ?? 0) + 10);
   }).toPass();
   // The time is beside the name, and not a second time below.
-  await expect(bubble(page, "Is the van booked?").getByText(/\d\d:\d\d/)).toHaveCount(1);
+  await expect(bubble(page, "Is the van booked?").getByText(/\d?\d:\d\d/)).toHaveCount(1);
 });
 
 test("a picture with a clear background shows directly on the chat", async ({ page, hub }, info) => {

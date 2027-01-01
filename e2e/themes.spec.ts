@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { colorSets } from "../apps/client/src/colorSets.ts";
 import { contrastOf, makeTheme, type Theme } from "../apps/client/src/theme.ts";
-import { button, expect, type Hub, type Json, nextMessage, openSettings, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, nextMessage, openSettings, test, unfold } from "./hub.ts";
 
 const change = async (hub: Hub, values: Json) => {
   const { settings } = await hub.call("GetSettings");
@@ -204,16 +204,16 @@ test("the theme selects the version of a set, and a set has its own destination 
   hub,
 }) => {
   const surface = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
-  const set = (name: string) => button(page, `Colors ${name}`);
+  const set = (name: string) => button(page, `Colours ${name}`);
   const theme = (name: string) => button(page, name).click();
   await openSettings(page, "Appearance");
   await theme("Light");
   await expect(set("Tutti")).toHaveAttribute("aria-pressed", "true");
-  await button(page, "Destination color Blue").click();
+  await button(page, "Destination colour Blue").click();
   await set("Monokai").click();
   await expect(set("Monokai")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(surface).toBe("rgb(250, 250, 245)");
-  await expect(button(page, "Destination color Yellow")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Destination colour Yellow")).toHaveAttribute("aria-pressed", "true");
   await theme("Dark");
   await expect.poll(surface).toBe("rgb(39, 40, 34)");
   await theme("Black");
@@ -221,11 +221,12 @@ test("the theme selects the version of a set, and a set has its own destination 
   await expect.poll(() => saved(hub)).toMatchObject({ colorSet: "COLOR_SET_MONOKAI", theme: "THEME_BLACK" });
 
   // The destination color is an option of its own.
-  await button(page, "Destination color Orange").click();
+  await button(page, "Destination colour Orange").click();
   await expect.poll(() => saved(hub)).toMatchObject({ colors: { highlight: "#FFB37A" } });
   await expect(set("Monokai")).toHaveAttribute("aria-pressed", "true");
 
   // The colors of the user go over the set, and a set removes them.
+  await unfold(page);
   await page.getByLabel("Color code: Background").fill("#FFFFFF");
   await expect.poll(surface).toBe(white);
   await expect(set("Monokai")).toHaveAttribute("aria-pressed", "false");

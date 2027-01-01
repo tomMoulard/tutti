@@ -525,7 +525,7 @@ test("the settings show the version, and load the latest one", async ({ page, hu
   const status = page.getByRole("status").filter({ hasText: "version" });
   await expect(status).toContainText("This is the newest version");
   await expect(page.getByRole("group", { name: "Checked for a new version" })).toContainText(
-    /Today at \d\d:\d\d/,
+    /Today at \d?\d:\d\d/,
   );
   await expect(page.getByRole("button", { name: "Version" })).toHaveText(/^Version0\.1\.\d+$/);
 
@@ -574,7 +574,7 @@ test("the version page tells how the server gets a new version", async ({ page, 
   const copied = () => page.evaluate(() => navigator.clipboard.readText());
   const row = (name: string) => page.getByRole("group", { name, exact: true });
   await openSettings(page, "Version");
-  await expect(row("Server started")).toContainText(/(Today|Yesterday) at \d\d:\d\d/);
+  await expect(row("Server started")).toContainText(/(Today|Yesterday) at \d?\d:\d\d/);
   // This hub runs without Docker.
   await expect(row("Docker image")).toHaveCount(0);
   await expect(page.getByText("Automatic updates")).toHaveCount(0);

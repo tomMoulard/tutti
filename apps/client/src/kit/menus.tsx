@@ -247,6 +247,9 @@ export type PickerLook = {
   tight?: boolean;
   /** As large as the button beside it, or as the row around it. */
   roomy?: boolean;
+  /** As wide as its present value. Without this, it is as wide as its longest one. */
+  snug?: boolean;
+  width?: number;
   /** Shown in place of the value. The name for a screen reader stays. */
   shown?: string;
   /** The icon of the value is only in the menu. */
@@ -261,6 +264,7 @@ function sidesOf(props: PickerLook & { next?: string }) {
   if (props.next) return props.roomy ? [10, 10] : [0, 0];
   if (props.cell) return [1, 1];
   if (props.look === "quiet") return [8, 8];
+  if (props.snug) return [12, 12];
   if (props.look === "add" || props.roomy) return [16, 16];
   return props.tight ? [12, 8] : [14, 10];
 }
@@ -271,7 +275,8 @@ export function Picker(
     ref?: Ref<ComponentRef<typeof View>>;
     label: string;
     text: string;
-    opens: "menu" | "dialog";
+    /** Without this, it opens a page. */
+    opens?: "menu" | "dialog";
     onPress: () => void;
     wide?: boolean;
     icon?: Icon;
@@ -299,14 +304,15 @@ export function Picker(
       aria-haspopup={props.opens}
       onPress={props.onPress}
       style={({ pressed, hovered }) => ({
-        minHeight: cell ? 40 : sizes.touch,
+        // The one that opens a page is as high as the parts of a choice beside it.
+        minHeight: cell ? 40 : props.opens ? sizes.touch : 46,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: cell || next ? "center" : "flex-start",
         gap: quiet || add || roomy ? 8 : next ? 4 : 6,
         paddingLeft: left,
         paddingRight: right,
-        width: wide ? "100%" : next && !roomy ? 60 : "auto",
+        width: wide ? "100%" : next && !roomy ? 60 : (props.width ?? "auto"),
         maxWidth: "100%",
         borderRadius: cell ? corners.inner : corners.control,
         borderWidth: 1,
@@ -338,7 +344,7 @@ export function Picker(
           lines={long ? 2 : 1}
           texts={wide || long ? undefined : props.texts}
           style={{
-            ...(wide ? { flex: 1 } : { flexShrink: 1 }),
+            ...(wide || props.width ? { flex: 1 } : { flexShrink: 1 }),
             ...(long && { lineHeight: Math.round(size * 1.25 * t.scale) }),
             ...(cell && { textAlign: "center" }),
           }}
@@ -378,18 +384,18 @@ export function Select<V>(
 ) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
-  const { look, cell, tight, roomy, shown, hideIcon } = props;
+  const { look, cell, tight, roomy, snug, width, shown, hideIcon } = props;
   const options = props.options.filter((o) => !o.old || o.value === props.value);
   const now = options.find((o) => o.value === props.value);
   return (
     <>
       <Picker
-        {...{ look, cell, tight, roomy, shown, hideIcon }}
+        {...{ look, cell, tight, roomy, snug, width, shown, hideIcon }}
         ref={ref}
         opens="menu"
         label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
         text={props.text ?? now?.label ?? ""}
-        texts={props.text || shown ? undefined : options.map((o) => o.label)}
+        texts={props.text || shown || snug ? undefined : options.map((o) => o.label)}
         icon={now?.icon}
         wide={props.wide}
         next={props.place ? now?.network : undefined}

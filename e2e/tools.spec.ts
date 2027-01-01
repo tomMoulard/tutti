@@ -10,6 +10,7 @@ import {
   openMore,
   openSettings,
   test,
+  unfold,
 } from "./hub.ts";
 
 const field = "Message";
@@ -27,6 +28,7 @@ test("receipts and the typing signal leave only after the user permits them", as
   expect(await signals()).toEqual([]);
 
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await page.getByRole("switch", { name: "Tell people that you read their message" }).click();
   await page.getByRole("switch", { name: "Show when you are typing" }).click();
   await button(page, "Rules by network").click();
@@ -84,6 +86,7 @@ test("a link shows its page, and the option turns it off", async ({ page, hub })
   const picture = card.locator("img");
   await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(480);
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await page.getByRole("switch", { name: "Show link previews" }).click();
   await button(page, chats).click();
   await expect(messages(page)).toContainText("/fake/page");
@@ -169,6 +172,7 @@ test("a reminder waits on the message, and a translation stays on the screen", a
 
 test("a filter is a button above the chats", async ({ page }) => {
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await button(page, "New filter").click();
   await page.getByLabel("Name of the filter").fill("Office");
   await page.getByLabel("Rule", { exact: true }).fill("network:slack colour:red");
@@ -214,6 +218,7 @@ test("the messages in a different language have a translation", async ({ page, h
   const translations = messages(page).getByText("Translated from French");
   await receive("Bonjour *Tom*");
   await openSettings(page, "Chats and messages");
+  await unfold(page);
   await page.getByRole("switch", { name: "Translate messages" }).click();
   await button(page, "Chats").click();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
@@ -255,6 +260,7 @@ test.describe("with a device in French", () => {
       model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
     });
     await openSettings(page, "Chats and messages");
+    await unfold(page);
     await page.getByRole("switch", { name: "Translate messages" }).click();
     await button(page, "Translate into: English").click();
     const sheet = dialog(page).filter({ hasText: "Translate into" });
@@ -318,6 +324,7 @@ test.describe("with the free translation", () => {
   test("the messages have a translation without a model", async ({ page, hub }) => {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Bonjour Tom" });
     await openSettings(page, "Chats and messages");
+    await unfold(page);
     await expect(page.getByText("the messages stay on the computer of Tutti")).toBeVisible();
     await page.getByRole("switch", { name: "Translate messages" }).click();
     await button(page, "Chats").click();
@@ -380,6 +387,7 @@ test.describe("with the programs for voice messages", () => {
     await expect(messages(page).getByText(/this recording is damaged/)).toBeVisible();
 
     await openSettings(page, "Chats and messages");
+    await unfold(page);
     await expect(page.getByText("No other service hears them.")).toBeVisible();
     await page.getByRole("switch", { name: "Voice messages as text" }).click();
     await button(page, "Chats").click();

@@ -196,7 +196,7 @@ for (const [width, textPx] of [
     ] as const) {
       const name = line.getByText(person, { exact: true });
       const place = line.getByText(where, { exact: true });
-      const time = line.getByText(/^\d+:\d\d [AP]M$/);
+      const time = line.getByText(/^\d+:\d\d [ap]m$/);
       await expect(async () => {
         for (const part of [name, place, time])
           expect(await part.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);

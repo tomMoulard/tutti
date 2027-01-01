@@ -627,8 +627,8 @@ test("a message that one person did not get stays solid, and one that nobody got
   const reason = late.getByText("Not sent. Your phone has no signal.");
   await expect(reason).toBeVisible();
   await expect(back("I am late.")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await expect(late.getByText(/\d\d:\d\d/)).toHaveCount(0);
-  await expect(late).toHaveAccessibleName(/^You, \d\d:\d\d/);
+  await expect(late.getByText(/\d?\d:\d\d/)).toHaveCount(0);
+  await expect(late).toHaveAccessibleName(/^You, \d?\d:\d\d/);
   const above = await box(back("I am late."));
   expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(5);
   // The lines of a long reason end where the message ends.
@@ -697,7 +697,7 @@ for (const [name, width, height] of [
       thread
         .getByRole("article")
         .filter({ hasText: text })
-        .getByText(/\d\d:\d\d/);
+        .getByText(/\d?\d:\d\d/);
     await expect(end("Reply number 12.")).toBeInViewport({ ratio: 1 });
     await expect(end("Reply number 1.")).not.toBeInViewport();
     await say("Reply number 13.", externalId);

@@ -187,7 +187,7 @@ test("a promise opens its message", async ({ page, hub }) => {
 
   await analysis(page);
   await expect(button(page, "Open the message: bring the tape")).toContainText(
-    /To Bob, today at (18:00|06:00 PM)/,
+    /To Bob, today at (18:00|6:00 pm)/,
   );
   await expect(button(page, "Open the message: wash the car")).toContainText(/To Bob, today$/);
   // The name of the day alone looks like the next one, and this promise is late.
@@ -195,7 +195,7 @@ test("a promise opens its message", async ({ page, hub }) => {
     /To Bob, [A-Z]\w+day, [A-Z]\w+ \d+/,
   );
   await expect(button(page, "Open the message: return the key")).toContainText(
-    /To Bob, [A-Z]\w+day, [A-Z]\w+ \d+.* at (18:00|06:00 PM)/,
+    /To Bob, [A-Z]\w+day, [A-Z]\w+ \d+.* at (18:00|6:00 pm)/,
   );
   await expect(button(page, "Open the message: pay")).toContainText(/To Bob, .*2031$/);
   await expect(button(page, "Open the message: think")).toContainText("To Bob, no date");

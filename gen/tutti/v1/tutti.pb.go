@@ -5706,7 +5706,9 @@ type Account struct {
 	// True when the network refused the login, so only a new login helps.
 	SignedOut bool `protobuf:"varint,213,opt,name=signed_out,json=signedOut,proto3" json:"signed_out,omitempty"`
 	// True when Tutti can read the messages from before the connection.
-	CanImport     bool `protobuf:"varint,214,opt,name=can_import,json=canImport,proto3" json:"can_import,omitempty"`
+	CanImport bool `protobuf:"varint,214,opt,name=can_import,json=canImport,proto3" json:"can_import,omitempty"`
+	// True when an Android phone carries the SMS itself.
+	OnPhone       bool `protobuf:"varint,3180,opt,name=on_phone,json=onPhone,proto3" json:"on_phone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5835,6 +5837,13 @@ func (x *Account) GetSignedOut() bool {
 func (x *Account) GetCanImport() bool {
 	if x != nil {
 		return x.CanImport
+	}
+	return false
+}
+
+func (x *Account) GetOnPhone() bool {
+	if x != nil {
+		return x.OnPhone
 	}
 	return false
 }
@@ -9486,6 +9495,8 @@ type Settings struct {
 	Theme       Theme                  `protobuf:"varint,1,opt,name=theme,proto3,enum=tutti.v1.Theme" json:"theme,omitempty"`
 	TextSize    TextSize               `protobuf:"varint,2,opt,name=text_size,json=textSize,proto3,enum=tutti.v1.TextSize" json:"text_size,omitempty"`
 	EnterIsSend bool                   `protobuf:"varint,3,opt,name=enter_is_send,json=enterIsSend,proto3" json:"enter_is_send,omitempty"`
+	// The same for the Return key of a phone.
+	PhoneEnterSends bool `protobuf:"varint,3181,opt,name=phone_enter_sends,json=phoneEnterSends,proto3" json:"phone_enter_sends,omitempty"`
 	// Hidden chats lock again after this time without activity, 1 to 60. 0 means
 	// as soon as the user leaves Tutti, and -1 means never.
 	AutoLockMinutes int32   `protobuf:"varint,4,opt,name=auto_lock_minutes,json=autoLockMinutes,proto3" json:"auto_lock_minutes,omitempty"`
@@ -9564,13 +9575,13 @@ type Settings struct {
 	TextPx int32 `protobuf:"varint,34,opt,name=text_px,json=textPx,proto3" json:"text_px,omitempty"`
 	// The round corners of a message and of a card, 0 to 24. The default is 16.
 	Corners *int32 `protobuf:"varint,35,opt,name=corners,proto3,oneof" json:"corners,omitempty"`
-	// The width of the chat list, 280 to 460. 0 means 344.
+	// The width of the chat list, 260 to 480. 0 means 344.
 	ListWidth int32 `protobuf:"varint,36,opt,name=list_width,json=listWidth,proto3" json:"list_width,omitempty"`
 	// The folded chat list shows no chats.
 	HideFoldedChats bool `protobuf:"varint,37,opt,name=hide_folded_chats,json=hideFoldedChats,proto3" json:"hide_folded_chats,omitempty"`
 	// Folds the chat list when the window is narrow.
 	AutoFold bool `protobuf:"varint,38,opt,name=auto_fold,json=autoFold,proto3" json:"auto_fold,omitempty"`
-	// The longest line of a message, 360 to 960. 0 means 560.
+	// The longest line of a message, 320 to 960. 0 means 560.
 	LineWidth int32 `protobuf:"varint,39,opt,name=line_width,json=lineWidth,proto3" json:"line_width,omitempty"`
 	// Shows each message as a line with its name, and not in a bubble.
 	MessageLines bool `protobuf:"varint,40,opt,name=message_lines,json=messageLines,proto3" json:"message_lines,omitempty"`
@@ -9637,9 +9648,9 @@ type Settings struct {
 	MessageLongLeft MessageAction `protobuf:"varint,69,opt,name=message_long_left,json=messageLongLeft,proto3,enum=tutti.v1.MessageAction" json:"message_long_left,omitempty"`
 	// Default: all the actions.
 	MessageHold MessageAction `protobuf:"varint,70,opt,name=message_hold,json=messageHold,proto3,enum=tutti.v1.MessageAction" json:"message_hold,omitempty"`
-	// The part of the width before a swipe acts, in percent, 15 to 60. 0 means 30.
+	// The part of the width before a swipe acts, in percent, 5 to 100. 0 means 30.
 	SwipeDistance int32 `protobuf:"varint,71,opt,name=swipe_distance,json=swipeDistance,proto3" json:"swipe_distance,omitempty"`
-	// The part of the width of a long swipe, in percent, 40 to 90. 0 means 60.
+	// The part of the width of a long swipe, in percent, 5 to 100. 0 means 60.
 	LongSwipe   int32    `protobuf:"varint,72,opt,name=long_swipe,json=longSwipe,proto3" json:"long_swipe,omitempty"`
 	NoVibration bool     `protobuf:"varint,73,opt,name=no_vibration,json=noVibration,proto3" json:"no_vibration,omitempty"`
 	TapSpeed    TapSpeed `protobuf:"varint,74,opt,name=tap_speed,json=tapSpeed,proto3,enum=tutti.v1.TapSpeed" json:"tap_speed,omitempty"`
@@ -9867,6 +9878,13 @@ func (x *Settings) GetTextSize() TextSize {
 func (x *Settings) GetEnterIsSend() bool {
 	if x != nil {
 		return x.EnterIsSend
+	}
+	return false
+}
+
+func (x *Settings) GetPhoneEnterSends() bool {
+	if x != nil {
+		return x.PhoneEnterSends
 	}
 	return false
 }
@@ -34356,7 +34374,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x14ListNetworksResponse\x12-\n" +
 	"\bnetworks\x18\x01 \x03(\v2\x11.tutti.v1.NetworkR\bnetworks\x12\x1e\n" +
 	"\n" +
-	"has_closed\x18\xe4\x0f \x01(\bR\thasClosed\"\xbe\x03\n" +
+	"has_closed\x18\xe4\x0f \x01(\bR\thasClosed\"\xda\x03\n" +
 	"\aAccount\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12,\n" +
@@ -34374,7 +34392,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"signed_out\x18\xd5\x01 \x01(\bR\tsignedOut\x12\x1e\n" +
 	"\n" +
-	"can_import\x18\xd6\x01 \x01(\bR\tcanImport\"\x15\n" +
+	"can_import\x18\xd6\x01 \x01(\bR\tcanImport\x12\x1a\n" +
+	"\bon_phone\x18\xec\x18 \x01(\bR\aonPhone\"\x15\n" +
 	"\x13ListAccountsRequest\"\x81\x01\n" +
 	"\x14ListAccountsResponse\x12-\n" +
 	"\baccounts\x18\x01 \x03(\v2\x11.tutti.v1.AccountR\baccounts\x12\x16\n" +
@@ -34656,11 +34675,12 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"onlyUnread\"4\n" +
 	"\bChatView\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05query\x18\x02 \x01(\tR\x05query\"\x91:\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"\xbe:\n" +
 	"\bSettings\x12%\n" +
 	"\x05theme\x18\x01 \x01(\x0e2\x0f.tutti.v1.ThemeR\x05theme\x12/\n" +
 	"\ttext_size\x18\x02 \x01(\x0e2\x12.tutti.v1.TextSizeR\btextSize\x12\"\n" +
-	"\renter_is_send\x18\x03 \x01(\bR\venterIsSend\x12*\n" +
+	"\renter_is_send\x18\x03 \x01(\bR\venterIsSend\x12+\n" +
+	"\x11phone_enter_sends\x18\xed\x18 \x01(\bR\x0fphoneEnterSends\x12*\n" +
 	"\x11auto_lock_minutes\x18\x04 \x01(\x05R\x0fautoLockMinutes\x12+\n" +
 	"\adensity\x18\x05 \x01(\x0e2\x11.tutti.v1.DensityR\adensity\x12#\n" +
 	"\rhide_previews\x18\x06 \x01(\bR\fhidePreviews\x12>\n" +

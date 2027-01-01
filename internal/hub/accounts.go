@@ -18,6 +18,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
+	"github.com/tomMoulard/tutti/internal/connector/phonesms"
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
@@ -438,10 +439,11 @@ func (h *Hub) ListAccounts(ctx context.Context, _ *tuttiv1.ListAccountsRequest) 
 		}
 		for i, x := range all {
 			now := h.links.status(x)
+			_, onPhone := x.connector.(*phonesms.Connector)
 			res.Accounts = append(res.Accounts, &tuttiv1.Account{
 				Id: x.accountID, Network: n.ID, Label: n.Label, LoginForm: none.LoginForm, Single: none.Single,
 				State: now.state, Address: x.shownAddress(), Error: now.err, Simulated: h.simulated, Name: now.name, NewChats: i == 0,
-				LastSync: timestamp(now.lastSync), SignedOut: now.refused != nil, CanImport: x.connector.Capabilities().History,
+				LastSync: timestamp(now.lastSync), SignedOut: now.refused != nil, CanImport: x.connector.Capabilities().History, OnPhone: onPhone,
 			})
 		}
 	}

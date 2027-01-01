@@ -2,6 +2,7 @@ import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState
 import { Animated, type GestureResponderEvent, PanResponder, View, type ViewStyle } from "react-native";
 import { isDragging } from "./drag";
 import type { Icon } from "./icons";
+import { T } from "./kit";
 import { usePrefs, vibrate } from "./prefs";
 import { useTheme } from "./theme";
 
@@ -20,6 +21,8 @@ type Props = {
   trackpad?: boolean;
   /** An example stays open at this distance, so that it shows its actions. */
   rest?: number;
+  /** A small example has only the short action, with its name. */
+  named?: boolean;
   style?: ViewStyle;
 };
 
@@ -228,7 +231,13 @@ export function Swipe(props: Props) {
           }}
         >
           {mark(near, mine === 1)}
-          {mark(far, mine === 2)}
+          {props.named && near && stage === 0 ? (
+            <T size={14} weight="medium" color={t.onInk} lines={1} style={{ marginLeft: -10 }}>
+              {near.label}
+            </T>
+          ) : (
+            mark(far, mine === 2)
+          )}
         </View>
       </Animated.View>
     );

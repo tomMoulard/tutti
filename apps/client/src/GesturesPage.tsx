@@ -1,5 +1,5 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import {
   ChatAction,
@@ -15,15 +15,13 @@ import {
   Check,
   Clock,
   Close,
-  Copy,
-  Emoji,
+  Draft,
   Forward,
   Hide,
   type Icon,
   More,
   Pencil,
   Pin,
-  Reply,
   Star,
   Tag,
   Trash,
@@ -34,8 +32,10 @@ import {
   type Choice,
   Column,
   ErrorText,
+  Folded,
   Net,
   OptionRow,
+  type PickerLook,
   Section,
   Select,
   Slider,
@@ -76,12 +76,12 @@ const middleClicks: Choice<ChatAction>[] = [
 ];
 
 const onMessage: Option<MessageAction>[] = [
-  { label: "Answer", value: MessageAction.QUOTE, icon: Reply },
+  { label: "Answer", value: MessageAction.QUOTE, icon: Forward },
   { label: "Forward", value: MessageAction.FORWARD, icon: Forward },
   { label: "Remind me", value: MessageAction.REMIND, icon: Clock },
-  { label: "Copy", value: MessageAction.COPY, icon: Copy },
+  { label: "Copy", value: MessageAction.COPY, icon: Close },
   { label: "Topic", value: MessageAction.TOPIC, icon: Tag },
-  { label: "My top emoji", value: MessageAction.LIKE, icon: Emoji },
+  { label: "My top emoji", value: MessageAction.LIKE },
   { label: "Pin", value: MessageAction.PIN, icon: Pin },
   { label: "Star", value: MessageAction.STAR, icon: Star },
   { label: "Edit", value: MessageAction.EDIT, icon: Pencil },
@@ -102,28 +102,14 @@ type Gesture = {
   setMessage: (v: MessageAction) => void;
   options?: Option<ChatAction>[];
 };
-type Cell = { wide?: boolean; tight?: boolean };
+type Look = Pick<PickerLook, "tight" | "roomy" | "snug" | "hideIcon"> & { wide?: boolean };
 
-const chatSelect = (g: Gesture, cell?: Cell) => (
-  <Select
-    hideIcon={!cell}
-    {...cell}
-    label={g.title}
-    options={g.options ?? onChat}
-    value={g.chat}
-    onChange={g.setChat}
-  />
+const chatSelect = (g: Gesture, look: Look) => (
+  <Select {...look} label={g.title} options={g.options ?? onChat} value={g.chat} onChange={g.setChat} />
 );
 const nameOnMessage = (g: Gesture) => `Message ${g.title.toLowerCase()}`;
-const messageSelect = (g: Gesture, cell?: Cell) => (
-  <Select
-    hideIcon={!cell}
-    {...cell}
-    label={nameOnMessage(g)}
-    options={onMessage}
-    value={g.message}
-    onChange={g.setMessage}
-  />
+const messageSelect = (g: Gesture, look: Look) => (
+  <Select {...look} label={nameOnMessage(g)} options={onMessage} value={g.message} onChange={g.setMessage} />
 );
 
 const pickNote = "Pick what each gesture does. “Nothing” is also a choice.";
@@ -131,7 +117,13 @@ const pickNote = "Pick what each gesture does. “Nothing” is also a choice.";
 export const gestureNote =
   "A gesture never sends a message to a person. It opens the composer. “My top emoji” is the reaction you use most.";
 
+const inTable: Look = { wide: true, tight: true };
+/** Small enough for the line of its title on a phone. */
+const inLine: Look = { snug: true, roomy: true, hideIcon: true };
+
 const percent = (n: number) => `${n}%`;
+/** A swipe of nothing is a tap. */
+const shortest = 5;
 
 export function GesturesPage(props: { settings: Settings; set: SetOptions; error: string }) {
   const t = useTheme();
@@ -197,7 +189,8 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
     },
   ];
   const phone = useWindowDimensions().width < 600;
-  const cell = { wide: true, tight: true };
+  const often = touch.slice(0, -1);
+  const rare = touch.slice(-1);
   // The name of a gesture takes 30 of 100 parts.
   const part = (flexGrow: number) => ({ flexGrow, flexShrink: 1, flexBasis: 0, minWidth: 0 });
   const head = (text: string) => (
@@ -208,7 +201,6 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
   const pageSwipe = (
     <OnOff
       title="Swipe right on a page"
-      subtitle="Also left in an open chat, beside the messages"
       on="Back"
       no={s.noPageSwipe}
       onChange={(noPageSwipe) => set({ noPageSwipe })}
@@ -223,19 +215,18 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
           <>
             <Section title="On a chat">
               <Card>
-                {touch.map((g) => (
+                {often.map((g) => (
                   <OptionRow key={g.title} title={g.title}>
-                    {chatSelect(g)}
+                    {chatSelect(g, inLine)}
                   </OptionRow>
                 ))}
-                {pageSwipe}
               </Card>
             </Section>
             <Section title="On a message" note={gestureNote}>
               <Card>
-                {touch.map((g) => (
+                {often.map((g) => (
                   <OptionRow key={g.title} title={g.title} name={nameOnMessage(g)}>
-                    {messageSelect(g)}
+                    {messageSelect(g, inLine)}
                   </OptionRow>
                 ))}
               </Card>
@@ -277,115 +268,147 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                   <T weight="medium" style={{ ...part(30), paddingLeft: 10 }}>
                     {g.title}
                   </T>
-                  <View style={part(35)}>{chatSelect(g, cell)}</View>
-                  <View style={part(35)}>{messageSelect(g, cell)}</View>
+                  <View style={part(35)}>{chatSelect(g, inTable)}</View>
+                  <View style={part(35)}>{messageSelect(g, inTable)}</View>
                 </View>
               ))}
-              {pageSwipe}
             </Card>
           </Section>
         )}
         <ViewerSection settings={s} set={set} />
+        {phone && (
+          <Folded>
+            <Card>
+              {rare.map((g) => (
+                <Fragment key={g.title}>
+                  <OptionRow title={g.title}>{chatSelect(g, inLine)}</OptionRow>
+                  <OptionRow title={nameOnMessage(g)}>{messageSelect(g, inLine)}</OptionRow>
+                </Fragment>
+              ))}
+              {pageSwipe}
+            </Card>
+            <Feel settings={s} set={set} />
+            <ComposerSection settings={s} set={set} />
+          </Folded>
+        )}
       </Column>
-      <Column width={320}>
-        <Section title="Feel">
-          <Card>
-            <OptionRow title="Swipe distance" subtitle="How far before it acts">
-              <Slider
-                label="Swipe distance"
-                from={15}
-                to={60}
-                step={5}
-                value={s.swipeDistance || 30}
-                text={percent}
-                onChange={(swipeDistance) => set({ swipeDistance })}
-              />
-            </OptionRow>
-            <OptionRow title="Long swipe starts at">
-              <Slider
-                label="Long swipe"
-                from={40}
-                to={90}
-                step={5}
-                value={s.longSwipe || 60}
-                text={percent}
-                onChange={(longSwipe) => set({ longSwipe })}
-              />
-            </OptionRow>
-            <OptionRow title="Vibrate">
-              <Select
-                label="Vibrate"
-                options={[
-                  { label: "Same as device", value: false },
-                  { label: "Off", value: true },
-                ]}
-                value={s.noVibration}
-                onChange={(noVibration) => set({ noVibration })}
-              />
-            </OptionRow>
-            <OptionRow title="Double tap and hold speed">
-              <Select
-                label="Double tap and hold speed"
-                options={[
-                  { label: "Same as device", value: TapSpeed.UNSPECIFIED },
-                  { label: "Slow", value: TapSpeed.SLOW },
-                  { label: "Fast", value: TapSpeed.FAST },
-                ]}
-                value={s.tapSpeed}
-                onChange={(tapSpeed) => set({ tapSpeed })}
-              />
-            </OptionRow>
-            <OptionRow title="Undo after a gesture">
-              <Slider
-                label="Undo after a gesture"
-                from={0}
-                to={30}
-                value={s.gestureUndoSeconds ?? 5}
-                text={(n) => (n === 0 ? "Off" : `${n} s`)}
-                onChange={(gestureUndoSeconds) => set({ gestureUndoSeconds })}
-              />
-            </OptionRow>
-            <SwitchRow
-              title="Swap left and right"
-              subtitle="For the left hand"
-              on={s.swapSides}
-              onChange={(swapSides) => set({ swapSides })}
-            />
-          </Card>
-        </Section>
-        {!phone && <MouseSection settings={s} set={set} />}
-        <Section title="Composer">
-          <Card>
-            <OnOff
-              title="Hold the send button"
-              on="Send later"
-              no={s.noHoldSend}
-              onChange={(noHoldSend) => set({ noHoldSend })}
-            />
-            <OnOff
-              title="Swipe the network icon"
-              subtitle="Look at the icon before you send"
-              on="Next network"
-              no={!s.composerSwipe}
-              onChange={(no) => set({ composerSwipe: !no })}
-            />
-            <OptionRow title="Pull down on the list">
-              <Select
-                label="Pull down on the list"
-                options={[
-                  { label: "Search", value: PullAction.UNSPECIFIED },
-                  { label: "Refresh", value: PullAction.REFRESH },
-                  { label: "Nothing", value: PullAction.NONE },
-                  { label: "Command palette", value: PullAction.QUICK_ACCESS, old: true },
-                ]}
-                value={s.pullDown}
-                onChange={(pullDown) => set({ pullDown })}
-              />
-            </OptionRow>
-          </Card>
-        </Section>
-      </Column>
+      {!phone && (
+        <Column width={320}>
+          <Feel settings={s} set={set} />
+          <MouseSection settings={s} set={set} />
+          <ComposerSection settings={s} set={set} />
+          <Folded>
+            <Card>{pageSwipe}</Card>
+          </Folded>
+        </Column>
+      )}
     </>
+  );
+}
+
+function Feel({ settings: s, set }: Common) {
+  return (
+    <Section title="Feel">
+      <Card>
+        <OptionRow title="Swipe distance" subtitle="How far before it acts">
+          <Slider
+            label="Swipe distance"
+            from={0}
+            to={100}
+            least={shortest}
+            step={5}
+            value={s.swipeDistance || 30}
+            text={percent}
+            onChange={(swipeDistance) => set({ swipeDistance })}
+          />
+        </OptionRow>
+        <OptionRow title="Long swipe starts at">
+          <Slider
+            label="Long swipe"
+            from={0}
+            to={100}
+            least={shortest}
+            step={5}
+            value={s.longSwipe || 60}
+            text={percent}
+            onChange={(longSwipe) => set({ longSwipe })}
+          />
+        </OptionRow>
+        <OptionRow title="Vibrate">
+          <Select
+            label="Vibrate"
+            options={[
+              { label: "Same as device", value: false },
+              { label: "Off", value: true },
+            ]}
+            value={s.noVibration}
+            onChange={(noVibration) => set({ noVibration })}
+          />
+        </OptionRow>
+        <OptionRow title="Double tap and hold speed">
+          <Select
+            label="Double tap and hold speed"
+            options={[
+              { label: "Same as device", value: TapSpeed.UNSPECIFIED },
+              { label: "Slow", value: TapSpeed.SLOW },
+              { label: "Fast", value: TapSpeed.FAST },
+            ]}
+            value={s.tapSpeed}
+            onChange={(tapSpeed) => set({ tapSpeed })}
+          />
+        </OptionRow>
+        <OptionRow title="Undo after a gesture">
+          <Slider
+            label="Undo after a gesture"
+            from={0}
+            to={30}
+            value={s.gestureUndoSeconds ?? 5}
+            text={(n) => (n === 0 ? "Off" : `${n} s`)}
+            onChange={(gestureUndoSeconds) => set({ gestureUndoSeconds })}
+          />
+        </OptionRow>
+        <SwitchRow
+          title="Swap left and right"
+          subtitle="For the left hand"
+          on={s.swapSides}
+          onChange={(swapSides) => set({ swapSides })}
+        />
+      </Card>
+    </Section>
+  );
+}
+
+function ComposerSection({ settings: s, set }: Common) {
+  return (
+    <Section title="Composer">
+      <Card>
+        <OnOff
+          title="Hold the send button"
+          on="Send later"
+          no={s.noHoldSend}
+          onChange={(noHoldSend) => set({ noHoldSend })}
+        />
+        <OnOff
+          title="Swipe the network icon"
+          on="Next network"
+          no={!s.composerSwipe}
+          onChange={(no) => set({ composerSwipe: !no })}
+        />
+        <OptionRow title="Pull down on the list">
+          <Select
+            label="Pull down on the list"
+            options={[
+              { label: "Search", value: PullAction.UNSPECIFIED },
+              { label: "Refresh", value: PullAction.REFRESH },
+              { label: "Nothing", value: PullAction.NONE },
+              { label: "Command palette", value: PullAction.QUICK_ACCESS, old: true },
+            ]}
+            value={s.pullDown}
+            onChange={(pullDown) => set({ pullDown })}
+          />
+        </OptionRow>
+      </Card>
+    </Section>
   );
 }
 
@@ -409,7 +432,7 @@ function MouseSection({ settings: s, set }: Common) {
             onChange={(middleClick) => set({ middleClick })}
           />
         </OptionRow>
-        <OptionRow title="Drag a chat onto another" subtitle="Hold it there for a moment">
+        <OptionRow title="Drag a chat onto another">
           <Select
             label="Drag a chat onto another"
             value={s.noDragMerge ? "nothing" : s.dragMakesTeam ? "team" : "merge"}
@@ -511,7 +534,7 @@ function ViewerSection({ settings: s, set }: Common) {
   );
 }
 
-/** One gesture on a file. On a computer, all the menus have the same width. */
+/** One gesture on a file. All the menus have the same width. */
 function FileGesture<V>(props: {
   title: string;
   /** The name for a screen reader, when a different gesture has the same title. */
@@ -524,8 +547,8 @@ function FileGesture<V>(props: {
   const { title, name = title, ...menu } = props;
   return (
     <OptionRow title={title} name={name}>
-      <View style={{ width: phone ? "auto" : 260 }}>
-        <Select wide={!phone} label={name} {...menu} />
+      <View style={{ width: phone ? 170 : 260 }}>
+        <Select wide tight={phone} label={name} {...menu} />
       </View>
     </OptionRow>
   );
@@ -540,14 +563,13 @@ const onOrOff = (on: string, off = "Nothing"): Choice<boolean>[] => [
 /** One action, or nothing. */
 function OnOff(props: {
   title: string;
-  subtitle?: string;
   on: string;
   off?: string;
   no: boolean;
   onChange: (no: boolean) => void;
 }) {
   return (
-    <OptionRow title={props.title} subtitle={props.subtitle}>
+    <OptionRow title={props.title}>
       <Select
         label={props.title}
         options={onOrOff(props.on, props.off)}
@@ -572,11 +594,18 @@ function Try(props: { settings: Settings }) {
     : [g.right, g.longRight, g.left, g.longLeft];
   const side = (action: ChatAction, row: number): SwipeSide | undefined => {
     const look = looks[action];
-    return look && { ...look, run: () => setLast({ row, label: look.label }) };
+    return (
+      look && {
+        label: look.short ?? look.label,
+        icon: look.icon,
+        run: () => setLast({ row, label: look.label }),
+      }
+    );
   };
-  const name = (action: ChatAction) => looks[action]?.label.toLowerCase() ?? "nothing";
+  const name = (action: ChatAction) =>
+    (looks[action]?.short ?? looks[action]?.label ?? "nothing").toLowerCase();
   const rows = [
-    { way: "Right", short: right, long: longRight, open: 104 },
+    { way: "Right", short: right, long: longRight, open: phone ? 112 : 104 },
     { way: "Left", short: left, long: longLeft, open: -104 },
   ];
   const examples = (
@@ -587,6 +616,7 @@ function Try(props: { settings: Settings }) {
             <Swipe
               trackpad
               rest={looks[r.short] || looks[r.long] ? r.open : 0}
+              named={phone}
               right={side(right, i)}
               longRight={side(longRight, i)}
               left={side(left, i)}
@@ -614,9 +644,12 @@ function Try(props: { settings: Settings }) {
                     <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
                       Noor Haddad
                     </T>
-                    <T size={13} muted>
-                      {time(example)}
-                    </T>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                      <Draft size={15} color={t.muted} />
+                      <T size={13} muted>
+                        {time(example)}
+                      </T>
+                    </View>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
                     <Net network="telegram" />

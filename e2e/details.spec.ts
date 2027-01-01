@@ -19,6 +19,7 @@ import {
   sendWith,
   setPassphrase,
   test,
+  unfold,
 } from "./hub.ts";
 
 const field = "Message";
@@ -96,6 +97,7 @@ const stopLinks = async (page: Page) => {
 test("each option of the look, the chats, and the gestures stays", async ({ page, hub }) => {
   test.slow(); // It changes each option, and the computer of GitHub is slow.
   await openSettings(page, "Appearance");
+  await unfold(page);
   /** Selects a value that more than one option has. */
   const choose = (option: string, value: string) =>
     page.getByRole("group", { name: option }).getByRole("button", { name: value, exact: true }).click();
@@ -119,9 +121,10 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Group messages sent within", "1 hour");
   await flip(page, "Movement and animation");
   await select(page, "Dates", "2026-12-31");
-  await button(page, "Destination color Blue").click();
-  await expect(button(page, "Destination color Blue")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Destination colour Blue").click();
+  await expect(button(page, "Destination colour Blue")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Chats and messages").click();
+  await unfold(page);
   await button(page, "Languages you read: English").click();
   await button(page, "Français").click();
   await button(page, "Deutsch").click();
@@ -147,7 +150,8 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Order", "By name");
   await select(page, "Show threads", "In the chat");
   await select(page, "Follow a thread", "Only when I ask");
-  await select(page, "Archive quiet chats", "After 90 days");
+  await flip(page, "Archive quiet chats");
+  await select(page, "Archive a quiet chat after", "90 days");
   await select(page, "Open Tutti on", "Last chat");
   await select(page, "Reply by", "The one I use most");
   await select(page, "Email from the main chat", "As a new email");
@@ -163,6 +167,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await press(page, "Command and Enter");
   await press(page, "Voice speed 2");
   await button(page, "Gestures").click();
+  await unfold(page);
   await select(page, "Swipe right", "Hide");
   await select(page, "Message swipe right", "Topic");
   await select(page, "Message double tap", "Answer");
@@ -481,6 +486,7 @@ test("the preview of the look stays in the window while the options scroll", asy
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSettings(page, "Appearance");
   const sample = page.getByText("Can you send me the door code?");
+  await unfold(page);
   await button(page, "Dates: Same as device").scrollIntoViewIfNeeded();
   await expect(sample).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("Preview", { exact: true })).toBeInViewport({ ratio: 1 });
@@ -489,6 +495,7 @@ test("the preview of the look stays in the window while the options scroll", asy
   // The page of a phone takes the place of the wide one first.
   await expect(page.getByText("Preview", { exact: true })).toHaveCount(0);
   await expect(button(page, "Back")).toBeVisible();
+  await unfold(page);
   await button(page, "Dates: Same as device").scrollIntoViewIfNeeded();
   await expect(sample).toBeInViewport({ ratio: 1 });
   await flip(page, "Network names");
@@ -1051,6 +1058,7 @@ test("a color keeps a change that the user makes while the hub saves the one bef
   hub,
 }) => {
   await openSettings(page, "Appearance");
+  await unfold(page);
   const mine = page.getByLabel("Color code: My messages");
   const answer = Promise.withResolvers<void>();
   await page.route("**/UpdateSettings", (r) => answer.promise.then(() => r.continue()));
@@ -1619,6 +1627,7 @@ test.describe("with real accounts", () => {
     await openSettings(page, "Networks");
     await button(page, "Add an account").first().click();
     await page.getByRole("dialog").getByRole("button", { name: "Telegram" }).click();
+    await button(page, "Sign in to Telegram").click();
     await button(page, "Open my.telegram.org").click();
     await answer(page, [
       { error: "offline" },
@@ -1651,7 +1660,7 @@ test.describe("with real accounts", () => {
     await expect(fields.first()).toBeVisible();
     for (const one of await slack.locator("input").all()) await one.fill("x");
     await slack.getByRole("button", { name: /^Open/ }).first().click();
-    await slack.getByRole("button", { name: "Cancel" }).click();
+    await slack.getByRole("button", { name: "Close" }).click();
     const teams = page.getByRole("dialog", { name: "Add a Teams account" });
     await button(page, "Connect Teams").click();
     for (const one of await teams.locator("input").all()) await one.fill("x");
@@ -1673,7 +1682,7 @@ test.describe("with real accounts", () => {
     await page.getByLabel("Email address", { exact: true }).fill("someone@gmail.com");
     await button(page, "Create a Google app password").click();
     expect(await opened()).toEqual(["https://myaccount.google.com/apppasswords"]);
-    await button(page, "Cancel").click();
+    await button(page, "Close").click();
     await expect(page.getByLabel("Email address", { exact: true })).toHaveCount(0);
   });
 });

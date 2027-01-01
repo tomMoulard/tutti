@@ -15,7 +15,6 @@ const inline =
 type Look = { color: string; names: Named[]; bold?: boolean; italic?: boolean; struck?: boolean };
 
 function Words(props: Look & { text: string }): ReactNode {
-  const t = useTheme();
   const { text, ...look } = props;
   const plain = (s: string) => {
     const shown = <ShowNames text={s} names={look.names} color={look.color} />;
@@ -34,7 +33,7 @@ function Words(props: Look & { text: string }): ReactNode {
     <>
       {plain(text.slice(0, found.index) + before)}
       {code !== undefined ? (
-        <T code color={look.color} size={14} style={{ backgroundColor: `${t.strong}33` }}>
+        <T code color={look.color} size={14}>
           {withNames(code, look.names)}
         </T>
       ) : (
