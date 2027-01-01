@@ -295,7 +295,7 @@ function Password(props: { account?: ListDevicesResponse; onChange: () => Promis
         account?.noPassword ? `You log in with ${connected.map(serviceName).join(" and ")} only` : undefined
       }
     >
-      <View role="group" aria-label="Password">
+      <View role="group" aria-label="Account password">
         <Card padded>
           <Proof onPage label="Password now" account={account} value={current} onChange={setCurrent} />
           <Field

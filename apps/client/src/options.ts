@@ -24,7 +24,7 @@ export const foldedTitle = "More options";
 const byPage: Partial<Record<Tab, string[]>> = {
   everyday: ["Notify me: notifications everything people nothing"],
   account: [
-    "Password: account change login",
+    "Account password: change login",
     "Google: connect remove log in account",
     "Apple: connect remove log in account",
     "New people can join: sign up register",

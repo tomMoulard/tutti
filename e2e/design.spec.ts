@@ -810,6 +810,8 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await button(page, "Chat options").click();
   await button(page, "Font in this chat: As in settings").click();
   await expect(button(page, "As in settings")).toContainText("The Messages font");
+  // The fonts of the hub come after the first rows.
+  await expect(dialog(page).last().getByRole("button", { name: "Geist", exact: true })).toBeVisible();
   // The sheet keeps its height while the list is short.
   const height = async () => (await dialog(page).last().boundingBox())?.height;
   const full = await height();
