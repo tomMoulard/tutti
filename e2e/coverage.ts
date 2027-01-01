@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
+import coverageLibrary from "istanbul-lib-coverage";
 import { CoverageReport } from "monocart-coverage-reports";
 
 const coverage = resolve(dirname(fileURLToPath(import.meta.url)), "../coverage");
@@ -8,7 +10,7 @@ const outputDir = resolve(coverage, "client");
 /** The hub writes its own coverage here when it stops. */
 export const goCoverage = resolve(coverage, "go-e2e");
 
-/** The workers write raw data in the same folder. The setup makes one report of it. */
+/** The workers write raw data in the same folder. */
 export const report = () =>
   new CoverageReport({
     outputDir,
@@ -17,6 +19,20 @@ export const report = () =>
     reports: [["html"], ["json-summary"], ["json"], ["text", { skipFull: true }]],
     cleanCache: false,
   });
+
+/** Makes one report of all the raw data. */
+export async function makeReport() {
+  // All the files together are larger than the memory of Node, so add them one by one.
+  const sum = coverageLibrary.createCoverageMap();
+  const raw = resolve(outputDir, ".cache");
+  for (const name of readdirSync(raw)) {
+    const file = resolve(raw, name);
+    sum.merge(JSON.parse(readFileSync(file, "utf8")).data);
+    rmSync(file);
+  }
+  await report().add(sum.toJSON());
+  await report().generate();
+}
 
 /** Saves which code of the client a page runs. The result saves the last part. */
 export function record(page: Page) {

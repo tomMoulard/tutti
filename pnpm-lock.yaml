@@ -285,9 +285,15 @@ importers:
       '@playwright/test':
         specifier: 1.66.1
         version: 1.66.1
+      '@types/istanbul-lib-coverage':
+        specifier: 2.0.6
+        version: 2.0.6
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.12
+      istanbul-lib-coverage:
+        specifier: 3.2.2
+        version: 3.2.2
       monocart-coverage-reports:
         specifier: 3.3.3
         version: 3.3.3
