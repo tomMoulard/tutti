@@ -340,20 +340,6 @@ function ReactionExample(props: { emoji: string }) {
   return <Reaction emoji={props.emoji} all={reactions} user="Ada" network="Google Chat" onToggle={nothing} />;
 }
 
-function SendExample() {
-  const [focus, setFocus] = useState(false);
-  return (
-    <SendBox focus={focus}>
-      <SendField
-        label="Message"
-        placeholder="Message to Inès"
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
-      />
-    </SendBox>
-  );
-}
-
 /** Opens something above the page. */
 function Opens(props: { name: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -807,22 +793,17 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       ),
       SendField: () => (
         <Shown name="In its box" wide>
-          <SendExample />
+          <SendBox>
+            <SendField label="Message" placeholder="Message to Inès" />
+          </SendBox>
         </Shown>
       ),
       SendBox: () => (
-        <>
-          <Shown name="Rest" wide>
-            <SendBox focus={false}>
-              <SendField label="Message to Inès" placeholder="Message to Inès" />
-            </SendBox>
-          </Shown>
-          <Focus wide>
-            <SendBox focus={false}>
-              <SendField label="Message to Inès" placeholder="Message to Inès" />
-            </SendBox>
-          </Focus>
-        </>
+        <Shown name="Rest" wide>
+          <SendBox>
+            <SendField label="Message to Inès" placeholder="Message to Inès" />
+          </SendBox>
+        </Shown>
       ),
       CheckLine: () => (
         <>

@@ -121,7 +121,7 @@ export function ActionSheet(props: {
 
 /** The spaces around the title of a sheet. A text below the title has its own space above it. */
 const titles = {
-  dialog: { top: 12, start: 20, end: 12, bottom: 8, text: 0 },
+  dialog: { top: 12, start: 20, end: 12, bottom: 6, text: 0 },
   phone: { top: 4, start: 20, end: 8, bottom: 6, text: 0 },
   // The sheets of a phone without a grabber and a cross.
   question: { top: 22, start: 20, end: 20, bottom: 12, text: 6 },
@@ -174,7 +174,6 @@ export function Sheet(props: {
   const title = titles[bare ?? device];
   const end = ends[device][!footer ? "none" : openFooter ? "open" : "lined"];
   const side = phone ? 16 : 20;
-  const gap = phone ? 16 : 18;
   const [height, setHeight] = useState<number>();
   const shown = more && phone && height !== undefined ? lineRoom + height + end.last : undefined;
   return (
@@ -215,10 +214,10 @@ export function Sheet(props: {
           paddingTop: lineRoom,
           paddingHorizontal: side,
           paddingBottom: end.last,
-          gap,
+          gap: 16,
         }}
       >
-        <View style={{ gap }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+        <View style={{ gap: 16 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
           {props.children}
         </View>
         {more}

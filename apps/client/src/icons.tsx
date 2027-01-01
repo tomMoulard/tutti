@@ -16,6 +16,7 @@ function icon(shapes: ReactNode): Icon {
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
+      style={{ flexShrink: 0 }}
     >
       {shapes}
     </Svg>

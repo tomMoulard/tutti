@@ -341,7 +341,6 @@ function FirstMessage(props: {
   const { to, accounts, networks } = props;
   const [one] = to;
   const [text, setText] = useState("");
-  const [focus, setFocus] = useState(false);
   const [sent, setSent] = useState(false);
   const { run, error, busy } = useAction();
   // An answer can be lost, so a second try has the same IDs. A changed text is a new message.
@@ -404,15 +403,13 @@ function FirstMessage(props: {
         </T>
       </View>
       <View style={{ paddingHorizontal: 4, paddingBottom: 4, gap: 6 }}>
-        <SendBox focus={focus}>
+        <SendBox>
           <SendField
             autoFocus
             label="Message"
             placeholder="Message"
             value={text}
             onChangeText={setText}
-            onFocus={() => setFocus(true)}
-            onBlur={() => setFocus(false)}
             style={{ height: 72, paddingHorizontal: 12 }}
           />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 6, paddingLeft: 8 }}>

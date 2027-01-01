@@ -97,7 +97,6 @@ export function AskPanel(props: {
   const { known, inUse } = useModels();
   const { enterIsSend } = usePrefs();
   const [text, setText] = useState("");
-  const [focus, setFocus] = useState(false);
   const [asked, setAsked] = useState("");
   const { run, error, busy } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -185,11 +184,9 @@ export function AskPanel(props: {
             To use this, add a model in Settings, Assistant.
           </T>
         )}
-        <SendBox focus={focus}>
+        <SendBox>
           <SendField
             label={`Question about ${file.name}`}
-            onFocus={() => setFocus(true)}
-            onBlur={() => setFocus(false)}
             value={text}
             onChangeText={setText}
             placeholder={`Ask about ${file.name}`}

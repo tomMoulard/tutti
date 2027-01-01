@@ -142,7 +142,8 @@ export function Header(props: {
           size={sizes.text.small}
           muted
           lines={2}
-          style={{ paddingLeft: Math.max(start, 16), paddingRight: 20, paddingBottom: 10 }}
+          // The line of its text is higher than its letters, so it starts one pixel higher.
+          style={{ marginTop: -1, paddingLeft: Math.max(start, 16), paddingRight: 20, paddingBottom: 11 }}
         >
           {props.foot}
         </T>

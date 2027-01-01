@@ -202,7 +202,8 @@ function LineButton(props: {
   onPress: () => void;
 }) {
   return (
-    <View style={{ marginVertical: -6, marginLeft: props.after ? -4 : -8, marginRight: -8 }}>
+    // The mark is 5 from the time, and it ends where the line ends.
+    <View style={{ marginVertical: -6, marginLeft: props.after ? -4 : -11, marginRight: -8 }}>
       <IconButton
         quiet
         size={32}

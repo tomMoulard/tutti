@@ -2,8 +2,10 @@ import { type CSSProperties, createContext, createElement, useEffect, useRef, us
 import { View } from "react-native";
 import { api, download, useAction } from "./api";
 import type { Gif } from "./gen/tutti/v1/tutti_pb";
-import { Search } from "./icons";
+import { type Icon, Search } from "./icons";
 import { ErrorText, Field, PictureChoice, T } from "./kit";
+
+const LargeSearch: Icon = (props) => <Search {...props} size={20} />;
 
 /** True when the hub has a key for the search. */
 export const HasGifs = createContext(false);
@@ -121,7 +123,7 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
     <>
       <Field
         hideLabel
-        icon={Search}
+        icon={LargeSearch}
         label="Search GIFs"
         placeholder="Search GIFs"
         value={text}

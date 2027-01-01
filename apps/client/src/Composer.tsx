@@ -873,9 +873,11 @@ export function Composer(props: {
   const linkDays = target?.networks.find(sendsLink)?.fileLinkDays;
   const usualLine = (x: Target): Line | undefined => {
     if (noNetwork) return { title: selectPlace };
-    const known = props.thread
-      ? { title: threadTitle(x), note: route(x) }
-      : lineOf(x, props.targets, to, phone);
+    // The icon tells the discussion of an email, and its menu changes it. With many accounts, the
+    // user must see the one that the email leaves from.
+    const iconIsEnough = Boolean(x.discussion) && !x.from;
+    const usual = iconIsEnough ? undefined : lineOf(x, props.targets, to, phone);
+    const known = props.thread ? { title: threadTitle(x), note: route(x) } : usual;
     const shown = known && filesText ? { ...known, note: filesText, danger: noFiles } : known;
     return x.timer ? withTimer(shown ?? { title: x.label, note: filesText }, x.timer) : shown;
   };
@@ -892,8 +894,9 @@ export function Composer(props: {
         ]
           .filter(Boolean)
           .join(". ");
-  // A pointer on the icon tells the address, which the menu also shows.
-  const tip = target && !noNetwork ? [target.label, route(target)].filter(Boolean).join(". ") : "";
+  // A pointer on the icon tells the address or the discussion, which the menu also shows.
+  const tip =
+    shownTarget && !noNetwork ? [shownTarget.label, whereOf(shownTarget, to)].filter(Boolean).join(". ") : "";
   useEffect(() => {
     const el = menu.ref.current as unknown as HTMLElement | null;
     if (el) el.title = tip;
@@ -1087,7 +1090,7 @@ export function Composer(props: {
           }
         />
       )}
-      <SendBox ref={box} focus={focus} hidden={Boolean(onWay)}>
+      <SendBox ref={box} hidden={Boolean(onWay)}>
         {replyLine({ above: true, behind: aside })}
         {line && (
           <View aria-hidden={aside} style={{ borderBottomWidth: 1, borderColor: t.line }}>

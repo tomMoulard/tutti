@@ -333,7 +333,7 @@ function RailBadge(props: { value: number; failed?: boolean }) {
 /** The icon of a search field. */
 const SearchMark: Icon = (props) => (
   <View style={{ marginRight: 2 }}>
-    <Search {...props} size={18} />
+    <Search {...props} />
   </View>
 );
 

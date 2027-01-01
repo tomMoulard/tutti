@@ -75,7 +75,7 @@ export function Field(
           backgroundColor: disabled ? t.soft : t.surface,
         }}
       >
-        {Mark && <Mark size={pale ? 18 : undefined} color={pale ? t.muted : t.ink} />}
+        {Mark && <Mark size={large ? 20 : 18} color={pale ? t.muted : t.ink} />}
         <Input
           onFocus={() => setActive(true)}
           onBlur={() => setActive(false)}

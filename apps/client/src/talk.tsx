@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
 import { Cover, type Pending, PendingFiles } from "./files";
@@ -29,7 +28,6 @@ export function AssistantBar(props: {
   const phone = useWindowDimensions().width < 600;
   const { enterIsSend } = usePrefs();
   const { text, busy, picture } = props;
-  const [focus, setFocus] = useState(false);
   const line = Math.round(sizes.text.normal * t.scale * 1.45);
   const ask = () => {
     if (!busy && (text.trim() || picture?.file)) props.onAsk(text);
@@ -44,14 +42,12 @@ export function AssistantBar(props: {
       }}
     >
       <ErrorText text={props.error} />
-      <SendBox focus={focus}>
+      <SendBox>
         {picture?.file && (
           <PendingFiles list={[picture.file]} onRemove={picture.onRemove} onRetry={picture.onRetry} />
         )}
         <SendField
           label="Ask the assistant"
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
           value={text}
           onChangeText={props.onText}
           placeholder={props.placeholder}
