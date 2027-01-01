@@ -160,12 +160,16 @@ test("the user selects the photo of a person", async ({ page, hub }, info) => {
   // The question stays with the initials, because a network has a photo.
   await picture(page, "Initials").click();
   const follows = sheet.getByRole("switch", { name: "Keep it up to date" });
-  await expect(follows).toBeDisabled();
-  await expect(follows).toHaveAttribute("aria-checked", "false");
-  await expect(sheet.getByText("The initials stay as it is")).toBeVisible();
-  await picture(page, "WhatsApp").click();
   await expect(follows).toBeEnabled();
-  await expect(follows).toHaveAttribute("aria-checked", "true");
+  await expect(follows).toBeChecked();
+  await expect(sheet.getByText("The initials stay the same")).toBeVisible();
+  await button(page, "Use this photo").click();
+  await change.click();
+  await expect(picture(page, "Initials")).toBeChecked();
+  await expect(follows).toBeChecked();
+  await picture(page, "WhatsApp").click();
+  await expect(follows).toBeChecked();
+  await expect(sheet.getByText("When Alice changes the photo")).toBeVisible();
 
   // This photo stays when the person changes it.
   await sheet.getByRole("switch", { name: "Keep it up to date" }).click();
@@ -175,6 +179,7 @@ test("the user selects the photo of a person", async ({ page, hub }, info) => {
   await change.click();
   await expectColor(picture(page, "WhatsApp"), "green");
   await expect(picture(page, "Your photo")).toBeChecked();
+  await expect(sheet.getByText("Your photo stays the same")).toBeVisible();
   await expectColor(picture(page, "Your photo"), "red");
   await expectColor(change, "red");
 
@@ -204,8 +209,7 @@ test("the user selects the photo of a person", async ({ page, hub }, info) => {
   await expectColor(change, "none");
   await change.click();
   await picture(page, "WhatsApp").click();
-  await expect(sheet.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-  await sheet.getByRole("switch").click();
+  await expect(sheet.getByRole("switch")).toBeChecked();
   await button(page, "Use this photo").click();
   await expectColor(change, "green");
   await profile(page, hub, alice, "red");

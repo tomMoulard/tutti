@@ -90,9 +90,18 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
   await button(page, "Edit contact").click();
   await button(page, "Close without saving").click();
   await button(page, "Edit contact").click();
+  for (const [name, width] of [
+    ["Change photo", 132.5],
+    ["Add an address", 171],
+    ["Delete in Tutti", 130.8],
+  ] as const)
+    expect((await button(page, name).boundingBox())?.width).toBeCloseTo(width, 0);
   await button(page, "Delete in Tutti").click();
   await expect(button(page, "Add to contacts")).toBeVisible();
   expect(await names(hub)).toEqual([]);
+  await button(page, "Undo").click();
+  await expect(button(page, "Edit contact")).toBeVisible();
+  expect(await names(hub)).toEqual(["Inès Martin +33655504118"]);
 });
 
 test("a person of a chat becomes a contact", async ({ page, hub }) => {

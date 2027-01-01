@@ -186,6 +186,15 @@ test.describe("the gallery of the parts", () => {
     );
     expect(await height(state(page, "PickItem", "Selected").getByRole("button"))).toBe(48);
     expect(await height(state(page, "PickItem", "High, with a second line").getByRole("button"))).toBe(56);
+    await state(page, "PickItem", "Selected").getByRole("button").hover();
+    await expect(state(page, "PickItem", "Selected").getByRole("button")).toHaveCSS(
+      "background-color",
+      "rgb(237, 237, 234)",
+    );
+    expect(await height(state(page, "MediaTile", "Rest").getByRole("button"))).toBe(94);
+    const search = state(page, "PickList", "With a search").getByRole("textbox");
+    expect(await height(search.locator(".."))).toBe(46);
+    await expect(search).toHaveCSS("padding-left", "2px");
     const next = state(page, "Picker", "The network of the next message").getByRole("button");
     expect(await sizeOf(next)).toEqual([67, 44]);
     await expect(state(page, "Chip", "Selected").getByRole("button")).toHaveAttribute("aria-pressed", "true");
@@ -204,6 +213,22 @@ test.describe("the gallery of the parts", () => {
     expect(await height(long)).toBe(2 * (await height(words("later"))));
     await expect(long).toHaveCSS("user-select", "text");
     await expect(long).toHaveCSS("color", await style(words("later"), "color"));
+  });
+
+  test("a sheet that is a page has the space of the mockups below its title", async ({ page }) => {
+    const top = async (of: Locator) => (await of.boundingBox())?.y ?? Number.NaN;
+    for (const [width, space] of [
+      [1360, 46.5],
+      [390, 40.5],
+    ] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await button(page, "Open the page").click();
+      const title = dialog(page).getByRole("heading", { name: "Chat options" });
+      const pin = dialog(page).getByRole("button", { name: "Pin" });
+      // The sheet moves when it opens.
+      await expect.poll(async () => (await top(pin)) - (await top(title))).toBe(space);
+      await pin.click();
+    }
   });
 
   test("a screen reader knows what each part is, and which one is selected", async ({ page }) => {

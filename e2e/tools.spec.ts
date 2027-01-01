@@ -263,6 +263,10 @@ test.describe("with a device in French", () => {
     await page.getByRole("switch", { name: "Translate messages" }).click();
     await button(page, "Translate into: English").click();
     const sheet = dialog(page).filter({ hasText: "Translate into" });
+    await expect(sheet.getByRole("button", { name: "Done" }).locator("..")).toHaveCSS(
+      "border-top-width",
+      "0px",
+    );
     await expect(button(page, "English")).toHaveAttribute("aria-pressed", "true");
     expect((await button(page, "English").boundingBox())?.height).toBe(48);
     await page.getByLabel("Search a language").fill("klingon");

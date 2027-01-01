@@ -811,6 +811,24 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await expect(button(page, "As in settings")).toContainText("The Messages font");
   // The fonts of the hub come after the first rows.
   await expect(dialog(page).last().getByRole("button", { name: "Geist", exact: true })).toBeVisible();
+  const fonts = page.getByRole("group", { name: "Fonts" }).getByRole("button");
+  const names = await fonts.evaluateAll((all) => all.slice(1, 14).map((e) => e.ariaLabel));
+  expect(names).toEqual([
+    "Geist",
+    "Inter",
+    "Atkinson Hyperlegible Next",
+    "IBM Plex Sans",
+    "Nunito",
+    "Source Serif 4",
+    "Lora",
+    "Literata",
+    "Fira Code",
+    "JetBrains Mono",
+    "Caveat",
+    "Comic Neue",
+    "Font of the device",
+  ]);
+  await expect(button(page, "Done").locator("..")).toHaveCSS("border-top-width", "0px");
   // The sheet keeps its height while the list is short.
   const height = async () => (await dialog(page).last().boundingBox())?.height;
   const full = await height();
