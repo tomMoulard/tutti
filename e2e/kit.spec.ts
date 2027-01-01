@@ -53,7 +53,9 @@ test.describe("the gallery of the parts", () => {
     const color = (name: string) => style(retry(name), "background-color");
     const rest = retry("soft, rest");
     const [hover, pressed] = [await color("soft, hover"), await color("soft, pressed")];
-    expect(new Set([await color("soft, rest"), hover, pressed]).size).toBe(3);
+    // A gray button answers only to a press.
+    expect(hover).toBe(await color("soft, rest"));
+    expect(pressed).not.toBe(hover);
     await rest.hover();
     await expect(rest).toHaveCSS("background-color", hover);
     await page.mouse.down();
@@ -123,6 +125,8 @@ test.describe("the gallery of the parts", () => {
     const boxes = await Promise.all(parts.map((p) => p.boundingBox()));
     expect(boxes.map((b) => b?.height)).toEqual([44, 44, 44]);
     expect(new Set(boxes.map((b) => Math.round(b?.width ?? 0))).size).toBe(1);
+    const asButton = state(page, "Segments", "As high as a button").getByRole("button");
+    expect(await height(asButton.first())).toBe(40);
     for (const [name, side] of [
       ["soft, rest", "15px"],
       ["Less space at its sides", "9px"],

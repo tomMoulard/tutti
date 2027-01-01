@@ -22,7 +22,6 @@ async function useAssistant(hub: Hub) {
 async function newWorkflow(page: Page, name: string, chat: string) {
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
-  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await button(page, "Chat: Select a chat").click();
   await page.getByRole("menu").getByRole("button", { name: chat, exact: true }).click();
@@ -82,7 +81,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await expect(button(page, "Send: On the network they used")).toBeVisible();
     await button(page, "Save").click();
     await expect(card(page, "Agents")).toContainText(
-      "When an estate agent writes, say when I am free. Asks you first.",
+      "When an estate agent writes by SMS, say when I am free. Asks you first.",
     );
     await button(page, "Details of Agents").click();
     await expect(card(page, "Agents").getByRole("button", { name: "Run now" })).toHaveCount(0);

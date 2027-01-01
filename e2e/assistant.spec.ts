@@ -48,7 +48,7 @@ test("a message that waits is a bubble at the right, and it grows with its text"
   await page.setViewportSize(desktop);
   await addWorkflow(hub);
   await button(page, "Workflows").click();
-  await expect(page.getByText("When Bob Chen writes, say yes. Asks you first.")).toBeVisible();
+  await expect(page.getByText("When Bob Chen writes by SMS, say yes. Asks you first.")).toBeVisible();
   const card = page.getByRole("region", { name: "Meetings waits" });
   await expect(card).toContainText("To +33 6 00 00 00 03, waiting for you");
   await card.getByRole("button", { name: "Edit" }).click();
@@ -104,9 +104,7 @@ test("a phone shows the complete titles of the workflows and of a run", async ({
   }
   await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
   await button(page, "Run log").click();
-  expect(await whole(page.getByText("Every step, and every message"))).toBe(true);
-  expect(await box(button(page, "Stop all workflows"))).toMatchObject({ width: 44, height: 44 });
-  await button(page, "Meetings, Waits for you").click();
+  expect(await box(button(page, "Stop this run"))).toMatchObject({ width: 44, height: 44 });
   await expect(page.getByRole("heading", { name: "Meetings", exact: true })).toBeVisible();
   // The header tells it, and the step.
   await expect(page.getByText("Waits for you", { exact: true })).toHaveCount(2);
@@ -139,7 +137,6 @@ test("the line down from a question says yes, and the selected question has an o
   await addWorkflow(hub);
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
-  await button(page, "Build it myself").click();
   await button(page, "If, else").click();
   const question = button(page, "Question: If, else");
   const yes = page.getByText("yes", { exact: true });

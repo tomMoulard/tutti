@@ -329,7 +329,6 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
 
   await page.keyboard.press("Alt+w");
   await button(page, "New workflow").click();
-  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Check in");
   await button(page, "AI: Write a message").click();
   await page.getByLabel("What it should do").fill("Ask how the day goes");

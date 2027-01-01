@@ -109,7 +109,6 @@ test("a calendar gives its busy times to a workflow with its own model", async (
 
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
-  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Propose");
   await button(page, "Chat: Select a chat").click();
   await button(page, "Bob Chen").last().click();

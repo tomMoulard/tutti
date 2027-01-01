@@ -41,6 +41,12 @@ async function addWorkflow(hub: Hub, plan = {}) {
   return workflow;
 }
 
+/** The large screen starts with the editor, and the assistant is one press away. */
+async function askAssistant(page: Page) {
+  await button(page, "New workflow").click();
+  await button(page, "Tell the assistant").click();
+}
+
 const planOf = async (hub: Hub) => (await hub.call("ListWorkflows")).workflows[0].plan;
 
 async function openEditor(page: Page) {
@@ -58,7 +64,7 @@ test("the assistant writes a new workflow, asks what is missing, and saves nothi
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
   await expect(page.getByText("The assistant helps you build it")).toBeVisible();
-  const field = page.getByLabel("Ask the assistant");
+  const field = page.getByLabel("Ask the assistant", { exact: true });
   await field.fill("Say thank you");
   await field.press("Enter");
   await expect(page.getByText("Who is this workflow for?")).toBeVisible();
@@ -88,7 +94,7 @@ test("the assistant writes a new workflow, asks what is missing, and saves nothi
 test("an idea starts a workflow, and its steps open in the editor", async ({ page, hub }) => {
   await addModel(hub);
   await button(page, "Workflows").click();
-  await button(page, "New workflow").click();
+  await askAssistant(page);
   await button(page, "Answer couriers").click();
   await button(page, "Edit steps").click();
   await expect(button(page, "When: A courier writes")).toBeVisible();
@@ -119,8 +125,8 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
   await button(page, /^Bob Chen/).click();
   await expect(messages(page).getByRole("article").first()).toBeVisible();
   await page.keyboard.press("Alt+w");
-  await button(page, "New workflow").click();
-  await page.getByLabel("Ask the assistant").fill("Say hello");
+  await askAssistant(page);
+  await page.getByLabel("Ask the assistant", { exact: true }).fill("Say hello");
   await button(page, "Send to the assistant").click();
   const draft = page.getByRole("region", { name: "Workflow Fake workflow" });
   await expect(draft).toContainText("If no: go on");
@@ -131,12 +137,14 @@ test("a workflow from the page of a chat is a draft too, and the card tells wher
 test("a text for the assistant comes back when the assistant does not answer", async ({ page, hub }) => {
   await addModel(hub, "/fake/nothing");
   await button(page, "Workflows").click();
-  await button(page, "New workflow").click();
-  const field = page.getByLabel("Ask the assistant");
+  await askAssistant(page);
+  const field = page.getByLabel("Ask the assistant", { exact: true });
   await field.fill("Answer the couriers");
   await button(page, "Send to the assistant").click();
   await expect(field).toHaveValue("Answer the couriers");
   await expect(page.getByText("Or start from an idea")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(page.getByRole("region", { name: "Step", exact: true })).toBeVisible();
   await button(page, "Back").click();
   await expect(button(page, "New workflow")).toBeVisible();
 });
@@ -210,7 +218,7 @@ test("the assistant changes a workflow from the editor of a phone", async ({ pag
   await expect(page.getByText("Your changes are not saved yet")).toBeVisible();
   await button(page, "Back").click();
   await button(page, "Tell the assistant").click();
-  await page.getByLabel("Ask the assistant").fill("make a workflow for Bob Chen");
+  await page.getByLabel("Ask the assistant", { exact: true }).fill("make a workflow for Bob Chen");
   await button(page, "Send to the assistant").click();
   const draft = page.getByRole("region", { name: "Workflow Fake workflow" });
   await expect(draft).toContainText("The plan");
@@ -290,7 +298,6 @@ test("a message that waits shows its address, and the run stops from the log", a
   await expect(waits).toContainText("Meetings wants to answer Bob Chen");
   await expect(waits).toContainText("To +33 6 00 00 00 03, waiting for you");
   await button(page, "Run log").click();
-  await button(page, "Meetings, Waits for you").click();
   const run = page.getByRole("region", { name: "Run of Meetings" });
   await expect(run).toContainText("Goes to +33 6 00 00 00 03");
   await expect(run).toContainText(/Since \d+:\d\d/);

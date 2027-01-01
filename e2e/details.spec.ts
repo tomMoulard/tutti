@@ -732,7 +732,6 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
   await openMerged(page, "Sam Rivera");
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
-  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Hello");
   await button(page, "Chat: Select a chat").click();
   await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();

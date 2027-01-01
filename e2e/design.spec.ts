@@ -644,7 +644,6 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await useLlm(hub);
     await button(page, "Workflows").click();
     await button(page, "New workflow").click();
-    await button(page, "Build it myself").click();
     await button(page, "Save").click();
     await expect(page.getByText("Give the workflow a name.")).toBeVisible();
     await page.getByLabel("Name", { exact: true }).fill("Meetings");
