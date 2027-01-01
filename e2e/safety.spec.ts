@@ -115,8 +115,19 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
     )
     .toMatchObject({ keepTimed: true, alwaysNotify: true });
   await button(page, "Messages that delete themselves").click();
+  // The timer changes also while the hub still saves the other choice.
+  let answer = () => {};
+  const answered = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route("**/SetChatOptions", async (r) => {
+    await answered;
+    await r.continue();
+  });
   await sheet.getByRole("radio", { name: /^Does as in settings/ }).click();
   await sheet.getByRole("group", { name: "Timer on Telegram" }).getByRole("button", { name: "Off" }).click();
+  await expect.poll(() => signals(hub)).toContain("telegram timer direct:+33600000003 0s");
+  answer();
   await expect(bar(page)).toHaveCount(0);
 });
 

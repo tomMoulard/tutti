@@ -179,6 +179,8 @@ export function TimerSheet(
 ) {
   const { chat, timers } = props;
   const { run, error, busy } = useAction();
+  // The timers do not wait for this one.
+  const copy = useAction();
   // Show the choice immediately. The chat loads again a moment later.
   const [keep, setKeep] = useState(chat?.options?.keepTimed);
   const bySettings = timers.length > 0 && timers.every((x) => x.keepsBySettings);
@@ -187,14 +189,16 @@ export function TimerSheet(
     const before = keep;
     setKeep(keepTimed);
     const target = chat.target as { case: "personId"; value: string };
-    void run(() =>
-      inOrder(() =>
-        api.setChatOptions({
-          target,
-          options: { ...(chat.options ?? create(ChatOptionsSchema)), keepTimed },
-        }),
-      ),
-    ).then((ok) => !ok && setKeep(before));
+    void copy
+      .run(() =>
+        inOrder(() =>
+          api.setChatOptions({
+            target,
+            options: { ...(chat.options ?? create(ChatOptionsSchema)), keepTimed },
+          }),
+        ),
+      )
+      .then((ok) => !ok && setKeep(before));
   };
   const timed = timers.filter((x) => x.seconds > 0);
   const names = list([...new Set((timed.length > 0 ? timed : timers).map((x) => nameOf(x, props)))]);
@@ -252,7 +256,7 @@ export function TimerSheet(
           </Section>
         );
       })}
-      <ErrorText text={error} />
+      <ErrorText text={error || copy.error} />
       <Section near title="When the time is over, Tutti">
         <ChoiceRows label="When the time is over, Tutti" value={keep} options={choices} onChange={change} />
       </Section>
