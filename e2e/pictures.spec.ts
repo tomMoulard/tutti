@@ -209,6 +209,21 @@ test("Lines and Compact change the chat and its preview", async ({ page, hub }, 
   }).toPass();
   // The time is beside the name, and not a second time below.
   await expect(bubble(page, "Is the van booked?").getByText(/\d?\d:\d\d/)).toHaveCount(1);
+
+  // The text is near its name. The mark of a sent message is beside the time, and takes no line.
+  await page.getByLabel("Message", { exact: true }).fill("I bring the ropes.");
+  await page.keyboard.press("Enter");
+  const own = bubble(page, "I bring the ropes.");
+  const mark = own.getByRole("button", { name: /Show when$/ });
+  await expect(mark).toBeVisible();
+  await say("U2", "Noor Haddad", "Thank you.");
+  await expect(bubble(page, "Thank you.")).toBeVisible();
+  expect((await top("Thank you.")) - (await top("I bring the ropes."))).toBe(56);
+  const y = async (text: string | RegExp) =>
+    (await own.getByText(text, { exact: true }).boundingBox())?.y ?? 0;
+  expect((await y("I bring the ropes.")) - (await y(/^You/))).toBe(21);
+  await mark.click();
+  await expect(mark).toHaveAttribute("aria-expanded", "true");
 });
 
 test("a picture with a clear background shows directly on the chat", async ({ page, hub }, info) => {

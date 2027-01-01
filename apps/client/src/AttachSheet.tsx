@@ -125,7 +125,7 @@ export function AttachSheet(props: {
   const files = list.length === 0 ? "files" : list.length === 1 ? "1 file" : `${list.length} files`;
   const title = `Send ${files} to ${props.to}`;
   return (
-    <AsideOrSheet near paneWidth={440} openFooter title={title} onClose={props.onClose} footer={props.footer}>
+    <AsideOrSheet page paneWidth={440} openFooter title={title} onClose={props.onClose} footer={props.footer}>
       <PendingFiles large list={list} onRemove={uploads.remove} onRetry={uploads.retry} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button

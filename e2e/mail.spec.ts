@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   button,
   dialog,
@@ -116,6 +116,29 @@ test("an email with several people is one chat, and each reply shows who gets it
   await expect(only.getByRole("button", { name: /^Sent\./ })).toHaveCount(0);
   await page.getByRole("link", { name: "Lease for rue Oberkampf" }).click();
   await expect(messages(page)).toContainText("Thank you both");
+});
+
+test("a list that asks for a chat shows each person of an email", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await hub.call("SaveSection", { section: { name: "Work" } });
+  const faces = async (row: Locator) => {
+    for (const initials of ["IC", "CR"]) await expect(row.getByText(initials, { exact: true })).toBeVisible();
+  };
+  await page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: /^Bob Chen/ })
+    .click();
+  const message = messages(page).getByRole("article").first();
+  await message.hover();
+  await message.getByRole("button", { name: "Forward" }).click();
+  await faces(dialog(page).getByRole("checkbox", { name: /^Inès Carrel, Camille Roy/ }));
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+
+  await openSettings(page, "Chats and messages");
+  await button(page, "Organise the sections").click();
+  await button(page, "Change Work").click();
+  await button(page, "Change the chats").click();
+  await faces(button(page, "Put Inès Carrel, Camille Roy here"));
 });
 
 test("the title of an email opens the list of its people", async ({ page, hub }) => {

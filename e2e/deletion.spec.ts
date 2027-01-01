@@ -207,10 +207,7 @@ test("a team tells who still has a message", async ({ page, hub }, info) => {
   await shot(page, info, "team");
 });
 
-test("in the style with lines, a deleted message keeps its time above and its mark below", async ({
-  page,
-  hub,
-}) => {
+test("in the style with lines, a deleted message keeps its time and its mark", async ({ page, hub }) => {
   await toInes(page, hub, "18:00 works.");
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, messageLines: true } });

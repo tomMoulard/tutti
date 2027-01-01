@@ -184,10 +184,13 @@ test("a section shows without a chat when the user wants it", async ({ page, hub
   await openSettings(page, "Chats and messages");
   await button(page, "Organise the sections").click();
   await button(page, "Change Work").click();
-  const empty = page.getByRole("switch", { name: "Hide when empty" });
-  await expect(empty).toBeChecked();
-  await empty.click();
-  await expect(empty).not.toBeChecked();
+  await expect(dialog(page).getByRole("switch")).toHaveCount(1); // Only the silence, as in the mockup.
+  const menu = button(page, "Rename, mute or delete Work");
+  await menu.click();
+  await item(page, "Show when empty").click();
+  await menu.click();
+  await expect(item(page, "Hide when empty")).toBeVisible();
+  await page.keyboard.press("Escape");
   await dialog(page).getByRole("button", { name: "Close" }).click();
   await button(page, "Chats").click();
   await hub.call("SetChatSection", { personId });

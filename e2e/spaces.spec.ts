@@ -103,6 +103,8 @@ test("a space shows only its accounts, and the menu changes it", async ({ page, 
   await expect(chat(page, "Carol Diaz")).toHaveCount(0);
   await title(page, "Private").click();
   await expect(page.getByRole("menu", { name: "Spaces" })).toContainText("Both together");
+  await page.mouse.move(900, 600);
+  await expect(title(page, "Private")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.screenshot({ path: info.outputPath("menu.png"), animations: "disabled" });
   const menu = page.getByRole("menu", { name: "Spaces" });
   expect(await menu.boundingBox()).toEqual({ x: 12, y: 58, width: 312, height: 243 });
@@ -127,11 +129,21 @@ test("a space shows only its accounts, and the menu changes it", async ({ page, 
   await expect(sheet).toHaveCount(0);
   await page.setViewportSize(large);
 
-  // A folded list has the menu too.
+  // A folded list opens with the menu, one time.
   await button(page, "Fold the chat list").click();
-  await change(page, "Everything", "Private");
-  await expect(button(page, /^Carol Diaz/)).toHaveCount(0);
-  await button(page, "Open the chat list").click();
+  await title(page, "Everything").click();
+  await expect.poll(() => menu.boundingBox()).toEqual({ x: 12, y: 58, width: 312, height: 243 });
+  await button(page, "Private").click();
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await expect(chat(page, "Carol Diaz")).toHaveCount(0);
+  await openSettings(page, "Spaces");
+  await button(page, "Chats").click();
+  await expect(title(page, "Private")).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await button(page, "Fold the chat list").click();
+  await page.keyboard.press("ControlOrMeta+Shift+S");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.setViewportSize(small);
   await title(page, "Private").click();
@@ -303,6 +315,7 @@ test("a message that was not sent shows in each space", async ({ page, hub }, in
   await twoSpaces(hub);
   const notice = page.getByRole("region", { name: "Not sent in Work" });
   await expect(notice).toContainText("1 message was not sent in Work");
+  await expect(notice.locator("> *")).toHaveCSS("border-color", "rgb(196, 197, 194)");
   await page.screenshot({ path: info.outputPath("not-sent.png"), animations: "disabled" });
   await notice.getByRole("button", { name: "Open in Work" }).click();
   await expect(title(page, "Work")).toBeVisible();

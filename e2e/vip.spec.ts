@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, dialog, expect, type Hub, type Json, openSettings, test } from "./hub.ts";
 
 const list = (page: Page) => page.getByRole("list", { name: "Chats", exact: true });
@@ -222,5 +222,38 @@ test("on a phone, the menu of a section is a sheet", async ({ page, hub }) => {
     "true",
   );
   await dialog(page).getByRole("button", { name: "Organise sections" }).click();
-  await expect(page.getByRole("dialog", { name: "Sections" })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "Sections" });
+  const top = async (of: Locator) => (await of.boundingBox())?.y ?? 0;
+  const help = sheet.getByText(/^Drag a section to move it/);
+  await expect(help).toBeVisible();
+  // It is 40.5 in the mockup. The sheet still moves, so the browser can round it.
+  const below = (await top(help)) - (await top(sheet.getByRole("heading", { name: "Sections" })));
+  expect(Math.abs(below - 40.5)).toBeLessThan(1);
+});
+
+test("the rows of the chat list have a space between them on each screen", async ({ page, hub }) => {
+  await work(page, hub);
+  const steps = async () => {
+    const boxes = ["Bob Chen", "Carol Diaz", "Dan Okafor", "Emma Rossi"].map((name) =>
+      row(page, name).boundingBox(),
+    );
+    const tops = (await Promise.all(boxes)).map((b) => b?.y ?? 0).sort((a, b) => a - b);
+    return tops.slice(1).map((y, i) => y - (tops[i] ?? 0));
+  };
+  for (const width of [390, 1360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(steps).toEqual([68, 68, 68]); // The last chat can still be on its way to the section.
+  }
+});
+
+test("a pressed chat is one color, also behind its buttons", async ({ page }) => {
+  const bob = row(page, "Bob Chen");
+  await bob.hover();
+  const actions = button(page, "Archive: Bob Chen").locator("..");
+  await expect(actions).toHaveCSS("background-color", "rgb(237, 237, 234)");
+  await page.mouse.down();
+  await expect(bob).toHaveCSS("background-color", "rgb(226, 226, 222)");
+  await expect(actions).toHaveCSS("background-color", "rgb(226, 226, 222)");
+  await page.mouse.up();
+  await expect(actions).not.toHaveCSS("background-color", "rgb(226, 226, 222)");
 });

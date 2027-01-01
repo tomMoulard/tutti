@@ -54,6 +54,18 @@ test("the user finds and selects lines of the activity", async ({ page }, info) 
   await expect(button(page, "Unread")).toBeVisible();
 });
 
+test("a message with only a picture has the name of its file", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "slack",
+    fromAddress: "U0NOOR",
+    fromName: "Noor Haddad",
+    files: [{ name: "van.png", mediaType: "image/png", data: "iVBORw0KGgo=" }],
+  });
+  await expect(list(page).getByRole("button", { name: "Noor Haddad, van.png, new" })).toContainText(
+    "van.png",
+  );
+});
+
 test("the user adds a tab to the activity, changes it, and removes it", async ({ page, hub }) => {
   await button(page, "Add a tab").click();
   await expect(button(page, "Add the tab")).toBeDisabled();
