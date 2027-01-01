@@ -30,7 +30,7 @@ ORDER BY x.last_at DESC LIMIT 50`
 	oldListPersonChats = `SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me,
-       coalesce(m.notice, false)::boolean AS notice
+       coalesce(m.notice, false)::boolean AS notice, false AS is_gif
 FROM person p
 LEFT JOIN LATERAL (
     SELECT coalesce(nullif(msg.body, ''),
