@@ -353,10 +353,9 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   await expect(messages(page)).toContainText("by the workflow Check in");
 
-  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
-  await button(page, "Chat options").click();
-  await button(page, "More").click();
-  await button(page, "Analyze with AI").click();
+  await button(page, "Analysis").click();
+  await button(page, "Chat: Select a chat").click();
+  await button(page, "Carol Diaz").click();
   await button(page, "Analyze").click();
   await expect(page.getByText(/^Fake analysis of/)).toBeVisible();
 });

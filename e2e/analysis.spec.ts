@@ -35,8 +35,6 @@ test("the analysis opens with a digest of all the chats", async ({ page, hub }) 
     page.getByText("The assistant reads your chats and writes this. It sends nothing."),
   ).toBeVisible();
   await expect(page.getByText("No promise of yours is open.")).toBeVisible();
-  // The questions about one chat are in the options of the chat.
-  await expect(page.getByText("Ask about one chat")).toHaveCount(0);
   const period = page.getByRole("group", { name: "Period" });
   expect((await period.boundingBox())?.height).toBe(46);
   await expect(button(page, "Today")).toHaveCSS("padding-left", "13px");

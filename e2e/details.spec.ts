@@ -1413,9 +1413,12 @@ test("the analysis reads only the selected networks", async ({ page, hub }) => {
   await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
   await button(page, "Close").click();
   await addModel(hub);
-  await button(page, "Show only SMS").click();
-  await page.keyboard.press("Alt+y");
+  await button(page, "Analysis").click();
+  await button(page, "Chat: Select a chat").click();
+  await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();
+  await press(page, "Read only SMS");
   await expect(page.getByText(/^Tutti sends the messages of SMS/)).toBeVisible();
+  await button(page, "Read only SMS").click();
   await button(page, "Open questions").click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue(/nobody/);
   await button(page, "Open questions").click();

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { useAction, useLive } from "./api";
+import { api, useAction, useLive } from "./api";
 import type { Focus } from "./ChatScreen";
 import {
   type AnalyzeChatResponse,
+  ChangeKind,
   type Chat,
   ChatAction,
   type DigestItem,
@@ -26,11 +27,13 @@ import {
   Row,
   Section,
   Segments,
+  Select,
   Sheet,
   T,
 } from "./kit";
 import { useModels } from "./Models";
 import { firstName } from "./names";
+import { chatKey } from "./prefs";
 import { targetOf } from "./targets";
 import { dayTime, dueDay, time } from "./time";
 
@@ -246,7 +249,7 @@ function Digest(props: Opens & { period: DigestPeriod; networks: Network[]; topi
   );
 }
 
-/** A digest of all the chats. The questions about one chat are in its options. */
+/** A digest of all the chats, and below it a question about one of them. */
 export function AnalysisPage(props: Opens & { networks: Network[]; topics: Topic[]; large: boolean }) {
   const { known, inUse } = useModels();
   const [period, setPeriod] = useState<DigestPeriod>(DigestPeriod.UNSPECIFIED);
@@ -279,8 +282,66 @@ export function AnalysisPage(props: Opens & { networks: Network[]; topics: Topic
         <Column gap={props.large ? 18 : undefined}>
           {props.large && select}
           {inUse ? <Digest {...props} period={period} /> : known && <NoModel />}
+          {inUse && <OneChat networks={props.networks} />}
         </Column>
       </Page>
     </View>
+  );
+}
+
+/** The question of the sheet, for any chat. */
+function OneChat(props: { networks: Network[] }) {
+  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
+  const [key, setKey] = useState<string>();
+  const [only, setOnly] = useState<string[]>([]);
+  const chats = (data?.chats ?? []).filter((c) => c.lastAt);
+  const chat = chats.find((c) => chatKey(c) === key);
+  const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
+  return (
+    <>
+      <Section title="Ask about one chat">
+        <Row>
+          <Select
+            label="Chat"
+            value={key}
+            onChange={(k) => {
+              setKey(k);
+              setOnly([]);
+            }}
+            options={[
+              ...(chat ? [] : [{ label: "Select a chat", value: undefined }]),
+              ...chats.map((c) => ({ label: c.title, value: chatKey(c) as string | undefined })),
+            ]}
+          />
+          {chat?.target.case === "personId" &&
+            chat.networks.length > 1 &&
+            chat.networks.map((n) => (
+              <Chip
+                key={n}
+                label={label(n)}
+                hint={`Read only ${label(n)}`}
+                network={n}
+                selected={only.includes(n)}
+                onPress={() => setOnly(only.includes(n) ? only.filter((x) => x !== n) : [...only, n])}
+              />
+            ))}
+        </Row>
+      </Section>
+      {chat && (
+        // A new chat or a new filter must not show the old answer.
+        <View key={`${key}/${only.join()}`} style={{ gap: 14 }}>
+          <Question
+            scope={only.map(label).join(", ")}
+            ask={(question) =>
+              api.analyzeChat({
+                target: chat.target as { case: "personId"; value: string },
+                networks: only,
+                question,
+              })
+            }
+          />
+        </View>
+      )}
+    </>
   );
 }
