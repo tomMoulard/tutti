@@ -306,10 +306,11 @@ test("a failed message has two buttons, and its menu has the other networks", as
     page.getByRole("list", { name: chats }).getByRole("button", { name: row("Sam Rivera") }),
   ).toHaveAccessibleName(/SMS/);
   await page.setViewportSize({ width: 390, height: 844 });
-  const tops = await Promise.all(
-    ["Retry by SMS", "Send by Telegram instead"].map(async (n) => (await button(page, n).boundingBox())?.y),
-  );
-  expect(tops[0]).toBe(tops[1]);
+  const top = async (name: string) => (await button(page, name).boundingBox())?.y ?? Number.NaN;
+  // The page draws again after the change of its size.
+  await expect
+    .poll(async () => (await top("Retry by SMS")) - (await top("Send by Telegram instead")))
+    .toBe(0);
   await page.screenshot({ path: info.outputPath("failed.png") });
   await page.setViewportSize({ width: 1280, height: 720 });
   await failed.hover();

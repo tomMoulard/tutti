@@ -127,6 +127,8 @@ test("the keyboard acts on the messages of the open chat", async ({ page, hub })
   await messages(page).getByRole("article").first().hover();
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(dialog(page)).toContainText("I am in the train");
+  // Before the window has its role, it does not listen to Escape.
+  await expect(page.locator('[role="dialog"][aria-modal]')).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("h");
   await expect(dialog(page)).toContainText("Remind me");

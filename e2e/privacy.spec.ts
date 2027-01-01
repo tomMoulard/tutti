@@ -283,6 +283,7 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
   await message.hover();
   await message.getByRole("button", { name: "Forward" }).click();
   const sheet = page.getByRole("dialog", { name: "Forward" });
+  await sheet.getByLabel("Find a person or a team").fill("carol");
   await sheet.getByRole("checkbox", { name: /^Carol Diaz/ }).click();
   await sheet.getByRole("button", { name: "Forward the message" }).click();
   await expect(sheet.getByRole("alert")).toContainText("This comes from a hidden chat.");

@@ -176,6 +176,7 @@ test("many messages leave together", async ({ page, hub }) => {
   const sheet = page.getByRole("dialog", { name: "Forward" });
   await expect(sheet).toContainText("I pushed the new mockups.");
   await expect(sheet).toContainText("Say that Carol wrote it");
+  await sheet.getByLabel("Find a person or a team").fill("bob");
   await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
   await button(page, "Forward the messages").click();
   await expect(sheet).toHaveCount(0);

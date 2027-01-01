@@ -497,6 +497,7 @@ test("a forward to the other space asks each time", async ({ page, hub }, info) 
   const sheet = dialog(page);
   await expect(sheet.getByRole("checkbox", { name: /^Bob Chen/ })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Send to Private" }).click();
+  await sheet.getByLabel("Find a person or a team").fill("bob");
   await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
   const send = sheet.getByRole("button", { name: "Forward the message" });
   await send.click();
@@ -507,9 +508,10 @@ test("a forward to the other space asks each time", async ({ page, hub }, info) 
   await question.getByRole("button", { name: "Cancel" }).click();
   await send.click();
   // Different receivers need a new question.
-  await sheet.getByRole("checkbox", { name: /^Alice/ }).click();
+  await sheet.getByLabel("Find a person or a team").fill("alice");
+  await sheet.getByRole("checkbox", { name: "Alice Martin, WhatsApp" }).click();
   await expect(question).toHaveCount(0);
-  await sheet.getByRole("checkbox", { name: /^Alice/ }).click();
+  await sheet.getByRole("checkbox", { name: "Alice Martin, WhatsApp" }).click();
   await send.click();
   await question.getByRole("button", { name: "Send" }).click();
   await expect(sheet).toHaveCount(0);
