@@ -233,6 +233,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 value={name}
                 onChangeText={typeIn(setName)}
                 onSubmitEditing={enter}
+                blurOnSubmit={false}
               />
               <Field
                 label="Password"
@@ -241,6 +242,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 value={password}
                 onChangeText={typeIn(setPassword)}
                 onSubmitEditing={enter}
+                blurOnSubmit={false}
               />
               {isNew && (
                 <Field
@@ -250,6 +252,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                   value={again}
                   onChangeText={typeIn(setAgain)}
                   onSubmitEditing={enter}
+                  blurOnSubmit={false}
                 />
               )}
               <ErrorText marked text={different ? "The two passwords are not the same." : error} />

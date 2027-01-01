@@ -40,11 +40,14 @@ export function UnlockForm(props: {
     setTypes(passphraseField);
   };
   const open = (act: () => Promise<unknown>) => void run(act).then((ok) => ok && props.onDone?.());
-  const unlock = () =>
+  const ready = !busy && passphrase !== "";
+  const unlock = () => {
+    if (!ready) return;
     void run(async () => use((await api.unlock({ passphrase })).token)).then((ok) => {
       setPassphrase("");
       if (ok) props.onDone?.();
     });
+  };
   if (more && !types)
     return (
       <>
@@ -97,10 +100,11 @@ export function UnlockForm(props: {
           setTypes(true);
           setPassphrase(text);
         }}
-        onSubmitEditing={() => passphrase && unlock()}
+        onSubmitEditing={unlock}
+        blurOnSubmit={false}
       />
       <ErrorText marked text={error} />
-      <Button wide strong kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
+      <Button wide strong kind="solid" label="Unlock" disabled={!ready} onPress={unlock} />
       {more && (
         <Button wide kind="quiet" label="Back" hint="Back to the other ways" onPress={() => show(false)} />
       )}

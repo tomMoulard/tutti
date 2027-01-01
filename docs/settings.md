@@ -145,7 +145,7 @@ The options of a chat have no such bar, because each of them shows its old value
 | Order of the networks in the composer. The mouse drags a network in the list, and a finger drags its icon | The order of Tutti |
 | Show a network in the composer. A hidden network still answers its own messages | On |
 | Signature below each message that you write on a network. A forwarded message does not get it | None |
-| Import older messages of a network: 1 month, 1 year, or everything that the network gives. The page "Old messages" also has 3 months, and sets it for all the networks. "Show older messages" in a chat asks the network for the messages from before. A chat that is shorter than the window asks by itself, but not while the import is paused | 1 year |
+| Import older messages of a network: 1 month, 1 year, or everything that the network gives. The page "Old messages" also has 3 months, and sets it for all the networks. "Show older messages" in a chat asks the network for the messages from before. A chat that is shorter than the window asks by itself, but not while the import is paused. An account from before this start value keeps 1 month | 1 year |
 | Pause the import of older messages. The first 30 days always arrive | Off |
 | Name of an account, and the account that starts new chats | The address, the first account |
 | Language of the replies of the assistant, for all the networks | The language of the other person |

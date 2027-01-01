@@ -425,6 +425,24 @@ const text = (d: Date) => d.toLocaleTimeString("en-US", { hour: "2-digit", minut
 const minuteOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
 const everyDay = [0, 1, 2, 3, 4, 5, 6];
 
+test("two fast Enter keys make one space", async ({ page }) => {
+  await openSettings(page, "Spaces");
+  await button(page, "Add a space").click();
+  let requests = 0;
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/SaveSpace", async (r) => {
+    requests++;
+    await answer.promise;
+    await r.continue();
+  });
+  await dialog(page).getByLabel("Name").fill("Work");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  answer.resolve();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
 test("the user gives a space its hours", async ({ page, hub }, info) => {
   const { work } = await twoSpaces(hub);
   await openSettings(page, "Notifications");

@@ -93,6 +93,25 @@ func TestImportReadsAYearAtTheStart(t *testing.T) {
 	}
 }
 
+// Before the update, a user who selected nothing got a month.
+func TestTheUpdateKeepsTheMonthOfAnAccount(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	setOptions(ctx, t, e, func(s *v1.Settings) {
+		s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Signature: "Tom"}, "telegram": {ImportDays: 90}}
+	})
+	migrateAgain(t, e, "import_month")
+	rules := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings.NetworkRules
+	for network, want := range map[string]int32{"sms": 30, "email": 30, "telegram": 90, "signal": 0} {
+		if got := rules[network].GetImportDays(); got != want {
+			t.Errorf("%s reads %d days, not %d", network, got, want)
+		}
+	}
+	if rules["sms"].GetSignature() != "Tom" {
+		t.Errorf("the update changed a different rule: %v", rules["sms"])
+	}
+}
+
 // holdImport makes the import wait at the end of the chat with the number 2,
 // while a transaction has the lock 1. The chat with the number 3 fails.
 const holdImport = `

@@ -26,7 +26,7 @@ var (
 )
 
 const (
-	// firstDays is the period that each account reads by itself at its start.
+	// firstDays is the period that an account reads also during a pause.
 	firstDays = 30
 	// usualDays is the period of a user who selects nothing.
 	usualDays      = 365

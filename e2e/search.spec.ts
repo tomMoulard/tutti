@@ -316,6 +316,9 @@ test.describe("on a phone", () => {
     await field(page).fill("floor");
     await tabs(page).filter({ hasText: "All" }).click();
     await expect(tabs(page)).toHaveText("All 2People 0Messages 1Files 1");
+    // The search key closes the keyboard, which hides the results.
+    await field(page).press("Enter");
+    await expect(field(page)).not.toBeFocused();
     await page.screenshot({ path: info.outputPath("search.png") });
     await results(page, "Messages").getByRole("button").click();
     await expect(messages(page)).toContainText("floor plans");

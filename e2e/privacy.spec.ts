@@ -109,7 +109,15 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await expect(lock(page)).toBeVisible();
   const text = page.getByLabel("Passphrase", { exact: true });
   await text.fill("wrong one");
+  // A second Enter does not use one more try.
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/Unlock", async (r) => {
+    await answer.promise;
+    await r.continue();
+  });
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  answer.resolve();
   await expect(page.getByRole("alert")).toHaveText("This passphrase is not right. You can try 4 more times.");
   await expect(text).toBeFocused();
   await text.fill(passphrase);

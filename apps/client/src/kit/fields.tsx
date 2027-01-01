@@ -28,8 +28,6 @@ export function Input(
   return (
     <TextInput
       aria-label={label}
-      // After the Enter key, the user can correct the text at once.
-      blurOnSubmit={false}
       placeholderTextColor={t.muted}
       style={[{ color: t.ink, fontSize: sizes.text.normal * t.scale, ...fontStyle(t.font, weight) }, style]}
       {...rest}
