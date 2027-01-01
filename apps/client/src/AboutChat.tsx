@@ -14,6 +14,7 @@ import {
 import { keepText } from "./Keep";
 import { Card, Column, ErrorText, FactRow, Header, ListRow, Page, Section, SwitchRow, T } from "./kit";
 import { names } from "./names";
+import { numberText } from "./numbers";
 import { PinnedMessages } from "./Pinned";
 import { changeChat, PrefsContext } from "./prefs";
 import { sectionName, useSections } from "./Sections";
@@ -148,7 +149,7 @@ function Facts(props: Common & { first: Fact[] }) {
 
 function countFacts(facts: GetChatFactsResponse, firstBy: string): Fact[] {
   const { firstAt, messages, files, threads } = facts;
-  const count = messages.toLocaleString("en-US");
+  const count = numberText(messages);
   return [
     ...(firstAt ? [{ name: "First message", value: `${onDate(timestampDate(firstAt))}, ${firstBy}` }] : []),
     { name: "Messages", value: files > 0 ? `${count}, and ${plural(files, "file")}` : count },

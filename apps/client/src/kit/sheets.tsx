@@ -5,6 +5,7 @@ import { corners, spaces, useTheme } from "../theme";
 import { Header } from "./bars";
 import { IconButton } from "./buttons";
 import { type Anchor, Popover } from "./menus";
+import { Net } from "./networks";
 import { Backdrop, Tap } from "./press";
 import { T } from "./text";
 
@@ -43,7 +44,7 @@ function SheetFrame(props: {
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
-  const [top, bottom] = phone ? [22, 0] : [props.corner, props.corner];
+  const [top, bottom] = phone ? [corners.sheet, 0] : [props.corner, props.corner];
   return (
     // The animation of Modal ends late, and the dialog then takes the Escape
     // key from a menu that opened above it. So the styles of theme.ts move it.
@@ -154,6 +155,8 @@ const lineRoom = 4;
 /** A dialog on a large screen, and a sheet from the bottom on a phone. */
 export function Sheet(props: {
   title: string;
+  /** Shows the icon of a network before the title. */
+  network?: string;
   /** What the title means, near it. */
   text?: string;
   /** In gray after the title, for example "1 of 2". */
@@ -210,6 +213,7 @@ export function Sheet(props: {
       >
         {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spaces.gap }}>
+          {props.network && <Net network={props.network} />}
           <T bold size={17} heading lines={1} style={{ flexShrink: 1 }}>
             {props.title}
           </T>
@@ -267,7 +271,7 @@ export function TopDialog(props: { title: string; onClose: () => void; children:
             width: "100%",
             maxWidth: 640,
             maxHeight: "72%",
-            borderRadius: corners.sheet,
+            borderRadius: corners.dialog,
             overflow: "hidden",
             backgroundColor: t.surface,
             boxShadow: `0 24px 64px ${t.shadow}`,

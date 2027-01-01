@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { api, useAction } from "./api";
 import { type Account, AccountState } from "./gen/tutti/v1/tutti_pb";
-import { Check, Email, Send, Server } from "./icons";
+import { Check, Letter, Send, Server } from "./icons";
 import { Button, Card, Column, ErrorText, FullScreen, Header, ListRow, Notice, Page, T } from "./kit";
 import type { PhoneSms } from "./shell";
 import { useTheme } from "./theme";
@@ -51,7 +51,7 @@ export function PhoneSmsPage(props: {
                 <Card>
                   <ListRow
                     whole
-                    icon={Email}
+                    icon={Letter}
                     title="Read SMS"
                     subtitle="To show them in the chat with each person"
                   />

@@ -1,6 +1,6 @@
 import { base64Encode } from "@bufbuild/protobuf/wire";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Image, Linking, View } from "react-native";
 import { api, useAction } from "./api";
 import {
@@ -87,13 +87,15 @@ export function AddAccount(props: {
 }) {
   const t = useTheme();
   const { account, first, onClose } = props;
-  const { all, networks, google, telegramApp } = props.accounts;
+  const { all, networks, google, telegramApp, reload } = props.accounts;
   const [picked, setPicked] = useState(props.network);
   const [name, setName] = useState("");
   const [done, setDone] = useState(false);
   const [byGoogle, setByGoogle] = useState(false);
   const n = networks.find((x) => x.id === picked);
-  const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
+  // The list from before the login does not have the new account.
+  const [isNewList, setNewList] = useState(false);
+  const ready = isNewList && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
   const { spaces } = useSpaces();
   const asksLater = spaces.length > 0 && !first;
   useEffect(() => {
@@ -141,9 +143,15 @@ export function AddAccount(props: {
     closeLogin();
     onClose();
   };
-  const login = { accountName: name, onClose: cancel, onDone: first ? onClose : () => setDone(true) };
+  const nameField = !account && <NameField network={n.id} value={name} onChange={setName} />;
+  const onDone = () => {
+    if (first) return onClose();
+    setDone(true);
+    void reload().then(() => setNewList(true));
+  };
+  const login = { accountName: name, onClose: cancel, onDone };
   return (
-    <Sheet title={title} onClose={cancel}>
+    <Sheet title={title} network={n.id} onClose={cancel}>
       {done ? (
         <View
           role="status"
@@ -167,10 +175,14 @@ export function AddAccount(props: {
         </View>
       ) : (
         <>
-          {!account && <NameField network={n.id} value={name} onChange={setName} />}
+          {!form && nameField}
           {n.id === "telegram" && <TelegramForm hasApp={telegramApp} {...login} />}
           {n.id === "email" && <EmailForm google={google} address={account?.address ?? ""} {...login} />}
-          {form && <NetworkForm network={n.id} label={n.label} form={form} account={account} {...login} />}
+          {form && (
+            <NetworkForm network={n.id} label={n.label} form={form} account={account} {...login}>
+              {nameField}
+            </NetworkForm>
+          )}
         </>
       )}
     </Sheet>
@@ -329,7 +341,7 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
             </Row>
           )}
           <T size={13} muted>
-            Tutti reads the mail of the last 30 days from people. It ignores newsletters and automatic mail.
+            Tutti reads the mail of the last year from people. It ignores newsletters and automatic mail.
           </T>
           <Row>
             <Button
@@ -356,7 +368,16 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
 type Way = "renew" | "page" | "fields";
 
 /** The login of a network that describes its own form. */
-function NetworkForm(props: Login & { network: string; label: string; form: LoginForm; account?: Account }) {
+function NetworkForm(
+  props: Login & {
+    network: string;
+    label: string;
+    form: LoginForm;
+    account?: Account;
+    /** Above the form, until it is sent. */
+    children: ReactNode;
+  },
+) {
   const { form, network, account, accountName, onClose, onDone } = props;
   const page = form.window;
   const openPage = page && loginWindow();
@@ -404,11 +425,11 @@ function NetworkForm(props: Login & { network: string; label: string; form: Logi
   };
   const connect = () => void run(() => start[way]().catch(backToForm));
   const ready = way !== "fields" || form.fields.every((f) => f.optional || values[f.key]?.trim());
+  if (step) return <StepView step={step} label={props.label} />;
   return (
     <View style={{ gap: 12 }}>
-      {step ? (
-        <StepView step={step} label={props.label} />
-      ) : way === "renew" ? (
+      {props.children}
+      {way === "renew" ? (
         <T size={14}>{form.renew}</T>
       ) : (
         <>
@@ -424,18 +445,16 @@ function NetworkForm(props: Login & { network: string; label: string; form: Logi
         </>
       )}
       <Row>
-        {!step && (
-          <Button
-            kind="solid"
-            label={busy ? "Please wait" : action[way]}
-            disabled={busy || !ready}
-            onPress={connect}
-          />
-        )}
-        {!step && way === "renew" && (
+        <Button
+          kind="solid"
+          label={busy ? "Please wait" : action[way]}
+          disabled={busy || !ready}
+          onPress={connect}
+        />
+        {way === "renew" && (
           <Button label="Use a new login" disabled={busy} onPress={() => setWay(newLogin)} />
         )}
-        {!step && way === "page" && (
+        {way === "page" && (
           <Button label="Paste a request" disabled={busy} onPress={() => setWay("fields")} />
         )}
         <Button kind="quiet" label="Cancel" onPress={onClose} />
@@ -512,11 +531,10 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
   if (step.next === LoginStep.SCAN) {
     return (
       <View style={{ gap: 12, alignItems: "flex-start" }}>
-        <T>{step.help || `Scan this code with ${label} on your phone.`}</T>
+        <T>{step.help || `On your phone, open ${label}, then Linked devices. Scan this code.`}</T>
         <View
           style={{
             alignSelf: "center",
-            maxWidth: "100%",
             padding: 14,
             borderRadius: t.radius,
             borderWidth: 1,
@@ -528,7 +546,7 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
           <Image
             aria-label="QR code"
             source={{ uri: `data:image/png;base64,${base64Encode(step.qrCode)}` }}
-            style={{ width: 280, maxWidth: "100%", aspectRatio: 1 }}
+            style={{ width: 176, aspectRatio: 1 }}
           />
         </View>
         <T size={14} muted>

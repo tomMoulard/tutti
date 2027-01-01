@@ -27,13 +27,17 @@ export function UnlockForm(props: {
 }) {
   const [passphrase, setPassphrase] = useState("");
   const [types, setTypes] = useState(false);
-  const { run, error, busy } = useAction();
+  const { run, error, busy, clear } = useAction();
   const app = shell();
   const phone = props.screen && !props.passphraseOnly && app?.confirm ? app : undefined;
   const ways = useWays(!props.passphraseOnly && !phone);
   const more = phone || ways.device || ways.key;
   const use = (token: string) => {
     if (!props.screen) setUnlockToken(token);
+  };
+  const show = (passphraseField: boolean) => {
+    clear();
+    setTypes(passphraseField);
   };
   const open = (act: () => Promise<unknown>) => void run(act).then((ok) => ok && props.onDone?.());
   const unlock = () =>
@@ -62,7 +66,7 @@ export function UnlockForm(props: {
               wide
               kind={ways.device ? "soft" : "solid"}
               icon={Key}
-              label="Use your passkey"
+              label={props.screen ? "Use a passkey" : "Use your passkey"}
               disabled={busy}
               onPress={() => open(async () => use(await unlockWithPasskey("key")))}
             />
@@ -71,7 +75,7 @@ export function UnlockForm(props: {
             wide
             kind={props.screen ? "soft" : "quiet"}
             label="Use your passphrase"
-            onPress={() => setTypes(true)}
+            onPress={() => show(true)}
           />
         </View>
         <ErrorText marked text={error} />
@@ -96,16 +100,9 @@ export function UnlockForm(props: {
         onSubmitEditing={() => passphrase && unlock()}
       />
       <ErrorText marked text={error} />
-
       <Button wide strong kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
       {more && (
-        <Button
-          wide
-          kind="quiet"
-          label="Back"
-          hint="Back to the other ways"
-          onPress={() => setTypes(false)}
-        />
+        <Button wide kind="quiet" label="Back" hint="Back to the other ways" onPress={() => show(false)} />
       )}
     </>
   );

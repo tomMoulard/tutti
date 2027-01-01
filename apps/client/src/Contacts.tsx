@@ -15,6 +15,7 @@ import { region } from "./device";
 import { pickFiles } from "./files";
 import { ChangeKind, ContactSource, type ImportContactsResponse } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, Row, Section, T } from "./kit";
+import { numberText } from "./numbers";
 import { PrefsContext } from "./prefs";
 import { deviceBook, isOldApp, shell } from "./shell";
 import { dayAt } from "./time";
@@ -43,7 +44,7 @@ async function selectSome(from: Picker, tell: Tell) {
   return sendBook(ContactSource.ADDED, { region: region(), contacts }, tell);
 }
 
-const howMany = (n: number) => (n === 1 ? "1 contact" : `${n.toLocaleString("en-US")} contacts`);
+const howMany = (n: number) => (n === 1 ? "1 contact" : `${numberText(n)} contacts`);
 
 /** What the user must know after an import. */
 function report({ count, leftOut }: ImportContactsResponse): string {

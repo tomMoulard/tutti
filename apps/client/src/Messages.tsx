@@ -109,6 +109,7 @@ import { Markdown } from "./markdown";
 import { NamePress, type PressedName, ShowNames, takeNames } from "./mentions";
 import { firstName, names, senderOf, writerOf } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
+import { numberText } from "./numbers";
 import { MissingLanguage } from "./onDevice";
 import type { Kept } from "./outbox";
 import { PlaceCard, runs } from "./PlaceCard";
@@ -567,7 +568,7 @@ export function MessageList(
               />
             ) : (
               <T size={13} muted>
-                Tutti shows the newest {maxMessages.toLocaleString("en")} messages of a chat.
+                Tutti shows the newest {numberText(maxMessages)} messages of a chat.
               </T>
             )}
           </View>

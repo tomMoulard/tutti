@@ -3,7 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
 import { opened } from "./AppLock";
-import { leave, useAction, users } from "./api";
+import { leave, serverName, useAction, users } from "./api";
 import { useHighContrast } from "./device";
 import { loadDrafts } from "./drafts";
 import { useFont } from "./fonts";
@@ -176,7 +176,7 @@ function loginText(isNew: boolean, first: boolean) {
   if (isNew && first)
     return "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people.";
   if (isNew) return "One Tutti server can have several people. Each one sees only their own chats.";
-  return "With your Tutti account.";
+  return `On ${serverName()}`;
 }
 
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
@@ -188,7 +188,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
   const [again, setAgain] = useState("");
   /** The user is on the page of Google or Apple. */
   const [away, setAway] = useState(false);
-  const { run, error, busy } = useAction();
+  const { run, error, busy, clear } = useAction();
   const services = servicesOf(hub);
   const different = isNew && again !== "" && password !== again;
   const ready = !busy && name.trim() && password && (!isNew || (isStrong(password) && password === again));
@@ -204,10 +204,15 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
       if (user) props.onDone(user);
     });
   };
+  /** The user corrects the text, so its error goes away. */
+  const typeIn = (set: (text: string) => void) => (text: string) => {
+    clear();
+    set(text);
+  };
   const change = () => {
     setNew(!isNew);
     setAgain("");
-    void run(async () => undefined); // The last problem was on the other page.
+    clear();
   };
   return (
     <FormPage title={isNew ? "Create your account" : "Log in"} text={loginText(isNew, first)}>
@@ -226,7 +231,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 autoCorrect={false}
                 autoComplete="username"
                 value={name}
-                onChangeText={setName}
+                onChangeText={typeIn(setName)}
                 onSubmitEditing={enter}
               />
               <Field
@@ -234,7 +239,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 secureTextEntry
                 autoComplete={isNew ? "new-password" : "current-password"}
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={typeIn(setPassword)}
                 onSubmitEditing={enter}
               />
               {isNew && (
@@ -243,7 +248,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                   secureTextEntry
                   autoComplete="new-password"
                   value={again}
-                  onChangeText={setAgain}
+                  onChangeText={typeIn(setAgain)}
                   onSubmitEditing={enter}
                 />
               )}
@@ -271,6 +276,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                 flexWrap: "wrap",
                 alignItems: "center",
                 justifyContent: "center",
+                gap: 4,
                 marginTop: 8,
               }}
             >
@@ -282,7 +288,13 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                     : "New on this server?"}
               </T>
               {(isNew || !signUpClosed) && (
-                <Button kind="quiet" small label={isNew ? "Log in" : "Create an account"} onPress={change} />
+                <Button
+                  kind="quiet"
+                  small
+                  space="link"
+                  label={isNew ? "Log in" : "Create an account"}
+                  onPress={change}
+                />
               )}
             </View>
           )}

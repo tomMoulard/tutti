@@ -487,6 +487,12 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="More space at its sides">
             <Button space="roomy" kind="solid" network="sms" label="Retry" onPress={nothing} />
           </Shown>
+          <Shown name="Much space at its sides">
+            <Button space="wide" kind="solid" label="Open Tutti" onPress={nothing} />
+          </Shown>
+          <Shown name="Continues a text">
+            <Button small space="link" kind="quiet" label="Create an account" onPress={nothing} />
+          </Shown>
           <Shown name="High, at the end of a sheet">
             <Button height={48} kind="danger" label="Delete" onPress={nothing} />
           </Shown>
@@ -1386,6 +1392,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <Opens name="sheet">
               {(close) => (
                 <Sheet
+                  network="whatsapp"
                   title="Merge these two chats?"
                   footer={<Button kind="solid" wide label="Merge" onPress={close} />}
                   onClose={close}
@@ -1520,7 +1527,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="With an action" wide>
             <Notice network="whatsapp" title="WhatsApp does not answer" text="The other networks work.">
-              <Button kind="light" label="Try now" onPress={nothing} />
+              <Button kind="raised" label="Try now" onPress={nothing} />
             </Notice>
           </Shown>
           <Shown name="A bar below the top of a page" wide>

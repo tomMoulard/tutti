@@ -210,12 +210,8 @@ export const Fold = icon(
     <Path d="M8 4v12" />
   </>,
 );
-export const Key = icon(
-  <>
-    <Circle cx={7} cy={10} r={3.5} />
-    <Path d="M10.5 10H17M14 10v3M17 10v2" />
-  </>,
-);
+export const Key = path("M8 11a3.5 3.5 0 1 1 2.8-1.4L16.5 15v1.5H14V15h-1.5v-1.5H11L9.5 11.5");
+export const Letter = path("M3 5h14v10H3zM3.5 6L10 11l6.5-5");
 /** A face in a frame. */
 export const Face = path(
   "M4 7V5.5A1.5 1.5 0 0 1 5.5 4H7M13 4h1.5A1.5 1.5 0 0 1 16 5.5V7M16 13v1.5a1.5 1.5 0 0 1-1.5 1.5H13M7 16H5.5A1.5 1.5 0 0 1 4 14.5V13M7.5 8v1M12.5 8v1M7.5 12a3.6 3.6 0 0 0 5 0",
@@ -228,7 +224,7 @@ export const Grip = icon(
 export const Hide = path("M3 10s2.5-4.5 7-4.5S17 10 17 10s-2.5 4.5-7 4.5S3 10 3 10zM4 16L16 4");
 export const Lock = icon(
   <>
-    <Rect x={4.5} y={9} width={11} height={8} rx={2} />
+    <Rect x={4.5} y={9} width={11} height={7.5} rx={1} />
     <Path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
   </>,
 );
@@ -266,7 +262,7 @@ export const Mic = icon(
 export const MicOff = path(
   "M7.5 8V5.5a2.5 2.5 0 0 1 5 0V10M5 9.5a5 5 0 0 0 8.5 3.5M10 14.5V17M3.5 3.5l13 13",
 );
-export const Mute = path("M5 13.5V9a5 5 0 0 1 8.5-3.6M15 9v4.5l1.3 1.5H6M8.3 17.3h3.4M3.5 3.5l13 13");
+export const Mute = path("M5.5 13V9a4.5 4.5 0 0 1 7.7-3.2M14.5 9v4l1.5 1.5H6.5M8.5 17h3M3.5 3.5l13 13");
 export const Pause = path("M7 5v10M13 5v10");
 export const Read = path("M2.5 10.5l3.5 3.5 7-8M9.5 13l1 1 7-8");
 export const Rows = path("M4 6h12M4 10h12M4 14h12");
@@ -336,7 +332,7 @@ export const Settings = icon(
 export const ErrorMark = icon(
   <>
     <Circle cx={10} cy={10} r={7} />
-    <Path d="M10 6.5v4M10 13.2v.1" />
+    <Path d="M10 6v5M10 14h.01" />
   </>,
 );
 export const Info = icon(
@@ -378,7 +374,7 @@ export const Tag = icon(
 export const Trash = path("M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5M11.5 8.5v5");
 export const Unlock = icon(
   <>
-    <Rect x={4.5} y={9} width={11} height={8} rx={2} />
+    <Rect x={4.5} y={9} width={11} height={7.5} rx={1} />
     <Path d="M7 9V6a3 3 0 0 1 5.8-1" />
   </>,
 );

@@ -28,7 +28,7 @@ Messages of the Mac and Google Messages permit one account only. The Mac has one
 
 ## Older messages
 
-Each network has a period for the import: 30 days at the start, and all the messages at most. A longer period reads the network again. The first read goes back 5 years at most, and the older messages come page after page. Some networks give only a part of it, because they limit how much a program can read. Signal gives no old messages to a new device. WhatsApp is different: the phone sends its old messages one time, after the login. Tutti asks for all of them and keeps all of them. The phone decides how much it sends, usually 1 to 3 years.
+Each network has a period for the import: a year at the start, and all the messages at most. An account first reads its last 30 days, so its chats are here soon. Then Tutti reads the rest of the period. The first read goes back 5 years at most, and the older messages come page after page. Some networks give only a part of it, because they limit how much a program can read. Signal gives no old messages to a new device. WhatsApp is different: the phone sends its old messages one time, after the login. Tutti asks for all of them and keeps all of them. The phone decides how much it sends, usually 1 to 3 years.
 
 When a chat has no more messages in Tutti, "Show older messages" asks each network of the chat for the messages from before the oldest one. The user decides this for each chat, so Tutti does not read years of messages that nobody opens. An open chat that is shorter than the window asks by itself until the window is full, so a short chat has no button. If the networks give nothing, the button comes, and it tells why.
 

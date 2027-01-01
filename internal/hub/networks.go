@@ -23,8 +23,8 @@ const (
 )
 
 // importPeriods are the values of the option "Import older messages", in days.
-// 0 is the usual period of 30 days.
-var importPeriods = []int32{0, 90, 365, maxFirstDays, everyDay}
+// 0 is the usual period of a year.
+var importPeriods = []int32{0, firstDays, 90, 365, maxFirstDays, everyDay}
 
 const (
 	// maxFirstDays is the most that a connector reads at its start.

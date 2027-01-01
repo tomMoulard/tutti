@@ -3,6 +3,7 @@ import { api, download, useAction } from "./api";
 import { sizeText } from "./files";
 import type { Chat, ChatOptions, GetStorageResponse, Settings } from "./gen/tutti/v1/tutti_pb";
 import { Button, ErrorText, type PickerLook, Segments, Select, Sheet, SheetButtons, T } from "./kit";
+import { numberText } from "./numbers";
 import { forgetSaved } from "./saved";
 import { saveFile } from "./shell";
 import { onDate } from "./time";
@@ -93,7 +94,7 @@ export function KeepQuestion(props: {
     >
       <T>
         {count > 0
-          ? `Tutti deletes ${count.toLocaleString("en-US")} ${count === 1 ? "message" : "messages"}${size}${since}.`
+          ? `Tutti deletes ${numberText(count)} ${count === 1 ? "message" : "messages"}${size}${since}.`
           : `No message is${since}. Tutti deletes each message that becomes older.`}
       </T>
       <T>Pinned messages stay. The networks keep their copy.</T>
@@ -162,7 +163,7 @@ export function SaveAndDelete(props: { messages: number; onClose: () => void; on
     <Sheet title="Save the file and delete messages?" onClose={props.onClose}>
       <T>
         {messages > 0
-          ? `The file has new times to keep messages. Tutti deletes ${messages.toLocaleString("en-US")} ${messages === 1 ? "message" : "messages"} now, and each message that becomes older.`
+          ? `The file has new times to keep messages. Tutti deletes ${numberText(messages)} ${messages === 1 ? "message" : "messages"} now, and each message that becomes older.`
           : "The file has new times to keep messages. Tutti deletes each message that becomes older."}
       </T>
       <T size={14} muted>

@@ -50,7 +50,7 @@ export function LateCard(props: {
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
-          gap: 8,
+          gap: 12,
           paddingVertical: 8,
           paddingHorizontal: 16,
         }}
@@ -63,7 +63,7 @@ export function LateCard(props: {
             {props.why} It goes {props.goes}.
           </T>
         </View>
-        <Row end>
+        <Row end gap={12}>
           <Button label="Do not send" disabled={props.busy} onPress={props.onStop} />
           <Button kind="solid" label="Send" hint="Send it now" disabled={props.busy} onPress={props.onSend} />
         </Row>

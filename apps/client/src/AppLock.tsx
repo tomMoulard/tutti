@@ -3,10 +3,12 @@ import { ScrollView, View } from "react-native";
 import { leave, onNotification, setUnlockToken, useAction, users } from "./api";
 import { hasLeft } from "./device";
 import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
+import type { ListDevicesResponse } from "./gen/tutti/v1/users_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName, lastUser } from "./kept";
 import { Button, ErrorText, Sheet, SheetButtons, T } from "./kit";
+import { connectedTo, serviceName } from "./LoginWith";
 import { LiveBar, LiveShares } from "./live";
 import { Page } from "./look";
 import { startNotifications } from "./notify";
@@ -205,7 +207,7 @@ function LockScreen(props: {
 }
 
 /** Who is logged in, and the way out of a screen without the settings. */
-export function LogOut() {
+function LogOut() {
   const user = lastUser();
   const [leaves, setLeaves] = useState(false);
   return (
@@ -221,11 +223,20 @@ export function LogOut() {
   );
 }
 
+/** What the user needs to log in again. */
+function wayBack(account?: ListDevicesResponse) {
+  const services = account ? connectedTo(account).map((x) => `your ${serviceName(x)} account`) : [];
+  const own = account?.noPassword ? [] : ["your name and account password"];
+  return `You need ${[...own, ...services].join(" or ")} to come back.`;
+}
+
 function LogOutSheet(props: { onClose: () => void }) {
+  const [account, setAccount] = useState<ListDevicesResponse>();
   const { run, error, busy } = useAction();
+  useEffect(() => void users.listDevices({}).then(setAccount, () => undefined), []);
   return (
     <Sheet title="Log out of Tutti?" onClose={props.onClose}>
-      <T>You need your account password, or your Google or Apple account, to come back.</T>
+      <T>{wayBack(account)}</T>
       <T>Your messages stay on your Tutti server.</T>
       <ErrorText text={error} />
       <SheetButtons>

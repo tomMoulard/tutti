@@ -1,7 +1,7 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
-import { api, baseUrl, useAction } from "./api";
+import { api, serverName, useAction } from "./api";
 import { thisDevice } from "./device";
 import type { Network } from "./gen/tutti/v1/tutti_pb";
 import { callNow, lastContact, useReach } from "./hubState";
@@ -12,9 +12,6 @@ import { useWent } from "./outbox";
 import { shell } from "./shell";
 import { dayTime } from "./time";
 
-/** The hub of this page, without the "https://". */
-const host = () => new URL(baseUrl).host;
-
 /**
  * Tells one time what does not answer: this device, the server, or one network
  * of the chat. It takes the place of an error on each page.
@@ -23,7 +20,7 @@ export function OfflineBar(props: { networks?: Network[] }) {
   const reach = useReach();
   const went = useWent();
   const phone = useWindowDimensions().width < 600;
-  if (reach === "calling") return <Notice bar state="busy" title="Calling your server" text={host()} />;
+  if (reach === "calling") return <Notice bar state="busy" title="Calling your server" text={serverName()} />;
   if (reach === "back")
     return (
       <Notice

@@ -5149,7 +5149,7 @@ export type NetworkRules = Message$1<"tutti.v1.NetworkRules"> & {
   signature: string;
 
   /**
-   * The age of the old messages that Tutti reads. 0 means 30 days.
+   * The age in days of the old messages that Tutti reads. 0 means a year.
    *
    * @generated from field: int32 import_days = 212;
    */

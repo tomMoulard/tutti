@@ -250,11 +250,12 @@ function Main(props: {
     setOpened(!to);
     if (!narrow || !to) setByHand(to);
   };
-  const [first, setFirst] = useState<"alone" | "beside the chats">();
+  // It also stays after a new start of the page, until the user opens Tutti.
+  const [first, setFirst] = useKept<"" | "alone" | "beside the chats">("first-steps", "");
   const hasNoNetwork = networks?.networks.length === 0 && !networks.hasClosed;
   if (hasNoNetwork && loaded && !first) setFirst(loaded.chats.length === 0 ? "alone" : "beside the chats");
   // The user connected a network in the settings.
-  if (first && !hasNoNetwork && place !== "chats") setFirst(undefined);
+  if (first && !hasNoNetwork && place !== "chats") setFirst("");
 
   const nets = networks?.networks ?? [];
   const names = useMemo(
@@ -319,7 +320,7 @@ function Main(props: {
   const openChat = (target: Chat["target"], at: Focus = {}) => {
     setFocus({ ...at, n: focus.n + 1 });
     setSelected(target);
-    setFirst(undefined);
+    setFirst("");
     setFromSearch(place === "search");
     go("chats");
   };
@@ -576,10 +577,9 @@ function Main(props: {
       {place === "chats" && open?.case === "teamId" && <TeamChat key={key} teamId={open.value} {...common} />}
       {firstNetwork && (
         <FirstSteps
-          alone={first === "alone"}
           networks={nets}
           onDone={() => {
-            setFirst(undefined);
+            setFirst("");
             // A phone shows the same in its chat list.
             if (wide && imports.length > 0) go("import");
           }}

@@ -14,8 +14,8 @@ import {
   SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { ImportPage, periods, useImports } from "./Import";
-import { Down, ErrorMark, More, Next, Pencil, Person, Plus, Trash, Up } from "./icons";
+import { ImportPage, periodOf, periods, useImports } from "./Import";
+import { Down, More, Next, Pencil, Person, Plus, Trash, Up } from "./icons";
 import {
   Button,
   Card,
@@ -27,6 +27,7 @@ import {
   ListRow,
   MenuRow,
   Net,
+  Notice,
   OptionRow,
   Page,
   Picker,
@@ -65,7 +66,7 @@ export type OneNetwork = { id: string; label: string; accounts: Account[] };
 
 /** The networks that this hub can connect, in the order of the user. */
 export function useAccounts() {
-  const { data, error } = useLive("accounts", [ChangeKind.ACCOUNT, ChangeKind.CHAT], (hub) =>
+  const { data, error, reload } = useLive("accounts", [ChangeKind.ACCOUNT, ChangeKind.CHAT], (hub) =>
     hub.listAccounts({}),
   );
   const all = (data?.accounts ?? []).filter((a) => a.state !== AccountState.UNAVAILABLE);
@@ -73,7 +74,14 @@ export function useAccounts() {
     const list = all.filter((a) => a.network === id);
     return { id, label: list[0]?.label ?? id, accounts: list.filter((a) => a.id !== "") };
   });
-  return { all, networks, google: data?.google ?? false, telegramApp: data?.telegramApp ?? false, error };
+  return {
+    all,
+    networks,
+    google: data?.google ?? false,
+    telegramApp: data?.telegramApp ?? false,
+    error,
+    reload,
+  };
 }
 
 export const isBroken = (a: Account) => a.state === AccountState.FAILED;
@@ -418,7 +426,7 @@ function OnePage(
               <OptionRow title="Import older messages">
                 <Select
                   label="Import older messages"
-                  value={rule?.importDays ?? 0}
+                  value={periodOf(s, n.id)}
                   options={periods}
                   onChange={(importDays) => change({ importDays })}
                 />
@@ -678,7 +686,6 @@ const lastAnswer = (a: Account) =>
 
 /** An account that does not work now, and what the user can do. */
 function Broken(props: { account: Account; many: boolean; onLogin: () => void }) {
-  const t = useTheme();
   const { account: a, many } = props;
   const mac = a.network === "imessage";
   const title = a.signedOut ? `${a.label} signed you out` : `Tutti cannot reach ${placeOf(a)}`;
@@ -686,35 +693,11 @@ function Broken(props: { account: Account; many: boolean; onLogin: () => void })
     ? `New messages wait on ${a.label} until you sign in.`
     : `${a.lastSync ? `Last answer ${lastAnswer(a)}. ` : ""}Your messages wait on ${mac ? "the Mac" : a.label}.`;
   return (
-    <View role="region" aria-label={title} style={{ gap: 14, alignItems: "flex-start" }}>
-      <View
-        style={{
-          width: "100%",
-          flexDirection: "row",
-          gap: 14,
-          paddingVertical: 14,
-          paddingHorizontal: 16,
-          borderRadius: t.radius,
-          borderWidth: 1.5,
-          borderColor: t.danger,
-          backgroundColor: t.surface,
-        }}
-      >
-        <ErrorMark color={t.danger} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium">{title}</T>
-          {many && <T size={14}>{nameOf(a)}</T>}
-          <T size={14} muted>
-            {text}
-          </T>
-          {a.error !== "" && (
-            <T size={13} muted>
-              {a.error}
-            </T>
-          )}
-        </View>
-      </View>
-      <Repair account={a} onLogin={props.onLogin} />
+    <View role="region" aria-label={title} style={{ gap: 14 }}>
+      <Notice state="danger" title={title} text={many ? `${nameOf(a)}. ${text}` : text} />
+      <Row>
+        <Repair account={a} onLogin={props.onLogin} />
+      </Row>
     </View>
   );
 }

@@ -14,6 +14,25 @@ Then open http://localhost:8080 and create your account. [deploy/README.md](depl
 
 To build it yourself, you need Go, Node, pnpm, and Docker.
 
+## While your server is down
+
+| | |
+|---|---|
+| Your 100 newest chats, and the chats that you opened | You can read them. |
+| Older messages and large files | Not before the server is back. |
+| A message you send | It waits on this device, and goes by the network you chose. Tutti never picks another one. |
+| Messages for you | Most networks keep them for you. One that deletes itself can be gone. |
+| SMS | They still arrive in the SMS app of your phone. |
+| Assistant, workflows, later messages | They stop, and start again with the server. A late message asks you first. |
+
+If you run the server, see if it runs, start it, and read why it stopped. Run these commands in the folder of `compose.yaml`:
+
+```sh
+docker compose ps -a
+docker compose start tutti
+docker compose logs --tail 50 tutti
+```
+
 ## Your real accounts
 
 ```sh

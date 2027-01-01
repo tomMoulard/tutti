@@ -19,7 +19,7 @@ type NetworkInfo struct {
 	handoff func(address string) string
 }
 
-// Networks lists all the known networks in display order. The order also gives
+// Networks lists all the known networks in display order. The first ones also get
 // the Alt+number keys, so a new network goes at the end.
 var Networks = []NetworkInfo{
 	{ID: "whatsapp", Label: "WhatsApp", CallLabel: "WhatsApp"},
@@ -38,8 +38,9 @@ var Networks = []NetworkInfo{
 	{ID: "imessage", Label: "Apple Messages", CallLabel: "Phone", handoff: func(a string) string {
 		return "tel:" + url.PathEscape(a)
 	}},
-	{ID: "instagram", Label: "Instagram"},
 	{ID: "signal", Label: "Signal", CallLabel: "Signal"},
+	{ID: "discord", Label: "Discord"},
+	{ID: "instagram", Label: "Instagram"},
 	{ID: "zulip", Label: "Zulip", Work: true},
 	{ID: "irc", Label: "IRC"},
 	{ID: "messenger", Label: "Messenger"},
@@ -47,7 +48,6 @@ var Networks = []NetworkInfo{
 	{ID: "gvoice", Label: "Google Voice"},
 	{ID: "x", Label: "X"},
 	{ID: "googlechat", Label: "Google Chat"},
-	{ID: "discord", Label: "Discord"},
 }
 
 // FindNetwork returns the network with this ID.

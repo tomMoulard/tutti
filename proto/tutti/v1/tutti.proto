@@ -2045,7 +2045,7 @@ message NetworkRules {
   bool hide_in_composer = 210;
   // Tutti adds this text below each of your messages on the network.
   string signature = 211;
-  // The age of the old messages that Tutti reads. 0 means 30 days.
+  // The age in days of the old messages that Tutti reads. 0 means a year.
   int32 import_days = 212;
   // 0 keeps the messages always.
   optional int32 keep_days = 290;

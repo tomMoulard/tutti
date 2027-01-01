@@ -15,7 +15,7 @@ import {
 export const spaces = { tight: 4, gap: 8, near: 12, side: 16, sheet: 20, page: 28 };
 
 /** The corners that the user does not change. `radius` of the theme is the one of a card and a message. */
-export const corners = { inner: 10, control: 12, bar: 14, menu: 18, sheet: 20 };
+export const corners = { inner: 10, control: 12, bar: 14, menu: 18, dialog: 20, sheet: 22 };
 
 /** The height of what a finger presses, and the size of a text and of an avatar. */
 export const sizes = {
@@ -40,13 +40,18 @@ const light = {
   soft: "#EFEFED",
   /** The selected part of a segmented control. */
   thumb: "#FFFFFF",
-  /** The back of an avatar and of an icon that has no color, and a soft button below the mouse. */
+  /** The back of an avatar and of an icon that has no color. */
   tile: "#E4E4E0",
   selected: "#E6E6E2",
   hover: "#EDEDEA",
   pressed: "#E2E2DE",
-  /** A soft button while pressed: one step after `tile`, its hover. */
-  softPressed: "#DADAD5",
+  /** A soft button below the mouse, then while pressed. */
+  softHover: "#E6E6E2",
+  softPressed: "#D8D8D3",
+  /** A button or a field that does nothing now, and its text. */
+  disabled: "#F1F1EF",
+  onDisabled: "#6B6D71",
+  disabledSwitch: "#DEDEDA",
   line: "#E4E4E2",
   /** The border of a field, a menu, and a chip. */
   edge: "#C4C5C2",
@@ -80,7 +85,11 @@ const dark: typeof light = {
   selected: "#34363B",
   hover: "#2F3136",
   pressed: "#3A3C41",
+  softHover: "#3A3C41",
   softPressed: "#4A4D53",
+  disabled: "#2A2C30",
+  onDisabled: "#B4B6BA",
+  disabledSwitch: "#3A3C41",
   line: "#3A3C41",
   edge: "#5C5F66",
   strong: "#8A8D94",
@@ -112,7 +121,10 @@ const black: typeof light = {
   selected: "#26272A",
   hover: "#1F2023",
   pressed: "#2A2B2E",
+  softHover: "#2A2B2E",
   softPressed: "#3A3C41",
+  disabled: "#1A1B1D",
+  disabledSwitch: "#2A2B2E",
   line: "#333438",
   edge: "#55585E",
   ink: "#FFFFFF",
@@ -202,7 +214,11 @@ const grays = {
   hover: [0.06, 0.1],
   selected: [0.11, 0.16],
   pressed: [0.14, 0.2],
+  softHover: [0.11, 0.18],
   softPressed: [0.17, 0.24],
+  disabled: [0.06, 0.12],
+  onDisabled: [0.7, 0.68],
+  disabledSwitch: [0.14, 0.18],
   line: [0.13, 0.16],
   edge: [0.28, 0.4],
   strong: [0.55, 0.6],
@@ -239,6 +255,7 @@ function withContrast(t: typeof light, ownInk?: string): typeof light {
     ...solid(t.surface, t.main === t.ink ? ink : darken(t.main, t.onMain, 7)),
     muted: at(0.85),
     hint: at(0.85),
+    onDisabled: at(0.85),
     line: at(0.4),
     edge: at(0.6),
     strong: at(0.75),

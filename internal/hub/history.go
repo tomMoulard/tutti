@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -25,8 +26,10 @@ var (
 )
 
 const (
-	// usualDays is the period that each account reads by itself at its start.
-	usualDays      = 30
+	// firstDays is the period that each account reads by itself at its start.
+	firstDays = 30
+	// usualDays is the period of a user who selects nothing.
+	usualDays      = 365
 	maxImportTries = 3
 	maxOlderPages  = 5
 )
@@ -61,16 +64,16 @@ func (h *Hub) readBack(ctx context.Context, x *link) (days int32, first time.Tim
 
 // wantedDays is the period that the user selected for a network.
 func wantedDays(s *tuttiv1.Settings, network string) int32 {
-	return max(s.NetworkRules[network].GetImportDays(), usualDays)
+	return cmp.Or(s.NetworkRules[network].GetImportDays(), usualDays)
 }
 
-// activeDays is the longer period that the connector reads now. It is 0 while the
-// user pauses it.
+// activeDays is the period that the connector reads now. It is 0 while the user
+// pauses it, and the connector then reads its first days only.
 func activeDays(s *tuttiv1.Settings, network string) int32 {
 	if s.PauseImport {
 		return 0
 	}
-	return s.NetworkRules[network].GetImportDays()
+	return wantedDays(s, network)
 }
 
 // importOlder reads the old messages of all the chats of an account, page after
@@ -108,7 +111,7 @@ func (h *Hub) importOlder(ctx context.Context, x *link) {
 // tell the end of the first messages, so it is the first quiet moment.
 func (h *Hub) importEnded(x *link, days int32, start time.Time) bool {
 	last := h.links.status(x).lastSync
-	quiet := days == usualDays && last != nil && time.Since(*last) >= importWait
+	quiet := days == firstDays && last != nil && time.Since(*last) >= importWait
 	return quiet || time.Since(start) >= importEnd
 }
 
@@ -145,7 +148,7 @@ func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (d
 	if err != nil || w.days == 0 {
 		return 0, false, err
 	}
-	if w.days == usualDays {
+	if w.days == firstDays {
 		return w.days, false, nil // The connector gives them by itself.
 	}
 	if w.paused {

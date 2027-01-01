@@ -100,6 +100,8 @@ const apiMeta = () => document.querySelector<HTMLMetaElement>('meta[name="tutti-
 /** The address of the API, also for a different program. */
 export const baseUrl =
   typeof location === "undefined" ? "http://127.0.0.1:7800" : (apiMeta() ?? location.origin);
+/** The server of this page, without the "https://". */
+export const serverName = () => new URL(baseUrl).host;
 /** Sends the session also to an API with its own address. */
 const send: typeof fetch = (to, init) => fetch(to, { ...init, credentials: "include" });
 /** Reads a file. It uses the same address and token as the API. */
@@ -482,5 +484,6 @@ export function useAction() {
       setBusy(false);
     }
   }, []);
-  return { run, error, busy };
+  const clear = useCallback(() => setError(""), []);
+  return { run, error, busy, clear };
 }

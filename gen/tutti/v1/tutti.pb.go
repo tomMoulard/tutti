@@ -11561,7 +11561,7 @@ type NetworkRules struct {
 	HideInComposer bool `protobuf:"varint,210,opt,name=hide_in_composer,json=hideInComposer,proto3" json:"hide_in_composer,omitempty"`
 	// Tutti adds this text below each of your messages on the network.
 	Signature string `protobuf:"bytes,211,opt,name=signature,proto3" json:"signature,omitempty"`
-	// The age of the old messages that Tutti reads. 0 means 30 days.
+	// The age in days of the old messages that Tutti reads. 0 means a year.
 	ImportDays int32 `protobuf:"varint,212,opt,name=import_days,json=importDays,proto3" json:"import_days,omitempty"`
 	// 0 keeps the messages always.
 	KeepDays  *int32    `protobuf:"varint,290,opt,name=keep_days,json=keepDays,proto3,oneof" json:"keep_days,omitempty"`

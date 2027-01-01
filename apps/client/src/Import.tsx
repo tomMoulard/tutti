@@ -6,19 +6,30 @@ import { sizeText } from "./files";
 import { ChangeKind, ImportState, type NetworkImport, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Next } from "./icons";
 import { Button, Card, ErrorText, Header, Net, Progress, Row, Section, Segments, T, Tap } from "./kit";
+import { numberText } from "./numbers";
 import { changeSettings } from "./prefs";
 import { withRule } from "./Rules";
 import { sizes, spaces, useTheme } from "./theme";
 
+const aMonth = { label: "1 month", value: 30 };
+const threeMonths = { label: "3 months", value: 90 };
+/** The period of a user who selects nothing. */
+const aYear = { label: "1 year", value: 0 };
+const everything = { label: "Everything", value: 100 * 365 };
 /** How far back the old messages of a network go. The page of a network shows an old value only while it is selected. */
-const fiveYears = { label: "5 years", value: 5 * 365, old: true };
 export const periods = [
-  { label: "1 month", value: 0 },
-  { label: "3 months", value: 90, old: true },
-  { label: "1 year", value: 365 },
-  fiveYears,
-  { label: "Everything", value: 100 * 365 },
+  aMonth,
+  { ...threeMonths, old: true },
+  aYear,
+  { label: "5 years", value: 5 * 365, old: true },
+  everything,
 ];
+
+/** The selected period of a network. An older version of Tutti saved a year as its days. */
+export const periodOf = (s: Settings, network: string) => {
+  const days = s.networkRules[network]?.importDays ?? aYear.value;
+  return days === 365 ? aYear.value : days;
+};
 
 const isRunning = (n: NetworkImport) => n.state === ImportState.RUNNING;
 const isPaused = (n: NetworkImport) => n.state === ImportState.PAUSED;
@@ -64,15 +75,14 @@ const reasons: Record<string, string> = {
   slack: "Slack allows a few messages a minute.",
 };
 
-const inWords = (n: number) => n.toLocaleString("en-US");
-
 function detailOf(n: NetworkImport): string {
   if (n.state === ImportState.WAITING) return `Starts when ${n.label} is connected.`;
   const reason = isRunning(n) && reasons[n.network];
   if (reason) return reason;
   if (!n.oldest) return "No messages yet";
-  if (n.messagesAbout > n.messages) return `${inWords(n.messages)} of about ${inWords(n.messagesAbout)}`;
-  const count = n.messages === 1 ? "1 message" : `${inWords(n.messages)} messages`;
+  if (n.messagesAbout > n.messages)
+    return `${numberText(n.messages)} of about ${numberText(n.messagesAbout)}`;
+  const count = n.messages === 1 ? "1 message" : `${numberText(n.messages)} messages`;
   return `${count}, back to ${timestampDate(n.oldest).getFullYear()}`;
 }
 
@@ -90,14 +100,14 @@ export function ImportPage(props: {
   const size = phone ? 22 : 28;
   const { run, error } = useAction();
   const set = (change: Parameters<typeof changeSettings>[0]) => void run(() => changeSettings(change));
-  const chosen = new Set(imports.map((n) => settings.networkRules[n.network]?.importDays ?? 0));
+  const chosen = new Set(imports.map((n) => periodOf(settings, n.network)));
   const setPeriod = (importDays: number) =>
     set((now) => {
       let next = now;
       for (const n of imports) next = { ...next, ...withRule(next, n.network, { importDays }) };
       return { networkRules: next.networkRules };
     });
-  const canPause = imports.some((n) => !isDone(n)) && [...chosen].some((days) => days > 0);
+  const canPause = imports.some((n) => !isDone(n)) && [...chosen].some((days) => days !== aMonth.value);
   return (
     <View style={{ flex: 1 }}>
       {props.onBack && <Header title="Old messages" onBack={props.onBack} />}
@@ -127,7 +137,7 @@ export function ImportPage(props: {
             <View role="group" aria-label="How far back">
               <Segments
                 fill
-                options={periods.filter((p) => p !== fiveYears)}
+                options={[threeMonths, aYear, everything]}
                 value={chosen.size === 1 ? [...chosen][0] : undefined}
                 onChange={setPeriod}
               />

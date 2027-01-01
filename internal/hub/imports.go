@@ -23,7 +23,7 @@ func (h *Hub) importState(s *tuttiv1.Settings, accounts ...*link) tuttiv1.Import
 	for _, x := range accounts {
 		switch {
 		case !h.imports(s, x):
-		case s.PauseImport && wantedDays(s, x.network) > usualDays: // Nothing stops the first messages.
+		case s.PauseImport && wantedDays(s, x.network) > firstDays: // Nothing stops the first messages.
 			return tuttiv1.ImportState_IMPORT_STATE_PAUSED
 		case h.links.status(x).state == tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED:
 			return tuttiv1.ImportState_IMPORT_STATE_RUNNING
@@ -96,7 +96,7 @@ func addNumbers(n *tuttiv1.NetworkImport, has db.CountImportedRow, days int32) {
 	if n.Messages = has.Messages; n.Messages > 0 {
 		n.Oldest = timestamppb.New(has.Oldest)
 	}
-	if n.State == tuttiv1.ImportState_IMPORT_STATE_DONE || days > usualDays {
+	if n.State == tuttiv1.ImportState_IMPORT_STATE_DONE || days > firstDays {
 		n.Chats, n.ChatsDone = has.Chats, has.ChatsDone
 		n.MessagesAbout = core.ImportSoFar{
 			Messages: has.Messages, Chats: has.Chats, ChatsDone: has.ChatsDone, MessagesDone: has.MessagesDone,

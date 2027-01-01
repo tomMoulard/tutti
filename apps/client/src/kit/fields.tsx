@@ -28,6 +28,8 @@ export function Input(
   return (
     <TextInput
       aria-label={label}
+      // After the Enter key, the user can correct the text at once.
+      blurOnSubmit={false}
       placeholderTextColor={t.muted}
       style={[{ color: t.ink, fontSize: sizes.text.normal * t.scale, ...fontStyle(t.font, weight) }, style]}
       {...rest}
@@ -77,7 +79,7 @@ export function Field(
           borderWidth: 1,
           borderColor: error ? t.danger : ring ? t.ink : pale ? t.line : t.edge,
           boxShadow: ring ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
-          backgroundColor: disabled ? t.soft : t.surface,
+          backgroundColor: disabled ? t.disabled : t.surface,
         }}
       >
         {Mark && <Mark size={large ? 20 : 18} color={pale ? t.muted : t.ink} />}
@@ -89,7 +91,7 @@ export function Field(
             {
               flex: 1,
               minWidth: 0,
-              color: disabled ? t.muted : t.ink,
+              color: disabled ? t.onDisabled : t.ink,
               paddingVertical: low ? 10 : 11,
             },
             large && { fontSize: 16 * t.scale },
@@ -255,7 +257,7 @@ export function Switch(props: {
         borderRadius: 14,
         padding: 3,
         alignItems: on ? "flex-end" : "flex-start",
-        backgroundColor: disabled ? t.tile : on ? t.ink : t.strong,
+        backgroundColor: disabled ? t.disabledSwitch : on ? t.ink : t.strong,
       })}
     >
       <View

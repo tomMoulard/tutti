@@ -1,8 +1,12 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 	"sync"
 	"time"
@@ -224,10 +228,27 @@ func protoStep(step connector.Step) (*tuttiv1.ConnectAccountResponse, error) {
 		if err != nil {
 			return nil, err
 		}
-		code.Scale = 6
-		res.QrCode, res.Text = code.PNG(), ""
+		if res.QrCode, err = picture(code); err != nil {
+			return nil, err
+		}
+		res.Text = ""
 	}
 	return res, nil
+}
+
+// picture draws a QR code up to its edges. The page puts the white around it.
+func picture(code *qr.Code) ([]byte, error) {
+	const scale = 6
+	side := code.Size * scale
+	img := image.NewPaletted(image.Rect(0, 0, side, side), color.Palette{color.White, color.Black})
+	for i := range img.Pix {
+		if code.Black(i%side/scale, i/side/scale) {
+			img.Pix[i] = 1
+		}
+	}
+	var out bytes.Buffer
+	err := png.Encode(&out, img)
+	return out.Bytes(), err
 }
 
 // pause stops the account with an address, so a new login can take its place on

@@ -33,8 +33,8 @@ export function Button(props: {
   iconSize?: number;
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
-  /** Less or more space at its sides than the usual one. */
-  space?: "tight" | "near" | "narrow" | "roomy";
+  /** Less or more space at its sides than the usual one. "link" is for a button that continues a text. */
+  space?: "link" | "tight" | "near" | "narrow" | "roomy" | "wide";
   /** A solid button that is gray until it can start, with the color of its text. */
   waits?: boolean;
   height?: number;
@@ -46,7 +46,7 @@ export function Button(props: {
   const pale = disabled && !props.strong && !gray && !red;
   const look = {
     solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
-    soft: { rest: t.soft, over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
+    soft: { rest: t.soft, over: t.softHover, down: t.softPressed, edge: "transparent", color: t.ink },
     quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
     light: {
       rest: t.surface,
@@ -65,15 +65,17 @@ export function Button(props: {
       color: t.onDanger,
     },
   }[kind];
-  const color = pale ? t.muted : props.danger ? t.danger : look.color;
+  const color = pale ? t.onDisabled : props.danger ? t.danger : look.color;
   const Mark = props.icon;
   const height = props.height ?? sizes.touch;
   const side = {
+    link: 8,
     tight: 9,
     near: 10,
     narrow: 12,
     usual: props.small && props.wide ? 8 : look.edge === "transparent" ? 15 : 16,
     roomy: 16,
+    wide: 17,
   }[props.space ?? "usual"];
   return (
     <Touch
@@ -107,7 +109,7 @@ export function Button(props: {
         backgroundColor: pale
           ? kind === "quiet"
             ? "transparent"
-            : t.soft
+            : t.disabled
           : gray
             ? t.strong
             : pressed
