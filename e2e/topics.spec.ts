@@ -23,6 +23,15 @@ async function openTopics(page: Page) {
 const sorts = "The assistant sorts messages by topic. You can rename or merge them.";
 const other = (page: Page) => page.getByRole("button", { name: /^Open Everything else/ });
 
+/** Merges the open topic into a different one, and closes the sheet of the topics after that. */
+const mergeInto = async (page: Page, name: string) => {
+  await button(page, `Merge into ${name}`).click();
+  await page
+    .getByRole("dialog", { name: "Change the topics" })
+    .getByRole("button", { name: "Close" })
+    .click();
+};
+
 test("the assistant sorts the messages of a person by topic", async ({ page, hub }) => {
   const plan = { name: "plan.txt", mediaType: "text/plain", data: Buffer.from("x").toString("base64") };
   await openMerged(page, "Sam Rivera");
@@ -92,16 +101,14 @@ test("the user renames a topic, and merges two topics", async ({ page, hub }) =>
   await sheet.getByLabel("Name of the topic").fill("New home");
   await button(page, "Rename").click();
   await button(page, "Rename or merge Weekend in Lille").click();
-  await button(page, "Merge into New home").click();
-  await button(page, "Close").click();
+  await mergeInto(page, "New home");
   await expect(button(page, "Open the topic New home, 4 messages")).toBeVisible();
   await expect(page.getByRole("button", { name: /Weekend in Lille/ })).toHaveCount(0);
 
   // Without the topic, the messages are in "Everything else".
   await button(page, "Change the topics").click();
   await button(page, "Rename or merge New home").click();
-  await button(page, "Merge into Everything else").click();
-  await button(page, "Close").click();
+  await mergeInto(page, "Everything else");
   await expect(page.getByRole("button", { name: /New home/ })).toHaveCount(0);
   await other(page).click();
   await expect(messages(page)).toContainText("waffles");
@@ -134,8 +141,7 @@ test("a chat forgets the filter of a topic that a merge deleted", async ({ page,
   await openTopics(page);
   await button(page, "Change the topics").click();
   await button(page, "Rename or merge Flat visit").click();
-  await button(page, "Merge into Work").click();
-  await button(page, "Close").click();
+  await mergeInto(page, "Work");
   await expect(button(page, "Open the topic Work, 2 messages")).toBeVisible();
   await button(page, "Back").click();
   await expect(messages(page)).toContainText("beer on Friday");
