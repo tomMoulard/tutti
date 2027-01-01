@@ -479,7 +479,7 @@ function Line(props: {
   const side = wide ? 18 : 12;
   // The name and the text have the same center as the avatar, for each size of the text.
   const size = 15 * t.scale;
-  const line = Math.round(size * (size > 18 ? 1.25 : 1.45)); // As in T.
+  const line = size * (size > 18 ? 1.25 : 1.45); // As in T.
   const top = Math.max(0, 15 - line / 2);
   const middle = top + line / 2 - 10;
   const name = (

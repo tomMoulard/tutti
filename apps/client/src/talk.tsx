@@ -51,7 +51,7 @@ export function AssistantBar(props: {
   const phone = useWindowDimensions().width < 600;
   const { enterIsSend } = usePrefs();
   const { text, busy, picture } = props;
-  const line = Math.round(sizes.text.normal * t.scale * 1.45);
+  const line = sizes.text.normal * t.scale * 1.45;
   const ready = !busy && Boolean(text.trim() || picture?.file);
   const ask = () => {
     if (ready) props.onAsk(text);

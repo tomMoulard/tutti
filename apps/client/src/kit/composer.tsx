@@ -41,11 +41,11 @@ export function Destination(props: {
     <>
       {props.mark}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T bold lines={props.whole ? 2 : 1}>
+        <T bold leading={1.35} lines={props.whole ? 2 : 1}>
           {props.title}
         </T>
         {props.note ? (
-          <T size={13} muted={!props.danger} danger={props.danger} lines={props.whole ? 2 : 1}>
+          <T size={13} leading={1.35} muted={!props.danger} danger={props.danger} lines={props.whole ? 2 : 1}>
             {props.note}
           </T>
         ) : null}

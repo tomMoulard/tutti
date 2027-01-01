@@ -166,14 +166,14 @@ function ForwardFooter(props: {
       )}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T tight size={14} weight="medium">
+          <T leading={1.3} size={14} weight="medium">
             {receivers.length === 0
               ? "Select one chat or more"
               : props.needsAuthor
                 ? "Answer the question about the author"
                 : `Forward to ${count}`}
           </T>
-          <T tight size={13} muted lines={2}>
+          <T leading={1.3} size={13} muted lines={2}>
             {receivers.join(", ")}
           </T>
         </View>

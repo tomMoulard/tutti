@@ -301,11 +301,11 @@ export function Notice(props: {
       {Mark && <Mark color={t.ink} />}
       {props.network && <Net network={props.network} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T near={bar} weight={bar ? "semibold" : "medium"}>
+        <T leading={bar ? 1.35 : undefined} weight={bar ? "semibold" : "medium"}>
           {props.title}
         </T>
         {props.text && (
-          <T near={bar} size={sizes.text.second} muted>
+          <T leading={bar ? 1.35 : undefined} size={sizes.text.second} muted>
             {props.text}
           </T>
         )}

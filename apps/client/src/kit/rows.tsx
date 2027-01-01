@@ -254,11 +254,11 @@ export function CheckRow(props: {
         <CheckBox on={on} />
         {props.left}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T tight weight="medium" lines={1}>
+          <T leading={1.29} weight="medium" lines={1}>
             {props.title}
           </T>
           {props.subtitle && (
-            <T tight size={props.high ? sizes.text.second : sizes.text.small} muted>
+            <T leading={1.29} size={props.high ? sizes.text.second : sizes.text.small} muted>
               {props.subtitle}
             </T>
           )}
@@ -303,10 +303,10 @@ export function ChoiceCards<V>(props: Choices<V>) {
           >
             <DotRadio on={on} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <T bold tight size={sizes.text.small}>
+              <T bold leading={1.3} size={sizes.text.small}>
                 {o.title}
               </T>
-              <T tight size={sizes.text.second} muted>
+              <T leading={1.3} size={sizes.text.second} muted>
                 {o.text}
               </T>
             </View>

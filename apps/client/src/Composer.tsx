@@ -964,7 +964,9 @@ export function Composer(props: {
         <Tap
           ref={behind ? undefined : menu.ref}
           corner="bar"
+          kind={menu.anchor ? "tile" : "plain"}
           aria-haspopup="menu"
+          aria-expanded={menu.anchor !== undefined}
           label={placeLabel}
           onPress={menu.open}
           style={{
@@ -1028,7 +1030,7 @@ export function Composer(props: {
   const width = phone ? 44 : 38;
   // The buttons of a draft are nearer to each other, so that all of them fit on a phone.
   const draftWidth = phone ? 40 : width;
-  const lineHeight = Math.round(15 * t.scale * 1.45);
+  const lineHeight = 15 * t.scale * 1.45;
   const speaks = Boolean(voice && !records && voiceText);
   // On a phone, a chat with many people keeps the space for its messages.
   const isLow = phone && Boolean(mail || props.thread || target?.name || target?.people);

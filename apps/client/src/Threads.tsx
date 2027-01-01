@@ -37,6 +37,7 @@ import {
   Separator,
   T,
   Tap,
+  useFocusBack,
 } from "./kit";
 import { Bubble, threadFailed } from "./Messages";
 import { useDrafts } from "./Models";
@@ -334,6 +335,7 @@ export function ThreadPanel(props: {
   const stopReading = useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
   const beside = useThreadBeside();
   useBack(beside ? props.onClose : undefined);
+  useFocusBack();
   const side = useWindowDimensions().width < 600 ? 16 : 28;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   // The newest reply stays in view, until the user scrolls up. The message field below grows
@@ -667,14 +669,14 @@ function ThreadCard(props: {
         {writes ? (
           <ThreadComposer inCard thread={thread} reply={reply} put={put} />
         ) : (
-          <ClosedField reply={reply} onPress={() => setWrites(true)} />
+          <ClosedField reply={reply} onPress={mail ? openChat : () => setWrites(true)} />
         )}
       </View>
     </View>
   );
 }
 
-/** The place of the message field, until the user presses it. */
+/** The place of the message field. A press opens the field, or the chat of an email, which has its own one. */
 function ClosedField(props: { reply: ReturnType<typeof useReply>; onPress: () => void }) {
   const { target, sender } = props.reply;
   const mail = useMailReply(target.mail, sender, undefined, () => {});

@@ -123,7 +123,7 @@ export function ImportPage(props: {
       >
         <View style={{ width: "100%", maxWidth: 620, alignSelf: "center", gap: phone ? 24 : 28 }}>
           <View style={{ gap: 6 }}>
-            <T bold size={size} heading style={{ lineHeight: Math.round(size * t.scale * 1.45) }}>
+            <T bold size={size} heading style={{ lineHeight: size * t.scale * 1.45 }}>
               {titleOf(imports)}
             </T>
             <T size={16} muted>

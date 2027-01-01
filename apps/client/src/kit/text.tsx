@@ -18,10 +18,8 @@ export function T(props: {
   danger?: boolean;
   color?: string;
   lines?: number;
-  /** Its lines are near each other, in a card with a choice. */
-  tight?: boolean;
-  /** Its lines are a little near each other, in a bar. */
-  near?: boolean;
+  /** The height of a line, as a part of the size of the text. */
+  leading?: number;
   /** The text is as wide as the longest of these. */
   texts?: string[];
   heading?: boolean;
@@ -42,7 +40,7 @@ export function T(props: {
         {
           color,
           fontSize: size,
-          lineHeight: size * (size > 18 ? 1.25 : props.tight ? 1.29 : props.near ? 1.35 : 1.45),
+          lineHeight: size * (props.leading ?? (size > 18 ? 1.25 : 1.45)),
           letterSpacing: size > 18 ? size * -0.02 : 0,
           ...fontStyle(
             props.code ? t.codeFont : t.font,

@@ -140,18 +140,18 @@ function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
   const both = useThreadBeside();
   const marginRight = usePaneWidth();
-  // The panel of the files covers the thread beside the chat, or it takes a part of the page.
-  if (!props.panel || !both) {
-    return (
-      <View key={props.panel ? "thread" : "alone"} style={{ flex: 1, minWidth: 0, marginRight }}>
-        {props.panel ? <BelowBar>{props.panel}</BelowBar> : props.children}
-      </View>
-    );
-  }
+  const { panel, children } = props;
+  const beside = panel && both;
   return (
-    <View style={{ flex: 1, flexDirection: "row" }}>
-      <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
-      <View style={{ width: 440, borderLeftWidth: 1, borderColor: t.line }}>{props.panel}</View>
+    // The panel of the files covers the thread beside the chat, or it takes a part of the page.
+    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", marginRight: beside ? 0 : marginRight }}>
+      {(beside || !panel) && <View style={{ flex: 1, minWidth: 0 }}>{children}</View>}
+      {beside && <View style={{ width: 440, borderLeftWidth: 1, borderColor: t.line }}>{panel}</View>}
+      {panel && !both && (
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <BelowBar>{panel}</BelowBar>
+        </View>
+      )}
     </View>
   );
 }

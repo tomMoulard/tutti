@@ -80,10 +80,15 @@ function SheetFrame(props: {
   );
 }
 
-/** Gives the focus back at the end. Modal loses it, because it takes the focus before it looks where it was. */
-function useFocusBack() {
-  const [before] = useState(() => globalThis.document?.activeElement);
-  useEffect(() => () => (before as HTMLElement | null)?.focus({ preventScroll: true }), [before]);
+/** Gives the focus back at the end, when nothing else took it. Modal loses it, because it takes the focus before it looks where it was. */
+export function useFocusBack() {
+  const [before] = useState(() => globalThis.document?.activeElement as HTMLElement | null);
+  useEffect(
+    () => () => {
+      if (document.activeElement === document.body) before?.focus({ preventScroll: true });
+    },
+    [before],
+  );
 }
 
 /** What the user can do with one thing, without a title. A press beside it closes it. */
