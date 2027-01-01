@@ -159,6 +159,13 @@ test.describe("the gallery of the parts", () => {
       ["More space at its sides", "16px"],
     ] as const)
       await expect(state(page, "Button", name).getByRole("button")).toHaveCSS("padding-left", side);
+    await expect(state(page, "Button", "Without a line around it").getByRole("button")).toHaveCSS(
+      "border-width",
+      "0px",
+    );
+    const rows = state(page, "Card", "Each line takes one pixel");
+    const top = async (name: string) => (await rows.getByText(name, { exact: true }).boundingBox())?.y ?? 0;
+    expect((await top("OpenAI")) - (await top("Claude"))).toBe(61);
     await expect(state(page, "Button", "High, at the end of a sheet").getByRole("button")).toHaveCSS(
       "border-radius",
       "14px",

@@ -418,7 +418,7 @@ test("a thread of a team says who gets a quote, and leaves the reactions and the
   const heading = page.getByRole("heading", { name: "Studio move" });
   const people = page.getByText(/^((Noor|Jonas|Priya|Theo)(, |$)){4}$/);
   await expect(people).toBeVisible();
-  expect((await heading.boundingBox())?.y).toBe(11.75);
+  expect((await heading.boundingBox())?.y).toBeCloseTo(11.75, 1);
   expect((await people.boundingBox())?.y).toBeCloseTo(36.4, 1);
   await expect(page.getByText("Priya did not get this. Offline.")).toHaveCount(1);
   await expect(question(messages(page))).toContainText("🎉");

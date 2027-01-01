@@ -37,11 +37,18 @@ test("a key opens the list of the models, and the sheet saves only at the end", 
   await expect(first).toContainText("Create it in your OpenAI account. It stays on your Tutti server.");
   const next = first.getByRole("button", { name: "Next" });
   await expect(next).toBeDisabled();
+  // The sizes of the mockup.
+  const sizeOf = async () => (await box(first)).height;
+  expect(await sizeOf()).toBeCloseTo(254.6, 0);
+  expect((await box(first.getByText("API key"))).y - (await box(first)).y).toBeCloseTo(68, 0);
+  await expect(first).toHaveCSS("border-radius", "22px");
   await first.getByLabel("API key").fill("sk-0123456789-7Q2A");
   await next.click();
   await expect(first.getByRole("alert")).toHaveText(
     "OpenAI does not accept this key. Copy the whole key and paste it again.",
   );
+  await expect(first.getByRole("alert").locator("div")).toHaveCSS("font-size", "14px");
+  expect(await sizeOf()).toBeCloseTo(311, 0);
   good = true;
   await first.getByLabel("API key").press("Enter");
 
@@ -58,21 +65,30 @@ test("a key opens the list of the models, and the sheet saves only at the end", 
     "GPT-6 TerraFrom OpenAI",
   ]);
   await expect(list.getByRole("button", { name: "GPT-6.1 Terra" })).toHaveAttribute("aria-pressed", "true");
+  await expect(list.getByRole("button", { name: "GPT-6.1 Terra" })).toHaveCSS(
+    "background-color",
+    "rgb(239, 239, 237)",
+  );
+  const search = second.getByLabel("Search models");
+  await expect(search).toHaveCSS("padding-left", "2px");
+  const pale = await search.evaluate((e) => getComputedStyle(e, "::placeholder").color);
+  expect(pale).toBe("rgb(117, 117, 117)");
+  await expect(search.locator("..").locator("svg")).toHaveAttribute("stroke", "#5F6165");
   // The sizes of the mockup, from the top of the sheet.
   const top = (await box(second)).y;
   const at = async (place: Locator) => {
     const { y, height } = await box(place);
     return [y - top, height];
   };
-  expect(await at(second.getByLabel("Search models").locator(".."))).toEqual([66, 44]);
+  expect(await at(search.locator(".."))).toEqual([66, 44]);
   expect(await at(list)).toEqual([122, 314]);
   expect(await at(list.getByRole("button").nth(0))).toEqual([125, 60]);
   expect(await at(list.getByRole("button").nth(1))).toEqual([187, 60]);
   expect(await at(second.getByText("Write a draft when a message arrives"))).toEqual([450, 22]);
   await page.screenshot({ path: info.outputPath("models.png") });
-  await second.getByLabel("Search models").fill("zebra");
+  await search.fill("zebra");
   await expect(second.getByRole("status")).toHaveText("No model looks like “zebra”.");
-  await second.getByLabel("Search models").fill("luna");
+  await search.fill("luna");
   await list.getByRole("button", { name: "GPT-6 Luna" }).click();
   await expect(second).toContainText("Each new message then goes to OpenAI, and you pay for it.");
   await second.getByRole("switch", { name: "Write a draft when a message arrives" }).click();
@@ -145,8 +161,10 @@ test("a local model needs an address, and an old model stays until the user chan
 });
 
 test("the page of the assistant ends with its exceptions and its stop", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
   await openSettings(page, "Assistant");
   await expect(page.getByRole("switch", { name: "Sends more than 20 messages a day" })).toBeVisible();
+  await expect(button(page, "Local model: Set up")).toBeVisible();
   const stop = await box(button(page, "Stop the assistant"));
   expect(stop.y).toBeGreaterThan((await box(button(page, "Local model: Set up"))).y);
   for (const moved of ["Sort messages by topic", "Calendar", "Clear the conversation"]) {
@@ -155,6 +173,27 @@ test("the page of the assistant ends with its exceptions and its stop", async ({
   const choices = button(page, "Assistant everywhere: Do nothing").locator("..");
   expect((await choices.boundingBox())?.height).toBe(46);
   expect((await box(button(page, "Assistant everywhere: Do nothing"))).height).toBe(40);
+  // Each row is 67 pixels high with its line, and Slack is the third network.
+  const levels = ["everywhere", "for WhatsApp", "for SMS", "for Slack", "for Telegram"];
+  const first = (await box(button(page, "Assistant everywhere: Do nothing"))).y;
+  for (const [i, name] of levels.entries())
+    expect((await box(button(page, `Assistant ${name}: Do nothing`))).y - first).toBe(67 * i);
+  expect(stop.y).toBe(685);
+  await page.getByRole("switch", { name: "Writes to someone new" }).click();
+  expect((await box(button(page, "Reset this page"))).width).toBeCloseTo(143.6, 1);
+  const saved = page.waitForResponse((r) => r.url().endsWith("/UpdateSettings") && r.ok());
+  await button(page, "Reset this page").click();
+  await saved;
+  // An own order of the networks stays as it is.
+  const { settings } = await hub.call("GetSettings");
+  const networkOrder = ["telegram", "slack", "whatsapp"];
+  await hub.call("UpdateSettings", { settings: { ...settings, networkOrder } });
+  await expect
+    .poll(async () => {
+      const at = async (name: string) => (await box(button(page, `Assistant for ${name}: Do nothing`))).y;
+      return (await at("Telegram")) < (await at("Slack")) && (await at("Slack")) < (await at("WhatsApp"));
+    })
+    .toBe(true);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(hub.url);

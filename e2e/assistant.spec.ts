@@ -381,9 +381,10 @@ test("the buttons of the assistant work in each chat until the user stops it", a
 });
 
 test("a team has one choice: the assistant can read it by itself", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const { teamId } = chats.find((c: { title: string }) => c.title === "Climbing");
+  await hub.call("SetChatOptions", { teamId, options: { assistant: "ASSISTANT_LEVEL_OFF" } });
   await openSettings(page, "Assistant");
-  await button(page, "Add a person or a team: Add a person or a team").click();
-  await page.getByRole("menu").getByRole("button", { name: "Climbing", exact: true }).click();
   const reads = page.getByRole("switch", { name: "Assistant for Climbing: read it by itself" });
   await expect(reads).toHaveAttribute("aria-checked", "false");
   await reads.click();

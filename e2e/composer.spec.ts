@@ -208,8 +208,12 @@ test.describe("on a phone", () => {
     await button(page, "Change the draft").click();
     const panel = page.getByRole("region", { name: "Change the draft" });
     expect((await panel.boundingBox())?.height).toBe(174);
-    // The other choices come with a move to the side.
-    await panel.getByRole("button", { name: "Add an emoji" }).click();
+    // Three choices, and each one is complete.
+    const choices = ["Shorter", "Warmer", "More formal"];
+    await expect(panel.getByRole("button")).toHaveText(["", "Rewrite", ...choices]);
+    for (const name of choices) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+    expect((await box(page, "Rewrite")).width).toBeCloseTo(87.7, 1);
+    await panel.getByRole("button", { name: "Warmer" }).click();
     await expect(panel).toHaveCount(0);
 
     // On a very small screen the row wraps, and each button stays in the bar.

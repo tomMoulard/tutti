@@ -504,6 +504,17 @@ test("a phone pauses the notifications with an icon, and shows the end below the
 test("the assistant has a limit for each network, person, and day", async ({ page, hub }) => {
   await addModel(hub);
   await openSettings(page, "Assistant");
+  // An exception comes from the options of the chat.
+  await expect(page.getByText("Add one from the options of a chat.")).toBeVisible();
+  await button(page, "Chats").click();
+  await open(page, "Bob Chen");
+  await button(page, "Chat options").click();
+  const arrives = page.getByRole("group", { name: "When a message arrives" });
+  await arrives.getByRole("button", { name: "Do nothing" }).click();
+  await expect(arrives).toContainText("A draft waits here until you send it.");
+  await button(page, "Close").click();
+  await openSettings(page, "Assistant");
+  await expect(page.getByText("Add one from the options of a chat.")).toHaveCount(0);
   const slack = page.getByRole("group", { name: "Assistant for Slack" });
   await expect(slack.getByRole("button")).toHaveText(["Do nothing", "Write a draft", "Send a reply"]);
   // A network shows the level of everywhere until it has its own.
@@ -513,8 +524,6 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   await expect(slack.locator("..").getByText("As everywhere")).toHaveCount(0);
   await level(page, "Assistant for Slack", "Send a reply");
   await flip(page, "Writes to someone new");
-  await button(page, "Add a person or a team: Add a person or a team").click();
-  await button(page, "Bob Chen").last().click();
   await expect(button(page, "Assistant for Bob Chen: Do nothing")).toHaveAttribute("aria-pressed", "true");
   await level(page, "Assistant for Bob Chen", "Write a draft");
   await button(page, "Exception for Bob Chen").click();
@@ -1391,12 +1400,17 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
   await button(page, "Send to the assistant").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(ask).toHaveValue("And now?");
+  await expect(page.getByText("Clear the conversation")).toHaveCount(0);
+  await openSettings(page, "Advanced");
   await button(page, "Clear the conversation").click();
   const question = page.getByRole("dialog", { name: "Clear the conversation?" });
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect(question).toHaveCount(0);
   await button(page, "Clear the conversation").click();
   await question.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(question).toHaveCount(0);
+  await button(page, "Chats").click();
+  await button(page, "Assistant").click();
   await expect(page.getByText("Ask about your messages")).toBeVisible();
 });
 

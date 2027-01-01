@@ -102,6 +102,9 @@ test("a message shows the account that sends it, when a network has many", async
 test("the messages stay as drafts, or nothing leaves", async ({ page, hub }) => {
   await open(page);
   await ask(page, "Tell Bob and Carol I am late");
+  const widths = { "Do not send": 116.2, "Keep as drafts": 133.4, "Send 2 messages": 156.4 };
+  for (const [name, width] of Object.entries(widths))
+    expect(Math.abs((await box(button(page, name))).width - width)).toBeLessThan(0.2);
   await button(page, "Keep as drafts").click();
   await expect(batch(page)).toContainText("2 drafts kept");
   await expect(batch(page)).toContainText("Each one waits in its chat. Nothing left Tutti.");
@@ -118,8 +121,12 @@ test("the user selects the chats that the assistant reads", async ({ page }, inf
   await open(page);
   await button(page, "All chats").click();
   const panel = page.getByRole("dialog", { name: "Chats the assistant reads" });
+  const done = panel.getByRole("button", { name: "Done", exact: true });
+  expect((await box(done)).width).toBeCloseTo(58.2, 1);
+  // The letters of a small photo stay easy to read.
+  await expect(panel.getByText("BC", { exact: true }).first()).toHaveCSS("font-size", "12px");
   await press(panel, "Choose none");
-  await press(panel, "Done");
+  await done.click();
   await expect(panel).toHaveCount(0);
   await ask(page, "Hello");
   await expect(talk(page)).toContainText("Choose at least one chat first.");
@@ -157,6 +164,8 @@ test("the bar has the sizes of the mockups, and its button waits for a text", as
   const title = await box(page.getByRole("heading", { name: "Assistant", exact: true }));
   const second = await box(page.getByText("Reads your chats. Asks before it sends."));
   expect(second.y).toBeCloseTo(title.y + title.height, 0);
+  expect(title.height).toBeCloseTo(24.65, 1);
+  expect(second.height).toBeCloseTo(18.85, 1);
 });
 
 test("a message that waits is in the order of time, and the notice names its author", async ({
