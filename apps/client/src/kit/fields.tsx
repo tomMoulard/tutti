@@ -39,7 +39,7 @@ export function Field(
   props: ComponentProps<typeof Input> & {
     hideLabel?: boolean;
     icon?: Icon;
-    /** A search above a list, which is less strong than the list. */
+    /** A search above a list or a grid, which is less strong than what it searches. */
     pale?: boolean;
     right?: ReactNode;
     /** As high as the button beside it. */

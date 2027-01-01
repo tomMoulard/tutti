@@ -367,7 +367,7 @@ export function ActionBar(props: {
   /** Read by a screen reader in place of the action. */
   hint?: string;
   strong?: boolean;
-  /** Above the message field of a phone. */
+  /** Above the message field. */
   large?: boolean;
   quiet?: boolean;
   onPress?: () => void;
@@ -376,6 +376,15 @@ export function ActionBar(props: {
   const { large } = props;
   const edge = large ? 8 : 6;
   const start = large ? 18 : spaces.side;
+  const space =
+    large && !props.action
+      ? { paddingVertical: 14, paddingHorizontal: 20 }
+      : {
+          minHeight: sizes.touch + 2 * edge,
+          padding: edge,
+          paddingLeft: start,
+          paddingRight: props.action ? edge : start,
+        };
   return (
     <View
       role="status"
@@ -383,10 +392,7 @@ export function ActionBar(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: spaces.gap,
-        minHeight: sizes.touch + 2 * edge,
-        padding: edge,
-        paddingLeft: start,
-        paddingRight: props.action ? edge : start,
+        ...space,
         borderRadius: t.radius,
         backgroundColor: t.ink,
       }}

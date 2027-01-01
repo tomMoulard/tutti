@@ -50,6 +50,29 @@ export function ignoreLift() {
   }
 }
 
+/**
+ * Opens something with a right click, in place of the menu of the browser. A selected text
+ * keeps that menu. It returns what ends this.
+ */
+export function onRightClick(node: HTMLElement, open: () => void): () => void {
+  const events = new AbortController();
+  const { signal } = events;
+  let selected = false;
+  // A Mac selects the word below the pointer before it tells the right click.
+  const press = () => {
+    selected = getSelection()?.isCollapsed === false;
+  };
+  const click = (e: Event) => {
+    if (onlyTouch() || selected) return;
+    e.preventDefault();
+    getSelection()?.removeAllRanges();
+    open();
+  };
+  node.addEventListener("mousedown", press, { signal });
+  node.addEventListener("contextmenu", click, { signal });
+  return () => events.abort();
+}
+
 /** A hold with a finger opens the actions of a message. If the browser selects the text, it stops the hold. */
 export const textSelect = (): "none" | "text" => (onlyTouch() ? "none" : "text");
 

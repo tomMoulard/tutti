@@ -172,6 +172,8 @@ function Picker(props: { columns: number; onPick: (emoji: string) => void; onGif
       <Field
         label="Search emojis"
         hideLabel
+        pale
+        low
         icon={Search}
         placeholder="Search emojis"
         value={text}

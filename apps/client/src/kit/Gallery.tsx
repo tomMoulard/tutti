@@ -1635,8 +1635,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               onPress={nothing}
             />
           </Shown>
-          <Shown name="Above the message field of a phone" wide>
+          <Shown name="Above the message field" wide>
             <ActionBar large text="Deleted for you" action="Undo" onPress={nothing} />
+          </Shown>
+          <Shown name="Above the message field, without an action" wide>
+            <ActionBar large text="Pinned in this chat" />
           </Shown>
           <Shown name="Without an action" wide>
             <ActionBar text="Work: 3 messages marked as read" />
@@ -1951,9 +1954,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       NewLine: () => (
-        <Shown name="Above the first new message" wide>
-          <NewLine count={3} menu={noMenu} />
-        </Shown>
+        <>
+          <Shown name="Above the first new message" wide>
+            <NewLine count={3} menu={noMenu} />
+          </Shown>
+          <Shown name="Above the first message of the day" wide>
+            <NewLine count={3} day="Today" menu={noMenu} />
+          </Shown>
+        </>
       ),
       Separator: () => (
         <Shown name="A day" wide>

@@ -138,7 +138,7 @@ export function LineLink(props: {
       style={() => ({
         height: sizes.touch,
         marginVertical: -13,
-        paddingHorizontal: props.large ? 6 : 0,
+        paddingHorizontal: props.large ? 6 : props.plain ? 0 : 4,
         justifyContent: "center",
       })}
     >
@@ -348,15 +348,16 @@ export function Separator(props: { text: string; below?: number }) {
   );
 }
 
-/** The line above the first new message. */
+/** The line above the first new message. It also tells the day when this message starts one. */
 export function NewLine(props: {
   count: number;
-  below?: number;
+  day?: string;
   /** The options of the line open beside its text. */
   menu: Pick<ReturnType<typeof useAnchor>, "ref" | "open">;
 }) {
   const t = useTheme();
   const { compact } = usePrefs();
+  const line = <View style={{ flex: 1, height: 1.5, backgroundColor: t.ink }} />;
   return (
     <View
       role="separator"
@@ -366,15 +367,22 @@ export function NewLine(props: {
         alignItems: "center",
         gap: 10,
         paddingTop: compact ? 8 : 14,
-        paddingBottom: props.below,
       }}
     >
-      <View style={{ flex: 1, height: 1.5, backgroundColor: t.ink }} />
+      {line}
+      {props.day && (
+        <>
+          <T size={13} muted>
+            {props.day}
+          </T>
+          {line}
+        </>
+      )}
       <View ref={props.menu.ref}>
         <LineLink
           plain
           bold
-          label={`${props.count} new`}
+          label={props.day ? "New" : `${props.count} new`}
           hint="Options of this line"
           onPress={props.menu.open}
         />

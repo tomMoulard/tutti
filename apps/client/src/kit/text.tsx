@@ -47,7 +47,7 @@ export function T(props: {
             props.weight ?? (props.bold ? "semibold" : "regular"),
           ),
         },
-        props.onPress && { color: t.ink, textDecorationLine: "underline" },
+        props.onPress && { color: props.color ?? t.ink, textDecorationLine: "underline" },
         props.style,
       ]}
     >

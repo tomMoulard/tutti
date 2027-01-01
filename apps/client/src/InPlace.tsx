@@ -31,7 +31,7 @@ type Menu = { anchor: Anchor; run: Run; onClose: () => void };
 export const useFitsBeside = () => useWindowDimensions().width >= 1220;
 
 /** The line above the new messages, with the option for its end. */
-export function NewMessages(props: { count: number; below?: number }) {
+export function NewMessages(props: { count: number; day?: string }) {
   const { run, error } = useAction();
   const { newLineStays } = usePrefs();
   const menu = useAnchor();

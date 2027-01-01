@@ -1,12 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useAction } from "./api";
 import { type Chat, type ChatOptions, ChatOptionsSchema, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { ActionBar, Notice } from "./kit";
 import { type Change, changeChat, changeSettings, replaceChatOptions, usePrefs } from "./prefs";
-import { corners, useTheme } from "./theme";
 
 /** What the user did last, and the way back when there is one. `label` is for a screen reader. */
 export type Undo = {
@@ -63,9 +62,15 @@ export const useUndo = () =>
 /** The top of the message field on a phone. It grows with its text. */
 const topOfField = () => document.querySelector("[data-composer]")?.getBoundingClientRect().top;
 
-/** The bar at the bottom of the list, or above the message field on a phone. No sheet covers it. */
+const placeOfBar = (phone: boolean): ViewStyle => {
+  if (!phone) return { left: 16, right: 16, bottom: 140, alignItems: "center" };
+  const field = topOfField();
+  if (field === undefined) return { left: 12, bottom: 76, maxWidth: 336 };
+  return { left: 16, right: 16, bottom: window.innerHeight - field + 28 };
+};
+
+/** The bar in the middle above the message field, as wide as the field on a phone. No sheet covers it. */
 export function UndoBar(props: { error?: string }) {
-  const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const undo = useUndo();
   const { gestureUndo } = usePrefs();
@@ -79,27 +84,18 @@ export function UndoBar(props: { error?: string }) {
   }, [undo, gestureUndo]);
   const problem = props.error || error;
   if ((!undo && !problem) || typeof document === "undefined") return null;
-  const top = phone ? topOfField() : undefined;
-  const aboveField = top !== undefined;
   return createPortal(
     <View
       style={{
         position: "absolute",
         zIndex: 10_000,
-        ...(aboveField
-          ? { left: 16, right: 16, bottom: window.innerHeight - top + 24 }
-          : {
-              left: 12,
-              bottom: 76,
-              maxWidth: 336,
-              borderRadius: undo ? corners.bar : t.radius,
-              boxShadow: `0 8px 24px ${t.shadow}`,
-            }),
+        pointerEvents: "box-none",
+        ...placeOfBar(phone),
       }}
     >
       {undo ? (
         <ActionBar
-          large={aboveField}
+          large
           text={undo.text}
           action={back && "Undo"}
           hint={undo.label}

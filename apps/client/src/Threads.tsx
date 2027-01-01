@@ -39,7 +39,7 @@ import {
   Tap,
   useFocusBack,
 } from "./kit";
-import { Bubble, threadFailed } from "./Messages";
+import { Bubble, lastOfOthers, threadFailed } from "./Messages";
 import { useDrafts } from "./Models";
 import { PeopleAvatar, senderOf, useMailReply } from "./mail";
 import { choicesOf, groupsIn } from "./mentions";
@@ -105,6 +105,9 @@ function ThreadMessages(props: {
   const shared = sharedFirstNames(messages);
   const total = messages[0]?.thread?.replies ?? 0;
   const missing = total - (messages.length - 1);
+  const theirs = lastOfOthers(messages);
+  // The later messages of the first one are in the chat, and not in this thread.
+  const canUnread = (m: Message, i: number) => !m.fromMe || (i > 0 && i < theirs);
   const team = chat.case === "teamId";
   const reacts = (m: Message) =>
     team
@@ -131,7 +134,7 @@ function ThreadMessages(props: {
                 others={others}
                 to={team ? undefined : chatName(props.thread)}
                 onForward={(m) => setForward([m])}
-                onUnread={props.onUnread}
+                onUnread={canUnread(m, i) ? props.onUnread : undefined}
                 onChat={props.onChat}
                 onWriteName={(name) => props.onPut({ name })}
                 onUndo={(message) =>

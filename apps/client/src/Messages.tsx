@@ -30,7 +30,7 @@ import {
   waitsFor,
   waitWords,
 } from "./delivery";
-import { ignoreLift, onlyTouch, textSelect } from "./device";
+import { ignoreLift, onlyTouch, onRightClick, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Failed, Missed, MoreWays } from "./Failed";
 import { Attachments, aboutMessage, useShowsWords } from "./files";
@@ -318,6 +318,10 @@ function heightOf(m: Message): number {
   return 24 + 22 * Math.min(lines, 40) + 240 * (m.attachments.length + (m.place || m.card ? 1 : 0));
 }
 
+/** The place of the last message that can be new. The user can make each message up to it unread. */
+export const lastOfOthers = (messages: Message[]) =>
+  messages.findLastIndex((m) => !m.fromMe && !m.notice && !m.deleted);
+
 const state = (m: Message) => m.deliveries.find((d) => d.status !== DeliveryStatus.SENT)?.status;
 
 /** The hub gives no more messages of one chat than this. */
@@ -365,7 +369,11 @@ export function MessageList(
   const newAt = messages.findIndex((m) => m.id === newLine);
   const answered =
     !newLineStays && lastMine !== line.mine && messages.findIndex((m) => m.id === lastMine) > newAt;
+  const theirs = lastOfOthers(messages);
   const news = newAt < 0 || answered ? [] : messages.slice(newAt).filter((m) => !m.fromMe && !m.notice);
+  const isFirstNew = (i: number) => i === newAt && news.length > 0;
+  /** The message does not belong to the one above it. */
+  const startsGroup = (i: number) => isFirstNew(i) || !sameGroup(messages[i - 1], messages[i], groupMinutes);
   // The bar tells about the line above the view, until the user reaches it.
   const [reached, setReached] = useState<string>();
   const [above, setAbove] = useState(false);
@@ -576,8 +584,8 @@ export function MessageList(
                 const before = messages[i - 1];
                 const next = messages[i + 1];
                 const picks = props.selection && !m.deleted && !m.notice;
-                const first = !sameGroup(before, m, groupMinutes);
-                const newDay = day(before?.sentAt) !== day(m.sentAt);
+                const first = startsGroup(i);
+                const newDay = day(before?.sentAt) === day(m.sentAt) ? undefined : day(m.sentAt);
                 const bubble = (
                   <Bubble
                     message={m}
@@ -586,7 +594,7 @@ export function MessageList(
                     noMark={networkOnChange && before?.network === m.network && !before.notice}
                     // A message with its own state shows it, also inside a group.
                     last={
-                      !sameGroup(m, next, groupMinutes) ||
+                      startsGroup(i + 1) ||
                       stepOf(m) !== (next && stepOf(next)) ||
                       m.edited ||
                       state(m) !== (next && state(next))
@@ -598,13 +606,15 @@ export function MessageList(
                     today={today}
                     ownLive={m.live && !m.fromMe ? ownLive : undefined}
                     {...common}
+                    onUnread={i <= theirs ? common.onUnread : undefined}
                   />
                 );
                 return (
                   <Near key={m.id} id={`message-${m.id}`} now={atStart(i)} height={heightOf(m)}>
-                    {newDay && <Separator text={day(m.sentAt)} />}
-                    {i === newAt && news.length > 0 && (
-                      <NewMessages count={news.length} below={first ? undefined : 9} />
+                    {isFirstNew(i) ? (
+                      <NewMessages count={news.length} day={newDay} />
+                    ) : (
+                      newDay && <Separator text={newDay} />
                     )}
                     {props.selection && picks ? (
                       <Selectable message={m} first={first} selection={props.selection}>
@@ -619,7 +629,15 @@ export function MessageList(
             </NearList>
             {held.map((m) => (
               <View key={m.id} id={`message-${m.id}`}>
-                <Bubble message={m} first last found={isFound(m)} today={today} {...common} />
+                <Bubble
+                  message={m}
+                  first
+                  last
+                  found={isFound(m)}
+                  today={today}
+                  {...common}
+                  onUnread={undefined}
+                />
               </View>
             ))}
             <Outbox list={props.outbox} />
@@ -704,8 +722,6 @@ function kindOf(m: Message): BubbleKind {
   return moves(m) ? "waits" : "mine";
 }
 
-const allActions = "All actions";
-
 const sides = {
   [MessageAction.QUOTE]: { label: "Reply", icon: Reply },
   [MessageAction.COPY]: { label: "Copy", icon: Copy },
@@ -713,7 +729,7 @@ const sides = {
   [MessageAction.FORWARD]: { label: "Forward", icon: Forward },
   [MessageAction.REMIND]: { label: "Remind me", icon: Clock },
   [MessageAction.LIKE]: { label: "My top emoji", icon: Emoji },
-  [MessageAction.MENU]: { label: allActions, icon: More },
+  [MessageAction.MENU]: { label: "All actions", icon: More },
   [MessageAction.PIN]: { label: "Pin", icon: Pin },
   [MessageAction.STAR]: { label: "Star", icon: Star },
   [MessageAction.EDIT]: { label: "Edit", icon: Pencil },
@@ -787,7 +803,7 @@ type BubbleProps = Common & {
 
 const noTap = Number.NEGATIVE_INFINITY;
 
-/** The reactions that "Add a reaction" offers. All the other ones are in "All actions". */
+/** The reactions that "Add a reaction" offers. All the other ones are in the sheet of the message. */
 const usualReactions = ["👍", "❤️", "😂", "🎉", "🙏", "😮"];
 
 /** Tells for a moment what an action did. */
@@ -875,6 +891,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       node?.removeEventListener?.("click", click);
       node?.removeEventListener?.("dblclick", double);
     };
+  }, []);
+  useEffect(() => {
+    const node = article.current as unknown as HTMLElement | null;
+    return node?.addEventListener && onRightClick(node, () => onAct.current(MessageAction.MENU));
   }, []);
   const mine = m.fromMe;
   // The style with lines has all the messages on the left, below their names.
@@ -1026,7 +1046,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned })).then(
         (ok) => ok && say(m.pinned ? "Not pinned any more" : "Pinned in this chat"),
       );
-    if (action === MessageAction.UNREAD && !mine && props.onUnread) {
+    if (action === MessageAction.UNREAD && props.onUnread) {
       props.onUnread(m);
       say("Marked as unread");
     }
@@ -1382,17 +1402,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {m.body !== "" && (
                 <MenuRow {...row} label="Copy the text" onPress={() => act(MessageAction.COPY)} />
               )}
-              {props.onUnread && !mine && (
+              {props.onUnread && (
                 <MenuRow {...row} label="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
               )}
-              <MenuRow
-                {...row}
-                label={allActions}
-                onPress={() => {
-                  closeMenu();
-                  setSheet(true);
-                }}
-              />
               <MenuRow
                 {...row}
                 danger
@@ -1627,7 +1639,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {m.body !== "" && (
                 <ListRow icon={File} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
               )}
-              {props.onUnread && !mine && (
+              {props.onUnread && (
                 <ListRow icon={Hide} title="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
               )}
               <ListRow
