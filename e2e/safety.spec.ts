@@ -93,7 +93,7 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await strip(page).click();
   await button(page, "Delete after").click();
   await sheet.getByRole("radio", { name: /^Keeps its copy/ }).click();
-  await expect(sheet).toContainText("Telegram does not tell that you keep them.");
+  await expect(sheet).toContainText("Telegram does not tell Bob that you keep them.");
   await button(page, "Done").click();
   await expect(messages(page).getByRole("article").last()).toContainText(/2[34] h left on Telegram/);
   await expect(strip(page)).toHaveAccessibleName(

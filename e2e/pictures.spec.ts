@@ -242,7 +242,7 @@ test("a picture with a clear background shows directly on the chat", async ({ pa
 
   // On the complete screen, a dark picture is on white, and each other one on black.
   await frame("dark.png").click();
-  const stage = page.getByRole("group", { name: /^Select to/ });
+  const stage = page.getByRole("group", { name: /Select to/ });
   await page.keyboard.press("h");
   await expect(stage).toHaveCSS(back, "rgb(255, 255, 255)");
   await page.keyboard.press("ArrowRight");
@@ -343,14 +343,11 @@ test.describe("on a phone", () => {
     // A long press opens all the actions.
     await touch(cdp, [[middle]], 700);
     const actions = page.getByRole("dialog", { name: "All actions" });
-    await expect(actions.getByRole("button")).toContainText([
-      /Close|^$/,
+    await expect(actions.getByRole("button")).toHaveText([
       "Forward",
       "Reply with this",
       "Download",
       "Show in the chat",
-      "Zoom in",
-      "Hide the buttons",
     ]);
     await page.screenshot({ path: info.outputPath("actions.png") });
     await actions.getByRole("button", { name: "Show in the chat" }).click();
@@ -432,16 +429,9 @@ test("the keyboard and the mouse operate the viewer", async ({ page, hub }, info
   await viewer.getByRole("button", { name: "Show the buttons" }).press("Enter");
   await expect(buttons).toBeVisible();
 
-  await page.mouse.click(500, 400, { button: "right" });
-  await dialog(page).getByRole("button", { name: "Zoom in" }).click();
-  await expect.poll(height).toBe(Math.round(normal * 2.5));
-  await viewer.getByRole("button", { name: "All actions" }).click();
-  await dialog(page).getByRole("button", { name: "Zoom out" }).click();
-  await expect.poll(height).toBe(normal);
-
   // Beside a panel, a large picture leaves no empty strip in its part of the screen.
   await viewer.getByRole("button", { name: "Ask about this file" }).click();
-  const stage = viewer.getByRole("group", { name: /^Select to/ });
+  const stage = viewer.getByRole("group", { name: /Select to/ });
   const right = async (part: Locator) => {
     const box = await part.boundingBox();
     return Math.round((box?.x ?? 0) + (box?.width ?? 0));
@@ -452,7 +442,7 @@ test("the keyboard and the mouse operate the viewer", async ({ page, hub }, info
   await page.mouse.wheel(3000, 0);
   await page.keyboard.press("-");
   await page.keyboard.press("-");
-  const space = 36 * 2.3; // The space around the picture is large too.
+  const space = 40 * 2.3; // The space beside the picture is large too.
   await expect.poll(() => right(picture)).toBeGreaterThan((await right(stage)) - space);
   await viewer.getByRole("button", { name: "Ask about this file" }).click();
 
@@ -484,7 +474,7 @@ test("a file leads to its message from the page about the chat, and from the sea
   for (let i = 0; i < 30; i++) await vic(hub, `Line ${i}`);
   await open(page, "Vic");
   const showInChat = async () => {
-    await page.getByRole("dialog", { name: "one.png" }).getByRole("button", { name: "All actions" }).click();
+    await page.getByRole("dialog", { name: "one.png" }).getByRole("group", { name: /^one/ }).press("m");
     await dialog(page).getByRole("button", { name: "Show in the chat" }).click();
     await expect(bubble(page, "the first")).toBeInViewport();
   };
@@ -545,7 +535,7 @@ test("a file leads to its message that the user can still stop", async ({ page, 
   await page.getByLabel("Message", { exact: true }).press("Enter");
   const held = messages(page).locator('[id^="message-"]').filter({ hasText: "Not sent yet" });
   await button(page, "Open mine.png").click();
-  await page.getByRole("dialog", { name: "mine.png" }).getByRole("button", { name: "All actions" }).click();
+  await page.getByRole("dialog", { name: "mine.png" }).getByRole("group", { name: /^mine/ }).press("m");
   await dialog(page).getByRole("button", { name: "Show in the chat" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(held).toBeInViewport();

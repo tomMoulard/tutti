@@ -293,15 +293,14 @@ test.describe("on a phone", () => {
     for (const width of [390, 360, 320]) {
       await page.setViewportSize({ width, height: 640 });
       for (const sound of await sounds.all()) {
-        for (const part of [
-          sound.getByRole("button", { name: "Play" }),
-          sound.getByText(/^\d+:\d\d$/),
-          sound.getByRole("button", { name: /^Speed/ }),
-        ]) {
+        for (const part of [sound.getByRole("button", { name: "Play" }), sound.getByText(/^\d+:\d\d$/)]) {
           await expect(part).toBeInViewport({ ratio: 1 });
         }
       }
     }
+    // The speed shows while the message plays.
+    await sounds.first().getByRole("button", { name: "Play" }).click();
+    await expect(sounds.first().getByRole("button", { name: /^Speed/ })).toBeInViewport({ ratio: 1 });
   });
 });
 

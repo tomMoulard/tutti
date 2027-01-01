@@ -74,6 +74,22 @@ test("the calendar file has the event and the text of the message", () => {
   expect(day).toContain(`SUMMARY:${"x".repeat(79)}…\r\n`);
 });
 
+test("a reaction stays with its message, above the suggestion", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33600000001",
+    fromName: "Sam Rivera",
+    body: "Dinner tomorrow at 18:00?",
+  });
+  await row(page, "Sam Rivera").first().click();
+  const dinner = messages(page).getByRole("article").filter({ hasText: "Dinner" });
+  await dinner.hover();
+  await dinner.getByRole("button", { name: "React with 👌" }).click();
+  const reaction = await dinner.getByRole("button", { name: /^👌, / }).boundingBox();
+  const offer = await dinner.getByRole("button", { name: /^Add to calendar, / }).boundingBox();
+  expect(reaction?.y).toBeLessThan(offer?.y ?? 0);
+});
+
 test("a message offers what its text asks for", async ({ page, hub }, info) => {
   const receive = (body: string) =>
     hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });

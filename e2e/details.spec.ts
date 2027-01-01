@@ -864,6 +864,7 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   await expect(button(page, "Open small.txt")).toContainText("1 B");
   await expect(button(page, "Open large.bin")).toContainText("1.5 MB");
   const song = page.getByRole("group", { name: "song.wav" });
+  await expect(song.getByRole("button", { name: /^Speed/ })).toHaveCount(0); // It did not play yet.
   await song.getByRole("button", { name: "Play" }).click();
   await expect(song.getByRole("button", { name: "Pause" })).toBeVisible();
   await song.getByRole("button", { name: "Pause" }).click();

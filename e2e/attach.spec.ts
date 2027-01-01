@@ -71,6 +71,14 @@ test("the sheet sends photos and files, with a message", async ({ page, hub }, i
   await expect(dialog(page)).toHaveAccessibleName(/^Send files to /);
   await expect(dialog(page).getByRole("button", { name: "Camera" })).toHaveCount(0);
   await expect(dialog(page).getByRole("button", { name: "Send by WhatsApp", exact: true })).toBeDisabled();
+  // Without a file and a text, this button is not black.
+  const ink = await dialog(page)
+    .getByText("Message", { exact: true })
+    .evaluate((e) => getComputedStyle(e).color);
+  await expect(dialog(page).getByRole("button", { name: "Send by WhatsApp", exact: true })).not.toHaveCSS(
+    "background-color",
+    ink,
+  );
   await choose(page, "File", {
     name: "plan.pdf",
     mimeType: "application/pdf",
@@ -386,7 +394,7 @@ test("a voice message tells its length also when the network does not", async ({
   await open(page, "Dan Okafor");
   const hello = page.getByRole("group", { name: "hello.wav" });
   await expect(hello).toContainText(/0:0[1-9]/);
-  await expect(page.getByRole("group", { name: "broken.wav" })).toHaveText("1x");
+  await expect(page.getByRole("group", { name: "broken.wav" })).toHaveText("");
   // A recording that nobody plays leaves the memory, and it can still play.
   await expect.poll(() => held.evaluate((h) => h.size), { timeout: 10_000 }).toBe(0);
   await hello.getByRole("button", { name: "Play" }).click();

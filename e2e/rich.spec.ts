@@ -413,7 +413,10 @@ test.describe("a server on the internet", () => {
   test("a file leaves as a link where the network has no files", async ({ page, hub, browser }, info) => {
     await chat(page, "Bob Chen").click();
     await attach(page);
-    await expect(dialog(page)).toContainText("Sends a link for 7 days");
+    await expect(dialog(page).getByText("Sends a link", { exact: true })).toBeVisible();
+    await expect(
+      dialog(page).getByRole("button", { name: /It sends a link for 7 days\. Change$/ }),
+    ).toBeVisible();
     await page.screenshot({ path: info.outputPath("link.png") });
     await button(page, "Send 1 file by SMS").click();
     await expect(messages(page)).toContainText(/link works until /);

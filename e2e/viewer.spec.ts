@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import type { Locator, Page } from "@playwright/test";
 import {
   button,
   expect,
@@ -148,6 +149,7 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   await button(page, "Ask about this file").click();
   const panel = page.getByRole("region", { name: "Ask about this file" });
   await expect(panel).toContainText("Only you see this.");
+  await expect(panel).toContainText("No questions about this file yet.");
   await expect(panel).toContainText("add a model in Settings");
   await hub.call("SaveModel", {
     model: { name: "Claude", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
@@ -159,7 +161,7 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   });
   const field = panel.getByLabel("Question about Plan B.pdf");
   await field.fill("How many rooms?");
-  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await panel.getByRole("button", { name: "Ask the assistant" }).click();
   await expect(panel.getByRole("alert")).toContainText("you stopped the assistant");
   await expect(field).toHaveValue("How many rooms?");
 
@@ -169,19 +171,18 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   // The two pages of this file, and nothing else.
   await expect(panel).toContainText("Fake answer from 1 files and 2 pictures, after 0 questions.");
   await field.fill("What is different from Plan A?");
-  await expect(panel).toContainText("Claude also gets Plan A.pdf.");
   await field.press("ArrowLeft"); // It moves the cursor, and not the file.
-  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await panel.getByRole("button", { name: "Ask the assistant" }).click();
   await expect(panel).toContainText("Fake answer from 2 files and 3 pictures, after 1 questions.");
   await field.fill("Is it larger than the kitchen, or than the notes?");
-  await expect(panel).toContainText("Claude also gets Plan A.pdf, notes.txt, kitchen.png.");
-  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await panel.getByRole("button", { name: "Ask the assistant" }).click();
   await expect(panel).toContainText("Fake answer from 4 files and 4 pictures, after 2 questions.");
   await expect(panel.getByRole("button", { name: /^Draft a question/ })).toHaveCount(0);
 
   await field.fill("Does a 2 m sofa fit?");
-  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await panel.getByRole("button", { name: "Ask the assistant" }).click();
   await expect(panel.getByRole("button", { name: "Draft a question to Sam" })).toBeVisible();
+  await expect(panel).not.toContainText("No questions about this file yet.");
   await page.screenshot({ path: info.outputPath("ask.png") });
 
   // Each file has its own questions.
@@ -226,6 +227,133 @@ test("a press on a picture also hides the questions, and they come back with the
   await expect(question).toHaveValue("How high is it?");
 });
 
+/** The middle of a part of the page. */
+async function middleOf(part: Locator) {
+  const box = await part.boundingBox();
+  return { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
+}
+
+test("a PDF has the same gestures as a picture", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "Here are the plans", planA, planB);
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open Plan A.pdf").click();
+  const plan = page1(page, "Plan A.pdf");
+  const reply = viewer(page, "Plan A.pdf").getByRole("button", { name: "Reply with this" });
+  const width = async () => Math.round((await plan.boundingBox())?.width ?? 0);
+  await expect.poll(width).toBe(900);
+  expect(await middleOf(plan)).toEqual({ x: 680, y: 480 });
+
+  // One press hides the buttons, and the plan stays in the middle.
+  await page.mouse.click(600, 480);
+  await expect(reply).toBeHidden();
+  await expect.poll(width).toBe(1360);
+  expect(await middleOf(plan)).toEqual({ x: 680, y: 480 });
+  await page.screenshot({ path: info.outputPath("bare.png") });
+  await page.keyboard.press("h");
+  await expect(reply).toBeVisible();
+  await expect.poll(width).toBe(900);
+
+  await page.mouse.dblclick(680, 480);
+  await expect.poll(width).toBe(2250);
+  await page.mouse.dblclick(680, 480);
+  await expect.poll(width).toBe(900);
+
+  await page.mouse.move(600, 480);
+  await page.mouse.down();
+  const actions = page.getByRole("dialog", { name: "All actions" });
+  await expect(actions.getByRole("button")).toHaveText([
+    "Forward",
+    "Reply with this",
+    "Download",
+    "Show in the chat",
+  ]);
+  await page.mouse.up();
+  await expect.poll(async () => (await actions.boundingBox())?.width).toBe(300);
+  await page.screenshot({ path: info.outputPath("actions.png") });
+  // A press beside the menu closes it, and the keys belong to the same file.
+  await page.mouse.click(100, 300);
+  await expect(actions).toHaveCount(0);
+  await expect(viewer(page, "Plan A.pdf").getByRole("group", { name: /^Plan A/ })).toBeFocused();
+  await page.mouse.click(600, 480, { button: "right" });
+  await actions.getByRole("button", { name: "Show in the chat" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("on a phone, a long press opens a menu as wide as the screen", async ({ page, hub }, info) => {
+  await receive(hub, "The plan", planA);
+  await openMerged(page, "Sam Rivera");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Open Plan A.pdf").click();
+  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await page.mouse.move(195, 420);
+  await page.mouse.down();
+  const actions = page.getByRole("dialog", { name: "All actions" });
+  await expect.poll(async () => (await actions.boundingBox())?.width).toBe(390);
+  await page.mouse.up();
+  await page.screenshot({ path: info.outputPath("actions.png") });
+  await actions.getByRole("button", { name: "Show in the chat" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a long PDF scrolls, also when it is large", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "The contract", { ...planA, data: pdf("One", "Two", "Three") });
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open Plan A.pdf").click();
+  const last = viewer(page, "Plan A.pdf").getByRole("img", { name: "Plan A.pdf, page 3" });
+  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  const top = async () => (await page1(page, "Plan A.pdf").boundingBox())?.y ?? 0;
+  const before = await top();
+  await page.mouse.move(680, 480);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(top).toBe(before - 300);
+  await page.mouse.dblclick(680, 480);
+  await expect.poll(top).toBeLessThan(before - 600);
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
+  await expect(last).toBeInViewport();
+  // A move down with the mouse is for the pages, and does not close the file.
+  await page.mouse.dblclick(680, 480);
+  await page.mouse.down();
+  await page.mouse.move(680, 700, { steps: 4 });
+  await page.mouse.up();
+  await expect(viewer(page, "Plan A.pdf")).toBeVisible();
+});
+
+test("Escape in a question keeps the file and the question", async ({ page, hub }) => {
+  await turnOn(hub);
+  await receive(hub, "The plan", planA);
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open Plan A.pdf").click();
+  await button(page, "Ask about this file").click();
+  const question = page.getByLabel("Question about Plan A.pdf");
+  await question.fill("How many rooms?");
+  await question.press("Escape");
+  await expect(question).toHaveValue("How many rooms?");
+  await viewer(page, "Plan A.pdf")
+    .getByRole("group", { name: /^Plan A/ })
+    .press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the user asks about a video, and the model gets moments of it", async ({ page, hub }, info) => {
+  await turnOn(hub);
+  await page.setViewportSize({ width: 1360, height: 960 });
+  const clip = readFileSync(new URL("files/clip.webm", import.meta.url)).toString("base64");
+  await receive(hub, "Look", { name: "walk.webm", mediaType: "video/webm", data: clip });
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open walk.webm").click();
+  const ask = button(page, "Ask about this file");
+  await expect(ask).toHaveAttribute("aria-expanded", "false");
+  await ask.click();
+  await expect(ask).toHaveAttribute("aria-expanded", "true");
+  await page.getByLabel("Question about walk.webm").fill("What is in the kitchen?");
+  await button(page, "Ask the assistant").click();
+  const panel = page.getByRole("region", { name: "Ask about this file" });
+  await expect(panel).toContainText(/Fake answer from 1 files and [18] pictures, after 0 questions\./);
+  await page.screenshot({ path: info.outputPath("video.png") });
+});
+
 test("a usual word in a question sends no other file to the model", async ({ page, hub }) => {
   await turnOn(hub);
   const picture = { name: "picture.jpeg", mediaType: "image/png", data: photo };
@@ -237,15 +365,13 @@ test("a usual word in a question sends no other file to the model", async ({ pag
   await button(page, "Ask about this file").click();
   const panel = page.getByRole("region", { name: "Ask about this file" });
   const field = panel.getByLabel("Question about picture.jpeg");
-  await field.fill("What is in this picture.jpeg? Is the picture in the file or in the letter? See Plan A.");
-  await expect(panel).toContainText("Claude also gets Plan A.pdf.");
-  await field.fill("What is in this picture? Is it in the file or in the letter?");
-  await expect(panel).not.toContainText("also gets");
+  await field.fill("What is in this picture.jpeg? Is the picture in the file or in the letter?");
   await field.press("Enter");
   await expect(panel).toContainText("Fake answer from 1 files and 1 pictures, after 0 questions.");
   // The complete name tells which one.
   await field.fill("Is it the same as picture.png?");
-  await expect(panel).toContainText("Claude also gets picture.png.");
+  await field.press("Enter");
+  await expect(panel).toContainText("Fake answer from 2 files and 2 pictures, after 1 questions.");
 });
 
 test("an answer tells that the model got only the start of a long PDF", async ({ page, hub }) => {
@@ -265,13 +391,13 @@ test("an answer tells that the model got only the start of a long PDF", async ({
   const panel = page.getByRole("region", { name: "Ask about this file" });
   await expect(panel).toContainText("Not sent to +33 6 55 50 64 20");
   await page.getByLabel("Question about contract.pdf").fill("What is the notice period?");
-  await button(page, "Ask Claude").click();
+  await button(page, "Ask the assistant").click();
   await expect(panel).toContainText("Fake answer from 1 files and 8 pictures, after 0 questions.");
-  await expect(panel).toContainText("Claude got only the first 8 of 10 pages of contract.pdf.");
+  await expect(panel).toContainText("The assistant got only the first 8 of 10 pages of contract.pdf.");
   // A complete file has no such line.
   await button(page, "Open Plan A.pdf").last().click();
   await page.getByLabel("Question about Plan A.pdf").fill("How many rooms?");
-  await button(page, "Ask Claude").click();
+  await button(page, "Ask the assistant").click();
   await expect(panel).toContainText("Fake answer from 1 files and 1 pictures, after 0 questions.");
   await expect(panel).not.toContainText("got only");
 });
@@ -297,7 +423,7 @@ test("a question about a file of Slack goes to its thread", async ({ page, hub }
   await button(page, "Open notes.txt").click();
   await button(page, "Ask about this file").click();
   await page.getByLabel("Question about notes.txt").fill("Is there a sofa?");
-  await button(page, "Ask Claude").click();
+  await button(page, "Ask the assistant").click();
   await button(page, "Draft a question to Carol").click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await expect(thread.getByRole("textbox")).toHaveValue("How long is the wall?");
@@ -330,6 +456,9 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   });
   await receive(hub, `Look: ${hub.url}/fake/page.`);
   await openMerged(page, "Sam Rivera");
+  // The card of a link has its title and its site only.
+  await expect(messages(page)).toContainText("Two rooms, 14 rue Oberkampf");
+  await expect(messages(page)).not.toContainText("Third floor");
   await page.keyboard.press("Alt+i");
   await expect(page.getByText(/^Last message at \d\d:\d\d/)).toBeVisible();
   // One address has the mark, and it is the one of the field for a new message.
@@ -405,7 +534,7 @@ test.describe("on a phone", () => {
     await button(page, "Ask about this file").tap();
     await expect(page1(page, "Plan B.pdf")).toBeHidden();
     await page.getByLabel("Question about Plan B.pdf").fill("Does a sofa fit?");
-    await button(page, "Ask Claude").tap();
+    await button(page, "Ask the assistant").tap();
     await expect(button(page, "Draft a question to Dan")).toBeVisible();
     await page.screenshot({ path: info.outputPath("ask.png") });
     await button(page, "Close").tap();
