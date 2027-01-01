@@ -107,10 +107,12 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   // A new page is locked too.
   await page.reload();
   await expect(lock(page)).toBeVisible();
-  await page.getByLabel("Passphrase", { exact: true }).fill("wrong one");
-  await button(page, "Unlock").click();
+  const text = page.getByLabel("Passphrase", { exact: true });
+  await text.fill("wrong one");
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("alert")).toHaveText("This passphrase is not right. You can try 4 more times.");
-  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await expect(text).toBeFocused();
+  await text.fill(passphrase);
   await button(page, "Unlock").click();
   await expect(row(page, "Bob Chen")).toBeVisible();
   // The screen is open, and the hidden chats stay closed.
@@ -121,11 +123,14 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await expect(lock(page)).toBeVisible();
   await button(page, "Log out").click();
   const question = page.getByRole("dialog", { name: "Log out of Tutti?" });
-  await expect(question).toContainText(
-    "You need your account password, or your Google or Apple account, to come back.",
-  );
+  await expect(question).toContainText("You need your name and account password to come back.");
   await question.getByRole("button", { name: "Cancel" }).click();
+  // A user who never had a password comes back with the connected account.
+  await page.route("**/ListDevices", (r) =>
+    r.fulfill({ json: { noPassword: true, googleAddress: "sam@example.com" } }),
+  );
   await button(page, "Log out").click();
+  await expect(question).toContainText("You need your Google account to come back.");
   await button(page, "Log out now").click();
   await page.getByLabel("Name", { exact: true }).fill(user.name);
   await page.getByLabel("Password", { exact: true }).fill(user.password);

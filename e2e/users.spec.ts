@@ -16,7 +16,7 @@ async function setUp(page: Page) {
   await expect(chat(page, "Bob Chen")).toBeVisible();
 }
 
-test("the first user gets the chats, and logs in again after a log out", async ({ page }, info) => {
+test("the first user gets the chats, and logs in again after a log out", async ({ page, hub }, info) => {
   await expect(page.getByText("Create your account")).toBeVisible();
   await expect(button(page, "Log in")).toHaveCount(0); // Nobody can log in yet.
   await field(page, "Name").fill(user.name);
@@ -53,12 +53,19 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await page.screenshot({ path: info.outputPath("account.png") });
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
-  await expect(page.getByText("With your Tutti account.")).toBeVisible();
+  await expect(page.getByText(`On ${new URL(hub.url).host}`, { exact: true })).toBeVisible();
+  expect((await button(page, "Create an account").boundingBox())?.width).toBeCloseTo(137.8, 0);
   await page.screenshot({ path: info.outputPath("log-in.png") });
   await field(page, "Name").fill("tom");
   await field(page, "Password").fill("a wrong password");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("The name or the password is not right.", { exact: true })).toBeVisible();
+  const wrong = page.getByText("The name or the password is not right.", { exact: true });
+  await expect(wrong).toBeVisible();
+  // The user corrects the text at once, and the error goes away.
+  await expect(field(page, "Password")).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  await expect(wrong).toHaveCount(0);
   await field(page, "Password").fill(user.password);
   await page.keyboard.press("Enter");
   await expect(chat(page, "Bob Chen")).toBeVisible();

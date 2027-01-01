@@ -89,6 +89,27 @@ test.describe("the gallery of the parts", () => {
     await expect(undo).toHaveCSS("outline-color", "rgb(255, 255, 255)");
   });
 
+  test("the parts have the grays of the mockups", async ({ page }) => {
+    const retry = (name: string) => state(page, "Button", name).getByRole("button", { name: "Retry" });
+    for (const [name, color] of [
+      ["soft, hover", "rgb(230, 230, 226)"],
+      ["soft, pressed", "rgb(216, 216, 211)"],
+      ["soft, disabled", "rgb(241, 241, 239)"],
+      ["raised, rest", "rgb(255, 255, 255)"],
+    ] as const)
+      await expect(retry(name)).toHaveCSS("background-color", color);
+    await expect(retry("soft, disabled").getByText("Retry")).toHaveCSS("color", "rgb(107, 109, 113)");
+    await expect(state(page, "Field", "Disabled").locator("input")).toHaveCSS("color", "rgb(107, 109, 113)");
+    await expect(state(page, "Switch", "Disabled").getByRole("switch")).toHaveCSS(
+      "background-color",
+      "rgb(222, 222, 218)",
+    );
+    await state(page, "Sheet", "A dialog, and a sheet from the bottom on a phone")
+      .getByRole("button")
+      .click();
+    await expect(dialog(page)).toHaveCSS("border-radius", "22px");
+  });
+
   test("the parts have the sizes and the names of the mockups", async ({ page }) => {
     const height = async (of: Locator) => (await of.boundingBox())?.height;
     expect(await height(state(page, "Button", "solid, rest").getByRole("button"))).toBe(44);

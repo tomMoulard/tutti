@@ -1202,7 +1202,7 @@ test.describe("before the login", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await hub.call("SetUp", user);
     await useServers(page, hub.url);
-    await expect(page.getByText("With your Tutti account.")).toBeVisible();
+    await expect(page.getByText(`On ${new URL(hub.url).host}`, { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("hosted-log-in.png") });
     await button(page, "Create an account").click();
     await expect(page.getByText("The people who run Tutti could read your messages.")).toBeVisible();

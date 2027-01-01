@@ -555,7 +555,7 @@ test("a chat with more new messages than the hub gives opens at the oldest of th
   await keepNothing(page);
   await row(page, "Bob Chen").click();
   await expect(parts(page)).toHaveCount(5000, { timeout: 60_000 });
-  await expect(page.getByText("Tutti shows the newest 5,000 messages of a chat.")).toBeVisible();
+  await expect(page.getByText("Tutti shows the newest 5 000 messages of a chat.")).toBeVisible();
   await expect(button(page, "Show older messages")).toHaveCount(0);
   await expect(line(page, "Old 4999.")).toBeInViewport();
 });

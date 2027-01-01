@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Hub, messages, openSettings, startMailServer, test } from "./hub.ts";
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -7,9 +7,9 @@ const phone = { width: 390, height: 844 };
 const incoming = "Your old messages are coming in";
 
 /** Saves a longer period for some networks. The import starts after a minute, so it does not end in a test. */
-const importYear = async (hub: Hub, ...networks: string[]) => {
+const importEverything = async (hub: Hub, ...networks: string[]) => {
   const { settings } = await hub.call("GetSettings");
-  const networkRules = Object.fromEntries(networks.map((n) => [n, { importDays: 365 }]));
+  const networkRules = Object.fromEntries(networks.map((n) => [n, { importDays: 36500 }]));
   await hub.call("UpdateSettings", { settings: { ...settings, networkRules } });
 };
 
@@ -64,13 +64,13 @@ test.describe("a new user", () => {
       // Nothing else is on the page, until the user opens Tutti.
       await expect(button(page, "Settings")).toHaveCount(0);
       await expect(page.getByLabel("Find a chat")).toHaveCount(0);
-      await button(page, "Log out").click();
-      await expect(page.getByRole("dialog", { name: "Log out of Tutti?" })).toBeVisible();
-      await button(page, "Cancel").click();
+      await expect(button(page, "Log out")).toHaveCount(0);
       await connectZulip(page, server);
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(button(page, "Log out")).toHaveCount(0);
+      // A new start of the page does not end the first screen.
+      await page.reload();
       await expect(page.getByRole("heading", { name: "Add another, or start" })).toBeVisible();
+      await expect(button(page, "Settings")).toHaveCount(0);
       await expect(page.getByText("1 network", { exact: true })).toBeVisible();
       // Zulip is for work, until the user says something different.
       const space = (name: string) => group(page, "Space of Zulip").getByRole("button", { name });
@@ -85,15 +85,23 @@ test.describe("a new user", () => {
       await page.setViewportSize(phone);
       await page.screenshot({ path: info.outputPath("first-phone.png") });
       await expect(button(page, "Settings")).toHaveCount(0);
+      const width = async (of: Locator) => (await of.boundingBox())?.width;
+      expect(await width(button(page, "Connect Bluesky"))).toBeCloseTo(93.2, 0);
+      expect(await width(button(page, "Open Tutti"))).toBeCloseTo(107.8, 0);
+      expect(await width(group(page, "Space of Zulip"))).toBeCloseTo(124.7, 0);
       await page.setViewportSize({ width: 1360, height: 860 });
 
       await button(page, "Open Tutti").click();
       await expect(page.getByRole("heading", { name: incoming })).toBeVisible();
       await expect(button(page, "Settings")).toBeVisible();
-      await expect(zulip).toContainText("Coming in");
+      // The first messages, or already the rest of a year.
+      await expect(zulip).toContainText(/Coming in|of 2 chats/);
       await expect.poll(() => inSpaces(hub)).toEqual({ Work: 0, Private: 2 });
       await page.getByRole("button", { name: /^Alice Martin/ }).click();
       await expect(messages(page)).toContainText("Did you see the new release?");
+      await page.reload();
+      await expect(button(page, "Settings")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Add another, or start" })).toHaveCount(0);
     } finally {
       server.stop();
     }
@@ -169,7 +177,11 @@ test("the page of the networks opens the old messages, also when all of them are
   await page.screenshot({ path: info.outputPath("networks.png") });
   await button(page, "Old messages").click();
   await expect(page.getByRole("heading", { name: "Your old messages are here" })).toBeVisible();
-  await expect(group(page, "How far back")).toBeVisible();
+  // A year is the period of a user who selects nothing.
+  const periods = group(page, "How far back").getByRole("button");
+  await expect(periods).toHaveText(["3 months", "1 year", "Everything"]);
+  await expect(periods.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Pause")).toHaveCount(0);
   await button(page, "Back").click();
   await expect(page.getByRole("heading", { name: "Your networks" })).toBeVisible();
 });
@@ -179,7 +191,7 @@ test("the old messages have a page with the progress, the period, and a pause", 
   hub,
 }, info) => {
   await expect(button(page, "Old messages are coming in")).toHaveCount(0);
-  await importYear(hub, "sms", "whatsapp", "slack");
+  await importEverything(hub, "sms", "whatsapp", "slack");
   await button(page, "Old messages are coming in").click();
   await expect(page.getByRole("heading", { name: incoming })).toBeVisible();
   // The page tells the same as the card.
@@ -203,7 +215,7 @@ test("the old messages have a page with the progress, the period, and a pause", 
   await period("Everything").click();
   await expect(period("Everything")).toHaveAttribute("aria-pressed", "true");
   await expect(region(page, "Email")).toContainText(/\d+ of \d+ chats/);
-  await period("1 month").click();
+  await period("1 year").click();
   await expect(page.getByRole("heading", { name: "Your old messages are here" })).toBeVisible();
   await expect(button(page, "Pause")).toHaveCount(0);
   await expect.poll(async () => (await hub.call("GetSettings")).settings.networkRules ?? {}).toEqual({});
@@ -243,8 +255,8 @@ test("the old messages tell the time, the number, and the space that are left", 
   await page.reload();
   await button(page, "Old messages are coming in").click();
   for (const [name, ...texts] of [
-    ["Email", "All here", "18,200 messages, back to 2025"],
-    ["Telegram", "8 minutes left", "3,100 of about 9,000"],
+    ["Email", "All here", "18 200 messages, back to 2025"],
+    ["Telegram", "8 minutes left", "3 100 of about 9 000"],
     ["WhatsApp", "41 of 62 chats"],
     ["Slack", "About 2 hours"],
     ["SMS", "1 minute left"],
@@ -253,6 +265,7 @@ test("the old messages tell the time, the number, and the space that are left", 
   ] as const)
     for (const text of texts) await expect(region(page, name)).toContainText(text);
   await expect(page.getByText("About 1.6 GB on your server.")).toBeVisible();
+  await expect(button(page, "Pause")).toBeVisible();
   await page.screenshot({ path: info.outputPath("time-left.png") });
 
   // One network alone, in the card of a phone.
@@ -269,7 +282,7 @@ test("the old messages tell the time, the number, and the space that are left", 
 });
 
 test("a network without a connection waits", async ({ page, hub }) => {
-  await importYear(hub, "sms", "telegram");
+  await importEverything(hub, "sms", "telegram");
   await hub.call("SetBehavior", { network: "sms", linkError: "off" });
   await button(page, "Old messages are coming in").click();
   await expect(region(page, "SMS")).toContainText("Starts when SMS is connected.");
@@ -277,7 +290,7 @@ test("a network without a connection waits", async ({ page, hub }) => {
 
 test("on a phone, a card on top of the chats opens the page", async ({ page, hub }, info) => {
   await page.setViewportSize(phone);
-  await importYear(hub, "sms", "telegram");
+  await importEverything(hub, "sms", "telegram");
   const card = button(page, "Old messages are coming in");
   await expect(card).toContainText(/\d+ of \d+ networks are done\. You can write now\./);
   await expect(card.getByRole("progressbar")).toBeVisible();

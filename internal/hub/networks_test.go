@@ -377,6 +377,7 @@ func TestImportOlderMessages(t *testing.T) {
 	has := func(want string) func() bool {
 		return func() bool { return bodies(chat(t, e, sam).Messages) == want }
 	}
+	readOnlyAMonth(ctx, t, e, "sms")
 	time.Sleep(100 * time.Millisecond)
 	if !has("new")() {
 		t.Fatal("the old messages came without the option")
@@ -410,6 +411,7 @@ func TestImportStopsAfterProblems(t *testing.T) {
 	e, ctx := Start(t), t.Context()
 	e.Receive("sms", "+33600000001", "Sam", "new")
 	older(t, e, "+33600000001", "the database refuses this \x00", 100)
+	readOnlyAMonth(ctx, t, e, "sms")
 	id := accountOf(t, e, "sms", "")
 	rules(ctx, t, e, "sms", &v1.NetworkRules{ImportDays: 90})
 	e.Eventually("the end of the import", func() bool {
@@ -435,9 +437,10 @@ func TestImportFollowsAShorterPeriod(t *testing.T) {
 	older(t, e, "+33600000001", "80 days", 80)
 	older(t, e, "+33600000001", "400 days", 400)
 	Must(e.Fake.Receive(ctx, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@zoe", Body: "old", DaysAgo: 400}))(t)
+	readOnlyAMonth(ctx, t, e, "sms", "telegram")
 	link("off")
 	set(5*365, 5*365)
-	set(90, 0)
+	set(90, 30)
 	link("")
 	id := accountOf(t, e, "sms", "")
 	e.Eventually("the end of the import", func() bool { return count(t, e, "SELECT imported_days FROM account WHERE id = $1", id) > 30 })

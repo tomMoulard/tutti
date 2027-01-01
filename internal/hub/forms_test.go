@@ -1,9 +1,12 @@
 package hub_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image/color"
+	"image/png"
 	"strings"
 	"sync"
 	"testing"
@@ -123,6 +126,10 @@ func TestFormLogin(t *testing.T) {
 	step := Must(do("good", false))(t)
 	if step.Next != v1.LoginStep_LOGIN_STEP_SCAN || !strings.HasPrefix(string(step.QrCode), "\x89PNG") || step.Text != "" {
 		t.Fatalf("first step = %v", step)
+	}
+	// The page puts the white around the code, so the picture has none.
+	if code := Must(png.Decode(bytes.NewReader(step.QrCode)))(t); color.GrayModel.Convert(code.At(0, 0)) != (color.Gray{}) || code.Bounds().Dx()%6 != 0 {
+		t.Errorf("the code has a white side: %v", code.Bounds())
 	}
 	d.next <- errors.New("the phone refused")
 	if _, err := do("", true); err == nil || !strings.Contains(err.Error(), "the phone refused") {

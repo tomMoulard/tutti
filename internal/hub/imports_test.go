@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -58,6 +59,40 @@ func TestImportTellsItsProgressAndCanPause(t *testing.T) {
 	}
 }
 
+// readOnlyAMonth starts the hub again with the period of one month for some
+// networks, and with the messages of one month.
+func readOnlyAMonth(ctx context.Context, t *testing.T, e *Env, networks ...string) {
+	t.Helper()
+	setOptions(ctx, t, e, func(s *v1.Settings) {
+		s.NetworkRules = map[string]*v1.NetworkRules{}
+		for _, network := range networks {
+			s.NetworkRules[network] = &v1.NetworkRules{ImportDays: 30}
+		}
+	})
+	Must(e.Pool.Exec(ctx, "UPDATE account SET imported_days = 30 WHERE network = ANY($1)", networks))(t)
+	e.Restart()
+}
+
+// A user who selects nothing gets the messages of a year.
+func TestImportReadsAYearAtTheStart(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	sam := e.Receive("sms", "+33600000001", "Sam", "new")
+	older(t, e, "+33600000001", "100 days", 100)
+	older(t, e, "+33600000001", "500 days", 500)
+	readOnlyAMonth(ctx, t, e, "sms")
+	period := func() int { return count(t, e, "SELECT imported_days FROM account WHERE network = 'sms'") }
+	time.Sleep(300 * time.Millisecond) // Longer than a complete import of a test.
+	if n := importOf(ctx, t, e, "sms"); n.State != importDone || n.Messages != 1 || period() != 30 {
+		t.Errorf("with the period of a month: %v, %d days", n, period())
+	}
+	setOptions(ctx, t, e, func(s *v1.Settings) { s.NetworkRules = nil })
+	e.Eventually("the end of the import", func() bool { return period() == 365 })
+	if got := bodies(chat(t, e, sam).Messages); !strings.HasSuffix(got, "100 days|new") {
+		t.Errorf("chat = %s", got)
+	}
+}
+
 // holdImport makes the import wait at the end of the chat with the number 2,
 // while a transaction has the lock 1. The chat with the number 3 fails.
 const holdImport = `
@@ -90,7 +125,7 @@ func TestFailedChatTellsNoTime(t *testing.T) {
 	older(t, e, "+33600000002", "old", 100)
 	older(t, e, "+33600000003", "old", 100)
 	goOn := hold(ctx, t, e)
-	rules(ctx, t, e, "sms", &v1.NetworkRules{ImportDays: 365})
+	rules(ctx, t, e, "sms", &v1.NetworkRules{ImportDays: 100 * 365})
 	e.Eventually("the second chat", func() bool {
 		return count(t, e, `SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
 			WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`) == 1
@@ -118,7 +153,7 @@ func TestImportTellsTheTimeAndTheSpaceThatAreLeft(t *testing.T) {
 
 	goOn := hold(ctx, t, e)
 	setOptions(ctx, t, e, func(s *v1.Settings) {
-		s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 365}}
+		s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 100 * 365}}
 	})
 	if r := imports(); r.BytesAbout != 0 {
 		t.Errorf("a space without a complete chat: %v", r)
@@ -148,7 +183,9 @@ func TestFirstMessagesAreAnImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Restart()
-	setOptions(ctx, t, e, func(s *v1.Settings) { s.PauseImport = true })
+	setOptions(ctx, t, e, func(s *v1.Settings) {
+		s.PauseImport, s.NetworkRules = true, map[string]*v1.NetworkRules{"sms": {ImportDays: 30}}
+	})
 	e.Eventually("the wait for the network", func() bool { return importOf(ctx, t, e, "sms").State == importWaiting })
 	if n := importOf(ctx, t, e, "sms"); n.Messages != 1 || n.Chats != 0 {
 		t.Errorf("without a connection: %v", n)
@@ -165,7 +202,7 @@ func TestPausedImportWithoutAChatIsNotDone(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	setOptions(ctx, t, e, func(s *v1.Settings) {
-		s.PauseImport, s.NetworkRules = true, map[string]*v1.NetworkRules{"sms": {ImportDays: 90}}
+		s.PauseImport, s.NetworkRules = true, map[string]*v1.NetworkRules{"sms": {ImportDays: 100 * 365}}
 	})
 	time.Sleep(400 * time.Millisecond) // Longer than a complete import of a test.
 	if n := importOf(ctx, t, e, "sms"); n.State != importPaused {
@@ -194,7 +231,7 @@ func TestImportHidesClosedChats(t *testing.T) {
 	e.Receive("telegram", "@zoe", "Zoe", "hello")
 	older(t, e, "+33600000001", "old", 100)
 	setOptions(ctx, t, e, func(s *v1.Settings) {
-		s.PauseImport, s.NetworkRules = true, map[string]*v1.NetworkRules{"sms": {ImportDays: 365}}
+		s.PauseImport, s.NetworkRules = true, map[string]*v1.NetworkRules{"sms": {ImportDays: 100 * 365}}
 	})
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: sam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)

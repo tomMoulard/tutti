@@ -89,7 +89,7 @@ func TestSearchWithoutAResultTellsWhereItLooked(t *testing.T) {
 		t.Errorf("before the import: %v", r)
 	}
 	// An import is short here, so each try asks for a longer period.
-	periods := []int32{365, 5 * 365}
+	periods := []int32{5 * 365, 100 * 365}
 	e.Eventually("the import", func() bool {
 		if len(periods) > 0 {
 			rules(ctx, t, e, "sms", &v1.NetworkRules{ImportDays: periods[0]})

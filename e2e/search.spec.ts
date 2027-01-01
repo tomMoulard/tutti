@@ -91,12 +91,12 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
 
   // The old messages of these networks arrive for a minute or more.
   const { settings } = await hub.call("GetSettings");
-  const networkRules = { sms: { importDays: 365 }, slack: { importDays: 365 } };
+  const networkRules = { sms: { importDays: 36500 }, slack: { importDays: 36500 } };
   await hub.call("UpdateSettings", { settings: { ...settings, networkRules } });
   await field(page).fill("zebra lion");
   await expect(nothing).toHaveText(/ (Slack and SMS|SMS and Slack) are still coming in\.$/);
   await hub.call("UpdateSettings", {
-    settings: { ...settings, networkRules: { sms: { importDays: 365 } } },
+    settings: { ...settings, networkRules: { sms: { importDays: 36500 } } },
   });
   await field(page).fill("zebra lions");
   await expect(nothing).toHaveText(/ SMS is still coming in\.$/);

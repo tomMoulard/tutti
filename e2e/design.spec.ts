@@ -727,18 +727,23 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
   await expect(sheet.getByLabel("Passphrase", { exact: true })).toHaveCount(0);
   await button(page, "Use your passphrase").click();
   await expect(sheet.getByLabel("Passphrase", { exact: true })).toBeFocused();
+  // Each way starts without the error of the other one.
+  await page.keyboard.type("a wrong passphrase");
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByRole("alert")).toContainText("This passphrase is not right.");
   await button(page, "Back to the other ways").click();
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
   await button(page, deviceKey).click();
   await expect(bob).toBeVisible();
   await expect(bob).toHaveAccessibleName(/, hidden$/);
   await openSettings(page, "Privacy and data");
   await expect(page.getByText("Added today. Used today")).toBeVisible();
-  // The same key opens the screen, also as "your passkey".
+  // The same key opens the screen.
   await button(page, "Lock Tutti now").click();
   const lock = page.getByRole("region", { name: "Lock", exact: true });
   await expect(lock).toContainText("Messages still arrive. Failed messages wait for you.");
   await expect(lock).toContainText("Logged in as Tom");
-  await button(page, "Use your passkey").click();
+  await button(page, "Use a passkey").click();
   await expect(lock).toHaveCount(0);
 });
 

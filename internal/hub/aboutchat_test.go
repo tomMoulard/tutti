@@ -159,10 +159,12 @@ func TestEmptySearchTellsOnlyAboutItsChat(t *testing.T) {
 	}
 
 	// An import is short here, so each try asks for a longer period.
-	period := int32(365)
+	periods := []int32{5 * 365, 100 * 365}
 	e.Eventually("the import", func() bool {
-		rules(t.Context(), t, e, "sms", &v1.NetworkRules{ImportDays: period})
-		period *= 2
+		if len(periods) > 0 {
+			rules(t.Context(), t, e, "sms", &v1.NetworkRules{ImportDays: periods[0]})
+			periods = periods[1:]
+		}
 		if len(nothing(person).Importing) != 0 {
 			t.Error("the search tells about the import of a network without this chat")
 		}

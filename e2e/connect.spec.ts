@@ -28,6 +28,23 @@ test.describe("with the programs of the networks", () => {
     await expect(page.getByRole("group", { name: "+33 6 12 34 56 78" })).toBeVisible();
   });
 
+  test("the step with the code of WhatsApp has nothing else", async ({ page }, info) => {
+    await button(page, "Connect WhatsApp").click();
+    const form = page.getByRole("dialog", { name: "Add a WhatsApp number" });
+    await expect(form.getByLabel("Name in Tutti")).toBeVisible();
+    // The phone scans nothing, so the first code stays.
+    let requests = 0;
+    await page.route("**/ConnectAccount", (r) => (++requests === 1 ? r.continue() : undefined));
+    await button(page, "Show the code").click();
+    await expect(form).toContainText("On your phone, open WhatsApp, then Linked devices. Scan this code.");
+    await expect(form.getByLabel("Name in Tutti")).toHaveCount(0);
+    await expect(button(page, "Cancel")).toHaveCount(0);
+    const code = form.getByLabel("QR code");
+    expect(await code.boundingBox()).toMatchObject({ width: 176, height: 176 });
+    expect(await code.locator("..").boundingBox()).toMatchObject({ width: 206, height: 206 });
+    await page.screenshot({ path: info.outputPath("scan.png") });
+  });
+
   test("a phone that ended the pairing needs only the emoji", async ({ page }, info) => {
     await button(page, "Connect SMS").click();
     const form = dialog(page);

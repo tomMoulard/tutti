@@ -51,7 +51,8 @@ test("the list shows each network, and what needs the user", async ({ page, hub 
   await expect(button(page, "LinkedIn. Signed out")).toHaveAttribute("aria-pressed", "true");
   const out = page.getByRole("region", { name: "LinkedIn signed you out" });
   await expect(out).toContainText("New messages wait on LinkedIn until you sign in.");
-  await expect(out).toContainText("a new phone");
+  // The technical text of the network is not for the user.
+  await expect(out).not.toContainText("a new phone");
   await page.screenshot({ path: info.outputPath("signed-out.png") });
   await button(page, "Slack. No answer from Slack").click();
   await expect(page.getByRole("region", { name: "Tutti cannot reach Slack" })).toContainText("First account");
@@ -272,9 +273,9 @@ test("a short chat asks for no older messages while the import is paused", async
 
 test("the import period and the signals are options of one network", async ({ page, hub }) => {
   await openNetwork(page, "SMS");
-  await button(page, "Import older messages: 1 month").click();
-  await page.getByRole("menu").getByRole("button", { name: "1 year" }).click();
-  await expect(button(page, "Import older messages: 1 year")).toBeVisible();
+  await button(page, "Import older messages: 1 year").click();
+  await page.getByRole("menu").getByRole("button", { name: "1 month" }).click();
+  await expect(button(page, "Import older messages: 1 month")).toBeVisible();
   await expect(page.getByRole("group", { name: "If sending fails" })).toContainText(
     "Keep it here and ask me",
   );
@@ -302,7 +303,7 @@ test("the import period and the signals are options of one network", async ({ pa
   await expect
     .poll(async () => (await hub.call("GetSettings")).settings.networkRules)
     .toEqual({
-      sms: { importDays: 365 },
+      sms: { importDays: 30 },
       whatsapp: {
         readReceipts: true,
         typingSignal: true,
@@ -317,7 +318,7 @@ test("the import period and the signals are options of one network", async ({ pa
   await expect(button(page, "Reset this page")).toHaveCount(0);
   await expect
     .poll(async () => (await hub.call("GetSettings")).settings.networkRules)
-    .toEqual({ sms: { importDays: 365 }, whatsapp: { smallPhotos: true } });
+    .toEqual({ sms: { importDays: 30 }, whatsapp: { smallPhotos: true } });
   await button(page, "Networks").click();
   await button(page, "Reset this page").click();
   await expect.poll(async () => (await hub.call("GetSettings")).settings.networkRules ?? {}).toEqual({});
@@ -345,6 +346,40 @@ test.describe("with real accounts", () => {
     );
     await expect(page.getByRole("region", { name: "Telegram" })).toContainText("Sign in with your number");
     await page.screenshot({ path: info.outputPath("first.png") });
+  });
+
+  test("the sheet of a second account waits for its first answer", async ({ page, context }, info) => {
+    await leaveFirstScreen(page);
+    const telegram = (id: string, state: string) => ({
+      id,
+      network: "telegram",
+      label: "Telegram",
+      address: id,
+      state: `ACCOUNT_STATE_${state}`,
+    });
+    let accounts = [telegram("+33600000001", "CONNECTED")];
+    await page.route("**/ListAccounts", (r) => r.fulfill({ json: { accounts } }));
+    await page.route("**/ConnectAccount", async (r) => {
+      accounts = [telegram("+33600000001", "CONNECTED"), telegram("+33600000002", "CONNECTING")];
+      await r.fulfill({ json: {} });
+    });
+    await openNetwork(page, "Telegram");
+    await button(page, "Add another account").click();
+    const sheet = page.getByRole("dialog", { name: "Add a Telegram account" });
+    await expect(sheet.locator('[data-network="telegram"]')).toBeVisible();
+    await page.getByLabel("API ID").fill("12345");
+    await page.getByLabel("API hash").fill("0123456789abcdef");
+    await page.getByLabel("Phone number").fill("+33600000002");
+    await button(page, "Send the code").click();
+    await expect(sheet.getByRole("status")).toContainText("Connecting to Telegram");
+    await page.waitForTimeout(500); // Longer than the load of the new list.
+    await expect(sheet).toBeVisible();
+    await page.screenshot({ path: info.outputPath("connecting.png") });
+    accounts = [telegram("+33600000001", "CONNECTED"), telegram("+33600000002", "CONNECTED")];
+    // The page gets the list again after a lost connection. The hub knows nothing of these accounts.
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(sheet).toHaveCount(0, { timeout: 15_000 });
   });
 
   test("the user adds a network from the list, then a named account", async ({ page }, info) => {

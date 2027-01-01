@@ -748,13 +748,13 @@ test("a large phone book arrives in small parts, and an update sends only the re
       timeout: 60_000,
     },
   );
-  await expect(page.getByText("Tutti uses 2,500 contacts to")).toBeVisible();
+  await expect(page.getByText("Tutti uses 2 500 contacts to")).toBeVisible();
   expect(await photos()).toBe(80);
 
   await page.unroute("**/ImportContactPhotos");
   await button(page, "Update contacts").click();
   await expect(page.getByText(/^Sending photos, \d+ of 520$/)).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText("2,500 contacts came.", { timeout: 60_000 });
+  await expect(page.getByRole("status")).toHaveText("2 500 contacts came.", { timeout: 60_000 });
   expect(await photos()).toBe(600);
   // A server on the internet refuses a request that takes more than one minute.
   expect(Math.max(...parts)).toBeLessThan(5_000_000);
