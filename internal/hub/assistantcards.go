@@ -53,7 +53,7 @@ func splitBlock(answer, start string) (text, block string, ok bool) {
 // the answer has none.
 func (h *Hub) readCard(ctx context.Context, chats []readable, answer string) (m *tuttiv1.AssistantMessage, ok bool, err error) {
 	text, block, isShort := splitBlock(answer, shortBlock)
-	isBatch := false
+	var isBatch bool
 	if !isShort {
 		if text, block, isBatch = splitBlock(answer, batchBlock); !isBatch {
 			return nil, false, nil

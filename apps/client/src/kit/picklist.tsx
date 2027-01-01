@@ -66,6 +66,7 @@ export function PickList(props: {
             : {
                 // From one side of the sheet to the other. A search does not move the buttons below it.
                 height: 314,
+                // Nearer to the search and to the next part than the gap of the sheet.
                 marginTop: -4,
                 marginBottom: -2,
                 marginHorizontal: phone ? -16 : -20,
