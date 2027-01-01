@@ -655,17 +655,15 @@ WHERE m.owner_id = @owner_id AND m.unread AND NOT coalesce(c.account_id, '') = A
 GROUP BY 1;
 
 -- name: ListFailedChats :many
--- The network of the newest message that nobody got. A message that failed is old
--- news when a later message of the owner left.
+-- The network of the newest message that nobody got. It stays failed until the
+-- owner sends it again or deletes it, also when a later message left.
 SELECT DISTINCT ON (chat_id) coalesce(m.team_id, i.person_id)::text AS chat_id, c.network, m.sent_at
 FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE d.owner_id = @owner_id AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
-  AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
-    SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
-    WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at)
+  AND d.status = 'failed' AND m.deleted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM delivery other WHERE other.message_id = d.message_id AND other.status = 'sent')
 ORDER BY chat_id, m.sent_at DESC, c.network;
 
@@ -1033,7 +1031,7 @@ UPDATE message m SET body = '', quoted_text = '', mentions = NULL, place = NULL,
 WHERE m.owner_id = @owner_id AND m.id = @id::text;
 
 -- name: MarkUnread :execrows
--- One message and the later messages of its chat. For a reply that is only in
+-- One message and the later messages of its chat, without the ones of the owner. For a reply that is only in
 -- its thread, the later replies of the thread.
 UPDATE message m SET unread = true FROM message l
 WHERE l.owner_id = @owner_id AND l.id = @id AND m.owner_id = @owner_id AND m.sent_at >= l.sent_at

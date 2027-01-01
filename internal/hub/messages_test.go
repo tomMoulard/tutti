@@ -712,6 +712,13 @@ func TestFailedNetworkOfAChat(t *testing.T) {
 	if c := chatOf(t, e, "Sam"); c.FailedNetwork != "sms" || c.LastNetwork != "whatsapp" {
 		t.Errorf("failed on %q, last message on %q", c.FailedNetwork, c.LastNetwork)
 	}
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms"}))(t)
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "on time"}))(t)
+	e.Eventually("the later message", func() bool { return slices.Contains(e.Sent(), "sms:on time") })
+	if c := chatOf(t, e, "Sam"); c.FailedNetwork != "sms" {
+		t.Error("a later message left, and the chat does not tell the failed one any more")
+	}
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms", SendError: "offline"}))(t)
 
 	members := []*v1.TeamMemberInput{{PersonId: sam, Network: "sms"}, {PersonId: carol, Network: "slack"}}
 	team := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Trip", Members: members, AcceptRelay: true}))(t).Team.Id
@@ -922,6 +929,20 @@ func TestMarkUnread(t *testing.T) {
 	}
 	read(third)
 	own := Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "slack", Body: "mine"}))(t).MessageId
+	markOwn := func() int32 {
+		Must(e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: own}))(t)
+		return chatOf(t, e, "Carol").Unread
+	}
+	if n := markOwn(); n != 0 {
+		t.Errorf("%d unread after an own message with no answer", n)
+	}
+	answer, _ := receive(t, e, carol("four"))
+	read(answer)
+	if n := markOwn(); n != 1 {
+		t.Errorf("%d unread, want only the answer to the own message", n)
+	}
+	read(answer)
+	Must(e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: own, ForEveryone: true}))(t)
 	_, err := e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: own})
 	wantCode(t, err, connect.CodeFailedPrecondition)
 

@@ -17765,9 +17765,8 @@ func (*MarkChatsReadResponse) Descriptor() ([]byte, []int) {
 }
 
 type MarkUnreadRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// A message of another person.
-	MessageId     string `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

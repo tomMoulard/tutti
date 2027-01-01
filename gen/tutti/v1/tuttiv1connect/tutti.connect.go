@@ -581,8 +581,8 @@ type TuttiServiceClient interface {
 	// replies in the threads. A network gets a receipt only where read_receipts
 	// is on.
 	MarkChatsRead(context.Context, *v1.MarkChatsReadRequest) (*v1.MarkChatsReadResponse, error)
-	// Makes a message and the later messages of its chat unread. The network
-	// does not know it.
+	// Makes a message and the later messages of its chat unread. Your own messages
+	// are never unread. The network does not know it.
 	MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error)
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
@@ -3865,8 +3865,8 @@ type TuttiServiceHandler interface {
 	// replies in the threads. A network gets a receipt only where read_receipts
 	// is on.
 	MarkChatsRead(context.Context, *v1.MarkChatsReadRequest) (*v1.MarkChatsReadResponse, error)
-	// Makes a message and the later messages of its chat unread. The network
-	// does not know it.
+	// Makes a message and the later messages of its chat unread. Your own messages
+	// are never unread. The network does not know it.
 	MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error)
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.

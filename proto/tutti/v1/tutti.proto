@@ -81,8 +81,8 @@ service TuttiService {
   // replies in the threads. A network gets a receipt only where read_receipts
   // is on.
   rpc MarkChatsRead(MarkChatsReadRequest) returns (MarkChatsReadResponse);
-  // Makes a message and the later messages of its chat unread. The network
-  // does not know it.
+  // Makes a message and the later messages of its chat unread. Your own messages
+  // are never unread. The network does not know it.
   rpc MarkUnread(MarkUnreadRequest) returns (MarkUnreadResponse);
   // Tells the other person that you write now, when your options permit it. A
   // client calls it again every four seconds.
@@ -2661,7 +2661,6 @@ message MarkChatsReadRequest {
 }
 message MarkChatsReadResponse {}
 message MarkUnreadRequest {
-  // A message of another person.
   string message_id = 1;
 }
 message MarkUnreadResponse {}

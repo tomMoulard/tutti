@@ -16,9 +16,6 @@ FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
 WHERE d.owner_id = $1 AND d.status = 'failed' AND m.deleted_at IS NULL AND c.account_id = ANY ($2::text[])
-  AND NOT EXISTS (
-      SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
-      WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at)
 GROUP BY c.account_id, c.network
 ORDER BY c.account_id
 `

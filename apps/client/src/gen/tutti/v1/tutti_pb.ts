@@ -8051,8 +8051,6 @@ export const MarkChatsReadResponseSchema: GenMessage<MarkChatsReadResponse> = /*
  */
 export type MarkUnreadRequest = Message$1<"tutti.v1.MarkUnreadRequest"> & {
   /**
-   * A message of another person.
-   *
    * @generated from field: string message_id = 1;
    */
   messageId: string;
@@ -18035,8 +18033,8 @@ export const TuttiService: GenService<{
     output: typeof MarkChatsReadResponseSchema;
   },
   /**
-   * Makes a message and the later messages of its chat unread. The network
-   * does not know it.
+   * Makes a message and the later messages of its chat unread. Your own messages
+   * are never unread. The network does not know it.
    *
    * @generated from rpc tutti.v1.TuttiService.MarkUnread
    */

@@ -508,8 +508,8 @@ func (h *Hub) MarkUnread(ctx context.Context, r *tuttiv1.MarkUnreadRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	if m.FromMe || m.Deleted || m.Notice {
-		return nil, precondition("only a message of another person can be unread")
+	if m.Deleted || m.Notice {
+		return nil, precondition("this message cannot be unread")
 	}
 	s, err := h.options(ctx)
 	if err != nil {

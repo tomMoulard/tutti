@@ -1677,9 +1677,7 @@ JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE d.owner_id = $1 AND NOT coalesce(c.account_id, '') = ANY ($2::text[])
-  AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
-    SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
-    WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at)
+  AND d.status = 'failed' AND m.deleted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM delivery other WHERE other.message_id = d.message_id AND other.status = 'sent')
 ORDER BY chat_id, m.sent_at DESC, c.network
 `
@@ -1695,8 +1693,8 @@ type ListFailedChatsRow struct {
 	SentAt  time.Time
 }
 
-// The network of the newest message that nobody got. A message that failed is old
-// news when a later message of the owner left.
+// The network of the newest message that nobody got. It stays failed until the
+// owner sends it again or deletes it, also when a later message left.
 func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams) ([]ListFailedChatsRow, error) {
 	rows, err := q.db.Query(ctx, listFailedChats, arg.OwnerID, arg.Closed)
 	if err != nil {
@@ -3268,7 +3266,7 @@ type MarkUnreadParams struct {
 	Closed   []string
 }
 
-// One message and the later messages of its chat. For a reply that is only in
+// One message and the later messages of its chat, without the ones of the owner. For a reply that is only in
 // its thread, the later replies of the thread.
 func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markUnread,
