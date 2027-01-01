@@ -40,6 +40,16 @@ func TestPublicNames(t *testing.T) {
 		{"Maximum", "Max", "Maxime", "Maximum"},
 		{"Hi Ben.", "Ben", "Ben", "Hi Ben."},
 		{"Hi.", "", "Ben", "Hi."},
+		{"Hi mum I am late", "mum", "Anne Dupont", "Hi Anne I am late"},
+		{"Hi Mum Mum!", "Mum", "Anne", "Hi Anne Anne!"},
+		{"Mum, are you there?", "Mum", "Anne", "Anne, are you there?"},
+		// A usual word of the language stays.
+		{"Hi Paul. My train is late.", "My landlord", "Paul Martin", "Hi Paul. My train is late."},
+		{"Hi. My train is late.", "My landlord", "", "Hi. My train is late."},
+		{"Hi My landlord. I lost my key.", "My landlord", "Paul Martin", "Hi Paul Martin. I lost my key."},
+		{"Hi, it is my train.", "my landlord", "Paul Martin", "Hi, it is my train."},
+		{"Will you come?", "Will Smith", "William Smith", "Will you come?"},
+		{"Hi Will. Will you come?", "Will Smith", "William Smith", "Hi William. Will you come?"},
 	} {
 		if got := PublicNames(c.text, c.private, c.public); got != c.want {
 			t.Errorf("PublicNames(%q, %q, %q) = %q, and not %q", c.text, c.private, c.public, got, c.want)

@@ -19,4 +19,5 @@ export * from "./reactions";
 export * from "./rows";
 export * from "./sheets";
 export * from "./text";
+export * from "./tip";
 export * from "./votes";

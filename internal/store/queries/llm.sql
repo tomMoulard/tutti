@@ -248,6 +248,14 @@ SELECT * FROM (
 SELECT * FROM assistant_message
 WHERE owner_id = $1 AND id = $2 AND space_id IS NOT DISTINCT FROM sqlc.narg('space_id')::text FOR UPDATE;
 
+-- name: LockCardsOfMessages :many
+-- The cards that sent some of these messages. See batchClientID.
+SELECT a.id, a.card FROM assistant_message a
+WHERE a.owner_id = @owner_id AND a.id IN (
+    SELECT split_part(m.client_id, ':', 2) FROM message m
+    WHERE m.owner_id = @owner_id AND m.id = ANY (@messages::text[]) AND m.client_id LIKE 'batch:%')
+ORDER BY a.id FOR UPDATE;
+
 -- name: SetAssistantCard :exec
 UPDATE assistant_message SET card = $3 WHERE owner_id = $1 AND id = $2;
 

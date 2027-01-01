@@ -1247,6 +1247,45 @@ func (q *Queries) LockAssistantMessage(ctx context.Context, arg LockAssistantMes
 	return i, err
 }
 
+const lockCardsOfMessages = `-- name: LockCardsOfMessages :many
+SELECT a.id, a.card FROM assistant_message a
+WHERE a.owner_id = $1 AND a.id IN (
+    SELECT split_part(m.client_id, ':', 2) FROM message m
+    WHERE m.owner_id = $1 AND m.id = ANY ($2::text[]) AND m.client_id LIKE 'batch:%')
+ORDER BY a.id FOR UPDATE
+`
+
+type LockCardsOfMessagesParams struct {
+	OwnerID  string
+	Messages []string
+}
+
+type LockCardsOfMessagesRow struct {
+	ID   string
+	Card []byte
+}
+
+// The cards that sent some of these messages. See batchClientID.
+func (q *Queries) LockCardsOfMessages(ctx context.Context, arg LockCardsOfMessagesParams) ([]LockCardsOfMessagesRow, error) {
+	rows, err := q.db.Query(ctx, lockCardsOfMessages, arg.OwnerID, arg.Messages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockCardsOfMessagesRow{}
+	for rows.Next() {
+		var i LockCardsOfMessagesRow
+		if err := rows.Scan(&i.ID, &i.Card); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDueWorkflow = `-- name: LockDueWorkflow :one
 SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan, space_id FROM workflow WHERE id = $1 AND enabled AND next_run_at IS NOT NULL FOR UPDATE
 `

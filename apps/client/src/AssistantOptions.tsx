@@ -284,16 +284,22 @@ function Limits(props: {
 }
 
 /** Two columns, or one below the other when the page is narrow. */
-const Columns = (props: { left: ReactNode; right: ReactNode }) => (
-  <>
-    <Column width={448} grow={1.4} gap={28}>
-      {props.left}
-    </Column>
-    <Column width={320} gap={28}>
-      {props.right}
-    </Column>
-  </>
-);
+/** The space between two sections of this page. */
+export const assistantGap = (phone: boolean) => (phone ? 20 : 28);
+
+function Columns(props: { left: ReactNode; right: ReactNode }) {
+  const gap = assistantGap(useWindowDimensions().width < 600);
+  return (
+    <>
+      <Column width={448} grow={1.4} gap={gap}>
+        {props.left}
+      </Column>
+      <Column width={320} gap={gap}>
+        {props.right}
+      </Column>
+    </>
+  );
+}
 
 function Levels(props: {
   /** Read by a screen reader before each level. */

@@ -29506,7 +29506,7 @@ type DecideBatchRequest struct {
 	// SENT sends the selected messages, each one to its own chat. KEPT makes the
 	// selected ones drafts, which the client puts in their chats.
 	State BatchState `protobuf:"varint,2,opt,name=state,proto3,enum=tutti.v1.BatchState" json:"state,omitempty"`
-	// The messages as you changed them. Only the chat, the body, and the selection
+	// The messages as you changed them. Only the ID, the body, and the selection
 	// count. A message that is not in the list is not selected.
 	Messages      []*BatchMessage `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -29603,7 +29603,7 @@ func (*DecideBatchResponse) Descriptor() ([]byte, []int) {
 type RetryBatchMessageRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	AssistantMessageId string                 `protobuf:"bytes,1,opt,name=assistant_message_id,json=assistantMessageId,proto3" json:"assistant_message_id,omitempty"`
-	ChatId             string                 `protobuf:"bytes,2,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	BatchMessageId     string                 `protobuf:"bytes,2,opt,name=batch_message_id,json=batchMessageId,proto3" json:"batch_message_id,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -29645,9 +29645,9 @@ func (x *RetryBatchMessageRequest) GetAssistantMessageId() string {
 	return ""
 }
 
-func (x *RetryBatchMessageRequest) GetChatId() string {
+func (x *RetryBatchMessageRequest) GetBatchMessageId() string {
 	if x != nil {
-		return x.ChatId
+		return x.BatchMessageId
 	}
 	return ""
 }
@@ -29891,7 +29891,9 @@ type ChatInShort struct {
 	Network string `protobuf:"bytes,2,opt,name=network,proto3" json:"network,omitempty"`
 	Text    string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	// The chat waits for an answer from you.
-	Waits         bool `protobuf:"varint,4,opt,name=waits,proto3" json:"waits,omitempty"`
+	Waits bool `protobuf:"varint,4,opt,name=waits,proto3" json:"waits,omitempty"`
+	// Your accounts with the messages that the text is about.
+	AccountIds    []string `protobuf:"bytes,5,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -29952,6 +29954,13 @@ func (x *ChatInShort) GetWaits() bool {
 		return x.Waits
 	}
 	return false
+}
+
+func (x *ChatInShort) GetAccountIds() []string {
+	if x != nil {
+		return x.AccountIds
+	}
+	return nil
 }
 
 type Batch struct {
@@ -30026,7 +30035,10 @@ type BatchMessage struct {
 	// Why it did not leave.
 	Error string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
 	// Your account that sends it. Empty for a team.
-	AccountId     string `protobuf:"bytes,7,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	AccountId string `protobuf:"bytes,7,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Id        string `protobuf:"bytes,8,opt,name=id,proto3" json:"id,omitempty"`
+	// Your accounts with the messages that the body is about.
+	AccountIds    []string `protobuf:"bytes,9,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -30108,6 +30120,20 @@ func (x *BatchMessage) GetAccountId() string {
 		return x.AccountId
 	}
 	return ""
+}
+
+func (x *BatchMessage) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BatchMessage) GetAccountIds() []string {
+	if x != nil {
+		return x.AccountIds
+	}
+	return nil
 }
 
 type ListAssistantMessagesRequest struct {
@@ -36074,10 +36100,10 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x14assistant_message_id\x18\x01 \x01(\tR\x12assistantMessageId\x12*\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x14.tutti.v1.BatchStateR\x05state\x122\n" +
 	"\bmessages\x18\x03 \x03(\v2\x16.tutti.v1.BatchMessageR\bmessages\"\x15\n" +
-	"\x13DecideBatchResponse\"e\n" +
+	"\x13DecideBatchResponse\"v\n" +
 	"\x18RetryBatchMessageRequest\x120\n" +
-	"\x14assistant_message_id\x18\x01 \x01(\tR\x12assistantMessageId\x12\x17\n" +
-	"\achat_id\x18\x02 \x01(\tR\x06chatId\"\x1b\n" +
+	"\x14assistant_message_id\x18\x01 \x01(\tR\x12assistantMessageId\x12(\n" +
+	"\x10batch_message_id\x18\x02 \x01(\tR\x0ebatchMessageId\"\x1b\n" +
 	"\x19RetryBatchMessageResponse\"\xaa\x03\n" +
 	"\x10AssistantMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
@@ -36095,17 +36121,19 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x0efrom_person_id\x18\x87\x16 \x01(\tR\ffromPersonId\"S\n" +
 	"\fChatsInShort\x12\x16\n" +
 	"\x06unread\x18\x01 \x01(\bR\x06unread\x12+\n" +
-	"\x05chats\x18\x02 \x03(\v2\x15.tutti.v1.ChatInShortR\x05chats\"j\n" +
+	"\x05chats\x18\x02 \x03(\v2\x15.tutti.v1.ChatInShortR\x05chats\"\x8b\x01\n" +
 	"\vChatInShort\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x14\n" +
-	"\x05waits\x18\x04 \x01(\bR\x05waits\"\xa2\x01\n" +
+	"\x05waits\x18\x04 \x01(\bR\x05waits\x12\x1f\n" +
+	"\vaccount_ids\x18\x05 \x03(\tR\n" +
+	"accountIds\"\xa2\x01\n" +
 	"\x05Batch\x12*\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x14.tutti.v1.BatchStateR\x05state\x122\n" +
 	"\bmessages\x18\x02 \x03(\v2\x16.tutti.v1.BatchMessageR\bmessages\x129\n" +
 	"\n" +
-	"decided_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\"\xd8\x01\n" +
+	"decided_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\"\x89\x02\n" +
 	"\fBatchMessage\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x12\n" +
@@ -36114,7 +36142,10 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06status\x18\x05 \x01(\x0e2\x18.tutti.v1.DeliveryStatusR\x06status\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12\x1d\n" +
 	"\n" +
-	"account_id\x18\a \x01(\tR\taccountId\"\x1e\n" +
+	"account_id\x18\a \x01(\tR\taccountId\x12\x0e\n" +
+	"\x02id\x18\b \x01(\tR\x02id\x12\x1f\n" +
+	"\vaccount_ids\x18\t \x03(\tR\n" +
+	"accountIds\"\x1e\n" +
 	"\x1cListAssistantMessagesRequest\"W\n" +
 	"\x1dListAssistantMessagesResponse\x126\n" +
 	"\bmessages\x18\x01 \x03(\v2\x1a.tutti.v1.AssistantMessageR\bmessages\"\x1f\n" +

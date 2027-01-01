@@ -71,11 +71,11 @@ func (h *Hub) deleteExpired(ctx context.Context) (time.Duration, error) {
 				gone = append(gone, r.ID)
 			}
 		}
-		err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 			if err := q.MarkKept(ctx, db.MarkKeptParams{OwnerID: h.ownerID, Ids: kept}); err != nil {
 				return err
 			}
-			return h.deleteMessages(ctx, q, gone)
+			return h.deleteMessages(onTx(ctx, tx), q, gone)
 		})
 		if err != nil {
 			return timerCheck, err

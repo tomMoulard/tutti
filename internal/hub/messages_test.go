@@ -1136,6 +1136,14 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 	flow := workflow(person, false, "hi")
 	flow.Network = "whatsapp"
 	run := Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: flow}))(t).Workflow.Id}))(t).Run.Id
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "no signal", NotSent: true}))(t)
+	failed := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
+	sendBatch(t, e, failed)
+	e.Eventually("a failed message", func() bool {
+		return batchOn(t, e, "whatsapp").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
+	})
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp"}))(t)
+	batch := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_TeamId{TeamId: hiddenTeam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
@@ -1268,6 +1276,11 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 		},
 		"SetChatSection": func() error {
 			_, err := e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: &v1.SetChatSectionRequest_PersonId{PersonId: person}})
+			return err
+		},
+		"DecideBatch": func() error { _, err := e.DecideBatch(ctx, decision(batch)); return err },
+		"RetryBatchMessage": func() error {
+			_, err := e.RetryBatchMessage(ctx, retryOf(failed, failed.Batch.Messages[0]))
 			return err
 		},
 		"SetReminder": func() error {

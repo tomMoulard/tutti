@@ -734,7 +734,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   );
 }
 
-/** For example "WhatsApp group. Inès, Noor and you". On a phone, it is only the people. */
 /** In the place of the composer. */
 function NoReply() {
   const t = useTheme();
@@ -747,6 +746,7 @@ function NoReply() {
   );
 }
 
+/** For example "WhatsApp group. Inès, Noor and you". On a phone, it is only the people. */
 function groupLine(group: Team, network: string, phone: boolean): string {
   const people = firstNames(group.members.map((m) => m.name));
   const all = names(group.left ? people : [...people, "you"]);

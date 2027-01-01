@@ -32,7 +32,15 @@ import {
   Tap,
 } from "./kit";
 import { languages, noTranslation, ownName } from "./languages";
-import { everywhere, isStopped, levelEverywhere, levels, shownLevel, withLevel } from "./levels";
+import {
+  everywhere,
+  isStopped,
+  levelEverywhere,
+  levels,
+  shownLevel,
+  withAssistant,
+  withLevel,
+} from "./levels";
 import { chatKey, isMuted } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { canRoll, fileChoices } from "./saving";
@@ -194,6 +202,13 @@ export const clearAssistant = (s: Settings) => ({
   }),
   networkRules: change(s, { assistant: AssistantLevel.UNSPECIFIED }),
 });
+
+/** Resets what the page "Advanced" has about the assistant. */
+export const clearDetails = (s: Settings) =>
+  withAssistant(s, { noTopicSort: false, maxMessagesADay: 0, readCalendar: false });
+
+export const hasDetails = ({ assistant: a }: Settings) =>
+  Boolean(a?.noTopicSort || a?.maxMessagesADay || a?.readCalendar);
 
 export const hasAssistant = (s: Settings) =>
   !equals(

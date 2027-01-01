@@ -3884,14 +3884,14 @@ message DecideBatchRequest {
   // SENT sends the selected messages, each one to its own chat. KEPT makes the
   // selected ones drafts, which the client puts in their chats.
   BatchState state = 2;
-  // The messages as you changed them. Only the chat, the body, and the selection
+  // The messages as you changed them. Only the ID, the body, and the selection
   // count. A message that is not in the list is not selected.
   repeated BatchMessage messages = 3;
 }
 message DecideBatchResponse {}
 message RetryBatchMessageRequest {
   string assistant_message_id = 1;
-  string chat_id = 2;
+  string batch_message_id = 2;
 }
 message RetryBatchMessageResponse {}
 message AssistantMessage {
@@ -3931,6 +3931,8 @@ message ChatInShort {
   string text = 3;
   // The chat waits for an answer from you.
   bool waits = 4;
+  // Your accounts with the messages that the text is about.
+  repeated string account_ids = 5;
 }
 enum BatchState {
   // You did not decide.
@@ -3956,6 +3958,9 @@ message BatchMessage {
   string error = 6;
   // Your account that sends it. Empty for a team.
   string account_id = 7;
+  string id = 8;
+  // Your accounts with the messages that the body is about.
+  repeated string account_ids = 9;
 }
 message ListAssistantMessagesRequest {}
 message ListAssistantMessagesResponse {

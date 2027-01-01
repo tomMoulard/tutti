@@ -90,6 +90,7 @@ import {
   T,
   Tap,
   useAnchor,
+  useTip,
 } from "./kit";
 import { giveMyPosition } from "./live";
 import { Written } from "./look";
@@ -903,10 +904,7 @@ export function Composer(props: {
   // A pointer on the icon tells the address or the discussion, which the menu also shows.
   const tip =
     shownTarget && !noNetwork ? [shownTarget.label, whereOf(shownTarget, to)].filter(Boolean).join(". ") : "";
-  useEffect(() => {
-    const el = menu.ref.current as unknown as HTMLElement | null;
-    if (el) el.title = tip;
-  });
+  useTip(menu.ref, tip);
   /** The icon of the place where the message goes. It opens the list of the networks. */
   const targetButton = () =>
     target &&

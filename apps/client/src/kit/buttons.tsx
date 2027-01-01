@@ -1,9 +1,11 @@
-import type { ViewStyle } from "react-native";
+import { type ComponentRef, useRef } from "react";
+import type { View, ViewStyle } from "react-native";
 import { Emoji, type Icon, Next } from "../icons";
 import { corners, sizes, spaces, type Theme, useTheme } from "../theme";
 import { Net } from "./networks";
 import { Tap, Touch } from "./press";
 import { T } from "./text";
+import { useTip } from "./tip";
 
 export function Button(props: {
   label: string;
@@ -196,11 +198,6 @@ export function TileButton(props: { label: string; icon: Icon; high?: boolean; o
   );
 }
 
-/** React Native has no "title". */
-const tipOn = (tip: string) => (el: unknown) => {
-  if (el) (el as HTMLElement).title = tip;
-};
-
 export function IconButton(props: {
   label: string;
   icon: Icon;
@@ -232,6 +229,8 @@ export function IconButton(props: {
   tip?: string;
 }) {
   const t = useTheme();
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useTip(ref, props.tip);
   const size = props.size ?? sizes.touch;
   const Mark = props.icon;
   const { raised, disabled, strong } = props;
@@ -241,7 +240,7 @@ export function IconButton(props: {
   const iconColor = disabled && !strong && !props.waits ? pale : rest;
   return (
     <Touch
-      ref={props.tip ? tipOn(props.tip) : undefined}
+      ref={ref}
       role="button"
       aria-label={props.label}
       aria-expanded={props.expanded}

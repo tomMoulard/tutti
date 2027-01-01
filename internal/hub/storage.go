@@ -389,11 +389,11 @@ func (h *Hub) deleteOld(ctx context.Context) error {
 	most := int32(1000)
 	for {
 		var ids []string
-		err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) (err error) {
+		err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
 			if ids, err = old.list(ctx, q, h.ownerID, &most); err != nil || len(ids) == 0 {
 				return err
 			}
-			return h.deleteMessages(ctx, q, ids)
+			return h.deleteMessages(onTx(ctx, tx), q, ids)
 		})
 		if err != nil || len(ids) == 0 {
 			return err
@@ -406,6 +406,9 @@ func (h *Hub) deleteOld(ctx context.Context) error {
 func (h *Hub) deleteMessages(ctx context.Context, q *db.Queries, ids []string) error {
 	if len(ids) == 0 {
 		return nil
+	}
+	if err := h.settleBatches(ctx, q, ids); err != nil {
+		return err
 	}
 	blobs, err := q.ListBlobsOfMessages(ctx, db.ListBlobsOfMessagesParams{OwnerID: h.ownerID, Messages: ids})
 	if err != nil {

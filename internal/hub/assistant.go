@@ -676,7 +676,11 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	}
 	talk := []*tuttiv1.AssistantMessage{}
 	if r.Chats == nil {
-		if talk, err = talkUntilNow(history[max(0, len(history)-maxTalk):], chats); err != nil {
+		closed, err := h.closed(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if talk, err = talkUntilNow(history[max(0, len(history)-maxTalk):], chats, closed); err != nil {
 			return nil, err
 		}
 	} else { // The old answers tell what the other chats say, so they stay out.
@@ -732,15 +736,15 @@ func (h *Hub) readAnswer(ctx context.Context, s *tuttiv1.Settings, chats []reada
 }
 
 // talkUntilNow returns the conversation, with the cards as text.
-func talkUntilNow(history []db.AssistantMessage, chats []readable) ([]*tuttiv1.AssistantMessage, error) {
+func talkUntilNow(history []db.AssistantMessage, chats []readable, closed shut) ([]*tuttiv1.AssistantMessage, error) {
 	var talk []*tuttiv1.AssistantMessage
 	for _, row := range history {
-		m, err := cardOf(row)
+		m, err := savedCard(row.Card)
 		if err != nil {
 			return nil, err
 		}
 		m.Body = row.Body
-		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: row.FromMe, Body: withPicture(cardText(m, chats), value(row.FileID))})
+		talk = append(talk, &tuttiv1.AssistantMessage{FromMe: row.FromMe, Body: withPicture(cardText(m, chats, closed), value(row.FileID))})
 	}
 	return talk, nil
 }

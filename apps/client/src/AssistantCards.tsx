@@ -15,7 +15,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Next } from "./icons";
 import { Avatar, Button, CheckBox, ErrorText, fullSentence, Input, Net, T, Tap } from "./kit";
-import { targetId } from "./targets";
+import { accountName, targetId } from "./targets";
 import { corners, useTheme } from "./theme";
 import { idOf } from "./WhichChats";
 
@@ -204,8 +204,8 @@ export function MessagesToCheck(props: Known & { message: AssistantMessage; batc
   const messages = ready
     ? batch.messages.map((m) => ({
         ...m,
-        body: texts[m.chatId] ?? m.body,
-        selected: !out.has(m.chatId),
+        body: texts[m.id] ?? m.body,
+        selected: !out.has(m.id),
       }))
     : batch.messages;
   const chosen = messages.filter((m) => m.selected);
@@ -234,15 +234,22 @@ export function MessagesToCheck(props: Known & { message: AssistantMessage; batc
         const chat = chatOf(props.chats, m.chatId);
         return ready ? (
           <ToCheck
-            key={m.chatId}
+            key={m.id}
             of={m}
             chat={chat}
             networks={props.networks}
-            onFlip={() => flip(m.chatId)}
-            onText={(text) => setTexts((now) => ({ ...now, [m.chatId]: text }))}
+            onFlip={() => flip(m.id)}
+            onText={(text) => setTexts((now) => ({ ...now, [m.id]: text }))}
           />
         ) : (
-          <Decided key={m.chatId} of={m} chat={chat} word={wordOf(batch, m)} messageId={message.id} />
+          <Decided
+            key={m.id}
+            of={m}
+            chat={chat}
+            networks={props.networks}
+            word={wordOf(batch, m)}
+            messageId={message.id}
+          />
         );
       })}
       {ready && (
@@ -290,6 +297,12 @@ function Who(props: { chat?: Chat; children: ReactNode; left?: ReactNode }) {
   );
 }
 
+/** The account that sends the message, when you have many on this network. A team selects its own. */
+function accountOf(networks: Network[], m: BatchMessage): string {
+  const network = networks.find((n) => n.id === m.network);
+  return m.accountId ? accountName(network, m.accountId) : "";
+}
+
 function ToCheck(props: {
   of: BatchMessage;
   chat?: Chat;
@@ -300,6 +313,7 @@ function ToCheck(props: {
   const t = useTheme();
   const { of: m, chat } = props;
   const name = chat?.title ?? "";
+  const network = props.networks.find((n) => n.id === m.network)?.label ?? m.network;
   return (
     <BatchRow>
       <Who
@@ -328,7 +342,7 @@ function ToCheck(props: {
         <View style={{ flexDirection: "row", alignItems: "center", gap: m.selected ? 8 : 4 }}>
           <Net network={m.network} next={m.selected} />
           <T size={13} muted>
-            {props.networks.find((n) => n.id === m.network)?.label ?? m.network}
+            {[network, accountOf(props.networks, m)].filter(Boolean).join(", ")}
           </T>
         </View>
       </Who>
@@ -353,7 +367,13 @@ function ToCheck(props: {
   );
 }
 
-function Decided(props: { of: BatchMessage; chat?: Chat; word: string; messageId: string }) {
+function Decided(props: {
+  of: BatchMessage;
+  chat?: Chat;
+  networks: Network[];
+  word: string;
+  messageId: string;
+}) {
   const { of: m, chat } = props;
   const { run, error, busy } = useAction();
   const failed = m.selected && hasFailed(m);
@@ -363,7 +383,7 @@ function Decided(props: { of: BatchMessage; chat?: Chat; word: string; messageId
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Net network={m.network} />
           <T size={14} muted danger={failed}>
-            {props.word}
+            {[props.word, accountOf(props.networks, m)].filter(Boolean).join(", ")}
           </T>
         </View>
       </Who>
@@ -381,7 +401,9 @@ function Decided(props: { of: BatchMessage; chat?: Chat; word: string; messageId
             hint={`Retry the message to ${chat?.title ?? ""}`}
             disabled={busy}
             onPress={() =>
-              void run(() => api.retryBatchMessage({ assistantMessageId: props.messageId, chatId: m.chatId }))
+              void run(() =>
+                api.retryBatchMessage({ assistantMessageId: props.messageId, batchMessageId: m.id }),
+              )
             }
           />
         </View>

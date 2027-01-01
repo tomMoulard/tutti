@@ -44,6 +44,7 @@ export function PickList(props: {
       <Field
         label={props.search}
         hideLabel
+        low={!props.card}
         icon={Search}
         placeholder={props.search}
         value={search}
@@ -64,7 +65,9 @@ export function PickList(props: {
             ? { maxHeight: 514, borderWidth: 1, borderRadius: t.radius, paddingHorizontal: 6 }
             : {
                 // From one side of the sheet to the other. A search does not move the buttons below it.
-                height: 312,
+                height: 314,
+                marginTop: -4,
+                marginBottom: -2,
                 marginHorizontal: phone ? -16 : -20,
                 paddingHorizontal: phone ? 4 : 8,
                 borderTopWidth: 1,
@@ -73,7 +76,7 @@ export function PickList(props: {
         }}
       >
         {found.slice(0, most).map((r) => (
-          <View key={r.id} style={{ marginVertical: 2 }}>
+          <View key={r.id} style={{ marginTop: 2, marginBottom: props.card ? 2 : 0 }}>
             <MenuRow
               label={r.label}
               detail={r.detail}

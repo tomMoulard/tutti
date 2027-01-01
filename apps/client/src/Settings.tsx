@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Account } from "./Account";
 import { AdvancedPage } from "./Advanced";
-import { AssistantOptions } from "./AssistantOptions";
+import { AssistantOptions, assistantGap } from "./AssistantOptions";
 import { type ActionInfo, actionList } from "./actions";
 import { api, useAction } from "./api";
 import { ChangesSheet, type OneChange } from "./Changes";
@@ -85,7 +85,16 @@ import { firstOnes } from "./order";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { changeSettings, chatKey } from "./prefs";
-import { clearAssistant, clearRules, hasAssistant, hasRules, NetworkTable, rulesWidth } from "./Rules";
+import {
+  clearAssistant,
+  clearDetails,
+  clearRules,
+  hasAssistant,
+  hasDetails,
+  hasRules,
+  NetworkTable,
+  rulesWidth,
+} from "./Rules";
 import { allGroups, useSections } from "./Sections";
 import { KeyControls, ShortcutsPage } from "./ShortcutsPage";
 import { useSpaces } from "./Spaces";
@@ -472,6 +481,8 @@ export function SettingsMenu(props: {
   );
 }
 
+const advanced: Change = { noApi: false, noCommandLine: false, mcp: false, css: "" };
+
 /** The options of a page that "Reset this page" sets to their default. */
 const defaults: Partial<Record<Tab, Change>> = {
   networks: { networkOrder: [] },
@@ -633,7 +644,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     keepTimed: false,
     keepDeleted: false,
   },
-  advanced: { noApi: false, noCommandLine: false, mcp: false, css: "" },
+  advanced,
 };
 
 const none = create(NotificationSettingsSchema);
@@ -683,6 +694,10 @@ const resets: Partial<Record<Tab, { isChanged: (s: Settings) => boolean; clear: 
     ),
     rules: { isChanged: hasRules, clear: clearRules },
     assistant: { isChanged: hasAssistant, clear: clearAssistant },
+    advanced: {
+      isChanged: (s) => hasDetails(s) || changedOf(s, "advanced", advanced).length > 0,
+      clear: (s) => ({ ...advanced, ...clearDetails(s) }),
+    },
   };
 
 export function SettingsPage(props: {
@@ -793,7 +808,7 @@ export function SettingsPage(props: {
                 ? 720
                 : 960
         }
-        gap={28}
+        gap={tab === "assistant" ? assistantGap(phone) : 28}
       >
         {tab === "everyday" ? (
           <EverydayPage

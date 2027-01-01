@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ChatLine is what an LLM wrote about one chat, or for it.
@@ -48,27 +50,55 @@ func ReadChatLines(answer string, unread []int32) (ChatLines, error) {
 
 // PublicNames puts the name that a person uses on a network in place of the
 // private one of the address book. Without a public name, the text has no name.
+// The first word of a private name can also be a usual word, such as "My" or
+// "Will", so it changes only where it is a name.
 func PublicNames(text, private, public string) string {
 	if private == public {
 		return text
 	}
 	privateFirst, _, isLong := strings.Cut(private, " ")
 	if isLong {
-		text = replaceName(text, private, public)
+		text = replaceName(text, private, public, func(_, _ string) bool { return true })
 	}
 	publicFirst, _, _ := strings.Cut(public, " ")
 	if slices.Contains(strings.Fields(public), privateFirst) {
 		return text
 	}
-	return replaceName(text, privateFirst, publicFirst)
+	first, _ := utf8.DecodeRuneInString(privateFirst)
+	isClear := !isLong || unicode.IsUpper(first)
+	return replaceName(text, privateFirst, publicFirst, func(before, after string) bool {
+		return endsPhrase.MatchString(after) || (isClear && !startsSentence.MatchString(before))
+	})
 }
 
-func replaceName(text, name, by string) string {
+var (
+	startsSentence = regexp.MustCompile(`(^|[.!?:\n])[^\pL\pN]*$`)
+	endsPhrase     = regexp.MustCompile(`^\s*($|[^\pL\pN\s])`)
+)
+
+// replaceName replaces each complete name for which isName is true. isName gets
+// the text before the name and after it.
+func replaceName(text, name, by string, isName func(before, after string) bool) string {
 	if name == "" {
 		return text
 	}
-	if by != "" {
-		by = "${1}" + strings.ReplaceAll(by, "$", "$$")
+	var out strings.Builder
+	end := 0
+	for _, at := range regexp.MustCompile(regexp.QuoteMeta(name)).FindAllStringIndex(text, -1) {
+		before, after := text[:at[0]], text[at[1]:]
+		last, size := utf8.DecodeLastRuneInString(before)
+		next, _ := utf8.DecodeRuneInString(after)
+		if isLetter(last) || isLetter(next) || !isName(before, after) {
+			continue
+		}
+		start := at[0]
+		if by == "" { // The space before the name goes away too.
+			start -= size
+		}
+		out.WriteString(text[end:max(end, start)] + by)
+		end = at[1]
 	}
-	return regexp.MustCompile(`(^|[^\pL\pN])`+regexp.QuoteMeta(name)+`([^\pL\pN]|$)`).ReplaceAllString(text, by+"${2}")
+	return out.String() + text[end:]
 }
+
+func isLetter(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }

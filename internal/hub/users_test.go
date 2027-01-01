@@ -215,6 +215,8 @@ func TestUsersAreSeparate(t *testing.T) {
 	}
 	flow := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: answerTo(sam)}))(t).Workflow
 	run := Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: flow.Id}))(t).Run.Id
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	batch := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Work I am late"})
 	setLLM(t, ana, e.URL+"/fake/llm/v1", "") // Without a model, each workflow fails.
 	profile := Must(e.SaveProfile(ctx, &v1.SaveProfileRequest{Profile: &v1.Profile{Name: "Holidays"}}))(t).Profile.Id
 	webhook := Must(e.SaveWebhook(ctx, &v1.SaveWebhookRequest{Webhook: &v1.Webhook{Url: "https://example.com/tom"}}))(t).Webhook.Id
@@ -231,6 +233,8 @@ func TestUsersAreSeparate(t *testing.T) {
 		"DeleteWebhook":    run1(ana.DeleteWebhook, &v1.DeleteWebhookRequest{WebhookId: webhook})(ctx),
 		"RemoveAgent":      run1(ana.RemoveAgent, &v1.RemoveAgentRequest{AgentId: agent})(ctx),
 		"ListLogs":         run1(ana.ListLogs, &v1.ListLogsRequest{})(ctx),
+		"DecideBatch":      run1(ana.DecideBatch, decision(batch))(ctx),
+		"RetryBatch":       run1(ana.RetryBatchMessage, retryOf(batch, batch.Batch.Messages[0]))(ctx),
 		"OpenSpace":        run1(ana.OpenSpace, &v1.OpenSpaceRequest{SpaceId: space.Id})(ctx),
 		"DeleteSpace":      run1(ana.DeleteSpace, &v1.DeleteSpaceRequest{SpaceId: space.Id})(ctx),
 		"SaveSpace":        run1(ana.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Id: space.Id, Name: "x"}})(ctx),

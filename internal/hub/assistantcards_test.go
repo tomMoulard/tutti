@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +33,53 @@ func askFor(t *testing.T, e *Env, r *v1.AskAssistantRequest) *v1.AssistantMessag
 	t.Helper()
 	Must(e.AskAssistant(t.Context(), r))(t)
 	return lastSaid(t, e)
+}
+
+// decision sends all the messages of a batch.
+func decision(m *v1.AssistantMessage) *v1.DecideBatchRequest {
+	return &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_SENT, Messages: m.Batch.Messages}
+}
+
+func sendBatch(t *testing.T, e *Env, m *v1.AssistantMessage) {
+	t.Helper()
+	Must(e.DecideBatch(t.Context(), decision(m)))(t)
+}
+
+func retryOf(m *v1.AssistantMessage, x *v1.BatchMessage) *v1.RetryBatchMessageRequest {
+	return &v1.RetryBatchMessageRequest{AssistantMessageId: m.Id, BatchMessageId: x.Id}
+}
+
+// batchOn returns the message of the last batch on a network.
+func batchOn(t *testing.T, e *Env, network string) *v1.BatchMessage {
+	t.Helper()
+	for _, x := range lastSaid(t, e).Batch.GetMessages() {
+		if x.Network == network {
+			return x
+		}
+	}
+	t.Fatalf("no message on %s", network)
+	return nil
+}
+
+func runSQL(t *testing.T, e *Env, sql string, args ...any) {
+	t.Helper()
+	if _, err := e.Pool.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// promptOf returns what the model reads for a question.
+func promptOf(t *testing.T, e *Env, r *v1.AskAssistantRequest) (prompt string) {
+	t.Helper()
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		prompt = string(data)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Yes."}}]}`))
+	}))
+	defer model.Close()
+	setLLM(t, e, model.URL, "")
+	askFor(t, e, r)
+	return prompt
 }
 
 func read(t *testing.T, e *Env, person string) {
@@ -95,19 +143,11 @@ func TestAssistantReadsOnlyTheSelectedChats(t *testing.T) {
 	if m := askFor(t, e, &v1.AskAssistantRequest{Body: "What did I miss?"}); len(m.InShort.GetChats()) != 2 {
 		t.Fatalf("summary = %v", m)
 	}
-	var prompt string
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, _ := io.ReadAll(r.Body)
-		prompt = string(data)
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Yes."}}]}`))
-	}))
-	defer model.Close()
-	setLLM(t, e, model.URL, "")
-	askFor(t, e, &v1.AskAssistantRequest{Body: "Who?"})
+	prompt := promptOf(t, e, &v1.AskAssistantRequest{Body: "Who?"})
 	if !strings.Contains(prompt, `Alice: Alice: lemon`) {
 		t.Errorf("the model does not know its own summary: %s", prompt)
 	}
-	askFor(t, e, &v1.AskAssistantRequest{Body: "Who?", Chats: &v1.ChatChoice{ChatIds: []string{personOf(t, e, "Carol")}}})
+	prompt = promptOf(t, e, &v1.AskAssistantRequest{Body: "Who?", Chats: &v1.ChatChoice{ChatIds: []string{personOf(t, e, "Carol")}}})
 	if !strings.Contains(prompt, "orange") || strings.Contains(prompt, "lemon") {
 		t.Errorf("the model read a different chat: %s", prompt)
 	}
@@ -119,7 +159,7 @@ func TestBatchLeavesOneTime(t *testing.T) {
 	ctx := t.Context()
 	receive(t, e, alice("a"))
 	receive(t, e, carol("c"))
-	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	e.Receive("sms", "+33600000003", "Bob", "b")
 	m := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice, Bob and Carol I am late"})
 	if len(m.Batch.GetMessages()) != 3 || len(e.Sent()) != 0 {
 		t.Fatalf("batch = %v, sent %v", m, e.Sent())
@@ -139,59 +179,138 @@ func TestBatchLeavesOneTime(t *testing.T) {
 	_, err := e.DecideBatch(ctx, send)
 	wantCode(t, err, connect.CodeFailedPrecondition)
 
-	status := func(network string) *v1.BatchMessage {
-		for _, x := range lastSaid(t, e).Batch.Messages {
-			if x.Network == network {
-				return x
-			}
-		}
-		return nil
-	}
 	e.Eventually("one left and one failed", func() bool {
-		return status("whatsapp").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT && status("sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
+		return batchOn(t, e, "whatsapp").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT && batchOn(t, e, "sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
 	})
-	if x := status("sms"); x.Error != "your phone has no signal" {
+	if x := batchOn(t, e, "sms"); x.Error != "your phone has no signal" {
 		t.Errorf("reason = %q", x.Error)
 	}
-	if x := status("slack"); x.Selected || x.Status != v1.DeliveryStatus_DELIVERY_STATUS_UNSPECIFIED {
+	if x := batchOn(t, e, "slack"); x.Selected || x.Status != v1.DeliveryStatus_DELIVERY_STATUS_UNSPECIFIED {
 		t.Errorf("not selected = %v", x)
 	}
 	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms"}))(t)
-	retry := &v1.RetryBatchMessageRequest{AssistantMessageId: m.Id, ChatId: bob}
+	retry := retryOf(m, batchOn(t, e, "sms"))
 	Must(e.RetryBatchMessage(ctx, retry))(t)
-	e.Eventually("the second try", func() bool { return status("sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT })
-	Must(e.RetryBatchMessage(ctx, retry))(t) // It left, so nothing happens.
+	e.Eventually("the second try", func() bool { return batchOn(t, e, "sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT })
+	_, err = e.RetryBatchMessage(ctx, retry) // It left.
+	wantCode(t, err, connect.CodeNotFound)
 	if sent := e.Sent(); !slices.Equal(sent, []string{"whatsapp:I come at nine.", "sms:Hi Bob. I am late."}) {
 		t.Errorf("sent = %v", sent)
 	}
-	_, err = e.RetryBatchMessage(ctx, &v1.RetryBatchMessageRequest{AssistantMessageId: m.Id, ChatId: personOf(t, e, "Carol")})
+	_, err = e.RetryBatchMessage(ctx, retryOf(m, batchOn(t, e, "slack")))
 	wantCode(t, err, connect.CodeNotFound)
 }
 
 func TestBatchThatNeverBecameAMessage(t *testing.T) {
 	t.Parallel()
 	e := startAssistant(t)
-	ctx := t.Context()
 	receive(t, e, alice("a"))
 	m := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
-	Must(e.DecideBatch(ctx, &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_SENT, Messages: m.Batch.Messages}))(t)
-	e.Eventually("sent", func() bool { return len(e.Sent()) == 1 })
-	// As after a stop of Tutti in the middle.
-	for _, change := range []string{
-		"DELETE FROM delivery WHERE message_id IN (SELECT id FROM message WHERE client_id LIKE 'batch-%')",
-		"DELETE FROM message WHERE client_id LIKE 'batch-%'",
-		`UPDATE assistant_message SET card = jsonb_set(card, '{batch,decidedAt}', '"2026-01-01T00:00:00Z"') WHERE card ? 'batch'`,
-	} {
-		if _, err := e.Pool.Exec(ctx, change); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// As after a stop of Tutti just after the decision.
+	runSQL(t, e, `UPDATE assistant_message SET card = jsonb_set(card, '{batch}', card->'batch' ||
+		'{"state": "BATCH_STATE_SENT", "decidedAt": "2026-01-01T00:00:00Z"}') WHERE id = $1`, m.Id)
 	x := lastSaid(t, e).Batch.Messages[0]
 	if x.Status != v1.DeliveryStatus_DELIVERY_STATUS_FAILED || x.Error != "This message did not leave Tutti." {
 		t.Errorf("state = %v", x)
 	}
-	Must(e.RetryBatchMessage(ctx, &v1.RetryBatchMessageRequest{AssistantMessageId: m.Id, ChatId: x.ChatId}))(t)
-	e.Eventually("the second try", func() bool { return len(e.Sent()) == 2 })
+	Must(e.RetryBatchMessage(t.Context(), retryOf(m, x)))(t)
+	e.Eventually("the message leaves", func() bool { return len(e.Sent()) == 1 })
+}
+
+// The deletion of a message does not make the card forget that it left.
+func TestBatchKeepsItsStateAfterTheDeletion(t *testing.T) {
+	t.Parallel()
+	e := startAssistant(t)
+	ctx := t.Context()
+	receive(t, e, alice("a"))
+	e.Receive("sms", "+33600000003", "Bob", "b")
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms", SendError: "no signal", NotSent: true}))(t)
+	m := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice and Bob I am late"})
+	sendBatch(t, e, m)
+	e.Eventually("one left and one failed", func() bool {
+		return batchOn(t, e, "whatsapp").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT && batchOn(t, e, "sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
+	})
+	setOptions(ctx, t, e, func(s *v1.Settings) { s.KeepDays = 90 })
+	runSQL(t, e, "UPDATE message SET sent_at = now() - interval '100 days' WHERE client_id LIKE 'batch:%'")
+	if err := e.Hub.DeleteOld(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e, "SELECT count(*) FROM message WHERE client_id LIKE 'batch:%'"); n != 0 {
+		t.Fatalf("%d messages stay", n)
+	}
+	left, failed := batchOn(t, e, "whatsapp"), batchOn(t, e, "sms")
+	if left.Status != v1.DeliveryStatus_DELIVERY_STATUS_SENT || left.Error != "" {
+		t.Errorf("the message that left = %v", left)
+	}
+	if failed.Status != v1.DeliveryStatus_DELIVERY_STATUS_FAILED || failed.Error != "your phone has no signal" {
+		t.Errorf("the message that failed = %v", failed)
+	}
+	_, err := e.RetryBatchMessage(ctx, retryOf(m, left))
+	wantCode(t, err, connect.CodeNotFound)
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms"}))(t)
+	Must(e.RetryBatchMessage(ctx, retryOf(m, failed)))(t)
+	e.Eventually("the second try", func() bool { return batchOn(t, e, "sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT })
+	if sent := e.Sent(); !slices.Equal(sent, []string{"whatsapp:Hi Alice. I am late.", "sms:Hi Bob. I am late."}) {
+		t.Errorf("sent = %v", sent)
+	}
+}
+
+// After a merge, two messages of a batch have the same chat.
+func TestRetryOfAMergedPerson(t *testing.T) {
+	t.Parallel()
+	e := startAssistant(t)
+	ctx := t.Context()
+	receive(t, e, alice("a"))
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms", SendError: "no signal", NotSent: true}))(t)
+	m := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Alice and Bob I am late"})
+	sendBatch(t, e, m)
+	e.Eventually("one failed", func() bool { return batchOn(t, e, "sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED })
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: personOf(t, e, "Alice"), MergePersonId: bob}))(t)
+	if batchOn(t, e, "sms").ChatId != batchOn(t, e, "whatsapp").ChatId {
+		t.Fatal("the merge has nothing to test")
+	}
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms"}))(t)
+	Must(e.RetryBatchMessage(ctx, retryOf(m, batchOn(t, e, "sms"))))(t)
+	e.Eventually("the second try", func() bool { return batchOn(t, e, "sms").Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT })
+	if n := len(e.Sent()); n != 2 {
+		t.Errorf("%d messages left", n)
+	}
+}
+
+// A chat with an open account stays in the list, but not what a closed account
+// said there.
+func TestCardsHideTheClosedAccounts(t *testing.T) {
+	t.Parallel()
+	e := startAssistant(t)
+	ctx := t.Context()
+	person := e.Receive("whatsapp", "+33600000002", "Noor", "hello")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: person, MergePersonId: e.Receive("slack", "U0NOOR", "Noor", "the plum plan")}))(t)
+	work, _ := newSpaces(t, e)
+	askFor(t, e, &v1.AskAssistantRequest{Body: "What did I miss?"})
+	batch := askFor(t, e, &v1.AskAssistantRequest{Body: "Tell Noor I am late"})
+	cards := func(ctx context.Context) (n int) {
+		for _, m := range Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages {
+			n += len(m.InShort.GetChats()) + len(m.Batch.GetMessages())
+		}
+		return n
+	}
+	if n := cards(ctx); n != 2 {
+		t.Fatalf("%d lines before the lock", n)
+	}
+	askPasskey(t, e, work)
+	if chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats; len(chats) != 1 {
+		t.Fatalf("the open chats = %v", chats)
+	}
+	if locked, open := cards(ctx), cards(unlock(t, e)); locked != 0 || open != 2 {
+		t.Errorf("%d lines without the passkey, and %d with it", locked, open)
+	}
+	_, err := e.DecideBatch(ctx, decision(batch))
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	prompt := promptOf(t, e, &v1.AskAssistantRequest{Body: "Who?"})
+	if !strings.Contains(prompt, "hello") || strings.Contains(prompt, "plum") {
+		t.Errorf("the model reads an old card about a closed account: %s", prompt)
+	}
 }
 
 func TestBatchKeptOrDropped(t *testing.T) {
@@ -244,7 +363,7 @@ func TestBatchToATeam(t *testing.T) {
 	if b := m.Batch.GetMessages(); len(b) != 1 || b[0].AccountId != "" {
 		t.Fatalf("batch = %v", b)
 	}
-	Must(e.DecideBatch(t.Context(), &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_SENT, Messages: m.Batch.Messages}))(t)
+	sendBatch(t, e, m)
 	e.Eventually("each member got it", func() bool { return len(e.Sent()) == before+3 })
 }
 
@@ -273,16 +392,10 @@ func TestCardsHideTheClosedChats(t *testing.T) {
 			t.Errorf("a card about a hidden chat = %v", m)
 		}
 	}
-	send := &v1.DecideBatchRequest{AssistantMessageId: batch.Id, State: v1.BatchState_BATCH_STATE_SENT, Messages: batch.Batch.Messages}
-	retry := &v1.RetryBatchMessageRequest{AssistantMessageId: batch.Id, ChatId: person}
-	_, _, id := setUp(t, e)
-	ana := e.As(id)
-	_, err := ana.DecideBatch(ctx, send)
-	wantCode(t, err, connect.CodeNotFound)
-	_, err = ana.RetryBatchMessage(ctx, retry)
-	wantCode(t, err, connect.CodeNotFound)
+	send := decision(batch)
+	_, err := e.DecideBatch(ctx, send)
+	wantCode(t, err, connect.CodePermissionDenied)
+	send.Messages = slices.DeleteFunc(send.Messages, func(x *v1.BatchMessage) bool { return x.ChatId == person })
 	Must(e.DecideBatch(ctx, send))(t)
-	_, err = e.RetryBatchMessage(ctx, retry)
-	wantCode(t, err, connect.CodeNotFound)
 	e.Eventually("only the open chat got it", func() bool { return slices.Equal(e.Sent(), []string{"slack:Hi Carol. I am late."}) })
 }

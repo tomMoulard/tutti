@@ -393,13 +393,11 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "no network"}))(t)
 			defer func() { Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp"}))(t) }()
 			m := askFor(t, w.Env, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
-			Must(w.DecideBatch(ctx, &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_SENT, Messages: m.Batch.Messages}))(t)
-			failed := false
+			sendBatch(t, w.Env, m)
 			w.Eventually("a failed message", func() bool {
-				return w.Pool.QueryRow(ctx, "SELECT d.status = 'failed' FROM delivery d JOIN message m ON m.id = d.message_id WHERE m.client_id = $1",
-					"batch-"+m.Id+"-"+w.alice).Scan(&failed) == nil && failed
+				return batchOn(t, w.Env, "whatsapp").Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
 			})
-			return run1(h.RetryBatchMessage, &v1.RetryBatchMessageRequest{AssistantMessageId: m.Id, ChatId: w.alice})
+			return run1(h.RetryBatchMessage, retryOf(m, m.Batch.Messages[0]))
 		},
 		"RetryDelivery": func() func(context.Context) error {
 			return run1(h.RetryDelivery, &v1.RetryDeliveryRequest{DeliveryId: w.failed(false)})

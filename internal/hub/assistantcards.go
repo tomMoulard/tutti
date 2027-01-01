@@ -89,7 +89,9 @@ func inShort(chats []readable, lines core.ChatLines) *tuttiv1.ChatsInShort {
 	out := &tuttiv1.ChatsInShort{Unread: lines.Unread}
 	for _, l := range lines.Chats {
 		c := chats[l.Chat-1]
-		out.Chats = append(out.Chats, &tuttiv1.ChatInShort{ChatId: c.id(), Network: c.answersOn(), Text: l.Text, Waits: l.Waits})
+		out.Chats = append(out.Chats, &tuttiv1.ChatInShort{
+			ChatId: c.id(), Network: c.answersOn(), Text: l.Text, Waits: l.Waits, AccountIds: c.accounts(),
+		})
 	}
 	return out
 }
@@ -100,7 +102,9 @@ func (h *Hub) newBatch(ctx context.Context, chats []readable, lines []core.ChatL
 	out := &tuttiv1.Batch{}
 	for _, l := range lines {
 		c := chats[l.Chat-1]
-		m := &tuttiv1.BatchMessage{ChatId: c.id(), Network: c.answersOn(), Body: l.Text, Selected: true}
+		m := &tuttiv1.BatchMessage{
+			Id: newID(), ChatId: c.id(), Network: c.answersOn(), Body: l.Text, Selected: true, AccountIds: c.accounts(),
+		}
 		if personID := c.GetPersonId(); personID != "" {
 			to := c.identity(m.Network)
 			if to == nil || to.NoReply || to.Blocked {
@@ -126,6 +130,17 @@ func (r readable) answersOn() string {
 		}
 	}
 	return r.networks[0]
+}
+
+// accounts returns the accounts of the messages that the assistant read.
+func (r readable) accounts() []string {
+	var out []string
+	for _, m := range r.messages {
+		if m.AccountId != "" && !slices.Contains(out, m.AccountId) {
+			out = append(out, m.AccountId)
+		}
+	}
+	return out
 }
 
 func (r readable) identity(network string) *tuttiv1.Identity {
@@ -159,23 +174,28 @@ func writeCard(m *tuttiv1.AssistantMessage) ([]byte, error) {
 	return protojson.Marshal(&tuttiv1.AssistantMessage{InShort: m.InShort, Batch: m.Batch, AsksWho: m.AsksWho, FromPersonId: m.FromPersonId})
 }
 
-func cardOf(row db.AssistantMessage) (*tuttiv1.AssistantMessage, error) {
+func savedCard(data []byte) (*tuttiv1.AssistantMessage, error) {
 	m := &tuttiv1.AssistantMessage{}
-	if row.Card == nil {
+	if data == nil {
 		return m, nil
 	}
-	return m, protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(row.Card, m)
+	return m, protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(data, m)
 }
 
 // openChats are the chats that the cards can show: not a hidden one, and not one
 // of a closed space.
 type openChats struct {
-	hub  *Hub
-	byID map[string]*tuttiv1.Chat
+	hub    *Hub
+	byID   map[string]*tuttiv1.Chat
+	closed shut
 }
 
 func (h *Hub) openChats(ctx context.Context) (openChats, error) {
-	out := openChats{h, map[string]*tuttiv1.Chat{}}
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return openChats{}, err
+	}
+	out := openChats{h, map[string]*tuttiv1.Chat{}, closed}
 	list, err := h.ListChats(ctx, &tuttiv1.ListChatsRequest{})
 	for _, c := range list.GetChats() {
 		out.byID[chatID(c)] = c
@@ -184,6 +204,33 @@ func (h *Hub) openChats(ctx context.Context) (openChats, error) {
 }
 
 func chatID(c *tuttiv1.Chat) string { return c.GetPersonId() + c.GetTeamId() }
+
+// cardPart is what a card has about one chat.
+type cardPart interface {
+	GetChatId() string
+	GetAccountIds() []string
+}
+
+// of returns the chat of a part of a card. It returns nil when the chat is
+// closed, or only one of the accounts that the text is about.
+func (c openChats) of(ctx context.Context, p cardPart) (*tuttiv1.Chat, error) {
+	if c.closed.hasAny(p.GetAccountIds(), "") {
+		return nil, nil
+	}
+	return c.find(ctx, p.GetChatId())
+}
+
+// open returns the chat of a part of a card, and refuses a closed one.
+func (c openChats) open(ctx context.Context, p cardPart) (*tuttiv1.Chat, error) {
+	chat, err := c.of(ctx, p)
+	if err != nil || chat != nil {
+		return chat, err
+	}
+	if err := c.hub.guard(ctx, p.GetChatId()); err != nil {
+		return nil, err
+	}
+	return nil, precondition("this chat is not open now")
+}
 
 // find returns a chat, also when its person is a part of a different one now. It
 // returns nil for a closed chat.
@@ -201,7 +248,7 @@ func (c openChats) find(ctx context.Context, id string) (*tuttiv1.Chat, error) {
 // fillCard adds the card to a message of the conversation, without the chats
 // that are closed now. It is false when nothing stays.
 func (h *Hub) fillCard(ctx context.Context, m *tuttiv1.AssistantMessage, row db.AssistantMessage, chats openChats) (bool, error) {
-	card, err := cardOf(row)
+	card, err := savedCard(row.Card)
 	if err != nil {
 		return false, err
 	}
@@ -214,7 +261,7 @@ func (h *Hub) fillCard(ctx context.Context, m *tuttiv1.AssistantMessage, row db.
 		}
 	}
 	if s := m.InShort; s != nil {
-		if s.Chats, err = keepOpen(ctx, chats, s.Chats, func(c *tuttiv1.ChatInShort) *string { return &c.ChatId }); err != nil {
+		if s.Chats, err = keepOpen(ctx, chats, s.Chats, func(c *tuttiv1.ChatInShort, id string) { c.ChatId = id }); err != nil {
 			return false, err
 		}
 		return len(s.Chats) > 0, nil
@@ -223,7 +270,7 @@ func (h *Hub) fillCard(ctx context.Context, m *tuttiv1.AssistantMessage, row db.
 		if err := h.fillStatus(ctx, m.Id, b); err != nil {
 			return false, err
 		}
-		if b.Messages, err = keepOpen(ctx, chats, b.Messages, func(x *tuttiv1.BatchMessage) *string { return &x.ChatId }); err != nil {
+		if b.Messages, err = keepOpen(ctx, chats, b.Messages, func(x *tuttiv1.BatchMessage, id string) { x.ChatId = id }); err != nil {
 			return false, err
 		}
 		return len(b.Messages) > 0, nil
@@ -233,15 +280,15 @@ func (h *Hub) fillCard(ctx context.Context, m *tuttiv1.AssistantMessage, row db.
 
 // keepOpen removes the parts of a card whose chat is closed, and gives the other
 // ones the current ID of their chat.
-func keepOpen[T any](ctx context.Context, chats openChats, parts []T, idOf func(T) *string) ([]T, error) {
+func keepOpen[T cardPart](ctx context.Context, chats openChats, parts []T, setChat func(T, string)) ([]T, error) {
 	var out []T
 	for _, p := range parts {
-		chat, err := chats.find(ctx, *idOf(p))
+		chat, err := chats.of(ctx, p)
 		if err != nil {
 			return nil, err
 		}
 		if chat != nil {
-			*idOf(p) = chatID(chat)
+			setChat(p, chatID(chat))
 			out = append(out, p)
 		}
 	}
@@ -250,7 +297,37 @@ func keepOpen[T any](ctx context.Context, chats openChats, parts []T, idOf func(
 
 // batchClientID makes sure that a message of a batch leaves one time at most.
 func batchClientID(messageID string, m *tuttiv1.BatchMessage) string {
-	return "batch-" + messageID + "-" + m.ChatId
+	return "batch:" + messageID + ":" + m.Id
+}
+
+// settleBatches writes in the cards what happened with these messages. After
+// their deletion, nothing else tells that they left.
+func (h *Hub) settleBatches(ctx context.Context, q *db.Queries, messages []string) error {
+	rows, err := q.LockCardsOfMessages(ctx, db.LockCardsOfMessagesParams{OwnerID: h.ownerID, Messages: messages})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		card, err := savedCard(row.Card)
+		if err != nil {
+			return err
+		}
+		if err := h.fillStatus(ctx, row.ID, card.Batch); err != nil {
+			return err
+		}
+		if err := h.saveCard(ctx, q, row.ID, card); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *Hub) saveCard(ctx context.Context, q *db.Queries, messageID string, card *tuttiv1.AssistantMessage) error {
+	data, err := writeCard(card)
+	if err != nil {
+		return err
+	}
+	return q.SetAssistantCard(ctx, db.SetAssistantCardParams{OwnerID: h.ownerID, ID: messageID, Card: data})
 }
 
 // fillStatus tells for each message of a sent batch if it left.
@@ -269,6 +346,7 @@ func (h *Hub) fillStatus(ctx context.Context, messageID string, b *tuttiv1.Batch
 		switch {
 		case sent != nil:
 			m.Status, m.Error = leftAs(sent)
+		case m.Status == tuttiv1.DeliveryStatus_DELIVERY_STATUS_SENT: // See settleBatches.
 		case m.Error != "":
 			m.Status = tuttiv1.DeliveryStatus_DELIVERY_STATUS_FAILED
 		case time.Since(b.DecidedAt.AsTime()) > longestBatch:
@@ -314,32 +392,29 @@ func leftAs(m *tuttiv1.Message) (tuttiv1.DeliveryStatus, string) {
 
 // changeBatch changes the batch of a message in the open conversation. Only one
 // request at a time can do it.
-func (h *Hub) changeBatch(ctx context.Context, messageID string, change func(*tuttiv1.Batch) error) (*tuttiv1.Batch, error) {
+func (h *Hub) changeBatch(ctx context.Context, messageID string, change func(context.Context, *tuttiv1.Batch) error) (*tuttiv1.Batch, error) {
 	space, err := h.talkSpace(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var batch *tuttiv1.Batch
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
 		row, err := q.LockAssistantMessage(ctx, db.LockAssistantMessageParams{OwnerID: h.ownerID, ID: messageID, SpaceID: optional(space)})
 		if err != nil {
 			return found(err, "message")
 		}
-		card, err := cardOf(row)
+		card, err := savedCard(row.Card)
 		if err != nil {
 			return err
 		}
 		if batch = card.Batch; batch == nil {
 			return invalid("this message has no messages to send")
 		}
-		if err := change(batch); err != nil {
+		if err := change(ctx, batch); err != nil {
 			return err
 		}
-		data, err := writeCard(card)
-		if err != nil {
-			return err
-		}
-		return q.SetAssistantCard(ctx, db.SetAssistantCardParams{OwnerID: h.ownerID, ID: messageID, Card: data})
+		return h.saveCard(ctx, q, messageID, card)
 	})
 	h.assistantChanged()
 	return batch, err
@@ -354,12 +429,12 @@ func (h *Hub) DecideBatch(ctx context.Context, r *tuttiv1.DecideBatchRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	batch, err := h.changeBatch(ctx, r.AssistantMessageId, func(b *tuttiv1.Batch) error {
+	batch, err := h.changeBatch(ctx, r.AssistantMessageId, func(ctx context.Context, b *tuttiv1.Batch) error {
 		if b.State != tuttiv1.BatchState_BATCH_STATE_UNSPECIFIED {
 			return precondition("you decided about these messages already")
 		}
 		b.State, b.DecidedAt = r.State, timestamppb.Now()
-		return h.takeChoice(ctx, chats, b.Messages, r.Messages)
+		return takeChoice(ctx, chats, b.Messages, r.Messages)
 	})
 	if err != nil || batch.State != tuttiv1.BatchState_BATCH_STATE_SENT {
 		return &tuttiv1.DecideBatchResponse{}, err
@@ -374,21 +449,19 @@ func (h *Hub) DecideBatch(ctx context.Context, r *tuttiv1.DecideBatchRequest) (*
 }
 
 // takeChoice writes the texts and the selection of the user in a batch.
-func (h *Hub) takeChoice(ctx context.Context, chats openChats, batch, choice []*tuttiv1.BatchMessage) error {
+func takeChoice(ctx context.Context, chats openChats, batch, choice []*tuttiv1.BatchMessage) error {
 	for _, m := range batch {
-		chat, err := chats.find(ctx, m.ChatId)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(choice, func(x *tuttiv1.BatchMessage) bool { return chat != nil && x.ChatId == chatID(chat) })
+		i := slices.IndexFunc(choice, func(x *tuttiv1.BatchMessage) bool { return x.Id == m.Id })
 		if m.Selected = i >= 0 && choice[i].Selected; !m.Selected {
 			continue
+		}
+		if _, err := chats.open(ctx, m); err != nil {
+			return err
 		}
 		if err := checkBody(choice[i].Body); err != nil {
 			return err
 		}
 		m.Body = choice[i].Body
-		choice = slices.Concat(choice[:i], choice[i+1:]) // Two persons can be one chat now.
 	}
 	return nil
 }
@@ -401,9 +474,9 @@ func (h *Hub) sendOfBatch(ctx context.Context, chats openChats, messageID string
 	if problem != nil {
 		text = plain(problem) + "."
 	}
-	_, err := h.changeBatch(ctx, messageID, func(b *tuttiv1.Batch) error {
+	_, err := h.changeBatch(ctx, messageID, func(_ context.Context, b *tuttiv1.Batch) error {
 		for _, x := range b.Messages {
-			if x.ChatId == m.ChatId {
+			if x.Id == m.Id {
 				x.Error = text
 			}
 		}
@@ -413,12 +486,9 @@ func (h *Hub) sendOfBatch(ctx context.Context, chats openChats, messageID string
 }
 
 func (h *Hub) sendToChat(ctx context.Context, chats openChats, clientID string, m *tuttiv1.BatchMessage) error {
-	chat, err := chats.find(ctx, m.ChatId)
+	chat, err := chats.open(ctx, m)
 	if err != nil {
 		return err
-	}
-	if chat == nil {
-		return precondition("this chat is not open now")
 	}
 	if teamID := chat.GetTeamId(); teamID != "" {
 		_, err = h.SendTeamMessage(ctx, &tuttiv1.SendTeamMessageRequest{TeamId: teamID, Body: m.Body, ClientId: clientID})
@@ -437,20 +507,19 @@ func (h *Hub) RetryBatchMessage(ctx context.Context, r *tuttiv1.RetryBatchMessag
 		return nil, err
 	}
 	var failed *tuttiv1.BatchMessage
-	_, err = h.changeBatch(ctx, r.AssistantMessageId, func(b *tuttiv1.Batch) error {
-		for _, m := range b.Messages {
-			chat, err := chats.find(ctx, m.ChatId)
-			if err != nil {
-				return err
-			}
-			if chat != nil && m.Selected && chatID(chat) == r.ChatId && b.State == tuttiv1.BatchState_BATCH_STATE_SENT {
-				failed = m
-			}
+	_, err = h.changeBatch(ctx, r.AssistantMessageId, func(ctx context.Context, b *tuttiv1.Batch) error {
+		if err := h.fillStatus(ctx, r.AssistantMessageId, b); err != nil {
+			return err
 		}
-		if failed == nil {
-			return found(pgx.ErrNoRows, "message")
+		i := slices.IndexFunc(b.Messages, func(m *tuttiv1.BatchMessage) bool {
+			return m.Id == r.BatchMessageId && m.Status == tuttiv1.DeliveryStatus_DELIVERY_STATUS_FAILED
+		})
+		if i < 0 {
+			return found(pgx.ErrNoRows, "failed message")
 		}
-		return nil
+		failed = b.Messages[i]
+		_, err := chats.open(ctx, failed)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -474,22 +543,23 @@ func (h *Hub) RetryBatchMessage(ctx context.Context, r *tuttiv1.RetryBatchMessag
 }
 
 // cardText tells the LLM what a card of its own says.
-func cardText(m *tuttiv1.AssistantMessage, chats []readable) string {
+func cardText(m *tuttiv1.AssistantMessage, chats []readable, closed shut) string {
 	titles := map[string]string{}
 	for _, c := range chats {
 		titles[c.id()] = c.Title
 	}
 	var b strings.Builder
 	b.WriteString(m.Body)
-	for _, c := range m.InShort.GetChats() {
-		if title := titles[c.ChatId]; title != "" {
-			fmt.Fprintf(&b, "\n%s: %s", title, c.Text)
+	add := func(format string, p cardPart, text string) {
+		if title := titles[p.GetChatId()]; title != "" && !closed.hasAny(p.GetAccountIds(), "") {
+			fmt.Fprintf(&b, format, title, text)
 		}
 	}
+	for _, c := range m.InShort.GetChats() {
+		add("\n%s: %s", c, c.Text)
+	}
 	for _, x := range m.Batch.GetMessages() {
-		if title := titles[x.ChatId]; title != "" {
-			fmt.Fprintf(&b, "\nMessage to %s: %s", title, x.Body)
-		}
+		add("\nMessage to %s: %s", x, x.Body)
 	}
 	return strings.TrimSpace(b.String())
 }
