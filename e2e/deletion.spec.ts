@@ -219,7 +219,7 @@ test("in the style with lines, a deleted message keeps its time above and its ma
   await startDelete(page, "18:00 works.");
   await ask(page).getByRole("button", { name: "Delete" }).click();
   const gone = bubble(page, "You deleted this message");
-  await expect(gone).toContainText(/^You.*\d\d:\d\d/);
+  await expect(gone).toContainText(/^You.*\d?\d:\d\d/);
   await expect(gone.getByRole("button", { name: /Show when$/ })).toBeVisible();
 });
 

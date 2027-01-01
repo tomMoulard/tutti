@@ -186,7 +186,7 @@ test("the clock of the user changes only the times that the hub wrote", async ({
   await button(page, "Back").click();
   await button(page, "Assistant").click();
   await expect(
-    page.getByText(/^A message came at \d?\d:\d\d\s[ap]m and I have an answer ready/),
+    page.getByText(/^Bob Chen wrote at \d?\d:\d\d\s[ap]m and I have an answer ready/),
   ).toBeVisible();
 });
 

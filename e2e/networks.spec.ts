@@ -366,6 +366,7 @@ test.describe("with real accounts", () => {
     await button(page, "Add another account").click();
     const sheet = page.getByRole("dialog", { name: "Add a Telegram account" });
     await expect(sheet.locator('[data-network="telegram"]')).toBeVisible();
+    await button(page, "Sign in to Telegram").click();
     await page.getByLabel("API ID").fill("12345");
     await page.getByLabel("API hash").fill("0123456789abcdef");
     await page.getByLabel("Phone number").fill("+33600000002");

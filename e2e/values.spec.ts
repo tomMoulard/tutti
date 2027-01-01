@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { type OptionInfo, optionsOn } from "../apps/client/src/options.ts";
 import {
   button,
@@ -12,6 +12,7 @@ import {
   sendWith,
   setPassphrase,
   test,
+  unfold,
 } from "./hub.ts";
 
 const row = (page: Page, name: string) =>
@@ -137,13 +138,13 @@ test.describe("with a registration at Google and Apple", () => {
     await button(page, "Back").click();
     const back = () => button(page, "Back").click();
     // The page of the networks starts with their list, and the options are one step further.
-    const options = optionsOn(true).filter((o) => o.tab !== "networks");
+    const options = optionsOn(true, false).filter((o) => o.tab !== "networks");
     expect(await missingOptions(page, options, back)).toEqual([]);
   });
 
   test("the search knows each option, and opens its page", async ({ page, hub }, info) => {
     await setAll(page, hub);
-    const allOptions = optionsOn(false);
+    const allOptions = optionsOn(false, false);
     expect(await missingOptions(page, allOptions)).toEqual([]);
 
     const search = page.getByLabel("Search the settings");
@@ -199,18 +200,22 @@ test("the reset of the networks asks before it deletes messages", async ({ page,
 /** The options of the search that are not on their page. */
 async function missingOptions(page: Page, options: OptionInfo[], next = async () => {}): Promise<string[]> {
   const missing: string[] = [];
+  const folded = page.getByRole("button", { name: "More options", exact: true, expanded: false });
   for (const tab of new Set(options.map((o) => o.tab))) {
     await page.getByLabel("Search the settings").fill("");
     await page.getByRole("button", { name: names[tab], exact: true }).click();
     await expect(page.getByRole("heading", { name: names[tab], exact: true }).first()).toBeVisible();
     for (const { title } of options.filter((o) => o.tab === tab)) {
-      const one = page.getByRole("group", { name: title, exact: true });
-      const line = page.getByRole("row", { name: title, exact: true });
-      await one
-        .or(line)
-        .first()
-        .waitFor({ state: "attached", timeout: 3000 })
-        .catch(() => missing.push(`${tab}: ${title}`));
+      const group = page.getByRole("group", { name: title, exact: true });
+      const one = group.or(page.getByRole("row", { name: title, exact: true })).first();
+      const isThere = (part: Locator) =>
+        part.waitFor({ state: "attached", timeout: 3000 }).then(
+          () => true,
+          () => false,
+        );
+      // An option can be behind "More options", which the search opens by itself.
+      if ((await isThere(one.or(folded).first())) && (await folded.count()) > 0) await unfold(page);
+      if (!(await isThere(one))) missing.push(`${tab}: ${title}`);
     }
     await next();
   }
@@ -221,6 +226,8 @@ async function missingOptions(page: Page, options: OptionInfo[], next = async ()
 async function setAll(page: Page, hub: Hub) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "granted" }));
   await hub.call("SaveSpace", { space: { name: "Work", hours: { weekdays: [1], endMinute: 60 } } });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, archiveAfterDays: 30 } });
   await hub.call("AddCalendar", { name: "Work", url: `${hub.url}/fake/calendar.ics` });
   await page.reload();
   await openSettings(page, "Privacy and data");

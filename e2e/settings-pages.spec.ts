@@ -6,7 +6,6 @@ import {
   type Hub,
   type Json,
   leaveFirstScreen,
-  openNetwork,
   openSettings,
   select,
   test,
@@ -145,6 +144,16 @@ test("the distance of a swipe goes over all the slider, but never to nothing", a
 
 test("the sliders and the choices of the page Appearance are as in its mockup", async ({ page, hub }) => {
   await openSettings(page, "Appearance");
+  const top = async (name: string) => (await box(row(page, name))).y;
+  // A choice, a slider, and a switch give their height to the row, with the line above it.
+  expect((await top("Clock")) - (await top("Network names"))).toBe(63);
+  expect((await top("Chat list width")) - (await top("Corners"))).toBe(61);
+  expect((await top("Longest line of a message")) - (await top("Fold it by itself"))).toBe(61);
+  for (const name of ["Dark", "Roomy", "My size", "Lines", "12 h"])
+    expect((await box(button(page, name).locator(".."))).height).toBe(46);
+  const fonts = page.getByRole("button", { name: /^Fonts, / });
+  expect((await box(fonts)).height).toBe(46);
+
   for (const [name, from, to, option] of [
     ["Text size", 13, 20, "textPx"],
     ["Corners", 0, 22, "corners"],
@@ -159,15 +168,6 @@ test("the sliders and the choices of the page Appearance are as in its mockup", 
       await expect.poll(async () => (await settingsOf(hub))[option] ?? 0).toBe(end);
     }
   }
-  const top = async (name: string) => (await box(row(page, name))).y;
-  // A row with two lines of text, and one with a menu.
-  expect((await top("Clock")) - (await top("Network names"))).toBe(63);
-  expect((await top("Chat list width")) - (await top("Corners"))).toBe(61);
-  for (const name of ["Dark", "Roomy", "My size", "Lines", "12 h"])
-    expect((await box(button(page, name).locator(".."))).height).toBe(46);
-  const fonts = page.getByRole("button", { name: /^Fonts, / });
-  expect((await box(fonts)).height).toBe(46);
-
   await fonts.click();
   const end = async (part: Locator) => (await box(part)).y + (await box(part)).height;
   const places = page.getByRole("radiogroup", { name: "Where the font goes" });

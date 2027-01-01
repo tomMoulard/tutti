@@ -753,7 +753,7 @@ test("the actions of a message are short, and the rare ones come after a scroll"
   // Each row has the same height, with its line inside.
   for (const [i, y] of tops.entries()) expect(y - (tops[0] ?? 0)).toBe(i * 60);
   // A message of today has only its time.
-  await expect(sheet.getByText(/^Bob, \d\d:\d\d/)).toBeVisible();
+  await expect(sheet.getByText(/^Bob, \d?\d:\d\d/)).toBeVisible();
   await sheet.getByRole("button", { name: "Delete" }).hover();
   await page.mouse.wheel(0, 1000);
   for (const name of ["Star", "Select", "Topic"])
