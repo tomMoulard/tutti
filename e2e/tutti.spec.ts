@@ -778,7 +778,7 @@ test.describe("with a network in a separate program", () => {
     await button(page, "Send by WhatsApp").click();
     await expect(messages(page)).toContainText("You wrote: Hello Tutti");
     await openNetwork(page, "WhatsApp");
-    await disconnect(page, "+33700000000");
+    await disconnect(page, "+33 7 00 00 00 00");
     await expect(page.getByRole("button", { name: "WhatsApp. Not connected" })).toBeVisible();
   });
 });
