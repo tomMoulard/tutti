@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 import { api, useAction } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
+import { MapPin } from "./icons";
 import { Button, ErrorText, Sheet, T } from "./kit";
 import { useNow } from "./live";
 import { firstName } from "./names";
@@ -31,11 +32,8 @@ function liveWords(m: Message, own: Message | undefined, now: number, network: s
   const by = network && `By ${network}. `;
   const age = live?.seenAt ? Math.max(0, now - timestampMs(live.seenAt)) : 0;
   const who = firstName(m.senderName);
-  if (!runs(m)) {
-    return { title: "Live location ended", line: time(live?.endedAt), old: false };
-  }
   if (m.fromMe) {
-    const left = end ? `, ${timeLeft(timestampMs(end) - now)} left` : "";
+    const left = end ? `, ${timeLeft(timestampMs(end) - now)} left` : "Until you stop";
     return live?.link
       ? { title: "Your live location, as a link", line: by + until, old: false }
       : { title: "Your live location", line: until + left, old: false };
@@ -58,16 +56,54 @@ function detail({ place, sentAt }: Message): string {
   return place?.accuracy ? `Within ${accuracyOf(place)}, at ${time(sentAt)}` : "";
 }
 
-/** A place, or a live location, as a map in the chat. */
-export function PlaceCard(props: {
+/** What stays of a live location. Its position is deleted. */
+function EndedLive({ message: m, to = "The group" }: { message: Message; to?: string }) {
+  const t = useTheme();
+  const title = "Live location ended";
+  return (
+    <View
+      role="group"
+      aria-label={title}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+        borderRadius: 16,
+        backgroundColor: t.soft,
+      }}
+    >
+      <MapPin color={t.ink} />
+      <View style={{ flexShrink: 1 }}>
+        <T bold>{title}</T>
+        <T size={14} muted>
+          {m.fromMe
+            ? `${to} no longer sees where you are.`
+            : `You no longer see where ${firstName(m.senderName)} is.`}
+        </T>
+      </View>
+    </View>
+  );
+}
+
+type PlaceProps = {
   message: Message;
+  /** Who sees the live location of the user: the first name of the person, or "The group". */
+  to?: string;
   /** The name of the network. Empty for a message with many of them. */
   network: string;
   /** Your live location in the same chat. */
   own?: Message;
   /** Opens the sheet that shares a live location. */
   onShare?: () => void;
-}) {
+};
+
+/** A place, or a live location, as a map in the chat. */
+export const PlaceCard = (props: PlaceProps) =>
+  props.message.live && !runs(props.message) ? <EndedLive {...props} /> : <MapCard {...props} />;
+
+function MapCard(props: PlaceProps) {
   const t = useTheme();
   const { message: m, onShare } = props;
   const [open, setOpen] = useState(false);
@@ -139,14 +175,13 @@ export function PlaceCard(props: {
           {live && !m.fromMe && !own && !words.old && onShare && (
             <Button label="Share mine too" onPress={onShare} />
           )}
-          {m.live && !live && m.fromMe && onShare && <Button label="Share again" onPress={onShare} />}
         </View>
         <ErrorText text={error} />
       </View>
       {open && (
         <Sheet title={words.title} width={720} footer={directions} onClose={() => setOpen(false)}>
           <MapFrame>
-            <WorldMap moves label="Map" height={420} markers={markers} pale={words.old} />
+            <WorldMap moves buttons label="Map" height={420} markers={markers} pale={words.old} />
           </MapFrame>
           {words.line !== "" && <T muted>{words.line}</T>}
         </Sheet>

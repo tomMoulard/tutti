@@ -313,3 +313,16 @@ func TestAssistantReadsACard(t *testing.T) {
 		t.Errorf("prompt = %q", got)
 	}
 }
+
+// Your own message in a team has no network, but a group has only one.
+func TestOwnCardInAGroupNamesItsNetwork(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	group := Must(e.Fake.CreateGroup(t.Context(), &v1.CreateGroupRequest{Network: "slack", Title: "Office", Members: []*v1.FakeContact{{Address: "U0CAROL", Name: "Carol"}}}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "slack", GroupId: group, FromAddress: "U0CAROL", Body: "hungry"})
+	card := &v1.Card{Poll: &v1.Poll{Question: "Lunch?", Answers: []string{"Soup", "Pizza"}}}
+	left(t, e, Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: chatOf(t, e, "Office").GetTeamId(), Card: card}))(t).MessageId)
+	if c := chatOf(t, e, "Office"); c.LastNetwork != "slack" || c.LastSender != "You" {
+		t.Errorf("chat = %v", c)
+	}
+}

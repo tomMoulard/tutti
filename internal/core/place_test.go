@@ -55,7 +55,7 @@ func TestLiveNote(t *testing.T) {
 			t.Errorf("%s = %q", left, got)
 		}
 	}
-	for minutes, want := range map[int32]bool{0: false, -15: false, 15: true, 60: true, 480: true, 481: false} {
+	for minutes, want := range map[int32]bool{0: false, -15: false, -1: true, 15: true, 60: true, 480: true, 481: false} {
 		if _, ok := LiveTime(minutes); ok != want {
 			t.Errorf("%d minutes = %v", minutes, ok)
 		}

@@ -306,7 +306,7 @@ export function Attachments(props: {
       {list.map((a) =>
         a.gif ? (
           <Frame key={a.id}>
-            <GifFrame file={a} onOpen={() => album?.open(a.id)} />
+            <GifFrame file={a} />
           </Frame>
         ) : isPhoto(a) ? null : isSound(a) ? (
           <Frame key={a.id}>
@@ -385,8 +385,8 @@ function Picture(props: { url: string; file: Attachment }) {
   );
 }
 
-/** A GIF stands still until the user plays it. A button then opens it on the complete screen. */
-function GifFrame(props: { file: Attachment; onOpen: () => void }) {
+/** A GIF stands still until the user plays it. */
+function GifFrame(props: { file: Attachment }) {
   const t = useTheme();
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(props.file.id, place);
@@ -426,11 +426,6 @@ function GifFrame(props: { file: Attachment; onOpen: () => void }) {
           </T>
         </View>
       </MediaFrame>
-      {plays && (
-        <View style={{ position: "absolute", right: 8, bottom: 8 }}>
-          <Button kind="light" label="Open" hint={`Open ${props.file.name}`} onPress={props.onOpen} />
-        </View>
-      )}
     </View>
   );
 }

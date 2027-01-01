@@ -1,11 +1,12 @@
 import { type CSSProperties, createContext, createElement, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { type DimensionValue, View } from "react-native";
 import { api, download, useAction } from "./api";
 import type { Gif } from "./gen/tutti/v1/tutti_pb";
-import { type Icon, Search } from "./icons";
+import { FindGif, type Icon } from "./icons";
 import { ErrorText, Field, PictureChoice, T } from "./kit";
+import { useTheme } from "./theme";
 
-const LargeSearch: Icon = (props) => <Search {...props} size={20} />;
+const GraySearch: Icon = (props) => <FindGif {...props} size={20} color={useTheme().muted} />;
 
 /** True when the hub has a key for the search. */
 export const HasGifs = createContext(false);
@@ -122,8 +123,9 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
   return (
     <>
       <Field
+        low
         hideLabel
-        icon={LargeSearch}
+        icon={GraySearch}
         label="Search GIFs"
         placeholder="Search GIFs"
         value={text}
@@ -139,7 +141,7 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
           {found?.map((g) => {
             const on = g.id === picked?.id;
             return (
-              <View key={g.id} style={{ flexGrow: 1, flexBasis: "45%" }}>
+              <View key={g.id} style={{ width: "calc(50% - 4px)" as DimensionValue }}>
                 <Choice gif={g} on={on} onPress={() => onPick(on ? undefined : g)} />
               </View>
             );
@@ -147,7 +149,7 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
         </View>
       )}
       <T size={14} muted>
-        Tap one to play it. Nothing is sent yet. Your Tutti server asks GIPHY for them.
+        Tap one to play it. Nothing is sent yet.
       </T>
     </>
   );

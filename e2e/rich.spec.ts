@@ -134,7 +134,10 @@ test("answers a poll and an event of a group", async ({ page, hub }, info) => {
   await page.keyboard.press("Escape");
 
   const file = page.waitForEvent("download");
-  await page.getByRole("button", { name: /^Add to calendar/ }).click();
+  await expect(messages(page).getByRole("button", { name: /^Add to calendar/ })).toHaveCount(0);
+  await party.hover();
+  await button(page, "More actions").last().click();
+  await dialog(page).getByRole("button", { name: "Add to calendar" }).click();
   expect((await file).suggestedFilename()).toBe("event.ics");
 });
 
@@ -146,6 +149,7 @@ test("sends a poll, and answers it", async ({ page, hub }) => {
   const send = button(page, "Send the poll by Telegram");
   await expect(pane).toContainText("Needs a question and 2 answers");
   await expect(send).toBeDisabled();
+  await expect(send).toHaveCSS("background-color", "rgb(138, 140, 144)");
   await writePoll(page, "Who brings the board?", ["Me", "Me", "Nobody"]);
   await expect(pane).toContainText("Needs different answers");
   await button(page, "Remove Answer 2").click();
@@ -159,6 +163,7 @@ test("sends a poll, and answers it", async ({ page, hub }) => {
   const poll = card(page, "Poll: Who brings the board?");
   await expect(poll).toContainText("Pick one or more");
   await expect(poll).toContainText("No votes yet");
+  await expect(poll).toHaveCSS("width", "311px");
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("The text stays");
   await expect
     .poll(() => sentCards(hub))
@@ -221,6 +226,8 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   await pane.getByLabel("Search GIFs").fill("train");
   await expect(found).toHaveCount(1);
   await expect(found.locator("canvas")).toBeVisible();
+  expect((await found.boundingBox())?.width).toBeLessThan(180);
+  await expect(pane.getByText("Tap one to play it. Nothing is sent yet.", { exact: true })).toBeVisible();
   await found.click();
   await expect(found).toHaveAttribute("aria-pressed", "true");
   await expect(found.locator("img")).toBeVisible();
@@ -236,9 +243,7 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   // It stands still in the chat until the user plays it.
   await button(page, "Play the GIF").click();
   await expect(button(page, "Stop the GIF").locator("img")).toBeVisible();
-  await button(page, /^Open .*\.gif$/).click();
-  await expect(button(page, "Download")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(button(page, /^Open .*\.gif$/)).toHaveCount(0);
   await button(page, "Stop the GIF").click();
   await expect(button(page, "Play the GIF").locator("canvas")).toBeVisible();
   await expect(button(page, /^Open .*\.gif$/)).toHaveCount(0);
@@ -278,6 +283,28 @@ test("a group without a list of its members shows only the people that Tutti kno
   await expect(messages(page).getByText("Hello all")).toBeVisible();
   await expect(page.getByText("Zoe", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/and you$/)).toHaveCount(0);
+});
+
+test("in the dark theme, the knob of a switch that is off is dark", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await chat(page, "Dan Okafor").click();
+  await add(page, "Poll");
+  const knob = dialog(page).getByRole("switch", { name: "Several answers" }).locator("div").last();
+  await expect(knob).toHaveCSS("background-color", "rgb(28, 29, 32)");
+});
+
+test("your own card in a group has the icon of its network in the chat list", async ({ page, hub }) => {
+  const groupId = await group(hub);
+  await hub.call("Receive", { ...ines, groupId, body: "Who comes?" });
+  await chat(page, "Weekend in Lille").click();
+  await add(page, "Poll");
+  await writePoll(page, "Who drives?", ["Me", "Inès"]);
+  await button(page, "Send the poll by WhatsApp: Weekend in Lille").click();
+  const row = chat(page, "Weekend in Lille");
+  await expect(row).toContainText("Who drives?");
+  await page.reload();
+  await expect(row).toContainText("Who drives?");
+  await expect(row.locator("[data-network=whatsapp]")).toBeVisible();
 });
 
 test("a phone shows only the people of a group, and the pane as a sheet", async ({ page, hub }) => {

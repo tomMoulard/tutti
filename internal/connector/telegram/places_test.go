@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -20,6 +21,9 @@ func TestPlaceMedia(t *testing.T) {
 	}
 	if g, ok := placeMedia(p, 90*time.Second).(*tg.InputMediaGeoLive); !ok || g.Period != 90 {
 		t.Errorf("a live location = %+v", placeMedia(p, 90*time.Second))
+	}
+	if g, ok := placeMedia(p, core.UntilStopped-time.Minute).(*tg.InputMediaGeoLive); !ok || g.Period != math.MaxInt32 {
+		t.Errorf("a live location without an end = %+v", g)
 	}
 	if place, _ := placeOfMessage(&tg.Message{Media: &tg.MessageMediaVenue{Geo: &tg.GeoPointEmpty{}, Title: "x"}}); place != nil {
 		t.Errorf("a venue without a point = %+v", place)

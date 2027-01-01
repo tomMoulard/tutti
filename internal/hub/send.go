@@ -837,7 +837,7 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 			o.place = &p
 		}
 		if old.Live != nil {
-			o.live = h.newLive(old.Live.EndsAt.AsTime())
+			o.live = h.newLive(endOf(old.Live))
 		}
 		d, err := h.draftToPerson(ctx, old.personID, r.Network, o)
 		if err != nil {

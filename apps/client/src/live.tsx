@@ -95,7 +95,7 @@ const whoOf = (s: LiveShare) => (s.personId ? firstName(s.title) : nameOf(s));
 const chatOf = (s: LiveShare): Chat["target"] =>
   s.teamId ? { case: "teamId", value: s.teamId } : { case: "personId", value: s.personId };
 const until = (s: LiveShare, now: number) =>
-  s.endsAt ? `Until ${time(s.endsAt)}, ${timeLeft(timestampMs(s.endsAt) - now)} left` : "";
+  s.endsAt ? `Until ${time(s.endsAt)}, ${timeLeft(timestampMs(s.endsAt) - now)} left` : "Until you stop";
 
 /**
  * Gives the position of this device to its live locations, on each screen. Without
@@ -105,7 +105,7 @@ export function LiveShares(props: { onChat?: (target: Chat["target"]) => void; c
   const { onChat } = props;
   const { data } = useLive("live", [ChangeKind.CHAT], (hub) => hub.listLive({}));
   const now = useNow(20, Boolean(data?.shares.length));
-  const shares = (data?.shares ?? []).filter((s) => s.endsAt && timestampMs(s.endsAt) > now);
+  const shares = (data?.shares ?? []).filter((s) => !s.endsAt || timestampMs(s.endsAt) > now);
   const lost = useMyPosition(shares);
   const { run, error, busy } = useAction();
   const [all, setAll] = useState(false);

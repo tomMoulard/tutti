@@ -1233,6 +1233,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               <MenuRow left={<CheckExample />} label="Oldest first" onPress={nothing} />
             </Low>
           </Shown>
+          <Shown name="One of many results" wide>
+            <MenuRow
+              label="Square Gardette"
+              detail="Park, 200 m"
+              onPage
+              height={56}
+              size={sizes.text.small}
+              onPress={nothing}
+            />
+          </Shown>
           <Shown name="On a page, selected" wide>
             <MenuRow label="Agence Roy" detail="3 rue Oberkampf, 350 m" onPage selected onPress={nothing} />
           </Shown>

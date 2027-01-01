@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type GestureResponderEvent, Image, Linking, View } from "react-native";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { type GestureResponderEvent, Image, Linking, type NativeTouchEvent, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { Minus, Plus } from "./icons";
 import { Avatar, IconButton, T } from "./kit";
@@ -43,6 +43,8 @@ export function WorldMap(props: {
   /** The position is old. */
   pale?: boolean;
   moves?: boolean;
+  /** Shows a button for more and one for less detail. */
+  buttons?: boolean;
   /** The user selected a point. */
   onPick?: (p: Point) => void;
 }) {
@@ -50,16 +52,34 @@ export function WorldMap(props: {
   const [width, setWidth] = useState(0);
   const [moved, setMoved] = useState<Partial<Look>>({});
   const drag = useRef<{ from: Pixel; center: Pixel; far: boolean }>(undefined);
+  const pinch = useRef<{ gap: number; zoom: number }>(undefined);
+  const pressed = useRef("");
   const size = { width, height: props.height };
   const view = { ...viewOf(props.markers, size), ...moved };
   const { zoom } = view;
   const center = pixelOf(view.center, zoom);
   const corner = { x: center.x - width / 2, y: center.y - props.height / 2 };
-  const at = props.markers.map((m) => `${m.latitude},${m.longitude}`).join();
-  // A new place comes to the middle. The scale of the user stays.
-  useEffect(() => setMoved(({ zoom }) => (zoom ? { zoom } : {})), [at]);
+  const at = props.markers.map(nameOf).join();
+  // A new place comes to the middle, but not the point that the user pressed. The scale of the user stays.
+  useEffect(() => {
+    if (at !== pressed.current) setMoved(({ zoom }) => (zoom ? { zoom } : {}));
+  }, [at]);
 
+  const zoomTo = (to: number) => setMoved({ ...moved, zoom: Math.max(1, Math.min(maxZoom, to)) });
+  const surface = useWheel((by) => zoomTo(zoom + by), props.moves);
+  const grab = (e: NativeTouchEvent, far: boolean) => {
+    drag.current = { from: { x: e.pageX, y: e.pageY }, center, far };
+  };
   const onMove = ({ nativeEvent: e }: GestureResponderEvent) => {
+    const [a, b] = e.touches;
+    if (a && b) {
+      const gap = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+      pinch.current ??= { gap, zoom };
+      return zoomTo(pinch.current.zoom + Math.round(Math.log2(gap / pinch.current.gap)));
+    }
+    // The finger that stays moves the map from here.
+    if (pinch.current) grab(e, true);
+    pinch.current = undefined;
     const d = drag.current;
     if (!d) return;
     const by = { x: e.pageX - d.from.x, y: e.pageY - d.from.y };
@@ -67,11 +87,15 @@ export function WorldMap(props: {
     if (d.far) setMoved({ zoom, center: pointOf({ x: d.center.x - by.x, y: d.center.y - by.y }, zoom) });
   };
   const onLift = ({ nativeEvent: e }: GestureResponderEvent) => {
-    if (drag.current?.far === false)
-      props.onPick?.(pointOf({ x: corner.x + e.locationX, y: corner.y + e.locationY }, zoom));
+    if (drag.current?.far === false && !pinch.current && props.onPick) {
+      const point = pointOf({ x: corner.x + e.locationX, y: corner.y + e.locationY }, zoom);
+      pressed.current = nameOf(point);
+      setMoved(view);
+      props.onPick(point);
+    }
     drag.current = undefined;
+    pinch.current = undefined;
   };
-  const zoomBy = (by: number) => setMoved({ ...moved, zoom: Math.max(1, Math.min(maxZoom, zoom + by)) });
   return (
     <View
       role="group"
@@ -80,13 +104,12 @@ export function WorldMap(props: {
       style={{ height: props.height, overflow: "hidden", backgroundColor: t.soft }}
     >
       <View
+        ref={surface}
         aria-hidden
         {...(props.moves && {
           onStartShouldSetResponder: () => true,
           onResponderTerminationRequest: () => false,
-          onResponderGrant: ({ nativeEvent: e }: GestureResponderEvent) => {
-            drag.current = { from: { x: e.pageX, y: e.pageY }, center, far: false };
-          },
+          onResponderGrant: ({ nativeEvent: e }: GestureResponderEvent) => grab(e, false),
           onResponderMove: onMove,
           onResponderRelease: onLift,
         })}
@@ -100,17 +123,19 @@ export function WorldMap(props: {
         {width > 0 && <Tiles corner={corner} size={size} zoom={zoom} />}
         {props.markers.map((m, i) => {
           const p = pixelOf(m, zoom);
-          return <Sign key={i} marker={m} at={{ x: p.x - corner.x, y: p.y - corner.y }} />;
+          return (
+            <Sign key={i} marker={m} large={props.moves} at={{ x: p.x - corner.x, y: p.y - corner.y }} />
+          );
         })}
       </View>
-      {props.moves && (
+      {props.buttons && (
         <View style={{ position: "absolute", top: 8, right: 8, gap: 4 }}>
           {[
             { label: "Show more detail", icon: Plus, by: 1 },
             { label: "Show a larger part", icon: Minus, by: -1 },
           ].map((b) => (
             <View key={b.label} style={{ borderRadius: 12, backgroundColor: t.surface }}>
-              <IconButton label={b.label} icon={b.icon} onPress={() => zoomBy(b.by)} />
+              <IconButton label={b.label} icon={b.icon} onPress={() => zoomTo(zoom + b.by)} />
             </View>
           ))}
         </View>
@@ -132,6 +157,33 @@ export function WorldMap(props: {
       </T>
     </View>
   );
+}
+
+const nameOf = (p: Point) => `${p.latitude},${p.longitude}`;
+
+/** The turn of a wheel for one step. A touchpad gives many small turns. */
+const wheelStep = 60;
+
+/** Tells each step of the wheel above a map, in place of a move of the page. */
+function useWheel(tell: (by: number) => void, on = false) {
+  const place = useRef<ComponentRef<typeof View>>(null);
+  const latest = useRef(tell);
+  latest.current = tell;
+  useEffect(() => {
+    const el = place.current as unknown as HTMLElement | null;
+    if (!el || !on) return;
+    let turn = 0;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      turn += e.deltaY;
+      if (Math.abs(turn) < wheelStep) return;
+      latest.current(turn > 0 ? -1 : 1);
+      turn = 0;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [on]);
+  return place;
 }
 
 function Tiles(props: { corner: Pixel; size: Size; zoom: number }) {
@@ -182,7 +234,10 @@ function Tile(props: { path: string; left: number; top: number }) {
   );
 }
 
-function Sign(props: { marker: Marker; at: Pixel }) {
+/** The map is light in each theme, so the pin is dark in each one. */
+const pin = { fill: "#18191B", line: "#FFFFFF" };
+
+function Sign(props: { marker: Marker; at: Pixel; large?: boolean }) {
   const t = useTheme();
   const { marker: m, at } = props;
   const box = (width: number, height: number, up = height / 2) =>
@@ -215,16 +270,17 @@ function Sign(props: { marker: Marker; at: Pixel }) {
       </View>
     );
   }
+  const side = props.large ? 34 : 30;
   return (
-    <View style={box(30, 36, 34)}>
-      <Svg width={30} height={36} viewBox="0 0 30 36">
+    <View {...{ dataSet: { pin: true } }} style={box(side, side, side)}>
+      <Svg width={side} height={side} viewBox="0 0 34 34">
         <Path
-          d="M15 34S3 22.5 3 13.5a12 12 0 0 1 24 0C27 22.5 15 34 15 34z"
-          fill={t.ink}
-          stroke={t.surface}
+          d="M17 33S5 21.5 5 13.5a12 12 0 0 1 24 0C29 21.5 17 33 17 33z"
+          fill={pin.fill}
+          stroke={pin.line}
           strokeWidth={1.5}
         />
-        <Circle cx={15} cy={13.5} r={4} fill={t.surface} />
+        <Circle cx={17} cy={13.5} r={4.5} fill={pin.line} />
       </Svg>
     </View>
   );

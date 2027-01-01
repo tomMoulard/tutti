@@ -7347,6 +7347,7 @@ export type SendMessageRequest = Message$1<"tutti.v1.SendMessageRequest"> & {
   /**
    * 15, 60, or 480 shares your live location for this time. The place is then
    * the first position, and MoveLive gives the next ones.
+   * -1 shares it until you stop it, only where the network moves it itself.
    *
    * @generated from field: int32 live_minutes = 521;
    */
@@ -11785,6 +11786,7 @@ export type SendTeamMessageRequest = Message$1<"tutti.v1.SendTeamMessageRequest"
   /**
    * 15, 60, or 480 shares your live location for this time. The place is then
    * the first position, and MoveLive gives the next ones.
+   * -1 shares it until you stop it, only where the network moves it itself.
    *
    * @generated from field: int32 live_minutes = 521;
    */
@@ -15563,6 +15565,8 @@ export type LiveShare = Message$1<"tutti.v1.LiveShare"> & {
   title: string;
 
   /**
+   * Empty when it ends only after StopLive.
+   *
    * @generated from field: google.protobuf.Timestamp ends_at = 5;
    */
   endsAt?: Timestamp | undefined;

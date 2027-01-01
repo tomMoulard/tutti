@@ -2509,6 +2509,7 @@ message SendMessageRequest {
   Place place = 520;
   // 15, 60, or 480 shares your live location for this time. The place is then
   // the first position, and MoveLive gives the next ones.
+  // -1 shares it until you stop it, only where the network moves it itself.
   int32 live_minutes = 521;
   // Only for an email. The discussion that it continues, as in mail_threads of
   // GetPersonChat. Empty means that the setting new_email decides.
@@ -3499,6 +3500,7 @@ message SendTeamMessageRequest {
   Place place = 520;
   // 15, 60, or 480 shares your live location for this time. The place is then
   // the first position, and MoveLive gives the next ones.
+  // -1 shares it until you stop it, only where the network moves it itself.
   int32 live_minutes = 521;
   // Sends a poll or an event in place of a text and files.
   Card card = 2290;
@@ -4442,5 +4444,6 @@ message LiveShare {
   string person_id = 2;
   string team_id = 3;
   string title = 4;
+  // Empty when it ends only after StopLive.
   google.protobuf.Timestamp ends_at = 5;
 }

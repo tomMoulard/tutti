@@ -86,7 +86,7 @@ func (h *Hub) addPlace(o *outgoing, place *tuttiv1.Place, liveMinutes int32, lat
 	}
 	long, ok := core.LiveTime(liveMinutes)
 	if !ok {
-		return invalid("a live location runs for 15 minutes, 1 hour, or 8 hours")
+		return invalid("a live location runs for 15 minutes, 1 hour, 8 hours, or until you stop it")
 	}
 	if later {
 		return invalid("a live location starts now, not later")
@@ -141,10 +141,16 @@ func (e envelope) withPlace(caps connector.Capabilities, isGroup bool, body stri
 	return strings.TrimSpace(body)
 }
 
-// checkLive makes sure that a person can see a live location. Without a public
-// address, a link to this hub opens nowhere.
+// checkLive makes sure that a person can see a live location, and that a link
+// always ends. Without a public address, a link to this hub opens nowhere.
 func checkLive(network string, l *live, wire string) error {
-	if l != nil && l.link == "" && wire != "" {
+	if l == nil || wire == "" {
+		return nil
+	}
+	if core.Endless(time.Until(l.end)) {
+		return precondition("a live location on %s needs an end: 15 minutes, 1 hour, or 8 hours", core.Label(network))
+	}
+	if l.link == "" {
 		return precondition("%s has no live location here, and this Tutti server has no public address for a link", core.Label(network))
 	}
 	return nil
@@ -174,6 +180,9 @@ type endLiveArgs struct {
 func (endLiveArgs) Kind() string { return "end_live" }
 
 func (h *Hub) planEnd(ctx context.Context, tx pgx.Tx, messageID string, at time.Time) error {
+	if core.Endless(time.Until(at)) {
+		return nil
+	}
 	return h.insert(ctx, tx, endLiveArgs{messageID}, river.InsertOpts{ScheduledAt: at})
 }
 
@@ -245,8 +254,21 @@ func (h *Hub) ingestPosition(ctx context.Context, x *link, e connector.PositionC
 	})
 }
 
-// farEnd is the time after which a live location has no end for a person.
-const farEnd = 365 * 24 * time.Hour
+// protoEnd is empty for a live location without an end.
+func protoEnd(at time.Time) *timestamppb.Timestamp {
+	if core.Endless(time.Until(at)) {
+		return nil
+	}
+	return timestamppb.New(at)
+}
+
+// endOf reads what protoEnd wrote.
+func endOf(l *tuttiv1.Live) time.Time {
+	if l.EndsAt == nil {
+		return time.Now().Add(core.UntilStopped)
+	}
+	return l.EndsAt.AsTime()
+}
 
 func (h *Hub) addLives(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
 	rows, err := h.q.ListLives(ctx, db.ListLivesParams{OwnerID: h.ownerID, MessageIds: ids})
@@ -256,11 +278,8 @@ func (h *Hub) addLives(ctx context.Context, ids []string, byID map[string]*tutti
 	for _, r := range rows {
 		m := byID[r.MessageID]
 		m.CanEdit = false
-		m.Live = &tuttiv1.Live{SeenAt: timestamppb.New(r.SeenAt)}
+		m.Live = &tuttiv1.Live{SeenAt: timestamppb.New(r.SeenAt), EndsAt: protoEnd(r.EndsAt)}
 		m.Place = protoPlace(storedPlace(r.Place))
-		if time.Until(r.EndsAt) < farEnd {
-			m.Live.EndsAt = timestamppb.New(r.EndsAt)
-		}
 		switch {
 		case r.EndedAt != nil:
 			m.Live.EndedAt = timestamppb.New(*r.EndedAt)
@@ -417,7 +436,7 @@ func (h *Hub) ListLive(ctx context.Context, _ *tuttiv1.ListLiveRequest) (*tuttiv
 		}
 		res := &tuttiv1.ListLiveResponse{}
 		for _, r := range rows {
-			share := &tuttiv1.LiveShare{MessageId: r.MessageID, EndsAt: timestamppb.New(r.EndsAt)}
+			share := &tuttiv1.LiveShare{MessageId: r.MessageID, EndsAt: protoEnd(r.EndsAt)}
 			if !unseen.chats[r.PersonID] && !unseen.chats[r.TeamID] && !slices.Contains(unseen.closed, r.AccountID) {
 				share.PersonId, share.TeamId, share.Title = r.PersonID, r.TeamID, r.Title
 			}

@@ -71,17 +71,28 @@ const touchSize = 44;
 export function SendFooter(props: {
   network: ReactNode;
   children: ReactNode;
+  /** The icon and the words are in line with the icons and the names of a list above them. */
+  underList?: boolean;
   label: string;
   disabled: boolean;
   onSend: () => void;
 }) {
+  const phone = useWindowDimensions().width < 600;
+  const place = props.underList
+    ? { marginLeft: phone ? -8 : -10 }
+    : { marginHorizontal: (iconSize - touchSize) / 2 };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-      <View style={{ marginHorizontal: (iconSize - touchSize) / 2 }}>{props.network}</View>
+    <View
+      style={[
+        { flexDirection: "row", alignItems: "center", gap: 10 },
+        !props.underList && { minHeight: 48, marginBottom: phone ? 0 : 4 },
+      ]}
+    >
+      <View style={place}>{props.network}</View>
       <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
       <IconButton
         solid
-        strong
+        waits
         round
         icon={Send}
         label={props.label}

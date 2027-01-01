@@ -69,7 +69,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"a place and a text":   {bad, send(func(r *v1.SendMessageRequest) { r.Place = &v1.Place{} })},
 		"a place in the sky":   {bad, send(func(r *v1.SendMessageRequest) { r.Body, r.Place = "", &v1.Place{Latitude: 91} })},
 		"live for two hours":   {bad, send(func(r *v1.SendMessageRequest) { r.Body, r.Place, r.LiveMinutes = "", &v1.Place{}, 120 })},
-		"live for all time":    {bad, send(func(r *v1.SendMessageRequest) { r.Body, r.Place, r.LiveMinutes = "", &v1.Place{}, -1 })},
+		"live for all time":    {notNow, send(func(r *v1.SendMessageRequest) { r.Body, r.Place, r.LiveMinutes = "", &v1.Place{}, -1 })},
 		"live tomorrow": {bad, send(func(r *v1.SendMessageRequest) {
 			r.Body, r.Place, r.LiveMinutes, r.SendAt = "", &v1.Place{}, 60, timestamppb.New(time.Now().Add(time.Hour))
 		})},

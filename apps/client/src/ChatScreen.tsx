@@ -650,6 +650,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               return name && `${m.fromMe ? "from" : "to"} ${name}`;
             }}
             onUndo={(message) => setPut({ undo: { message, target: undoneTarget(props.networks, message) } })}
+            to={shortName}
             onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
             others={(m) => othersFor(mine, m, known.lastNetwork)}
           />
@@ -1082,6 +1083,7 @@ function TeamView(props: Common & { teamId: string }) {
             onThread={setThread}
             onUndo={(message) => setPut({ undo: { message, target: message.teamId } })}
             onWriteName={(name) => setPut({ name })}
+            to="The group"
             onShareLive={(m) => setPut({ live: m.teamId })}
           />
         )}

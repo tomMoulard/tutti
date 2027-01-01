@@ -47,9 +47,18 @@ func LiveNote(left time.Duration, link string) string {
 	return "My live location, for " + long + ":\n" + link
 }
 
-// LiveTime tells how long a live location can run. It always ends.
+// UntilStopped is the time of a live location that ends only when the user
+// stops it. It is the largest one of Telegram.
+const UntilStopped = math.MaxInt32 * time.Second
+
+// Endless tells if a live location has no end for a person.
+func Endless(left time.Duration) bool { return left > 365*24*time.Hour }
+
+// LiveTime tells how long a live location can run.
 func LiveTime(minutes int32) (time.Duration, bool) {
 	switch minutes {
+	case -1:
+		return UntilStopped, true
 	case 15, 60, 8 * 60:
 		return time.Duration(minutes) * time.Minute, true
 	}

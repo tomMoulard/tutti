@@ -11,7 +11,7 @@ import { Button, Card, ErrorText, Field, ListRow, MenuRow, Segments, T } from ".
 import { useNow } from "./live";
 import { accuracyOf, distance, metersBetween, type Point, whereAmI } from "./place";
 import { shell } from "./shell";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { time } from "./time";
 import { MapFrame, WorldMap } from "./WorldMap";
 
@@ -23,7 +23,12 @@ const times = [
   { label: "1 hour", value: 60 },
   { label: "8 hours", value: 8 * 60 },
 ];
-const timeName = (minutes: number) => times.find((x) => x.value === minutes)?.label ?? "";
+/** In place of the minutes. Only a network that moves the live location itself has it. */
+const untilStop = -1;
+const timesOn = (target: Target) =>
+  target.live === LiveWay.NETWORK ? [...times, { label: "Until I stop", value: untilStop }] : times;
+const howLong = (minutes: number) =>
+  minutes === untilStop ? "Live until you stop" : `Live for ${times.find((x) => x.value === minutes)?.label}`;
 
 const placeAt = ({ latitude, longitude }: Point, more: { address?: string; accuracy?: number } = {}) =>
   create(PlaceSchema, { latitude, longitude, ...more });
@@ -74,7 +79,8 @@ function usePlaces() {
       const at = placeAt(p);
       setPoint(at);
       setChosen(at);
-      center.current = at;
+      // The list stays near the user. Without a position, it is near the point.
+      if (!me) center.current = at;
       look(at, setPoint);
     },
   };
@@ -94,26 +100,29 @@ export function PlaceSheet(props: {
   const { to, target } = props;
   const phone = useWindowDimensions().width < 600;
   const [live, setLive] = useState(props.live ?? false);
-  const [minutes, setMinutes] = useState(60);
+  const [wanted, setMinutes] = useState(60);
   const places = usePlaces();
-  const { me, chosen, lost } = places;
+  const { me, point, chosen, lost } = places;
   const place = live ? me : chosen;
+  const minutes = timesOn(target).some((x) => x.value === wanted) ? wanted : 60;
   const by = target.label;
   const cannot = live && target.live === LiveWay.UNSPECIFIED;
   return (
     <AsideOrSheet
+      tight
       paneWidth={440}
       title={`Send a location to ${to}`}
       onClose={props.onClose}
       footer={
         <SendFooter
+          underList
           network={props.network}
           label={live ? `Share your live location by ${by}` : `Send the place by ${by}`}
           disabled={!place || cannot}
           onSend={() => place && props.onSend({ place, minutes: live ? minutes : 0 })}
         >
           <T bold lines={1}>
-            {live ? `Live for ${timeName(minutes)}` : place ? titleOf(place, me) : "No place yet"}
+            {live ? howLong(minutes) : place ? titleOf(place, me, point) : "No place yet"}
           </T>
           <T size={13} muted lines={1}>
             To {target.people ? `${target.people} people` : to} by {by}
@@ -157,8 +166,10 @@ export function PlaceSheet(props: {
   );
 }
 
-const titleOf = (p: Place, me?: Place) =>
-  p === me ? "Where I am now" : p.name || p.address || "Point on the map";
+const titleOf = (p: Place, me?: Place, point?: Place) => {
+  if (p === me) return "Where I am now";
+  return (p !== point && (p.name || p.address)) || "Point on the map";
+};
 
 function NoPosition(props: { live: boolean }) {
   const app = shell();
@@ -192,6 +203,8 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
     <MenuRow
       key={`${label} ${p.latitude} ${p.longitude}`}
       onPage
+      height={56}
+      size={sizes.text.small}
       left={<Mark color={t.ink} />}
       label={label}
       detail={detail}
@@ -205,9 +218,16 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
       p.name || p.address,
       [p.name && p.address, from && distance(metersBetween(from, p))].filter(Boolean).join(", "),
     );
+  // The places that the user sees already answer each letter.
+  const words = text.trim().toLowerCase();
+  const has = (...texts: string[]) => texts.join(" ").toLowerCase().includes(words);
+  const near = props.near.filter((p) => has(p.name, p.address));
+  const shown = found ?? near;
+  const showsMe = me && !found && has("Where I am now", me.address);
   return (
     <>
       <Field
+        low
         hideLabel
         icon={Search}
         label="Search a place or an address"
@@ -222,22 +242,15 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
       />
       <ErrorText text={error} />
       <View role="group" aria-label="Places" style={{ gap: 2 }}>
-        {found ? (
-          found.map(known)
-        ) : (
-          <>
-            {me &&
-              row(
-                me,
-                "Where I am now",
-                [me.address, `within ${accuracyOf(me)}`].filter(Boolean).join(", "),
-                Locate,
-              )}
-            {point && row(point, "Point on the map", point.address && `Near ${point.address}`)}
-            {props.near.map(known)}
-          </>
-        )}
-        {found?.length === 0 && (
+        {showsMe &&
+          row(
+            me,
+            "Where I am now",
+            [me.address, `within ${accuracyOf(me)}`].filter(Boolean).join(", "),
+            Locate,
+          )}
+        {shown.map(known)}
+        {words !== "" && !showsMe && shown.length === 0 && (
           <T size={14} muted>
             No place has this name. Select a point on the map.
           </T>
@@ -247,26 +260,39 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
   );
 }
 
+/** What the other person gets, and when it ends. */
+function liveText(who: string, target: Target, minutes: number, now: number): string {
+  const { label, live, people } = target;
+  if (live === LiveWay.NETWORK && minutes === untilStop)
+    return `${who} sees you move on a map in ${label}, until you stop.`;
+  const end = time(timestampFromMs(now + minutes * 60_000));
+  if (live === LiveWay.NETWORK)
+    return `${who} sees you move on a map in ${label}, until ${end}. You can stop before.`;
+  // WhatsApp has a live location, but it gives the key of its positions to no linked device.
+  const own = target.network === "whatsapp";
+  if (live === LiveWay.LINK && own)
+    return `${who} sees you move on a map on your Tutti server, until ${end}. You can stop before.`;
+  const none = own ? "WhatsApp does not let Tutti move you on a map" : `${label} has no live location`;
+  if (live !== LiveWay.LINK) return `${none}, and your Tutti server has no public address for a link.`;
+  return `${people ? "" : `${none}. `}${who} gets a link to a map on your Tutti server. It stops working at ${end}.`;
+}
+
 function LiveChoice(props: { who: string; target: Target; minutes: number; onMinutes: (m: number) => void }) {
-  const { who, target } = props;
-  const end = time(timestampFromMs(useNow(20) + props.minutes * 60_000));
-  const text = {
-    [LiveWay.NETWORK]: `${who} sees you move on a map in ${target.label}, until ${end}. You can stop before.`,
-    [LiveWay.LINK]: `${target.people ? "" : `${target.label} has no live location. `}${who} gets a link to a map on your Tutti server. It stops working at ${end}.`,
-    [LiveWay.UNSPECIFIED]: `${target.label} has no live location, and your Tutti server has no public address for a link.`,
-  }[target.live ?? LiveWay.UNSPECIFIED];
+  const { who, target, minutes } = props;
+  const phone = useWindowDimensions().width < 600;
+  const now = useNow(20);
   return (
     <>
       <View role="group" aria-label="For how long" style={{ gap: 10 }}>
         <T bold>For how long</T>
-        <Segments fill options={times} value={props.minutes} onChange={props.onMinutes} />
+        <Segments fill options={timesOn(target)} value={minutes} onChange={props.onMinutes} />
       </View>
       <T size={14} muted>
-        {text}
+        {liveText(who, target, minutes, now)}
       </T>
-      {target.live !== LiveWay.UNSPECIFIED && (
+      {!phone && target.live !== LiveWay.UNSPECIFIED && (
         <T size={14} muted>
-          This device sends the position. It stops when you close Tutti, so keep it open.
+          This device sends the position, so keep Tutti open.
         </T>
       )}
     </>

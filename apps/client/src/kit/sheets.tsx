@@ -324,9 +324,9 @@ export function SidePane(props: {
         </ScrollView>
         <View
           style={{
-            paddingTop: 12,
+            paddingTop: props.tight ? 10 : 12,
             paddingRight: spaces.page,
-            paddingBottom: 20,
+            paddingBottom: props.tight ? 16 : 20,
             paddingLeft: props.tight ? spaces.page : 20,
             borderTopWidth: 1,
             borderColor: t.line,

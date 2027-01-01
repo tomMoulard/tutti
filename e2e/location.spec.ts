@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import {
   button,
   dialog,
@@ -82,6 +82,15 @@ test("on a computer, the sheet is a pane beside the chat", async ({ page, contex
   expect(await sheet.boundingBox()).toEqual({ x: 920, y: 0, width: 440, height: 960 });
   expect((await map.boundingBox())?.height).toBe(250);
   expect((await here.boundingBox())?.height).toBe(56);
+  // The spaces of the mockup. The footer is in line with the list.
+  const top = async (what: Locator) => (await what.boundingBox())?.y;
+  expect(await top(sheet.getByRole("tab", { name: "A place" }))).toBe(92);
+  expect(await top(map)).toBe(150);
+  const left = async (text: string) => (await sheet.getByText(text, { exact: true }).last().boundingBox())?.x;
+  expect(await left("To Dan by Telegram")).toBe(await left("Square Gardette"));
+  // The map is light in the dark theme too, so its pin stays dark.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(map.locator("[data-pin] path")).toHaveAttribute("fill", "#18191B");
   // The chat leaves its place to the pane, and only the pane tells where the message goes.
   const field = page.getByLabel("Message", { exact: true });
   const edge = (await field.boundingBox()) ?? { x: 0, width: 0 };
@@ -96,6 +105,14 @@ test("on a phone, the sheet comes from the bottom", async ({ page, context }) =>
   const map = dialog(page).getByRole("group", { name: /^Map/ });
   await expect(map).toHaveCSS("height", "220px");
   await expect(dialog(page)).toHaveCSS("width", "390px");
+  const here = dialog(page).getByRole("button", { name: "Where I am now" });
+  await expect(here).toHaveCSS("min-height", "56px");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await expect(dialog(page)).not.toContainText("keep Tutti open");
+  // The message field does not take the focus after the start.
+  await button(page, "Share your live location by Telegram").click();
+  await expect(card(page, "Your live location")).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).not.toBeFocused();
 });
 
 test("selects a place by its name, near the user, and on the map", async ({ page, hub, context }) => {
@@ -104,15 +121,31 @@ test("selects a place by its name, near the user, and on the map", async ({ page
   const sheet = dialog(page);
   await expect(sheet.getByRole("button", { name: "Square Gardette" })).toContainText(/Park, \d+ m/);
   const search = sheet.getByLabel("Search a place or an address");
+  // The list gets shorter with each letter, before the search of the map service.
+  const here = sheet.getByRole("button", { name: "Where I am now" });
+  await search.fill("gardette");
+  await expect(here).toHaveCount(0);
+  await expect(sheet.getByRole("group", { name: "Places" }).getByRole("button")).toHaveCount(1);
   await search.fill("nothing like this");
+  await expect(sheet).toContainText("No place has this name. Select a point on the map.");
   await search.press("Enter");
   await expect(sheet).toContainText("No place has this name. Select a point on the map.");
-  const map = sheet.getByRole("group", { name: /^Map/ });
-  await map.click({ position: { x: 100, y: 60 } });
   await search.fill("");
-  await expect(sheet.getByRole("button", { name: "Point on the map" })).toContainText(
-    "Near 14 rue Oberkampf",
-  );
+  await expect(here).toHaveAttribute("aria-pressed", "true");
+
+  // The pin goes to the point, and the map and the list stay.
+  const map = sheet.getByRole("group", { name: /^Map/ });
+  const streets = map.locator("img").first();
+  const before = await streets.boundingBox();
+  await map.click({ position: { x: 100, y: 60 } });
+  await expect(sheet.getByText("Point on the map", { exact: true })).toBeVisible();
+  await expect(here).toHaveAttribute("aria-pressed", "false");
+  await expect(sheet.getByRole("button", { name: "Point on the map" })).toHaveCount(0);
+  expect(await streets.boundingBox()).toEqual(before);
+  const pin = await map.locator("[data-pin]").boundingBox();
+  const edge = (await map.boundingBox()) ?? { x: 0, y: 0 };
+  expect((pin?.x ?? 0) + 17 - edge.x).toBeCloseTo(100, 0);
+  expect((pin?.y ?? 0) + 34 - edge.y).toBeCloseTo(60, 0);
   await search.fill("agence");
   await search.press("Enter");
   await sheet.getByRole("button", { name: "Agence Roy" }).click();
@@ -148,20 +181,49 @@ test("a late position does not take the place that the user selected", async ({ 
   await expect.poll(async () => (await places(hub))[0]?.place).toMatchObject({ latitude: agency.latitude });
 });
 
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("two fingers change the scale of the map, and select no point", async ({ page, context }) => {
+    await permit(context);
+    await locate(page, "Dan Okafor");
+    const map = dialog(page).getByRole("group", { name: /^Map/ });
+    await expect(map.locator("img").first()).toBeVisible();
+    const { x, y } = (await map.boundingBox()) ?? { x: 0, y: 0 };
+    const tile = () => map.locator("img").first().getAttribute("src");
+    const near = await tile();
+    const cdp = await context.newCDPSession(page);
+    const fingers = (gap: number) =>
+      [180 - gap / 2, 180 + gap / 2].map((at, id) => ({ x: x + at, y: y + 100, id }));
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(240) });
+    for (const gap of [180, 120])
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(gap) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(tile).not.toBe(near);
+    await expect(dialog(page).getByText("Point on the map", { exact: true })).toHaveCount(0);
+  });
+});
+
 test("the user moves the map and changes its scale", async ({ page, context, hub }) => {
   await permit(context);
   await locate(page, "Dan Okafor");
   const map = dialog(page).getByRole("group", { name: /^Map/ });
   await expect(map.locator("img").first()).toBeVisible();
   const box = (await map.boundingBox()) ?? { x: 0, y: 0 };
-  await button(page, "Show a larger part").click();
-  await button(page, "Show more detail").click();
+  await expect(map.getByRole("button")).toHaveCount(0);
+  const tile = () => map.locator("img").first().getAttribute("src");
+  const near = await tile();
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(tile).not.toBe(near);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(tile).toBe(near);
   await page.mouse.move(box.x + 100, box.y + 100);
   await page.mouse.down();
   await page.mouse.move(box.x + 180, box.y + 130, { steps: 4 });
   await page.mouse.up();
   // A move of the map selects nothing.
-  await expect(dialog(page).getByRole("button", { name: "Point on the map" })).toHaveCount(0);
+  await expect(dialog(page).getByText("Point on the map", { exact: true })).toHaveCount(0);
   await map.click({ position: { x: 60, y: 60 } });
   await button(page, "Send the place by Telegram").click();
   await expect.poll(async () => (await places(hub)).length).toBe(1);
@@ -196,7 +258,7 @@ test("shares the live location until the user stops it", async ({ page, hub, con
   await expect(sheet).toContainText(
     /Dan sees you move on a map in Telegram, until .+\. You can stop before\./,
   );
-  await expect(sheet).toContainText("It stops when you close Tutti, so keep it open.");
+  await expect(sheet).toContainText("This device sends the position, so keep Tutti open.");
   await expect(sheet).toContainText("Live for 1 hour");
   await button(page, "15 min").click();
   await button(page, "Share your live location by Telegram").click();
@@ -238,9 +300,25 @@ test("shares the live location until the user stops it", async ({ page, hub, con
   await expect.poll(() => signals(hub)).toContain("stop");
   const ended = card(page, "Live location ended");
   await expect(ended).toBeVisible();
+  await expect(ended).toContainText("Dan no longer sees where you are.");
+  await expect(ended).toHaveCSS("background-color", "rgb(239, 239, 237)");
+  await expect(ended.getByRole("button")).toHaveCount(0);
   await expect(ended.locator("img")).toHaveCount(0);
-  await button(page, "Share again").click();
-  await expect(dialog(page).getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("on Telegram, the live location can run until the user stops it", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  await sheet.getByRole("tab", { name: "Live" }).click();
+  await button(page, "Until I stop").click();
+  await expect(sheet).toContainText("Dan sees you move on a map in Telegram, until you stop.");
+  await expect(sheet).toContainText("Live until you stop");
+  await button(page, "Share your live location by Telegram").click();
+  await expect(card(page, "Your live location")).toContainText("Until you stop");
+  await expect(bar(page)).toContainText("Until you stop");
+  await bar(page).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(card(page, "Live location ended")).toBeVisible();
 });
 
 test("the bar tells the time left, also when Tutti is open for hours", async ({ page, context }) => {
@@ -337,7 +415,7 @@ test("the list of the live locations stays closed after the last one ended", asy
   await button(page, "You share your location").click();
   await dialog(page).getByRole("button", { name: "Stop sharing with Dan Okafor" }).click();
   await expect(dialog(page)).toHaveCount(0);
-  await button(page, "Share again").click();
+  await page.keyboard.press("Alt+Shift+g");
   await share();
   await expect(dialog(page)).toHaveCount(0);
 });
@@ -401,6 +479,7 @@ test("the live location of the other person moves, gets old, and ends", async ({
   await hub.call("MoveReceived", { ...move, ended: true });
   await expect(live).toHaveCount(0);
   await expect(card(page, "Live location ended")).toHaveCount(2);
+  await expect(messages(page)).toContainText("You no longer see where Dan is.");
 });
 
 test("a network without live locations needs a public hub", async ({ page, context }) => {
@@ -418,8 +497,9 @@ test("the user selects a different network in the sheet", async ({ page, hub, co
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "SMS");
   await page.keyboard.press("Alt+Shift+g");
+  // Each press takes the next network.
   await button(page, "Goes by SMS. Change").click();
-  await button(page, "Send with WhatsApp").click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(dialog(page)).toContainText("To Sam by WhatsApp");
   await button(page, "Send the place by WhatsApp").click();
   await expect.poll(async () => (await places(hub)).map((m: Json) => m.network)).toEqual(["whatsapp"]);
@@ -469,6 +549,10 @@ test.describe("on the internet", () => {
     await hub.call("SetBehavior", { network: "whatsapp", sendError: "phone offline" });
     await page.keyboard.press("Alt+Shift+g");
     await dialog(page).getByRole("tab", { name: "Live" }).click();
+    // WhatsApp has live locations, but a linked device cannot move one.
+    await expect(dialog(page)).toContainText("Sam sees you move on a map on your Tutti server, until ");
+    await expect(dialog(page)).toContainText("To Sam by WhatsApp, as a link");
+    await expect(button(page, "Until I stop")).toHaveCount(0);
     await button(page, "Share your live location by WhatsApp").click();
     await button(page, "Send by SMS instead").click();
     await expect(bar(page)).toContainText("Sam sees where you are");

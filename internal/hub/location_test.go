@@ -180,6 +180,36 @@ func TestLiveLocationOnItsNetwork(t *testing.T) {
 	wantCode(t, err, connect.CodeUnavailable)
 }
 
+// Only a network that moves the location itself can have one without an end.
+func TestLiveLocationUntilTheUserStops(t *testing.T) {
+	t.Parallel()
+	e := withPublicAddress(t)
+	ctx := t.Context()
+	gina := e.Receive("telegram", "@gina", "Gina", "where?")
+	m := sendPlace(t, e, gina, "telegram", -1)
+	if s := sentMessages(t, e)[0]; s.LiveMinutes < 365*24*60 || s.Body != "" || m.Live.EndsAt != nil || m.Live.EndedAt != nil {
+		t.Errorf("sent = %v, message = %v", s, m)
+	}
+	if all := shares(t, e); len(all) != 1 || all[0].EndsAt != nil {
+		t.Errorf("shares = %v", all)
+	}
+	Must(e.StopLive(ctx, &v1.StopLiveRequest{MessageId: m.Id}))(t)
+	if ended := byID(t, e, m.Id); ended.Live.EndedAt == nil || len(shares(t, e)) != 0 {
+		t.Errorf("ended = %v", ended)
+	}
+
+	failWith(t, e, "telegram", "no network")
+	failed := sendPlace(t, e, gina, "telegram", -1)
+	failWith(t, e, "telegram", "")
+	id := Must(e.ResendDelivery(ctx, &v1.ResendDeliveryRequest{DeliveryId: failed.Deliveries[0].Id, Network: "telegram"}))(t).MessageId
+	if again := left(t, e, id); again.Live == nil || again.Live.EndsAt != nil {
+		t.Errorf("the second try = %v", again)
+	}
+
+	_, err := e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: e.Receive("sms", "+33600000009", "Zoe", "hi"), Network: "sms", Place: office, LiveMinutes: -1})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
 // The user starts a live location in the app of the network, and stops it in
 // Tutti or there.
 func TestLiveLocationFromThePhone(t *testing.T) {

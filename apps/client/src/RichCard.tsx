@@ -22,14 +22,15 @@ const choiceAt = (card: Card, index: number) => card.choices.find((c) => c.index
 const countOf = (c: CardChoice | undefined) => (c ? c.people.length + c.unnamed + (c.mine ? 1 : 0) : 0);
 const mineOf = (card: Card) => card.choices.filter((c) => c.mine).map((c) => c.index);
 
-function Frame(props: { label: string; children: ReactNode }) {
+function Frame(props: { label: string; mine: boolean; children: ReactNode }) {
   const t = useTheme();
   return (
     <View
       role="group"
       aria-label={props.label}
       style={{
-        width: 296,
+        // Both are 340 wide together with what is beside them: the photo of a person, or the sign of a network.
+        width: props.mine ? 311 : 296,
         maxWidth: "100%",
         paddingVertical: 12,
         paddingHorizontal: 14,
@@ -59,6 +60,7 @@ export function RichCard({ message: m }: { message: Message }) {
     });
   const answers = {
     card,
+    fromMe: m.fromMe,
     mine: said ?? mineOf(card),
     disabled: busy || m.held || m.authorDeleted,
     onAnswer: answer,
@@ -67,27 +69,33 @@ export function RichCard({ message: m }: { message: Message }) {
     <>
       {card.poll && <PollCard {...answers} />}
       {card.event && <EventCard {...answers} />}
-      {card.contacts.length > 0 && <Contacts list={card.contacts} />}
+      {card.contacts.length > 0 && <Contacts mine={m.fromMe} list={card.contacts} />}
       <ErrorText text={error} />
     </>
   );
 }
 
-type Answers = { card: Card; mine: number[]; disabled: boolean; onAnswer: (choices: number[]) => void };
+type Answers = {
+  card: Card;
+  fromMe: boolean;
+  mine: number[];
+  disabled: boolean;
+  onAnswer: (choices: number[]) => void;
+};
 
 function votes(people: number): string {
   if (people === 0) return "No votes yet";
   return people === 1 ? "1 person voted" : `${people} people voted`;
 }
 
-function PollCard({ card, mine, disabled, onAnswer }: Answers) {
+function PollCard({ card, fromMe, mine, disabled, onAnswer }: Answers) {
   const { question = "", answers = [], several = false } = card.poll ?? {};
   const toggle = (i: number) => {
     if (mine.includes(i)) return onAnswer(mine.filter((x) => x !== i));
     onAnswer(several ? [...mine, i] : [i]);
   };
   return (
-    <Frame label={`Poll: ${question}`}>
+    <Frame label={`Poll: ${question}`} mine={fromMe}>
       <T bold>{question}</T>
       <T size={13} muted>
         {several ? "Pick one or more" : "Pick one"}
@@ -129,7 +137,7 @@ function guests(card: Card): string {
   return said.join(". ") || "No answers yet";
 }
 
-function EventCard({ card, mine, disabled, onAnswer }: Answers) {
+function EventCard({ card, fromMe, mine, disabled, onAnswer }: Answers) {
   const t = useTheme();
   if (!card.event) return null;
   const { name, place, allDay, start } = card.event;
@@ -137,7 +145,7 @@ function EventCard({ card, mine, disabled, onAnswer }: Answers) {
   const [answer] = mine;
   const day = at.toLocaleDateString([], { weekday: "long" });
   return (
-    <Frame label={`Event: ${name}`}>
+    <Frame label={`Event: ${name}`} mine={fromMe}>
       <View style={{ flexDirection: "row", gap: 12 }}>
         <View
           style={{
@@ -183,10 +191,13 @@ function EventCard({ card, mine, disabled, onAnswer }: Answers) {
   );
 }
 
-function Contacts(props: { list: SharedContact[] }) {
+function Contacts(props: { mine: boolean; list: SharedContact[] }) {
   const [first] = props.list;
   return (
-    <Frame label={props.list.length > 1 ? plural(props.list.length, "contact") : `Contact: ${first?.name}`}>
+    <Frame
+      label={props.list.length > 1 ? plural(props.list.length, "contact") : `Contact: ${first?.name}`}
+      mine={props.mine}
+    >
       {props.list.map((c) => (
         <View key={[c.name, ...c.phones, ...c.emails].join()} style={{ paddingVertical: 2 }}>
           <T bold>{c.name}</T>

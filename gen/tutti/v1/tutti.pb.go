@@ -16179,6 +16179,7 @@ type SendMessageRequest struct {
 	Place *Place `protobuf:"bytes,520,opt,name=place,proto3" json:"place,omitempty"`
 	// 15, 60, or 480 shares your live location for this time. The place is then
 	// the first position, and MoveLive gives the next ones.
+	// -1 shares it until you stop it, only where the network moves it itself.
 	LiveMinutes int32 `protobuf:"varint,521,opt,name=live_minutes,json=liveMinutes,proto3" json:"live_minutes,omitempty"`
 	// Only for an email. The discussion that it continues, as in mail_threads of
 	// GetPersonChat. Empty means that the setting new_email decides.
@@ -25749,6 +25750,7 @@ type SendTeamMessageRequest struct {
 	Place *Place `protobuf:"bytes,520,opt,name=place,proto3" json:"place,omitempty"`
 	// 15, 60, or 480 shares your live location for this time. The place is then
 	// the first position, and MoveLive gives the next ones.
+	// -1 shares it until you stop it, only where the network moves it itself.
 	LiveMinutes int32 `protobuf:"varint,521,opt,name=live_minutes,json=liveMinutes,proto3" json:"live_minutes,omitempty"`
 	// Sends a poll or an event in place of a text and files.
 	Card          *Card `protobuf:"bytes,2290,opt,name=card,proto3" json:"card,omitempty"`
@@ -33850,9 +33852,10 @@ type LiveShare struct {
 	MessageId string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
 	// The chat and its name. All are empty for a locked chat, and for one that
 	// the open space does not show.
-	PersonId      string                 `protobuf:"bytes,2,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
-	TeamId        string                 `protobuf:"bytes,3,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
-	Title         string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	PersonId string `protobuf:"bytes,2,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
+	TeamId   string `protobuf:"bytes,3,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	Title    string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	// Empty when it ends only after StopLive.
 	EndsAt        *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

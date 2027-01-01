@@ -260,7 +260,7 @@ export function Switch(props: {
           width: 22,
           height: 22,
           borderRadius: 11,
-          backgroundColor: on && !disabled ? t.onInk : "#FFFFFF",
+          backgroundColor: on && !disabled ? t.onInk : t.surface,
         }}
       />
     </Touch>

@@ -25,6 +25,9 @@ func inputPoint(p core.Place) *tg.InputGeoPoint {
 func placeMedia(p core.Place, live time.Duration) tg.InputMediaClass {
 	switch {
 	case live > 0:
+		if core.Endless(live) {
+			live = core.UntilStopped // Telegram knows only this one value, and some of it is over.
+		}
 		media := &tg.InputMediaGeoLive{GeoPoint: inputPoint(p)}
 		media.SetPeriod(int(math.Ceil(live.Seconds())))
 		return media

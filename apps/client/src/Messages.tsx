@@ -15,6 +15,7 @@ import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } fro
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
+import { saveEvent } from "./cards";
 import { CodeButton, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { DeleteSheet, goneText, Refused, refusals, StillThere, someHaveIt } from "./Deletion";
 import {
@@ -50,6 +51,7 @@ import {
 import { messageEvent } from "./gestures";
 import { NewMessages, ThreadOptions } from "./InPlace";
 import {
+  AddToCalendar,
   Back,
   Check,
   Clock,
@@ -168,6 +170,8 @@ export type Common = {
   inThread?: boolean;
   /** The email with many people that this chat shows. */
   mail?: Team;
+  /** Who sees the live location of the user: the first name of the person, or "The group". */
+  to?: string;
   /** Shares the live location of the user, on the network of this message. */
   onShareLive?: (m: Message) => void;
   /** Puts a name with its "@" in the message field. */
@@ -215,6 +219,7 @@ function useFixed(props: Common): Common {
     others: props.others,
     inThread: props.inThread,
     mail: props.mail,
+    to: props.to,
   };
   for (const name of handlers) {
     if (!props[name]) continue;
@@ -1119,6 +1124,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const { color, back } = bare ? { color: t.ink, back: t.surface } : colors;
   const map = !m.deleted && Boolean(m.place || m.live);
   const card = !m.deleted && m.card !== undefined;
+  const event = card ? m.card?.event : undefined;
   const ways = { message: m, networks: props.networks, others: props.others?.(m) ?? [], run };
   const title = named && (
     <T size={lines ? undefined : 13} bold style={{ paddingHorizontal: oneLine ? 0 : lines ? 3 : 4 }}>
@@ -1275,6 +1281,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   <PlaceCard
                     message={m}
                     network={m.network && networkLabel(props.networks, m.network)}
+                    to={props.to}
                     own={props.ownLive}
                     onShare={props.onShareLive && (() => props.onShareLive?.(m))}
                   />
@@ -1601,6 +1608,16 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 onPress={() => act(MessageAction.REMIND)}
               />
               <ListRow icon={Pin} title={m.pinned ? "Unpin" : "Pin"} onPress={() => act(MessageAction.PIN)} />
+              {event && (
+                <ListRow
+                  icon={AddToCalendar}
+                  title="Add to calendar"
+                  onPress={() => {
+                    setSheet(false);
+                    void run(() => saveEvent(m.id, event));
+                  }}
+                />
+              )}
               {m.canEdit && <ListRow icon={Pencil} title="Edit" onPress={() => act(MessageAction.EDIT)} />}
               {m.body !== "" && (
                 <ListRow icon={File} title="Copy the text" onPress={() => act(MessageAction.COPY)} />

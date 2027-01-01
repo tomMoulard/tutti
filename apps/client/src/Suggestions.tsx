@@ -2,8 +2,8 @@ import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { api, useAction } from "./api";
-import { saveCalendar, saveEvent, startOf } from "./cards";
-import type { Message, PlannedEvent } from "./gen/tutti/v1/tutti_pb";
+import { saveCalendar } from "./cards";
+import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { AddToCalendar, Alarm, Check, Close, type Icon, MapPin } from "./icons";
 import { keptName } from "./kept";
 import { Button, ErrorText, IconButton, LineLink, T } from "./kit";
@@ -29,20 +29,8 @@ function keepAnswer(id: string, answer?: Answer) {
   localStorage.setItem(keptName("suggestions"), JSON.stringify(Object.fromEntries(all)));
 }
 
-async function addToCalendar(m: Message, { at, allDay }: Extract<Suggestion, { kind: "event" }>) {
-  if (m.card?.event) await saveEvent(m.id, m.card.event);
-  else await saveCalendar(calendarFile(m.id, m.body, at, allDay));
-}
-
 /** For example "18:00", "Tue 18:00", or "12 Jan". */
 const dayOnly = (at: Date) => whenLater(at).replace(/,? \S*\d[:.]\d\d.*$/, "");
-
-/** An event that somebody planned, while it is not over. */
-function comingEvent(e: PlannedEvent): Suggestion[] {
-  const at = startOf(e);
-  const end = at.getTime() + (e.allDay ? 24 * 3600_000 : 0);
-  return end > Date.now() ? [{ kind: "event", at, allDay: e.allDay }] : [];
-}
 
 /** True when the message itself tells the alarm that the user set with its button. */
 export const tellsAlarm = (m: Message) =>
@@ -57,11 +45,7 @@ const isSet = (m: Message, at: Date) =>
 /** What the user can do with a date or an address in a message, below its text. */
 export function Suggestions({ message: m }: { message: Message }) {
   const sent = m.sentAt;
-  const event = m.card?.event;
-  const found = useMemo(
-    () => (event ? comingEvent(event) : sent ? suggestionsOf(m.body, timestampDate(sent)) : []),
-    [m.body, event, sent],
-  );
+  const found = useMemo(() => (sent ? suggestionsOf(m.body, timestampDate(sent)) : []), [m.body, sent]);
   if (found.length === 0) return null;
   return (
     <>
@@ -127,7 +111,10 @@ function One(props: { message: Message; suggestion: Suggestion }) {
     );
   return offer(
     { icon: AddToCalendar, label: `Add to calendar, ${when}` },
-    () => void run(() => addToCalendar(m, x)).then((ok) => ok && keep("done")),
+    () =>
+      void run(() => saveCalendar(calendarFile(m.id, m.body, x.at, x.allDay))).then(
+        (ok) => ok && keep("done"),
+      ),
   );
 }
 

@@ -218,6 +218,8 @@ type Waiting = { date?: Date; alone?: Alone };
 
 const noDraft: Saved = { text: "", files: [] };
 
+const touchPlace = { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" } as const;
+
 export const sendLabel = (x: Target, verb = "Send") =>
   x.people ? `${verb} to ${x.people} people` : `${verb} by ${x.label}`;
 const threadTitle = (x: Target) => (x.people ? sendLabel(x, "Reply") : x.label);
@@ -761,7 +763,7 @@ export function Composer(props: {
       setChose(true);
     }
     if (put.files) paste.current(put.files);
-    input.current?.focus();
+    if (!put.live) input.current?.focus();
   }, [put, setList, props.draftKey]);
 
   // Files can also come from the clipboard, and from a drag onto the field.
@@ -946,9 +948,20 @@ export function Composer(props: {
       aria-haspopup="menu"
       label={noNetwork ? selectPlace : `Goes by ${x.label}. Change`}
       onPress={menu.open}
-      style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+      style={touchPlace}
     >
       {targetMark(x, !noNetwork)}
+    </Tap>
+  );
+  /** The same icon, for a place. Each press takes the next network. */
+  const nextNetwork = (x: Target) => (
+    <Tap
+      corner="control"
+      label={`Goes by ${x.label}. Change`}
+      onPress={() => nextTarget(1)}
+      style={touchPlace}
+    >
+      {targetMark(x, true)}
     </Tap>
   );
   /** The place where the message goes, above the text. It opens the same list. */
@@ -1435,7 +1448,7 @@ export function Composer(props: {
           to={to}
           target={target}
           live={locates === "live"}
-          network={networkMark(target)}
+          network={noNetwork ? networkMark(target) : nextNetwork(target)}
           onSend={(spot) => void send(undefined, false, placeAlone(spot))}
           onClose={() => setLocates(undefined)}
         />

@@ -215,6 +215,10 @@ func (h *Hub) listChats(ctx context.Context, files bool) (*tuttiv1.ListChatsResp
 			}
 		}
 		c.Networks = dir.networks(chat)
+		// Your own message in a team names no network, but here it has only one.
+		if c.LastNetwork == "" && len(c.Networks) == 1 {
+			c.LastNetwork = c.Networks[0]
+		}
 		if err := extras.fill(c, chat...); err != nil {
 			return nil, err
 		}
