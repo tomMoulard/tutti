@@ -219,7 +219,7 @@ export function Slider(props: {
   // The saved value arrives, and it wins from now on. A move after the save stays, and its save follows.
   useEffect(() => setMoved((m) => (m === sent.current ? undefined : m)), [props.value]);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <View style={{ minHeight: sizes.touch, flexDirection: "row", alignItems: "center", gap: 10 }}>
       <Range
         label={props.label}
         text={props.text(value)}

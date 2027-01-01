@@ -109,7 +109,7 @@ function FewRow<V>(props: {
     );
   return (
     <OptionRow title={title} subtitle={props.subtitle}>
-      <Segments high="button" value={value} onChange={onChange} options={options} />
+      <Segments high="row" value={value} onChange={onChange} options={options} />
     </OptionRow>
   );
 }
@@ -138,7 +138,7 @@ function PhoneLook(props: Props) {
         <OptionRow below title="Theme">
           <Segments
             fill
-            high="button"
+            high="row"
             value={s.theme}
             onChange={(theme) => set({ theme })}
             options={allThemes}
@@ -150,7 +150,7 @@ function PhoneLook(props: Props) {
         <OptionRow below title="Density">
           <Segments
             fill
-            high="button"
+            high="row"
             value={s.density}
             onChange={(density) => set({ density })}
             options={densities}
@@ -217,12 +217,7 @@ function ComputerLook(props: Props) {
       <Section title="Theme">
         <Card>
           <OptionRow title="Theme">
-            <Segments
-              high="button"
-              value={s.theme}
-              onChange={(theme) => set({ theme })}
-              options={allThemes}
-            />
+            <Segments high="row" value={s.theme} onChange={(theme) => set({ theme })} options={allThemes} />
           </OptionRow>
           <MarkRow settings={s} set={set} />
           <ContrastRow settings={s} set={set} />
@@ -238,7 +233,7 @@ function ComputerLook(props: Props) {
         <Card>
           <OptionRow title="Density">
             <Segments
-              high="button"
+              high="row"
               value={s.density}
               onChange={(density) => set({ density })}
               options={densities}
@@ -246,7 +241,7 @@ function ComputerLook(props: Props) {
           </OptionRow>
           <OptionRow title="Text">
             <Segments
-              high="button"
+              high="row"
               value={own(s)}
               onChange={(mine) => set({ textPx: mine ? 15 : 0, textSize: TextSize.UNSPECIFIED })}
               options={[
@@ -317,7 +312,7 @@ function ComputerLook(props: Props) {
           <IconRow settings={s} set={set} />
           <OptionRow title="Network names" subtitle="Next to the icon">
             <Segments
-              high="button"
+              high="row"
               value={s.networkNames}
               onChange={(networkNames) => set({ networkNames })}
               options={[

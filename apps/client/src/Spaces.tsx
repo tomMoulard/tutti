@@ -310,6 +310,7 @@ export function SpaceChoice(props: { account: Account }) {
   return (
     <Segments
       edged
+      high="row"
       options={spaces.map((s) => ({ label: s.name, value: s.id }))}
       values={chosen}
       onChange={(spaceId) => {

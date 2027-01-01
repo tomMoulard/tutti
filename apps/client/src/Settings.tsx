@@ -11,6 +11,7 @@ import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { isAnyChanged, ResetAll } from "./ConfigEditor";
 import { startSettings } from "./configFile";
+import { onlyTouch } from "./device";
 import { EverydayPage } from "./EverydayPage";
 import { FontsPage, fontsInUse } from "./FontsPage";
 import { GesturesPage, gestureNote } from "./GesturesPage";
@@ -291,7 +292,7 @@ export function SettingsMenu(props: {
   const t = useTheme();
   const changes = changesOf(props.settings);
   const [listed, setListed] = useState(false);
-  const allOptions = optionsOn(useWindowDimensions().width < 600);
+  const allOptions = optionsOn(useWindowDimensions().width < 600, onlyTouch());
   const { run, error } = useAction();
   const { networks } = useAccounts();
   const { found: newest } = useLastLook();

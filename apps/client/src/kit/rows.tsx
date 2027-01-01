@@ -476,7 +476,9 @@ export function SwitchRow(props: {
 }) {
   return (
     <OptionRow title={props.title} subtitle={props.subtitle} left={props.left} bare={props.bare}>
-      <View style={{ paddingHorizontal: 2 }}>
+      <View
+        style={{ minHeight: props.bare ? 0 : sizes.touch, justifyContent: "center", paddingHorizontal: 2 }}
+      >
         <Switch label={props.title} on={props.on} disabled={props.disabled} onChange={props.onChange} />
       </View>
     </OptionRow>

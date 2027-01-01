@@ -496,12 +496,14 @@ function OnePage(
               />
             </OptionRow>
             {accounts.some((a) => a.canImport) && (
-              <ListRow
-                title="Old messages"
-                subtitle="How far back Tutti reads, for all your networks"
-                opens
-                onPress={props.onOldMessages}
-              />
+              <View role="group" aria-label="Old messages">
+                <ListRow
+                  title="Old messages"
+                  subtitle="How far back Tutti reads, for all your networks"
+                  opens
+                  onPress={props.onOldMessages}
+                />
+              </View>
             )}
           </Card>
         </Folded>
@@ -611,6 +613,7 @@ function OneAccount(props: { account: Account; many: boolean }) {
           <Button
             danger
             kind="quiet"
+            space="near"
             label="Disconnect"
             disabled={busy || a.simulated}
             onPress={() => void run(() => api.disconnectAccount({ network: a.network, accountId: a.id }))}

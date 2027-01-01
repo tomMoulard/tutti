@@ -295,62 +295,64 @@ function Password(props: { account?: ListDevicesResponse; onChange: () => Promis
         account?.noPassword ? `You log in with ${connected.map(serviceName).join(" and ")} only` : undefined
       }
     >
-      <Card padded>
-        <Proof onPage label="Password now" account={account} value={current} onChange={setCurrent} />
-        <Field
-          label="New password"
-          secureTextEntry
-          autoComplete="new-password"
-          value={next}
-          onChangeText={(x) => {
-            setNext(x);
-            setSaved(false);
-          }}
-        />
-        <Field
-          label="New password again"
-          secureTextEntry
-          autoComplete="new-password"
-          value={again}
-          onChangeText={setAgain}
-        />
-        {account && connected.length > 0 && next !== "" && (
-          <View style={{ marginHorizontal: -16 }}>
-            {connected.map((service) => (
-              <SwitchRow
-                key={service}
-                title={`Also remove ${serviceName(service)}`}
-                subtitle={`${addressAt(account, service)} can log in as you`}
-                on={removed.includes(service)}
-                onChange={(on) =>
-                  setRemoved(on ? [...removed, service] : removed.filter((x) => x !== service))
-                }
-              />
-            ))}
-          </View>
-        )}
-        <ErrorText text={different ? "The two are not the same." : error} />
-        {saved ? (
-          <View role="status">
-            <T size={14} muted>
-              Your password is new. Your other devices must log in again.
-            </T>
-          </View>
-        ) : (
-          <PasswordRule password={next} then="Your other devices must log in again." />
-        )}
-        <Row>
-          <Button
-            strong
-            kind="solid"
-            label="Save"
-            hint="Save the password"
-            disabled={busy || !current || !isStrong(next) || next !== again}
-            onPress={() => void save()}
+      <View role="group" aria-label="Password">
+        <Card padded>
+          <Proof onPage label="Password now" account={account} value={current} onChange={setCurrent} />
+          <Field
+            label="New password"
+            secureTextEntry
+            autoComplete="new-password"
+            value={next}
+            onChangeText={(x) => {
+              setNext(x);
+              setSaved(false);
+            }}
           />
-          <Button kind="quiet" label="Cancel" hint="Empty the fields of the password" onPress={empty} />
-        </Row>
-      </Card>
+          <Field
+            label="New password again"
+            secureTextEntry
+            autoComplete="new-password"
+            value={again}
+            onChangeText={setAgain}
+          />
+          {account && connected.length > 0 && next !== "" && (
+            <View style={{ marginHorizontal: -16 }}>
+              {connected.map((service) => (
+                <SwitchRow
+                  key={service}
+                  title={`Also remove ${serviceName(service)}`}
+                  subtitle={`${addressAt(account, service)} can log in as you`}
+                  on={removed.includes(service)}
+                  onChange={(on) =>
+                    setRemoved(on ? [...removed, service] : removed.filter((x) => x !== service))
+                  }
+                />
+              ))}
+            </View>
+          )}
+          <ErrorText text={different ? "The two are not the same." : error} />
+          {saved ? (
+            <View role="status">
+              <T size={14} muted>
+                Your password is new. Your other devices must log in again.
+              </T>
+            </View>
+          ) : (
+            <PasswordRule password={next} then="Your other devices must log in again." />
+          )}
+          <Row>
+            <Button
+              strong
+              kind="solid"
+              label="Save"
+              hint="Save the password"
+              disabled={busy || !current || !isStrong(next) || next !== again}
+              onPress={() => void save()}
+            />
+            <Button kind="quiet" label="Cancel" hint="Empty the fields of the password" onPress={empty} />
+          </Row>
+        </Card>
+      </View>
     </Section>
   );
 }
@@ -392,6 +394,7 @@ function People(props: { me: string }) {
                 <Button
                   kind="quiet"
                   danger
+                  space="near"
                   label="Remove"
                   hint={`Remove ${u.name}`}
                   onPress={() => setSheet({ kind: "remove", user: u })}

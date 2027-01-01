@@ -716,6 +716,8 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="As high as a button">
             <Segments high="button" options={sizeOptions} value="small" onChange={nothing} />
+            <Segments high="row" options={sizeOptions} value="small" onChange={nothing} />
+            <Segments edged high="row" options={sizeOptions} values={["small"]} onChange={nothing} />
           </Shown>
           <Shown name="More than one">
             <Segments options={sizeOptions} values={["small", "large"]} onChange={nothing} />

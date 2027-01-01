@@ -202,9 +202,10 @@ export function Segments<V>(props: {
   side?: number;
   /**
    * Higher parts, for the main choice of a sheet or of a page. "button" is as high as a
-   * button with its frame, and its active choice has the color of the page.
+   * button with its frame, and its active choice has the color of the page. "row" has the
+   * same height in a row of options.
    */
-  high?: boolean | "button";
+  high?: boolean | "button" | "row";
   /** A line around each active choice, where more than one can be active. */
   edged?: boolean;
   disabled?: boolean;
@@ -218,6 +219,7 @@ export function Segments<V>(props: {
   // A large text needs the space at its sides.
   const side = props.side ?? (below ? (t.scale > 1.2 ? 3 : 8) : props.fill ? 8 : 12);
   const thumb = props.high === "button" ? t.surface : t.thumb;
+  const height = !props.high ? 38 : props.high === true ? sizes.touch : 40;
   return (
     <View
       role={props.tabs ? "tablist" : undefined}
@@ -242,7 +244,7 @@ export function Segments<V>(props: {
               flexGrow: o.share ?? 1,
               flexShrink: 1,
               flexBasis: props.fill ? 0 : "auto",
-              minHeight: props.high === "button" ? 40 : props.high ? sizes.touch : 38,
+              minHeight: height,
               minWidth: props.fill ? "auto" : (o.width ?? (below ? 34 : 0)),
               paddingHorizontal: o.width && !props.fill ? 0 : side,
               borderRadius: corners.inner,

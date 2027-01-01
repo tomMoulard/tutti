@@ -22,7 +22,7 @@ export const foldedTitle = "More options";
 
 /** The options of each page, with more words for the search after a colon. */
 const byPage: Partial<Record<Tab, string[]>> = {
-  everyday: ["Notify me: notifications everything people nothing", "Language of Tutti: english"],
+  everyday: ["Notify me: notifications everything people nothing"],
   account: [
     "Password: account change login",
     "Google: connect remove log in account",
@@ -48,7 +48,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   look: [
     "Follow this device: system automatic",
-    "Language: english",
+    "Language: english of tutti",
     "Theme: dark light black",
     "Destination colour: color highlight yellow",
     "High contrast",
@@ -233,7 +233,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
 };
 
 /** The pages of a phone have these names, and not the ones of a computer. */
-const onlyPhone = ["Text size", "Return key sends", "Follow Do Not Disturb"];
+const onlyPhone = ["Text size", "Follow Do Not Disturb"];
 /** A phone has no mouse, no second column, and a shorter page for experts. */
 const onlyComputer = [
   "Text",
@@ -241,7 +241,6 @@ const onlyComputer = [
   "When the chat list is folded",
   "Fold it by itself",
   "Longest line of a message",
-  "Send with",
   "Open a thread",
   "Follow Do Not Disturb and Focus",
   "Two-finger swipe on a chat",
@@ -270,8 +269,11 @@ const allOptions: OptionInfo[] = Object.entries(byPage).flatMap(([tab, lines]) =
 const optionsWithout = (titles: string[]) => allOptions.filter((o) => !titles.includes(o.title));
 const phoneOptions = optionsWithout(onlyComputer);
 const computerOptions = optionsWithout(onlyPhone);
-/** The options that the pages of this screen show. */
-export const optionsOn = (phone: boolean) => (phone ? phoneOptions : computerOptions);
+/** The options that the pages of this screen show. A device without a keyboard has its own option for the Enter key. */
+export const optionsOn = (phone: boolean, touch: boolean) =>
+  (phone ? phoneOptions : computerOptions).filter(
+    (o) => o.title !== (touch ? "Send with" : "Return key sends"),
+  );
 
 /** Goes to an option on the page that opens now, and marks it for a moment. */
 export function showOption(title: string, color: string) {

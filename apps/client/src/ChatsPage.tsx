@@ -113,7 +113,7 @@ export function SendKeys(props: Common & { roomy?: boolean; fill?: boolean }) {
   const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
   return (
     <Segments
-      high={roomy && "button"}
+      high={roomy && "row"}
       fill={fill}
       value={props.settings[key]}
       onChange={(on) => props.set({ [key]: on })}
@@ -379,7 +379,7 @@ export function ChatsPage(props: {
             </OptionRow>
             <OptionRow title="Lines of text for each chat">
               <Segments
-                high="button"
+                high="row"
                 value={s.hidePreviews ? 0 : s.longPreviews ? 2 : 1}
                 onChange={(n) => set({ hidePreviews: n === 0, longPreviews: n === 2 })}
                 options={[0, 1, 2].map((n) => ({ label: `${n}`, hint: `Lines of text: ${n}`, value: n }))}
@@ -609,7 +609,7 @@ export function ChatsPage(props: {
             />
             <OptionRow title="Voice speed">
               <Segments
-                high="button"
+                high="row"
                 value={speed}
                 onChange={setSpeed}
                 options={speeds.map((n) => ({ label: `${n}×`, hint: `Voice speed ${n}`, value: n }))}
