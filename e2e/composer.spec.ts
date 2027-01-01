@@ -86,6 +86,8 @@ test("the icon says where the message goes, and words come only when it is not e
   await page.getByRole("button", { name: /^Climbers/ }).click();
   await expect(place(page)).toHaveText("2To 2 peopleEach on their own network");
   await expect(text(page)).toHaveAttribute("placeholder", "Message to the team");
+  const hint = () => text(page).evaluate((e) => getComputedStyle(e, "::placeholder").color);
+  expect(await hint()).toBe("rgb(117, 117, 117)");
 });
 
 test("the focus is strong and moves nothing, and the buttons have an order", async ({ page }) => {

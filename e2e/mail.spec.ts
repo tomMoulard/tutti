@@ -58,7 +58,7 @@ test.beforeEach(async ({ hub }) => {
   await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
 });
 
-test("the activity shows the people of an email before its subject", async ({ page, hub }) => {
+test("the activity names an email by its subject", async ({ page, hub }) => {
   const replyTo = await openLease(page, hub);
   await text(page).fill("Thank you both");
   await button(page, "Send by email to Inès and Camille").click();
@@ -71,9 +71,7 @@ test("the activity shows the people of an email before its subject", async ({ pa
   });
   await button(page, "Activity").first().click();
   await expect(
-    page
-      .getByRole("list", { name: "Activity" })
-      .getByText("In Inès Carrel, Camille Roy: Lease for rue Oberkampf", { exact: true }),
+    page.getByRole("list", { name: "Activity" }).getByText("Lease for rue Oberkampf", { exact: true }),
   ).toBeVisible();
 });
 
@@ -141,6 +139,9 @@ test("the title of an email opens the list of its people", async ({ page, hub })
 test("the user changes who gets a reply", async ({ page, hub }) => {
   await openLease(page, hub);
   await line(page).click();
+  // The line stays soft while its panel is open.
+  await expect(line(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(line(page)).toHaveCSS("background-color", "rgb(239, 239, 237)");
   const of = (name: string) => people(page).getByRole("group", { name });
   await expect(of("Camille Roy").getByRole("button", { name: "Copy" })).toHaveAttribute(
     "aria-pressed",
@@ -496,6 +497,19 @@ test("the list of a large email opens with a press", async ({ page, hub }) => {
   await people(page).getByRole("button", { name: "Show 4 more people" }).click();
   await last.getByRole("button", { name: "Out" }).click();
   await expect(line(page)).toContainText("Guest8 does not get it");
+});
+
+test("the menu of an email shows the complete address of each account", async ({ page, hub }, info) => {
+  const second = "the.second.account@northlight.example";
+  await hub.call("AddAccount", { network: "email", address: second });
+  await receive(hub, ines, { subject: "Floor plans", body: "Here are the floor plans." });
+  await page.getByRole("button", { name: /^Inès Carrel, / }).click();
+  await nextMessage(page, "Email").click();
+  const address = page.getByRole("menu", { name: "Send with" }).getByText(second).first();
+  await expect(address).toBeVisible();
+  const hidden = (e: Element) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
+  expect(await address.evaluate(hidden)).toEqual([0, 0]);
+  await page.screenshot({ path: info.outputPath("addresses.png") });
 });
 
 test("an email to one person continues a discussion, or starts one", async ({ page, hub }, info) => {

@@ -198,7 +198,10 @@ test("a signature goes below each message of its network", async ({ page, hub })
 const old = async (hub: Hub, daysAgo: number, body: string) =>
   hub.call("Receive", { network: "sms", fromAddress: "+33600000777", fromName: "Zoe Lind", body, daysAgo });
 
-test("a chat gets its older messages from the network", async ({ page, hub }, info) => {
+test("a short chat gets its older messages by itself, and has a button when this fails", async ({
+  page,
+  hub,
+}, info) => {
   await hub.call("Receive", {
     network: "sms",
     fromAddress: "+33600000777",
@@ -207,9 +210,10 @@ test("a chat gets its older messages from the network", async ({ page, hub }, in
   });
   await old(hub, 50, "From the last month");
   await old(hub, 200, "From the last year");
+  await hub.call("SetBehavior", { network: "sms", linkError: "no route" });
   await page.getByRole("button", { name: /^Zoe Lind/ }).click();
   await expect(messages(page)).toContainText("New");
-  await hub.call("SetBehavior", { network: "sms", linkError: "no route" });
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await button(page, "Show older messages").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(messages(page)).not.toContainText("From the last");
@@ -220,9 +224,9 @@ test("a chat gets its older messages from the network", async ({ page, hub }, in
   await expect(button(page, /^SMS\. Connected/)).toBeVisible({ timeout: 15_000 });
   await button(page, "Chats").click();
   await page.getByRole("button", { name: /^Zoe Lind/ }).click();
-  await button(page, "Show older messages").click();
   await expect(messages(page)).toContainText("From the last year");
   await expect(messages(page)).toContainText("From the last month");
+  await expect(button(page, "Show older messages")).toHaveCount(0);
 });
 
 test("the import period and the signals are options of one network", async ({ page, hub }) => {

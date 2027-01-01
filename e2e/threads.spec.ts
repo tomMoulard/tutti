@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
 
 const ines = { fromAddress: "+33600000071", fromName: "Inès Carrel" };
@@ -21,6 +21,7 @@ async function askAndQuote(hub: Hub) {
   return replyTo;
 }
 
+const openInesMail = (page: Page) => page.getByRole("button", { name: /^Inès Carrel, / }).click();
 const openInes = async (page: Page) => {
   await page.getByRole("button", { name: /^Inès Carrel, / }).click();
   await expect(messages(page)).toContainText("door code");
@@ -278,6 +279,7 @@ test("only the thread beside a chat has the black send button, until the chat ha
     black,
   );
   await expect(send).toHaveCSS("background-color", soft);
+  await expect(send.locator("svg")).toHaveAttribute("stroke", "#18191B");
   await page.getByLabel("Message", { exact: true }).fill("Hello");
   await expect(send).toHaveCSS("background-color", black);
 });
@@ -294,8 +296,9 @@ test("the assistant drafts a reply in a thread from this thread only", async ({ 
   await thread(page).getByRole("button", { name: "Draft a reply" }).click();
   expect((await asked).postDataJSON().threadId).toBeTruthy();
   await expect(field(page)).toHaveValue("Fake draft from 2 messages.");
-  await thread(page).getByRole("button", { name: "Clear the draft" }).click();
-  await expect(field(page)).toHaveValue("");
+  // The same button writes another one, and the user changes the text in the field.
+  await expect(thread(page).getByRole("button", { name: "Draft a reply" })).toBeVisible();
+  await expect(thread(page).getByRole("button", { name: "Clear the draft" })).toHaveCount(0);
   expect(await hub.sent()).toEqual([]);
 });
 
@@ -314,4 +317,135 @@ test("a thread on a phone has a way back, and opens at its last message", async 
   await button(page, "Back").click();
   await expect(thread(page)).toHaveCount(0);
   await expect(messages(page)).toBeVisible();
+});
+
+const theo = { network: "slack", fromAddress: "U0THEO", fromName: "Theo Martin" };
+const noorOnSlack = { network: "slack", fromAddress: "U0NOOR", fromName: "Noor Haddad" };
+const jonas = { network: "whatsapp", fromAddress: "+33600000081", fromName: "Jonas Keller" };
+const priya = { network: "sms", fromAddress: "+33600000082", fromName: "Priya Shah" };
+
+/** A team on three networks. Priya did not get its question, and the other people answer it. */
+async function askTeam(hub: Hub) {
+  const members = [theo, noorOnSlack, jonas, priya];
+  for (const m of members) await hub.call("Receive", { ...m, body: "Hello" });
+  const idOf = async (name: string) =>
+    (await hub.call("ListChats")).chats.find((c: Json) => c.title === name)?.personId;
+  for (const m of members) await expect.poll(() => idOf(m.fromName)).toBeTruthy();
+  const { team } = await hub.call("CreateTeam", {
+    name: "Studio move",
+    acceptRelay: true,
+    members: await Promise.all(
+      members.map(async (m) => ({ personId: await idOf(m.fromName), network: m.network })),
+    ),
+  });
+  await expect.poll(hub.sent).toHaveLength(3); // Each network gets the note about the team.
+  await hub.call("SetBehavior", { network: "sms", sendError: "offline" });
+  await hub.call("SendTeamMessage", { teamId: team.id, body: "Who can help on Friday?" });
+  const copy = async (network: string) =>
+    (await hub.call("ListSent")).messages.find(
+      (m: Json) => m.network === network && m.body.includes("Who can help"),
+    );
+  await expect.poll(async () => (await copy("slack")) && (await copy("whatsapp"))).toBeTruthy();
+  const answer = async (from: typeof theo, body: string) => {
+    const { conversationId, externalId } = await copy(from.network);
+    await hub.call("Receive", { ...from, groupId: conversationId, body, replyTo: externalId });
+  };
+  await answer(theo, "I can");
+  await answer(noorOnSlack, "Me too");
+  await answer(jonas, "I bring the boxes");
+  const { conversationId, externalId } = await copy("slack");
+  await hub.call("ReactReceived", { ...noorOnSlack, conversationId, externalId, emoji: "🎉" });
+}
+
+const question = (place: Locator) =>
+  place.getByRole("article").filter({ hasText: "Who can help on Friday?" });
+
+test("a thread of a team says who gets a quote, and leaves the reactions and the failure in the chat", async ({
+  page,
+  hub,
+}) => {
+  // The card of a new thread, on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await askTeam(hub);
+  await page.reload();
+  await button(page, "Threads").first().click();
+  await expect(page.getByRole("region", { name: "Thread in Studio move" })).toContainText("Two with a quote");
+
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await page.reload();
+  await page.getByRole("button", { name: /^Studio move/ }).click();
+  // The name and the people are near each other, in the middle of the head.
+  const heading = page.getByRole("heading", { name: "Studio move" });
+  const people = page.getByText(/^((Noor|Jonas|Priya|Theo)(, |$)){4}$/);
+  await expect(people).toBeVisible();
+  expect((await heading.boundingBox())?.y).toBe(11.5);
+  expect((await people.boundingBox())?.y).toBe(36.5);
+  await expect(page.getByText("Priya did not get this. Offline.")).toHaveCount(1);
+  await expect(question(messages(page))).toContainText("🎉");
+  await messages(page)
+    .getByRole("button", { name: /^3 replies/ })
+    .click();
+  await expect(thread(page)).toContainText("Jonas and Priya get it with a quote");
+  await expect(question(thread(page))).toBeVisible();
+  await expect(question(thread(page))).not.toContainText("🎉");
+  await expect(question(thread(page))).not.toContainText("did not get this");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole("button", { name: /^Studio move/ }).click();
+  await messages(page)
+    .getByRole("button", { name: /^3 replies/ })
+    .click();
+  await expect(thread(page)).toContainText("Jonas, Priya: as a quote");
+});
+
+test("a card of a thread shows the first message without its file, and the subject of an email", async ({
+  page,
+  hub,
+}) => {
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+  const from = { fromAddress: "ines@northlight.example", fromName: "Inès Carrel" };
+  const files = [{ name: "Plan A.pdf", mediaType: "application/pdf", data: "JVBERi0=" }];
+  const replyTo = await receive(hub, mails, { ...from, subject: "Floor plans", body: "Which one?", files });
+  await receive(hub, mails, { ...from, subject: "Floor plans", body: "I prefer A.", replyTo });
+  await openInesMail(page);
+  await expect(messages(page)).toContainText("Plan A.pdf");
+  await button(page, "Threads").first().click();
+  const card = page.getByRole("region", { name: "Thread in Inès Carrel" });
+  await expect(card.getByRole("button", { name: "Open the chat Inès Carrel" })).toContainText("Floor plans");
+  await expect(card.getByRole("log")).toContainText("Floor plansWhich one?");
+  await expect(card).not.toContainText("Plan A.pdf");
+});
+
+test("a file is as wide as the text below it on a phone, and the mark of a sent message is small", async ({
+  page,
+  hub,
+}) => {
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+  const from = { fromAddress: "ines@northlight.example", fromName: "Inès Carrel" };
+  const files = [{ name: "Plan A.pdf", mediaType: "application/pdf", data: "JVBERi0=" }];
+  const body = "Here are the floor plans of the two flats that we saw on Monday, with their prices.";
+  await receive(hub, mails, { ...from, subject: "Floor plans", body, files });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openInesMail(page);
+  const boxOf = async (l: Locator) => {
+    const box = await l.boundingBox();
+    if (!box) throw new Error("it is not on the page");
+    return box;
+  };
+  const article = messages(page).getByRole("article").first();
+  const download = await boxOf(article.getByRole("button", { name: "Download Plan A.pdf" }));
+  const bubble = await boxOf(article.getByText(body, { exact: true }));
+  // The card ends where the bubble ends: 15 after the text, and 9 after the button.
+  expect(bubble.x + bubble.width + 15).toBeCloseTo(download.x + download.width + 9, 0);
+  await expect(article.getByRole("button", { name: /^Open Plan A/ }).locator("svg")).toHaveAttribute(
+    "width",
+    "24",
+  );
+
+  await page.getByLabel("Message", { exact: true }).fill("Thank you");
+  await button(page, "Send by Email").click();
+  const mark = button(page, "Sent. Show when").locator("svg");
+  await expect(mark).toHaveAttribute("width", "16");
+  await expect(mark).toHaveAttribute("stroke-width", "1.8");
 });

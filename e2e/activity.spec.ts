@@ -150,7 +150,7 @@ for (const [width, textPx] of [
     const bob = lines(page).filter({ hasText: "in the train" });
     const failed = lines(page).filter({ hasText: "Not sent: Hello" });
     for (const [line, person, where] of [
-      [bob, "Bob Chen", "Direct chat"],
+      [bob, "Bob Chen", "Chat with Bob"],
       [failed, "Carol Diaz", "Open to retry"],
     ] as const) {
       const name = line.getByText(person, { exact: true });
@@ -243,8 +243,7 @@ for (const [size, width, height, side, space] of [
       expect(field.width).toBe(card.width - 2 * side);
       expect(card.y + card.height - field.y - field.height).toBeCloseTo(side, 0);
       const first = await boxOf(thread.getByText("Carol", { exact: true }).first());
-      expect(first.y - card.y).toBeGreaterThanOrEqual(20);
-      expect(first.y - card.y).toBeLessThanOrEqual(30);
+      expect(first.y - card.y).toBeCloseTo(side, 0);
     }).toPass();
     await expect(thread.locator("..")).toHaveCSS("row-gap", `${space}px`);
   });
