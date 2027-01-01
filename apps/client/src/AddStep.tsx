@@ -1,6 +1,6 @@
 import { View } from "react-native";
-import type { Icon } from "./icons";
-import { Card, ListRow, Section, Sheet, T, Tap } from "./kit";
+import { type Icon, More } from "./icons";
+import { Card, IconButton, ListRow, Section, Sheet, T, Tap } from "./kit";
 import { sizes } from "./theme";
 
 export type Item = {
@@ -62,21 +62,33 @@ function PaletteItem(props: Item & { high: boolean }) {
 }
 
 /** The same parts on a phone. A part that is not possible at this place is not in the list. */
-export function AddSheet(props: { title: string; groups: Group[]; onClose: () => void }) {
+export function AddSheet(props: {
+  title: string;
+  groups: Group[];
+  /** Opens the steps that few workflows need. */
+  onMore?: () => void;
+  onClose: () => void;
+}) {
   return (
-    <Sheet title={props.title} onClose={props.onClose}>
-      {props.groups
-        .map((g) => ({ ...g, items: g.items.filter((i) => !i.off) }))
-        .filter((g) => g.items.length > 0)
-        .map((g) => (
-          <Section key={g.title} title={g.title}>
-            <Card>
-              {g.items.map((i) => (
-                <ListRow key={i.label} icon={i.icon} title={i.label} subtitle={i.about} onPress={i.run} />
-              ))}
-            </Card>
-          </Section>
-        ))}
+    <Sheet
+      title={props.title}
+      beside={props.onMore && <IconButton label="More steps" icon={More} onPress={props.onMore} />}
+      onClose={props.onClose}
+    >
+      <View style={{ gap: 20 }}>
+        {props.groups
+          .map((g) => ({ ...g, items: g.items.filter((i) => !i.off) }))
+          .filter((g) => g.items.length > 0)
+          .map((g) => (
+            <Section near key={g.title} title={g.title}>
+              <Card>
+                {g.items.map((i) => (
+                  <ListRow key={i.label} icon={i.icon} title={i.label} subtitle={i.about} onPress={i.run} />
+                ))}
+              </Card>
+            </Section>
+          ))}
+      </View>
     </Sheet>
   );
 }

@@ -3,12 +3,13 @@ import { ScrollView, View } from "react-native";
 import { AddSheet, type Group, type Item, Palette } from "./AddStep";
 import { api, useAction } from "./api";
 import { Arrow, Flow, large, Node, type Size, small, spread } from "./Flow";
-import { type Chat, type Network, StepKind, WorkflowResult } from "./gen/tutti/v1/tutti_pb";
-import { Check, Play, Send } from "./icons";
-import { Button, ErrorText, Header, Net, NextMark, Row, Sheet, T } from "./kit";
+import { type Chat, type Network, StepKind, TriggerKind, WorkflowResult } from "./gen/tutti/v1/tutti_pb";
+import { Play, Plus, SendUp, Yes } from "./icons";
+import { Button, ErrorText, Header, Net, NextMark, Row, Sheet, SheetButtons, T } from "./kit";
 import { useModels } from "./Models";
 import { NewWorkflow } from "./NewWorkflow";
 import { PartOptions, results, titleOfPart, triggers } from "./PartOptions";
+import { chatKey } from "./prefs";
 import { kindsOf } from "./StepForm";
 import { StepList } from "./StepList";
 import * as tree from "./steps";
@@ -42,6 +43,10 @@ function placeForNew(steps: tree.Step[], selected: Selected): [tree.Place, numbe
   return ["", selected === "when" ? 0 : steps.length];
 }
 
+/** Few workflows need these steps, so a phone shows them one press later. */
+const isRare = (k: StepKind) => [StepKind.WAIT, StepKind.WEB, StepKind.CODE, StepKind.CALL].includes(k);
+const isUsual = (k: StepKind) => !isRare(k);
+
 /** Shows the steps of a workflow: a drawing on a large screen, and a list on a phone. A press on a step opens its options. */
 export function WorkflowEditor(props: {
   start: Form;
@@ -55,7 +60,7 @@ export function WorkflowEditor(props: {
   const [form, setForm] = useState(props.start);
   const [saved, setSaved] = useState(props.start);
   const [selected, setSelected] = useState<Selected>("when");
-  const [sheet, setSheet] = useState<"options" | "add" | "send" | "test">();
+  const [sheet, setSheet] = useState<"options" | "add" | "more" | "send" | "test" | "leave">();
   const [talks, setTalks] = useState(false);
   const [width, setWidth] = useState(0);
   // The hint shows only after a click on "Save".
@@ -106,14 +111,16 @@ export function WorkflowEditor(props: {
     (k === StepKind.CALL && form.chat.startsWith("teamId")) ||
     (k === StepKind.WAIT && onlyMe) ||
     ((k === StepKind.CONDITION || k === StepKind.REPEAT) && tree.depth(list) >= 2);
-  const stepsOf = (group: string): Item[] =>
-    kindsOf(group).map((k) => ({
-      label: k.add,
-      about: k.about,
-      icon: k.icon,
-      off: off(k.kind),
-      run: () => add(k.kind),
-    }));
+  const stepsOf = (group: string, has = (_: StepKind) => true): Item[] =>
+    kindsOf(group)
+      .filter((k) => has(k.kind))
+      .map((k) => ({
+        label: k.add,
+        about: k.about,
+        icon: k.icon,
+        off: off(k.kind),
+        run: () => add(k.kind),
+      }));
   const end = (what: Partial<Form>, to: Selected) => {
     set(what);
     select(to);
@@ -121,7 +128,7 @@ export function WorkflowEditor(props: {
   const askMe: Item = {
     label: "Ask me",
     about: "It waits for your yes",
-    icon: Check,
+    icon: Yes,
     off: !sends,
     run: () => end({ auto: false }, "ask"),
   };
@@ -134,33 +141,35 @@ export function WorkflowEditor(props: {
       run: () => end({ result: x.value }, "send"),
     }),
   ) as [Item, Item, Item];
-  const ways = [message, draft, ...stepsOf("Send"), me];
-  const starts: Item[] = triggers.map((x) => ({
-    label: x.label,
-    run: () => end({ trigger: x.value }, "when"),
-  }));
+  const ways = [message, draft, ...stepsOf("Send")];
+  // The options of "When" and of "Send" have the choices that are not here.
+  const starts: Item[] = triggers
+    .filter((x) => x.value !== TriggerKind.UNSPECIFIED)
+    .map((x) => ({ label: x.label, run: () => end({ trigger: x.value }, "when") }));
   const palette: Group[] = [
     { title: "When", items: starts },
-    ...["AI", "Logic", "Tool"].map((title) => ({ title, items: stepsOf(title) })),
+    ...["AI", "Logic", "Tool"].map((title) => ({ title, items: stepsOf(title, (k) => k !== StepKind.WAIT) })),
     { title: "You", items: [askMe] },
     { title: "Send", items: ways },
     { title: "Call", items: stepsOf("Call") },
   ];
+  const isStep = selected.startsWith("step:") || selected.startsWith("add:");
+  const canWait = wide && isStep && !off(StepKind.WAIT);
+  const rare = ["Logic", "Tool", "Call"].flatMap((group) => stepsOf(group, isRare));
   const parts: Group[] = [
-    { title: "Logic", items: stepsOf("Logic") },
+    { title: "Logic", items: stepsOf("Logic", isUsual) },
     { title: "AI", items: stepsOf("AI") },
     {
       title: "Tools and people",
       items: [
-        ...stepsOf("Tool"),
+        ...stepsOf("Tool", isUsual),
         askMe,
         {
           label: "Send",
           about: "Message, draft, picture, video or voice",
-          icon: Send,
+          icon: SendUp,
           run: () => setSheet("send"),
         },
-        ...stepsOf("Call"),
       ],
     },
   ];
@@ -171,6 +180,9 @@ export function WorkflowEditor(props: {
       chats={props.chats}
       networks={props.networks}
       fixed={props.fixed}
+      addsInside={!wide}
+      onWait={canWait ? () => add(StepKind.WAIT) : undefined}
+      onTalk={wide ? () => setTalks(true) : undefined}
       selected={selected}
       onSelect={select}
       onRemoved={() => {
@@ -191,10 +203,13 @@ export function WorkflowEditor(props: {
   const model = models.find((m) => m.id === form.model) ?? inUse;
   const problem = error || (tried && missing?.[1]) || "";
   const title = titleOfPart(selected, form);
+  // A draft of the assistant is not saved yet.
+  const unsaved = changed || isDraft;
   if (talks) {
     return (
       <NewWorkflow
-        start={form}
+        start={form.id || unsaved ? form : undefined}
+        chat={props.chats.find((c) => chatKey(c) === form.chat)}
         chats={props.chats}
         networks={props.networks}
         onEdit={(f) => {
@@ -211,17 +226,17 @@ export function WorkflowEditor(props: {
       <Header
         title={form.name || "New workflow"}
         subtitle={`${form.enabled ? "On" : "Off"}. ${resultText(form, props.networks)}`}
-        onBack={props.onClose}
+        onBack={unsaved ? () => setSheet("leave") : props.onClose}
       >
         {canTest(form) && (
-          <Button
+          <Button space="roomy"
             icon={wide ? Play : undefined}
             label={wide ? "Test with an old message" : "Test"}
             onPress={ifComplete(() => setSheet("test"))}
           />
         )}
         {(wide || changed || !form.id) && (
-          <Button kind="solid" label={isDraft ? "Turn it on" : "Save"} disabled={busy} onPress={save} />
+          <Button space="roomy" kind="solid" label={isDraft ? "Turn it on" : "Save"} disabled={busy} onPress={save} />
         )}
       </Header>
       {problem !== "" && (
@@ -268,14 +283,15 @@ export function WorkflowEditor(props: {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 14 }}>
           <StepList {...shared} model={model?.name ?? "the model in use"} />
           <Row>
-            <Button
+            <Button space="roomy"
+              icon={Plus}
               label="Add a step"
               onPress={() => {
                 setSelected("write");
                 setSheet("add");
               }}
             />
-            <Button label="Tell the assistant" onPress={() => setTalks(true)} />
+            <Button space="roomy" label="Tell the assistant" onPress={() => setTalks(true)} />
           </Row>
         </ScrollView>
       )}
@@ -285,12 +301,30 @@ export function WorkflowEditor(props: {
           {optionsOfPart}
         </Sheet>
       )}
-      {!wide && sheet === "add" && <AddSheet title="Add a step" groups={parts} onClose={closeSheet} />}
-      {!wide && sheet === "send" && (
-        <AddSheet title="Send" groups={[{ title: "", items: ways }]} onClose={closeSheet} />
+      {!wide && sheet === "add" && (
+        <AddSheet title="Add a step" groups={parts} onMore={() => setSheet("more")} onClose={closeSheet} />
       )}
+      {!wide && sheet === "more" && (
+        <AddSheet title="More steps" groups={[{ title: "", items: rare }]} onClose={closeSheet} />
+      )}
+      {!wide && sheet === "send" && (
+        <AddSheet title="Send" groups={[{ title: "", items: [...ways, me] }]} onClose={closeSheet} />
+      )}
+      {sheet === "leave" && <LeaveSheet onLeave={props.onClose} onClose={closeSheet} />}
       {sheet === "test" && <TestSheet workflow={toWorkflow(form)} onClose={closeSheet} />}
     </View>
+  );
+}
+
+function LeaveSheet(props: { onLeave: () => void; onClose: () => void }) {
+  return (
+    <Sheet title="Leave without saving?" width={440} onClose={props.onClose}>
+      <T>The changes in this workflow are not saved.</T>
+      <SheetButtons>
+        <Button space="roomy" label="Stay" onPress={props.onClose} />
+        <Button space="roomy" kind="danger" label="Leave" onPress={props.onLeave} />
+      </SheetButtons>
+    </Sheet>
   );
 }
 

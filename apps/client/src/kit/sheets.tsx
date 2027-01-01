@@ -165,6 +165,8 @@ export function Sheet(props: {
   bare?: "question" | "list";
   /** Returns to what the sheet showed before. */
   onBack?: () => void;
+  /** A button before the cross. */
+  beside?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   /** Comes after the children. A phone shows only its start, until the user scrolls. */
@@ -223,6 +225,7 @@ export function Sheet(props: {
             </T>
           )}
         </View>
+        {props.beside}
         {!bare && <IconButton label="Close" icon={Close} onPress={props.onClose} />}
       </View>
       {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}

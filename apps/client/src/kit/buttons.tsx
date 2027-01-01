@@ -31,6 +31,8 @@ export function Button(props: {
   /** Smaller letters (14), for a button on the line of a text. */
   small?: boolean;
   iconSize?: number;
+  /** Its icon stands nearer to its edge and to its text, for a button that starts where the text above it starts. */
+  flush?: boolean;
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
   /** Less or more space at its sides than the usual one. "link" is for a button that continues a text. */
@@ -89,10 +91,11 @@ export function Button(props: {
         minHeight: height,
         width: props.wide ? "100%" : "auto",
         flexDirection: "row",
-        gap: spaces.gap,
+        gap: props.flush ? 6 : spaces.gap,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: side,
+        paddingLeft: props.flush ? 7 : side,
+        paddingRight: props.flush ? 11 : side,
         // A deletion stays red until it can start.
         opacity: disabled && red ? 0.4 : 1,
         borderRadius: height > sizes.touch ? corners.bar : corners.control,

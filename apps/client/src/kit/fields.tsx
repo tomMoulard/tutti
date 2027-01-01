@@ -50,12 +50,14 @@ export function Field(
     error?: string;
     /** More about it, below the field. */
     note?: string;
+    /** The user can make it higher, with the handle in its corner. */
+    resizes?: boolean;
   },
 ) {
   const t = useTheme();
   const [active, setActive] = useState(false);
   const focus = useContext(ShownState) === "focus" || active;
-  const { hideLabel, style, icon: Mark, pale, right, low, large, error, note, ...rest } = props;
+  const { hideLabel, style, icon: Mark, pale, right, low, large, error, note, resizes, ...rest } = props;
   const ring = focus && !large;
   const disabled = props.editable === false;
   return (
@@ -71,8 +73,8 @@ export function Field(
           alignItems: "center",
           gap: right && !large ? 8 : 10,
           minHeight: large ? 48 : low ? sizes.touch : 46,
-          paddingLeft: 14,
-          paddingRight: right ? (large ? 3 : 8) : 14,
+          paddingLeft: resizes ? 0 : 14,
+          paddingRight: resizes ? 0 : right ? (large ? 3 : 8) : 14,
           borderRadius: large ? corners.bar : corners.control,
           borderWidth: 1,
           borderColor: error ? t.danger : ring ? t.ink : pale ? t.line : t.edge,
@@ -93,6 +95,7 @@ export function Field(
               paddingVertical: low ? 10 : 11,
             },
             large && { fontSize: 16 * t.scale },
+            resizes && ({ resize: "vertical", paddingHorizontal: 14 } as TextStyle),
             // A long placeholder ends with "...", not in the middle of a letter.
             { textOverflow: "ellipsis" } as TextStyle,
             style,
@@ -255,7 +258,7 @@ export function Switch(props: {
         borderRadius: 14,
         padding: 3,
         alignItems: on ? "flex-end" : "flex-start",
-        backgroundColor: disabled ? t.disabledSwitch : on ? t.ink : t.strong,
+        backgroundColor: disabled ? t.disabledSwitch : on ? t.ink : t.off,
       })}
     >
       <View

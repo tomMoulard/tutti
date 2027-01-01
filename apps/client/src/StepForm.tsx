@@ -2,26 +2,27 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
 import {
-  Bot,
+  Agent,
   Calendar,
   Clock,
   Close,
   Code,
   Down,
-  Fork,
+  Find,
   Globe,
   type Icon,
+  IfElse,
   Mic,
-  Pencil,
   Phone,
   Picture,
-  Redo,
-  Search,
+  Plus,
+  Repeat,
   Up,
   Video,
+  Write,
 } from "./icons";
-import { CodeField, Field, IconButton, Segments, T } from "./kit";
-import { factOf } from "./question";
+import { Button, CodeField, Field, IconButton, Row, Segments, T } from "./kit";
+import { factOf, stillNo } from "./question";
 import { StepFile } from "./StepFile";
 import { type Step, sendsFile } from "./steps";
 
@@ -39,7 +40,7 @@ const kinds: {
     kind: StepKind.FIND,
     add: "Read and find",
     about: "A date, an address, a price",
-    icon: Search,
+    icon: Find,
     group: "AI",
     label: "What to find",
     example: "The date and the address",
@@ -48,7 +49,7 @@ const kinds: {
     kind: StepKind.MESSAGE,
     add: "Write a message",
     about: "A draft for you, or to send",
-    icon: Pencil,
+    icon: Write,
     group: "AI",
     label: "What to write",
     example: "Ask them for a date",
@@ -57,7 +58,7 @@ const kinds: {
     kind: StepKind.AGENT,
     add: "Run an agent",
     about: "It works on a task by itself",
-    icon: Bot,
+    icon: Agent,
     group: "AI",
     label: "The task",
     example: "Read https://example.com/prices and find the lowest price",
@@ -66,7 +67,7 @@ const kinds: {
     kind: StepKind.CONDITION,
     add: "If, else",
     about: "If something is true do this, else do that",
-    icon: Fork,
+    icon: IfElse,
     group: "Logic",
     label: "Question",
     example: "Is there a date?",
@@ -75,7 +76,7 @@ const kinds: {
     kind: StepKind.REPEAT,
     add: "Repeat",
     about: "Do steps again, with a limit",
-    icon: Redo,
+    icon: Repeat,
     group: "Logic",
     label: "Repeat until",
     example: "Is there a date?",
@@ -163,6 +164,11 @@ export function span(hours: number): string {
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
+export const timesText = (n: number) => (n === 1 ? "1 time" : `${n} times`);
+
+/** What the workflow does when a repeat ends without a "yes". */
+export const afterLast = (s: Step) => `${stillNo(s.text)}: ${s.goOn ? "go on" : "stop and tell me"}`;
+
 /** What a step does, in a few words. */
 export function titleOf(s: Step): string {
   if (s.kind === StepKind.WAIT) return `Wait for their answer, ${span(Number(s.wait))}`;
@@ -214,6 +220,13 @@ const hints: Partial<Record<StepKind, string>> = {
     "The LLM answers the question before each time. After yes, the workflow does the steps below the repeat.",
 };
 
+/** The large screen has no "Wait for an answer" in its list of steps. */
+export const WaitButton = (props: { onPress: () => void }) => (
+  <Row>
+    <Button space="roomy" icon={Plus} label={nameOf(StepKind.WAIT)} onPress={props.onPress} />
+  </Row>
+);
+
 /** The options of one step. */
 export function StepForm(props: {
   step: Step;
@@ -222,6 +235,10 @@ export function StepForm(props: {
   onChange: (s: Partial<Step>) => void;
   onMove: (by: number) => void;
   onRemove: () => void;
+  /** Adds a step at the end of a repeat. */
+  onAddInside?: () => void;
+  /** Adds the step that waits for an answer after this one. */
+  onWait?: () => void;
 }) {
   const { step: s, onChange } = props;
   const k = kindOf(s.kind);
@@ -313,6 +330,12 @@ export function StepForm(props: {
           {hints[s.kind]}
         </T>
       )}
+      {s.kind === StepKind.REPEAT && props.onAddInside && (
+        <Row>
+          <Button space="roomy" icon={Plus} label="Add a step to Repeat" onPress={props.onAddInside} />
+        </Row>
+      )}
+      {props.onWait && <WaitButton onPress={props.onWait} />}
     </>
   );
 }

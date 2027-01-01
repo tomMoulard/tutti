@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import { afterLast, afterNo, Times } from "./Flow";
+import { afterNo, Times } from "./Flow";
 import { type Network, StepKind } from "./gen/tutti/v1/tutti_pb";
-import { Plus, Redo } from "./icons";
-import { Button, Card, ListRow, T } from "./kit";
+import { Plus, Repeat as RepeatIcon } from "./icons";
+import { Button, Card, ListRow, T, Tap } from "./kit";
 import { factOf } from "./question";
-import { titleOf } from "./StepForm";
+import { afterLast, titleOf } from "./StepForm";
 import { type Branch, type Place, place, type Step } from "./steps";
-import { useTheme } from "./theme";
+import { sizes, useTheme } from "./theme";
 import { endLines, type Form, type Line, type Selected, stepLine, whenLine, writeTitle } from "./workflow";
 
 type Shared = {
@@ -96,11 +96,11 @@ function Branches(props: { children: ReactNode }) {
   return (
     <View
       style={{
-        marginLeft: 28,
+        marginLeft: 27,
         marginRight: 12,
         marginBottom: 12,
         paddingLeft: 12,
-        gap: 10,
+        gap: 6,
         borderLeftWidth: 2,
         borderColor: t.line,
       }}
@@ -120,13 +120,20 @@ function BranchSteps(
         {title}
       </T>
       {step[branch].length === 0 && (
-        <Card>
+        <InnerCard>
           <ListRow inner title={otherwise} opens onPress={() => onSelect(`step:${at}`)} />
-        </Card>
+        </InnerCard>
       )}
-      <Inside {...props} list={place(at, branch)} name={title} steps={step[branch]} />
+      <Inside {...props} list={place(at, branch)} steps={step[branch]} />
+      <AddHere list={place(at, branch)} name={title} onSelect={onSelect} />
     </View>
   );
+}
+
+/** A card inside another one, with less round corners. */
+function InnerCard(props: { children: ReactNode }) {
+  const t = useTheme();
+  return <Card style={{ borderRadius: Math.max(t.radius - 4, 0) }}>{props.children}</Card>;
 }
 
 /** The steps that share a card. A repeat has its own frame, so it stands between two cards. */
@@ -141,75 +148,75 @@ function groups(steps: Step[]): { from: number; repeats: boolean; steps: Step[] 
   return all;
 }
 
-/** The steps in a branch, and the button that adds one. */
-function Inside(props: Shared & { steps: Step[]; list: Place; name: string }) {
-  const { steps, list, name, onSelect } = props;
+/** The steps in a branch or in a repeat. */
+function Inside(props: Shared & { steps: Step[]; list: Place }) {
+  const { steps, list } = props;
   const row = (s: Step, i: number) => (
     <StepRow
       key={place(list, i)}
       model={props.model}
-      onSelect={onSelect}
+      onSelect={props.onSelect}
       onChange={props.onChange}
       step={s}
       at={place(list, i)}
       next="Go on"
     />
   );
-  return (
-    <>
-      {groups(steps).map((g) =>
-        g.repeats ? (
-          g.steps.map((s) => row(s, g.from))
-        ) : (
-          <Card key={g.from}>{g.steps.map((s, i) => row(s, g.from + i))}</Card>
-        ),
-      )}
-      <View style={{ alignItems: "flex-start" }}>
-        <Button
-          kind="quiet"
-          small
-          icon={Plus}
-          label="Add here"
-          hint={`Add a step to ${name}`}
-          onPress={() => onSelect(`add:${list}`)}
-        />
-      </View>
-    </>
+  return groups(steps).map((g) =>
+    g.repeats ? (
+      g.steps.map((s) => row(s, g.from))
+    ) : (
+      <InnerCard key={g.from}>{g.steps.map((s, i) => row(s, g.from + i))}</InnerCard>
+    ),
   );
 }
+
+const AddHere = (props: { list: Place; name: string; onSelect: (to: Selected) => void }) => (
+  <View style={{ alignItems: "flex-start" }}>
+    <Button
+      kind="quiet"
+      small
+      flush
+      icon={Plus}
+      label="Add here"
+      hint={`Add a step to ${props.name}`}
+      onPress={() => props.onSelect(`add:${props.list}`)}
+    />
+  </View>
+);
 
 /** A repeat in a branch has a frame. One with a number is a part of the list. */
 function Repeat(props: Shared & { left?: ReactNode; step: Step; at: Place; onOpen: () => void }) {
   const { left, step: s, at, onChange, onOpen } = props;
   const t = useTheme();
-  const title = (
-    <ListRow
-      inner={!left}
-      left={
-        <>
-          {left}
-          <Redo size={18} color={t.ink} />
-        </>
-      }
-      title={titleOf(s)}
-      onPress={onOpen}
-    />
-  );
+  const list = place(at, "again");
+  const sign = <RepeatIcon color={t.ink} />;
+  // The options of the repeat add the next steps.
   const steps = (
     <>
-      <Inside {...props} list={place(at, "again")} name="Repeat" steps={s.again} />
+      <Inside {...props} list={list} steps={s.again} />
+      {s.again.length === 0 && <AddHere list={list} name="Repeat" onSelect={props.onSelect} />}
       <Times large value={s.times} onChange={(times) => onChange(at, { times })} />
     </>
   );
   const last = (
-    <Card>
+    <InnerCard>
       <ListRow inner title={afterLast(s)} opens onPress={onOpen} />
-    </Card>
+    </InnerCard>
   );
   if (left) {
     return (
       <View role="group" aria-label={titleOf(s)}>
-        {title}
+        <ListRow
+          left={
+            <>
+              {left}
+              {sign}
+            </>
+          }
+          title={titleOf(s)}
+          onPress={onOpen}
+        />
         <Branches>
           {steps}
           {last}
@@ -220,10 +227,35 @@ function Repeat(props: Shared & { left?: ReactNode; step: Step; at: Place; onOpe
   return (
     <View role="group" aria-label={titleOf(s)} style={{ gap: 6 }}>
       <View
-        style={{ borderWidth: 1, borderColor: t.edge, borderRadius: t.radius, backgroundColor: t.surface }}
+        style={{
+          gap: 6,
+          paddingTop: 4,
+          paddingHorizontal: 8,
+          paddingBottom: 8,
+          borderWidth: 1,
+          borderColor: t.edge,
+          borderRadius: Math.max(t.radius - 2, 0),
+          backgroundColor: t.surface,
+        }}
       >
-        {title}
-        <View style={{ paddingHorizontal: 8, paddingBottom: 8, gap: 6 }}>{steps}</View>
+        <Tap
+          label={titleOf(s)}
+          corner="control"
+          onPress={onOpen}
+          style={{
+            minHeight: sizes.touch,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingHorizontal: 4,
+          }}
+        >
+          {sign}
+          <T weight="medium" style={{ flex: 1 }}>
+            {titleOf(s)}
+          </T>
+        </Tap>
+        {steps}
       </View>
       {last}
     </View>

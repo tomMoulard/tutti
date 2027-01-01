@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
-import { Minus, Plus, Redo } from "./icons";
+import { Minus, Plus, Repeat as RepeatIcon } from "./icons";
 import { IconButton, T, Tap } from "./kit";
-import { stillNo } from "./question";
-import { kindOf, titleOf } from "./StepForm";
+import { afterLast, kindOf, timesText, titleOf } from "./StepForm";
 import { type Branch, isEmpty, type Place, place, type Step } from "./steps";
 import { corners, sizes, useTheme } from "./theme";
 
@@ -12,11 +11,19 @@ import { corners, sizes, useTheme } from "./theme";
 export type Size = { width: number; height: number };
 export const large: Size = { width: 260, height: 66 };
 export const small: Size = { width: 230, height: 56 };
-/** The space between a question and its "no" branch. */
-const gap = 40;
+/** The boxes of a "no" branch are less wide than the ones beside them. */
+const beside = (size: Size): Size => ({ ...size, width: size.width - 20 });
+/** A diamond is less wide than the boxes when they have enough space. */
+const diamondWidth = (size: Size) => Math.min(size.width, 220);
+/** The length of the line from a question to its "no" branch, and the part of it beside the boxes. */
+const across = 40;
+const gapOf = (size: Size) => across - (size.width - diamondWidth(size)) / 2;
 /** The space that the steps need, with or without a branch at their side. */
 export const spread = (size: Size, branches: boolean) =>
-  size.width * (branches ? 2 : 1) + (branches ? gap : 0);
+  size.width + (branches ? gapOf(size) + beside(size).width : 0);
+
+/** The line to the next box starts beside the end of a "yes" without steps, so the two are one line. */
+const overlap = 28;
 
 /** The lines between the steps. */
 const thick = 2;
@@ -39,13 +46,17 @@ export function Flow(props: Shared & { steps: Step[]; list?: Place; first?: bool
       // The place is the only name of a step.
       <View key={at} style={{ alignItems: "flex-start" }}>
         {!(first && i === 0) && <Arrow size={props.size} />}
-        <One {...shared} step={s} at={at} />
+        {/* After the last step of a branch, no arrow comes. */}
+        <One {...shared} step={s} at={at} arrow={!list || i < steps.length - 1} />
       </View>
     );
   });
 }
 
-function One(props: Shared & { step: Step; at: Place }) {
+/** arrow: a line to the next box comes after this step. */
+type OneStep = Shared & { step: Step; at: Place; arrow: boolean };
+
+function One(props: OneStep) {
   const { step: s, at, selected, onSelect } = props;
   const id = `step:${at}`;
   if (s.kind === StepKind.CONDITION) return <Condition {...props} />;
@@ -138,22 +149,29 @@ export function afterNo(s: Step): [group: string, title: string] {
 }
 
 /** A question. "No" goes to the side, "yes" goes down, and the two join again. */
-function Condition(props: Shared & { step: Step; at: Place }) {
+function Condition(props: OneStep) {
   const t = useTheme();
   const { step: s, at, size, selected, onSelect } = props;
   const id = `step:${at}`;
   const on = selected === id;
   const height = 94;
-  // The diamond is less wide than the boxes when they have enough space.
-  const width = Math.min(size.width, 220);
+  const width = diamondWidth(size);
+  const gap = gapOf(size);
+  const noSize = beside(size);
   const line = { position: "absolute", height: thick, backgroundColor: t.muted } as const;
-  const across = { ...line, top: (height - thick) / 2 };
   // Without steps, "no" can end the run, or go to the last message.
   const joins = s.no.length > 0 || s.goOn;
+  const straight = s.yes.length === 0 && !isOpen(selected, at);
   const [group, title] = afterNo(s);
   return (
-    <View style={{ flexDirection: "row", alignItems: "stretch" }}>
-      <View style={{ alignItems: "flex-start" }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "stretch",
+        marginBottom: straight && props.arrow ? -overlap : 0,
+      }}
+    >
+      <View style={{ minWidth: size.width, alignItems: "flex-start" }}>
         <Tap
           kind="bare"
           label={`Question: ${titleOf(s)}`}
@@ -173,20 +191,34 @@ function Condition(props: Shared & { step: Step; at: Place }) {
             {titleOf(s)}
           </T>
         </Tap>
-        <View style={[across, { left: (size.width + width) / 2, right: 0 }]} />
-        <Arrow size={size} label="yes" />
-        <View role="group" aria-label={`Then: ${titleOf(s)}`} style={{ alignItems: "flex-start" }}>
-          <Steps {...props} branch="yes" name="Then" first />
-        </View>
-        <Line size={size} grow />
+        {straight ? (
+          <Line size={size} height={overlap + 8} grow label="yes" />
+        ) : (
+          <>
+            <Arrow size={size} label="yes" />
+            <View role="group" aria-label={`Then: ${titleOf(s)}`} style={{ alignItems: "flex-start" }}>
+              <Steps {...props} branch="yes" name="Then" first />
+            </View>
+            <Line size={size} grow />
+          </>
+        )}
         {joins && <View style={[line, { left: middle(size), right: 0, bottom: 0 }]} />}
       </View>
       <View style={{ width: gap }}>
-        <View style={{ height, flexDirection: "row", alignItems: "center" }}>
+        {/* The line starts at the corner of the diamond, before the edge of the boxes. */}
+        <View
+          style={{
+            height,
+            width: across,
+            marginLeft: gap - across,
+            flexDirection: "row",
+            alignItems: "center",
+          }}
+        >
           <T
             size={13}
             muted
-            style={{ position: "absolute", left: 0, right: 0, bottom: height / 2 + 6, textAlign: "center" }}
+            style={{ position: "absolute", left: 0, right: 0, bottom: height / 2 + 10, textAlign: "center" }}
           >
             no
           </T>
@@ -204,7 +236,7 @@ function Condition(props: Shared & { step: Step; at: Place }) {
           <>
             <View
               style={{
-                ...boxOf(size),
+                ...boxOf(noSize),
                 borderRadius: corners.bar,
                 borderWidth: 1,
                 borderColor: t.edge,
@@ -213,12 +245,12 @@ function Condition(props: Shared & { step: Step; at: Place }) {
             >
               <BoxText group={group} title={title} />
             </View>
-            {on && <Line size={size} height={12} hidden />}
+            {on && <Line size={noSize} height={12} hidden />}
           </>
         )}
-        <Steps {...props} branch="no" name="Else" first />
-        {joins && <Line size={size} grow />}
-        {joins && <View style={[line, { left: 0, width: middle(size) + thick, bottom: 0 }]} />}
+        <Steps {...props} size={noSize} branch="no" name="Else" first />
+        {joins && <Line size={noSize} grow />}
+        {joins && <View style={[line, { left: 0, width: middle(noSize) + thick, bottom: 0 }]} />}
       </View>
     </View>
   );
@@ -270,7 +302,7 @@ function Repeat(props: Shared & { step: Step; at: Place }) {
           paddingHorizontal: 6,
         }}
       >
-        <Redo size={18} color={t.ink} />
+        <RepeatIcon color={t.ink} />
         <T size={14} weight="medium" lines={2} style={{ flex: 1 }}>
           {titleOf(s)}
         </T>
@@ -288,18 +320,13 @@ function Repeat(props: Shared & { step: Step; at: Place }) {
   );
 }
 
-const timesText = (n: number) => (n === 1 ? "1 time" : `${n} times`);
-
-/** What the workflow does when a repeat ends without a "yes". */
-export const afterLast = (s: Step) => `${stillNo(s.text)}: ${s.goOn ? "go on" : "stop and tell me"}`;
-
 /** How many times a repeat does its steps. */
 export function Times(props: { value: number; large?: boolean; onChange: (times: number) => void }) {
   const { value, large, onChange } = props;
   const text = large ? sizes.text.normal : sizes.text.second;
   const button = large ? sizes.touch : 38;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
+    <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: large ? 4 : 0 }}>
       <T size={text} style={{ flex: 1 }}>
         At most
       </T>
@@ -310,7 +337,8 @@ export function Times(props: { value: number; large?: boolean; onChange: (times:
         disabled={value <= 1}
         onPress={() => onChange(value - 1)}
       />
-      <T size={text} weight="medium">
+      {/* The buttons stay at their place when the number changes. */}
+      <T size={text} weight="medium" style={{ minWidth: 58, textAlign: "center" }}>
         {timesText(value)}
       </T>
       <IconButton
@@ -324,34 +352,41 @@ export function Times(props: { value: number; large?: boolean; onChange: (times:
   );
 }
 
-function Line(props: { size: Size; height?: number; grow?: boolean; hidden?: boolean }) {
+/** grow: it is longer when the branch at its side is longer. */
+function Line(props: { size: Size; height?: number; grow?: boolean; hidden?: boolean; label?: string }) {
   const t = useTheme();
+  const { height = 12 } = props;
   return (
     <View
       style={{
         width: thick,
-        height: props.height,
-        minHeight: props.grow ? 12 : undefined,
+        minHeight: height,
         flexGrow: props.grow ? 1 : 0,
         marginLeft: middle(props.size),
         backgroundColor: props.hidden ? "transparent" : t.muted,
       }}
-    />
+    >
+      {props.label && <LineLabel text={props.label} />}
+    </View>
   );
 }
+
+/** A word at the right of a line that goes down. */
+const LineLabel = (props: { text: string }) => (
+  <T size={13} muted style={{ position: "absolute", left: thick / 2 + 16, top: 14 }}>
+    {props.text}
+  </T>
+);
 
 /** The line from one box to the next one. Its head touches the box. */
 export function Arrow(props: { size: Size; label?: string }) {
   const t = useTheme();
   return (
     <View style={{ width: props.size.width, alignItems: "center" }}>
-      <View style={{ width: thick, height: 39, backgroundColor: t.muted }} />
+      <View style={{ width: thick, height: 39, backgroundColor: t.muted }}>
+        {props.label && <LineLabel text={props.label} />}
+      </View>
       <Head />
-      {props.label && (
-        <T size={13} muted style={{ position: "absolute", left: props.size.width / 2 + 12, top: 12 }}>
-          {props.label}
-        </T>
-      )}
     </View>
   );
 }

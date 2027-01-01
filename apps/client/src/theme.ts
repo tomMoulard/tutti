@@ -55,8 +55,10 @@ const light = {
   line: "#E4E4E2",
   /** The border of a field, a menu, and a chip. */
   edge: "#C4C5C2",
-  /** A switch that is off, and the outline of a message on its way. */
+  /** The outline of a message on its way. */
   strong: "#8A8C90",
+  /** A switch that is off. */
+  off: "#85878B",
   ink: "#18191B",
   onInk: "#FFFFFF",
   /** Sent messages and solid buttons. */
@@ -93,6 +95,7 @@ const dark: typeof light = {
   line: "#3A3C41",
   edge: "#5C5F66",
   strong: "#8A8D94",
+  off: "#8A8D94",
   ink: "#F2F2F0",
   onInk: "#18191B",
   main: "#F2F2F0",
@@ -222,6 +225,7 @@ const grays = {
   line: [0.13, 0.16],
   edge: [0.28, 0.4],
   strong: [0.55, 0.6],
+  off: [0.55, 0.6],
   muted: [0.76, 0.68],
   hint: [0.72, 0.5],
 } as const;
@@ -259,6 +263,7 @@ function withContrast(t: typeof light, ownInk?: string): typeof light {
     line: at(0.4),
     edge: at(0.6),
     strong: at(0.75),
+    off: at(0.75),
     danger: t.dark ? "#FFB3AC" : "#8A1610",
     dangerHover: t.dark ? "#FFCBC6" : "#6E100B",
   };

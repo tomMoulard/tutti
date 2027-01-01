@@ -1,12 +1,27 @@
 import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { useLive } from "./api";
+import { api, useAction, useLive } from "./api";
 import { Cover, type Pending, PendingFiles } from "./files";
 import { type Attachment, ChangeKind } from "./gen/tutti/v1/tutti_pb";
 import { PictureLine, Send } from "./icons";
-import { AssistantMark, Beside, BubbleText, ErrorText, IconButton, SendBox, SendField, T } from "./kit";
+import {
+  AssistantMark,
+  Beside,
+  BubbleText,
+  ErrorText,
+  IconButton,
+  MenuRow,
+  MenuTitle,
+  Popover,
+  SendBox,
+  SendField,
+  T,
+  Tap,
+  useAnchor,
+} from "./kit";
+import { useModels } from "./Models";
 import { usePrefs } from "./prefs";
-import { sizes, useTheme } from "./theme";
+import { mix, sizes, useTheme } from "./theme";
 import type { Line } from "./workflow";
 
 // What the conversation with the assistant and the one about a new workflow share.
@@ -24,6 +39,8 @@ export function AssistantBar(props: {
   error: string;
   /** The picture that the next question is about. Without this, the bar takes no picture. */
   picture?: { file?: Pending; onSelect: () => void; onRemove: () => void; onRetry: () => void };
+  /** The model that answers. Its menu changes it for this conversation only. */
+  model?: { id: string; onSelect: (id: string) => void };
   /** In the same column, above the place to write. */
   above?: ReactNode;
   /** At the left of the buttons, in place of where the text goes. */
@@ -74,17 +91,14 @@ export function AssistantBar(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: props.start ? 4 : 10,
+            gap: 4,
             padding: 6,
             paddingTop: 4,
-            paddingLeft: props.start ? 6 : 14,
+            paddingLeft: 6,
           }}
         >
-          {props.start ? (
-            <View style={{ flex: 1, alignItems: "flex-start" }}>{props.start}</View>
-          ) : (
-            <ToAssistant />
-          )}
+          {props.start && <View style={{ flex: 1, alignItems: "flex-start" }}>{props.start}</View>}
+          {props.model && <ModelMenu {...props.model} />}
           {picture && (
             <IconButton label="Add a picture" icon={PictureLine} disabled={busy} onPress={picture.onSelect} />
           )}
@@ -118,6 +132,47 @@ const ToAssistant = () => (
   </>
 );
 
+/** The same as a button. Its menu selects the model that answers. */
+function ModelMenu() {
+  const { models } = useModels();
+  const { run, error } = useAction();
+  const { ref, anchor, open, close } = useAnchor();
+  const use = (m: Model) => {
+    close();
+    void run(() => api.useModel({ modelId: m.id }));
+  };
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Tap
+        ref={ref}
+        label="Ask the assistant. Change the model"
+        aria-haspopup="menu"
+        corner="control"
+        onPress={open}
+        style={{
+          minHeight: sizes.touch,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+        }}
+      >
+        <ToAssistant />
+      </Tap>
+      <ErrorText text={error} />
+      {anchor && (
+        <Popover anchor={anchor} label="Model" width={260} onClose={close}>
+          <MenuTitle text={models.length > 0 ? "Model" : "Settings, Assistant adds a model"} />
+          {models.map((m) => (
+            <MenuRow key={m.id} label={m.name} selected={m.inUse} onPress={() => use(m)} />
+          ))}
+        </Popover>
+      )}
+    </View>
+  );
+}
+
 export function Said(props: {
   body: string;
   fromMe: boolean;
@@ -149,6 +204,8 @@ export function Said(props: {
 /** The steps of a workflow that the assistant wrote. */
 export function Lines(props: { of: Line[] }) {
   const t = useTheme();
+  // On the gray circle of a light page, the number is darker than the other second texts.
+  const number = t.dark ? t.muted : mix(t.muted, t.ink, 0.14);
   return props.of.map((l, i) => (
     // Two steps can have the same title.
     <View key={i} style={{ flexDirection: "row", gap: 12 }}>
@@ -162,11 +219,11 @@ export function Lines(props: { of: Line[] }) {
           backgroundColor: t.tile,
         }}
       >
-        <T size={13} muted>
+        <T size={13} weight="medium" color={number}>
           {String(i + 1)}
         </T>
       </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ flex: 1, minWidth: 0, paddingTop: 1 }}>
         <T weight="medium">{l.title}</T>
         {l.text !== "" && (
           <T size={14} muted>

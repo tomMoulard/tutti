@@ -200,7 +200,10 @@ export function Segments<V>(props: {
    * not fit go to a second row.
    */
   side?: number;
-  /** Higher parts, for the main choice of a sheet or of a page. "button" is as high as a button with its frame. */
+  /**
+   * Higher parts, for the main choice of a sheet or of a page. "button" is as high as a
+   * button with its frame, and its active choice has the color of the page.
+   */
   high?: boolean | "button";
   disabled?: boolean;
   /** Uses the complete width. The parts are equal, but never smaller than their text. */
@@ -212,6 +215,7 @@ export function Segments<V>(props: {
   const below = useContext(Below);
   // A large text needs the space at its sides.
   const side = props.side ?? (below ? (t.scale > 1.2 ? 3 : 8) : props.fill ? 8 : 12);
+  const thumb = props.high === "button" ? t.surface : t.thumb;
   return (
     <View
       role={props.tabs ? "tablist" : undefined}
@@ -242,7 +246,7 @@ export function Segments<V>(props: {
               borderRadius: corners.inner,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: on ? t.thumb : pressed || hovered ? t.pressed : "transparent",
+              backgroundColor: on ? thumb : pressed || hovered ? t.pressed : "transparent",
             })}
           >
             {o.network !== undefined ? (

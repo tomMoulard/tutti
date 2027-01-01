@@ -16,6 +16,7 @@ import {
   NoSignal,
   Pencil,
   Phone,
+  Plus,
   Search,
   Settings,
   Thread,
@@ -457,6 +458,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="With an icon">
             <Button kind="solid" icon={Forward} label="Forward" onPress={nothing} />
           </Shown>
+          <Shown name="Below a text, at its left edge">
+            <Button kind="quiet" small flush icon={Plus} label="Add here" onPress={nothing} />
+          </Shown>
           <Shown name="Strong, disabled">
             <Button strong kind="solid" label="Unlock" disabled onPress={nothing} />
           </Shown>
@@ -741,6 +745,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Disabled" wide>
             <Field label="Workspace" defaultValue="Northlight" editable={false} />
+          </Shown>
+          <Shown name="The user makes it higher" wide>
+            <Field multiline resizes label="What it should do" defaultValue="Say yes if I am free." />
           </Shown>
           <Shown name="Search" wide>
             <Field label="Find a chat" hideLabel icon={Search} placeholder="Find a chat" />
@@ -1053,6 +1060,13 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             >
               <Card>
                 <ListRow title="Telegram" subtitle="Telegram signed you out" />
+              </Card>
+            </Section>
+          </Shown>
+          <Shown name="In a sheet" wide>
+            <Section near title="Logic">
+              <Card>
+                <ListRow title="Repeat" subtitle="Do steps again, with a limit" />
               </Card>
             </Section>
           </Shown>
@@ -1394,6 +1408,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
                 <Sheet
                   network="whatsapp"
                   title="Merge these two chats?"
+                  beside={<IconButton label="More" icon={More} onPress={nothing} />}
                   footer={<Button kind="solid" wide label="Merge" onPress={close} />}
                   onClose={close}
                 >

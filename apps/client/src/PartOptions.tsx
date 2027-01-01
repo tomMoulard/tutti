@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { type Chat, type Network, OnFailure, TriggerKind, WorkflowResult } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Pencil, Send } from "./icons";
-import { Card, Chip, Field, Row, Segments, Select, SwitchRow, T } from "./kit";
+import { Button, Card, Chip, Field, Row, Segments, Select, SwitchRow, T } from "./kit";
 import { useModels } from "./Models";
 import { chatKey } from "./prefs";
-import { Labeled, StepForm } from "./StepForm";
+import { Labeled, StepForm, WaitButton } from "./StepForm";
 import * as tree from "./steps";
 import { useTheme } from "./theme";
 import { NetworkChips, SetTimeForm } from "./WhenForm";
@@ -61,12 +61,26 @@ export function PartOptions(
     onRemoved: () => void;
     /** The page belongs to one chat. */
     fixed?: boolean;
+    /** The list of a phone has no place to add a step to a repeat. */
+    addsInside?: boolean;
+    /** Adds the step that waits for an answer at the selected place. */
+    onWait?: () => void;
+    onTalk?: () => void;
   },
 ): ReactNode {
-  const { selected, onSelect, onRemoved, fixed, ...shared } = props;
+  const { selected, onSelect, onRemoved, fixed, addsInside, onWait, onTalk, ...shared } = props;
   switch (selected) {
     case "when":
-      return <WhenOptions {...shared} fixed={fixed} />;
+      return (
+        <>
+          <WhenOptions {...shared} fixed={fixed} />
+          {onTalk && (
+            <Row>
+              <Button space="roomy" label="Tell the assistant" onPress={onTalk} />
+            </Row>
+          )}
+        </>
+      );
     case "write":
       return <WriteOptions {...shared} />;
     case "ask":
@@ -74,12 +88,33 @@ export function PartOptions(
     case "send":
       return <SendOptions {...shared} />;
   }
-  if (selected.startsWith("add:")) return <T muted>Select a step in the list of steps. It goes here.</T>;
-  return <StepOptions {...shared} at={selected.slice(5)} onSelect={onSelect} onRemoved={onRemoved} />;
+  if (selected.startsWith("add:"))
+    return (
+      <>
+        <T muted>Select a step in the list of steps. It goes here.</T>
+        {onWait && <WaitButton onPress={onWait} />}
+      </>
+    );
+  return (
+    <StepOptions
+      {...shared}
+      at={selected.slice(5)}
+      addsInside={addsInside}
+      onSelect={onSelect}
+      onRemoved={onRemoved}
+      onWait={onWait}
+    />
+  );
 }
 
 function StepOptions(
-  props: Shared & { at: tree.Place; onSelect: (to: Selected) => void; onRemoved: () => void },
+  props: Shared & {
+    at: tree.Place;
+    addsInside?: boolean;
+    onSelect: (to: Selected) => void;
+    onRemoved: () => void;
+    onWait?: () => void;
+  },
 ) {
   const { form, set, at, onSelect } = props;
   const step = tree.stepAt(form.steps, at);
@@ -99,6 +134,8 @@ function StepOptions(
         set({ steps: tree.remove(form.steps, at) });
         props.onRemoved();
       }}
+      onAddInside={props.addsInside ? () => onSelect(`add:${tree.place(at, "again")}`) : undefined}
+      onWait={props.onWait}
     />
   );
 }
@@ -215,6 +252,7 @@ function WriteOptions(props: Shared) {
       <Field
         label="What it should do"
         multiline
+        resizes
         value={form.instructions}
         onChangeText={(instructions) => set({ instructions })}
         style={{ minHeight: 133, lineHeight: 21.75 * scale }}
@@ -223,6 +261,7 @@ function WriteOptions(props: Shared) {
         {few ? (
           <Segments
             fill
+            high="button"
             value={form.model || inUse?.id}
             onChange={(id) => set({ model: id === inUse?.id ? "" : id })}
             options={models.map((m) => ({ label: m.name, value: m.id }))}
@@ -244,6 +283,7 @@ function WriteOptions(props: Shared) {
       <Labeled wide title="If it fails">
         <Segments
           fill
+          high="button"
           value={form.onFailure}
           onChange={(onFailure) => set({ onFailure })}
           options={[

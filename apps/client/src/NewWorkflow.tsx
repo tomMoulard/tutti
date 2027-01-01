@@ -28,8 +28,7 @@ type Turn = { body: string; fromMe: boolean; wrote?: boolean };
 /** A new workflow is off until the user turns it on. */
 const toDraft = (f: Form) => create(WorkflowSchema, toWorkflow({ ...f, enabled: f.id !== "" && f.enabled }));
 
-/** The assistant writes a workflow, or changes one. Nothing is saved before the user says it. */
-export function NewWorkflow(props: {
+type Props = {
   /** The workflow that changes. */
   start?: Form;
   /** The chat of the page. A new workflow is for it, when the user names no other one. */
@@ -40,7 +39,16 @@ export function NewWorkflow(props: {
   onEdit: (f?: Form) => void;
   onSaved: () => void;
   onBack: () => void;
-}) {
+};
+
+/** The assistant writes a workflow, or changes one. Nothing is saved before the user says it. */
+export function NewWorkflow(props: Props) {
+  const [round, setRound] = useState(0);
+  return <Conversation key={round} {...props} onAgain={() => setRound(round + 1)} />;
+}
+
+/** onAgain: the way back from a new workflow to the ideas. */
+function Conversation(props: Props & { onAgain: () => void }) {
   const { start } = props;
   const phone = useWindowDimensions().width < 600;
   const [talk, setTalk] = useState<Turn[]>([]);
@@ -76,7 +84,11 @@ export function NewWorkflow(props: {
   const empty = talk.length === 0 && !draft;
   return (
     <View style={{ flex: 1 }}>
-      <Header title={start?.name || "New workflow"} subtitle={stateOf(draft)} onBack={props.onBack} />
+      <Header
+        title={start?.name || "New workflow"}
+        subtitle={stateOf(draft)}
+        onBack={start || empty ? props.onBack : props.onAgain}
+      />
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
@@ -97,7 +109,7 @@ export function NewWorkflow(props: {
           {busy && <Said body="I write the steps." fromMe={false} />}
         </View>
         {empty && (
-          <View style={{ width: "100%", maxWidth: 520, gap: 14 }}>
+          <View style={{ width: "100%", maxWidth: 520, gap: 14, paddingTop: 6 }}>
             <Section title="Or start from an idea">
               <Card>
                 {ideas.map((i) => (
@@ -112,7 +124,7 @@ export function NewWorkflow(props: {
               </Card>
             </Section>
             <Row>
-              <Button label="Build it myself" onPress={() => props.onEdit()} />
+              <Button space="roomy" label="Build it myself" onPress={() => props.onEdit()} />
             </Row>
           </View>
         )}
@@ -161,13 +173,13 @@ function Draft(props: {
           <Said fromMe={false} body="Should I ask you before each answer, or send it on my own?" />
           <View role="group" aria-label="Before each answer" style={{ paddingLeft: 29 }}>
             <Row>
-              <Button
+              <Button space="roomy"
                 kind={w.autoSend ? "soft" : "solid"}
                 label="Ask me"
                 open={!w.autoSend}
                 onPress={() => choose(false)}
               />
-              <Button
+              <Button space="roomy"
                 kind={w.autoSend ? "solid" : "soft"}
                 label="Send on its own"
                 open={w.autoSend}
@@ -178,14 +190,16 @@ function Draft(props: {
         </>
       )}
       <View role="region" aria-label={`Workflow ${w.name}`} style={{ width: "100%", maxWidth: 520 }}>
-        <Card padded>
+        <Card padded style={{ paddingVertical: 14, gap: 10 }}>
           <T bold>{w.name}</T>
           <Lines of={summary(form, chat, networks)} />
-          <Row>
-            <Button kind="solid" label={w.id ? "Save" : "Turn it on"} disabled={busy} onPress={save} />
-            {canTest(form) && <Button label="Test" onPress={() => setTest(true)} />}
-            <Button label="Edit steps" onPress={() => props.onEdit(form)} />
-          </Row>
+          <View style={{ paddingTop: 4 }}>
+            <Row>
+              <Button space="roomy" kind="solid" label={w.id ? "Save" : "Turn it on"} disabled={busy} onPress={save} />
+              {canTest(form) && <Button space="roomy" label="Test" onPress={() => setTest(true)} />}
+              <Button space="roomy" label="Edit steps" onPress={() => props.onEdit(form)} />
+            </Row>
+          </View>
           <ErrorText text={error} />
         </Card>
       </View>

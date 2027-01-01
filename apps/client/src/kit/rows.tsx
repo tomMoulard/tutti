@@ -97,7 +97,7 @@ export function ListRow(props: {
     </>
   );
   const style = {
-    minHeight: props.height ?? (inner ? 54 : sizes.row),
+    minHeight: props.height ?? (inner ? 52 : sizes.row),
     flexDirection: "row",
     flexWrap: whole ? "wrap" : "nowrap",
     alignItems: "center",

@@ -11,7 +11,7 @@ import {
   type WorkflowSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { chatKey } from "./prefs";
-import { kindOf, span, titleOf } from "./StepForm";
+import { kindOf, span, timesText, titleOf } from "./StepForm";
 import * as tree from "./steps";
 import { inWords } from "./targets";
 import { clock, minutesOfDay, shownZone } from "./time";
@@ -272,8 +272,51 @@ function inSentence(instructions: string): string {
   return /^\p{Lu}\p{Ll}/u.test(first) ? first.charAt(0).toLowerCase() + first.slice(1) : first;
 }
 
-/** What a workflow does, for the list: "When Bob writes, say that I am free". */
-export const sentence = (f: Form, chat: string) => `${startText(f, chat)}, ${inSentence(f.instructions)}`;
+/** A message comes "in" these networks, and "by" the other ones. */
+const workplaces = ["slack", "teams", "zulip", "irc", "googlechat", "discord"];
+
+/** The one network where the message arrives, when the end of the line does not name it. */
+function arrivesText(f: Form, networks: Network[]): string {
+  const [id, ...others] = f.networks.length > 0 ? f.networks : [f.network];
+  const named = f.auto && resultOf(f) === WorkflowResult.UNSPECIFIED;
+  if (f.trigger !== TriggerKind.MESSAGE || !id || others.length > 0 || named) return "";
+  return ` ${workplaces.includes(id) ? "in" : "by"} ${labels([id], networks)}`;
+}
+
+/** What a step of the model does, or what it sends. The list of the workflows has no other step. */
+function stepAct(s: tree.Step): string {
+  switch (s.kind) {
+    case StepKind.FIND: {
+      const what = inSentence(s.text);
+      return /^(find|read|look)\b/.test(what) ? what : `find ${what}`;
+    }
+    case StepKind.MESSAGE:
+    case StepKind.AGENT:
+      return inSentence(s.text);
+    case StepKind.PICTURE:
+      return "send a picture";
+    case StepKind.VIDEO:
+      return "send a video";
+    case StepKind.VOICE:
+      return "send a voice message";
+    case StepKind.CALL:
+      return "start a call";
+  }
+  return "";
+}
+
+/** Its steps and the answer, such as "find the date and answer". Without these steps, what it writes. */
+function actText(f: Form): string {
+  const acts = f.steps.map(stepAct).filter(Boolean).join(", ");
+  if (!acts) return inSentence(f.instructions);
+  const end =
+    resultOf(f) === WorkflowResult.ME ? "write to me" : startsByMessage(f) ? "answer" : "write a message";
+  return `${acts}${/, | and /.test(acts) ? "," : ""} and ${end}`;
+}
+
+/** What a workflow does, for the list: "When Bob writes by SMS, say that I am free". */
+export const sentence = (f: Form, chat: string, networks: Network[]) =>
+  `${startText(f, chat)}${arrivesText(f, networks)}, ${actText(f)}`;
 
 /** One line of a workflow: what it does, and how. */
 export type Line = { title: string; text: string };
@@ -333,6 +376,8 @@ function stepText(s: tree.Step, ai: string): string {
       return "Free and busy times only";
     case StepKind.CALL:
       return s.text || "It asks you first";
+    case StepKind.CONDITION:
+      return ifNo(s);
   }
   if (s.fileName) return s.text ? `${s.fileName}, with the text: ${s.text}` : s.fileName;
   return kindOf(s.kind)?.about ?? "";
@@ -342,7 +387,7 @@ function stepText(s: tree.Step, ai: string): string {
 function ifNo(s: tree.Step): string {
   if (s.no.length > 0) return "";
   if (s.goOn) return "If no: go on";
-  return s.otherwise && `If no: ${s.otherwise}`;
+  return `If no: ${s.otherwise || "stop"}`;
 }
 
 /** The steps of a workflow as short lines, for the cards of the assistant. */
@@ -352,10 +397,10 @@ export function summary(f: Form, chat: string, networks: Network[]): Line[] {
       const reads = s.kind === StepKind.FIND && startsByMessage(f);
       const { title, text } = stepLine(s, reads ? "The model reads the message" : "The model does it");
       return [
-        { title: start + title, text: ifNo(s) || text },
+        { title: start + title, text },
         ...lines(s.yes, "Then: "),
         ...lines(s.no, "Else: "),
-        ...lines(s.again, `At most ${s.times} times: `),
+        ...lines(s.again, `At most ${timesText(s.times)}: `),
       ];
     });
   const { ask, send } = endLines(f, chat, networks, "you");

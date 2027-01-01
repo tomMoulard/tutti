@@ -69,7 +69,8 @@ export function WorkflowsPage(props: {
   const only = chats.find((c) => chatKey(c) === props.only);
   const count = `${on} on, ${mine.length - on} off`;
   const loading = Boolean(props.only) && !only; // The chat list still loads.
-  const create = () => setStarts(true);
+  // A large screen has the space for the editor, which also opens the assistant.
+  const create = () => (phone ? setStarts(true) : setForm(newForm(only)));
   if (log) return <RunsPage networks={networks} onBack={() => setLog(false)} />;
   if (form) {
     return (
@@ -110,12 +111,12 @@ export function WorkflowsPage(props: {
           (phone ? (
             <IconButton label="Run log" icon={Clock} onPress={() => setLog(true)} />
           ) : (
-            <Button label="Run log" onPress={() => setLog(true)} />
+            <Button space="roomy" label="Run log" onPress={() => setLog(true)} />
           ))}
         {phone ? (
           <IconButton label="New workflow" icon={Plus} disabled={loading} onPress={create} />
         ) : (
-          <Button kind="solid" icon={Plus} label="New workflow" disabled={loading} onPress={create} />
+          <Button space="roomy" kind="solid" icon={Plus} label="New workflow" disabled={loading} onPress={create} />
         )}
       </Header>
       <Page max={820}>
@@ -172,6 +173,7 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
     <View role="region" aria-label={w.name}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 16, gap: 12 }}>
         <Tap
+          kind="bare"
           label={`Details of ${w.name}`}
           aria-expanded={open}
           onPress={() => setOpen(!open)}
@@ -186,7 +188,7 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
         >
           <T weight="medium">{w.name}</T>
           <T size={14} muted>
-            {sentence(form, chat)}. {resultText(form, props.networks)}
+            {sentence(form, chat, props.networks)}. {resultText(form, props.networks)}
           </T>
         </Tap>
         {!phone && (
@@ -205,15 +207,15 @@ function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; o
           <T>{w.instructions}</T>
           <Row>
             {!startsByAnyone(w) && (
-              <Button
+              <Button space="roomy"
                 kind="solid"
                 label={busy ? "Please wait" : "Run now"}
                 disabled={busy}
                 onPress={() => void run(() => api.runWorkflow({ workflowId: w.id }))}
               />
             )}
-            <Button label="Edit" onPress={props.onEdit} />
-            <Button
+            <Button space="roomy" label="Edit" onPress={props.onEdit} />
+            <Button space="roomy"
               label="Delete"
               kind="quiet"
               danger

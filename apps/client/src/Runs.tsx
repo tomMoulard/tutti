@@ -12,7 +12,20 @@ import {
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock, Close, type Icon, Redo, Stop } from "./icons";
-import { Beside, BubbleText, Button, Card, ErrorText, Header, IconButton, Net, Row, T, Tap } from "./kit";
+import {
+  Beside,
+  BubbleText,
+  Button,
+  Card,
+  ErrorText,
+  Header,
+  IconButton,
+  Net,
+  Row,
+  Section,
+  T,
+  Tap,
+} from "./kit";
 import { placeName } from "./targets";
 import { sizes, useTheme } from "./theme";
 import { when, whenShort, withYourClock } from "./time";
@@ -53,7 +66,60 @@ export function shortLine(r: WorkflowRun, networks: Network[]): string {
 const canStop = (r: WorkflowRun) =>
   [RunStatus.RUNNING, RunStatus.PAUSED, RunStatus.WAITING].includes(r.status);
 
-/** Each run of each workflow, with its steps. */
+/** The runs, the newest one first. */
+function RunList(props: {
+  runs: WorkflowRun[];
+  now?: WorkflowRun;
+  networks: Network[];
+  onSelect: (id: string) => void;
+}) {
+  const { scale } = useTheme();
+  // The two lines stand near each other.
+  const near = (size: number) => ({ lineHeight: size * scale * 1.25 });
+  return (
+    <View role="list" aria-label="Runs" style={{ gap: 2 }}>
+      {props.runs.map((r) => (
+        <View key={r.id} role="listitem">
+          <Tap
+            kind="list"
+            corner="bar"
+            label={`${r.workflowName}, ${runLine(r, props.networks)}`}
+            aria-current={props.now?.id === r.id ? "true" : undefined}
+            onPress={() => props.onSelect(r.id)}
+            style={{
+              minHeight: sizes.row,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="medium" lines={1} style={near(sizes.text.normal)}>
+                {r.workflowName}
+              </T>
+              <T
+                size={sizes.text.second}
+                muted={r.status !== RunStatus.FAILED}
+                danger={r.status === RunStatus.FAILED}
+                lines={1}
+                style={near(sizes.text.second)}
+              >
+                {shortLine(r, props.networks)}
+              </T>
+            </View>
+            <T size={13} muted>
+              {whenShort(r.createdAt)}
+            </T>
+          </Tap>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Each run of each workflow, with its steps. On a small screen it is the newest run, with the other ones below it. */
 export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   const t = useTheme();
   const { data, error } = useLive("runs", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], (hub) =>
@@ -66,76 +132,18 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   const phone = useWindowDimensions().width < 600;
   const runs = data?.runs ?? [];
   useWholeWindow();
-  const now = runs.find((r) => r.id === selected) ?? (wide ? runs[0] : undefined);
-  const list = (
-    <ScrollView
-      style={
-        wide
-          ? {
-              flexGrow: 0,
-              // Between a phone and a large screen, the run needs the space more than the list.
-              width: width >= 1000 ? 380 : 280,
-              borderRightWidth: 1,
-              borderColor: t.line,
-              backgroundColor: t.panel,
-            }
-          : { flex: 1 }
-      }
-      contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 14 }}
-    >
-      <View role="list" aria-label="Runs" style={{ gap: 2 }}>
-        {runs.map((r) => (
-          <View key={r.id} role="listitem">
-            <Tap
-              kind="list"
-              corner="bar"
-              label={`${r.workflowName}, ${runLine(r, props.networks)}`}
-              aria-current={now?.id === r.id ? "true" : undefined}
-              onPress={() => setSelected(r.id)}
-              style={{
-                minHeight: sizes.row,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T weight="medium" lines={1}>
-                  {r.workflowName}
-                </T>
-                <T
-                  size={14}
-                  muted={r.status !== RunStatus.FAILED}
-                  danger={r.status === RunStatus.FAILED}
-                  lines={1}
-                >
-                  {shortLine(r, props.networks)}
-                </T>
-              </View>
-              <T size={13} muted>
-                {whenShort(r.createdAt)}
-              </T>
-            </Tap>
-          </View>
-        ))}
-      </View>
-      {data && runs.length === 0 && (
-        <T muted style={{ padding: 12 }}>
-          No workflow ran until now.
-        </T>
-      )}
-    </ScrollView>
-  );
+  // A new run does not take the place of the one that the user reads.
+  if (width > 0 && !wide && !selected && runs[0]) setSelected(runs[0].id);
+  const now = runs.find((r) => r.id === selected) ?? runs[0];
+  const list = <RunList runs={runs} now={now} networks={props.networks} onSelect={setSelected} />;
   // Without the list beside it, the top of the page tells which run this is.
   const alone = !wide && now;
+  const stopAll = { label: "Stop all workflows", act: () => api.stopWorkflows({}) };
   const stop: { label: string; act: () => Promise<unknown> } | undefined = !alone
-    ? { label: "Stop all workflows", act: () => api.stopWorkflows({}) }
+    ? stopAll
     : canStop(now)
       ? { label: "Stop this run", act: () => api.stopRun({ runId: now.id }) }
       : undefined;
-  const back = !wide && now ? () => setSelected(undefined) : props.onBack;
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <Header
@@ -147,13 +155,13 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
               ? "Every step, and every message"
               : "Every step, and every message a workflow wrote"
         }
-        onBack={back}
+        onBack={props.onBack}
       >
         {stop &&
           (phone ? (
             <IconButton label={stop.label} icon={Stop} disabled={busy} onPress={() => void run(stop.act)} />
           ) : (
-            <Button
+            <Button space="roomy"
               kind="light"
               icon={Stop}
               label={stop.label}
@@ -164,13 +172,47 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
       </Header>
       <ErrorText text={error || stopError} />
       <View style={{ flex: 1, flexDirection: "row" }}>
-        {(wide || !now) && list}
+        {wide && (
+          <ScrollView
+            style={{
+              flexGrow: 0,
+              // Between a phone and a large screen, the run needs the space more than the list.
+              width: width >= 1000 ? 380 : 280,
+              borderRightWidth: 1,
+              borderColor: t.line,
+              backgroundColor: t.panel,
+            }}
+            contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 14 }}
+          >
+            {list}
+          </ScrollView>
+        )}
+        {data && !now && (
+          <T muted style={{ padding: phone ? 16 : 28 }}>
+            No workflow ran until now.
+          </T>
+        )}
         {now && (
           <ScrollView
+            key={now.id}
             style={{ flex: 1 }}
-            contentContainerStyle={{ padding: phone ? 16 : 28, alignItems: "center" }}
+            contentContainerStyle={{ padding: phone ? 16 : 28, alignItems: "center", gap: 28 }}
           >
-            <Run key={now.id} run={now} networks={props.networks} titled={Boolean(alone)} />
+            <Run run={now} networks={props.networks} titled={Boolean(alone)} />
+            {alone && (
+              <View style={{ width: "100%", maxWidth: 620, gap: 14 }}>
+                {runs.length > 1 && <Section title="All runs">{list}</Section>}
+                <Row>
+                  <Button space="roomy"
+                    kind="light"
+                    icon={Stop}
+                    label={stopAll.label}
+                    disabled={busy}
+                    onPress={() => void run(stopAll.act)}
+                  />
+                </Row>
+              </View>
+            )}
           </ScrollView>
         )}
       </View>
@@ -240,7 +282,7 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
       {(r.canRetry || stops) && (
         <Row>
           {r.canRetry && (
-            <Button
+            <Button space="roomy"
               icon={Redo}
               label="Try again"
               disabled={busy}
@@ -248,7 +290,7 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
             />
           )}
           {stops && (
-            <Button
+            <Button space="roomy"
               icon={Stop}
               label="Stop this run"
               disabled={busy}
@@ -293,7 +335,7 @@ export function RunSteps({ run: r }: { run: WorkflowRun }) {
         return (
           <View key={i} style={{ flexDirection: "row", gap: 12 }}>
             <Mark status={s.status} />
-            <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flex: 1, minWidth: 0, paddingTop: 1 }}>
               <T weight="medium">{s.title}</T>
               {detail !== "" && (
                 <T size={14} muted lines={6}>

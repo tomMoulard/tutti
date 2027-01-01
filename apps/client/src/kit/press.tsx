@@ -71,8 +71,8 @@ export function Backdrop(props: { dark?: boolean; onPress: () => void }) {
 const looks = (t: Theme) => ({
   /** On a page or a card. */
   plain: { rest: "transparent", over: t.soft, down: t.pressed, on: t.selected },
-  /** In a card. The selected row is as gray as the one below the mouse. */
-  row: { rest: "transparent", over: t.soft, down: t.pressed, on: t.soft },
+  /** In a card. */
+  row: { rest: "transparent", over: t.hover, down: t.pressed, on: t.soft },
   /** In a list on the color of the panel. */
   list: { rest: "transparent", over: t.hover, down: t.pressed, on: t.selected },
   /** A gray box, for example a large button with an icon above its name. */
@@ -81,7 +81,7 @@ const looks = (t: Theme) => ({
   card: { rest: t.surface, over: t.soft, down: t.pressed, on: t.surface },
   /** In a gray box, as a part of a segmented control. */
   segment: { rest: "transparent", over: t.pressed, down: t.pressed, on: t.thumb },
-  /** Its content has its own surface, so the content itself reacts. */
+  /** Its content has its own surface, or it is only a part of a row, where a color would end in the middle. */
   bare: { rest: "transparent", over: "transparent", down: "transparent", on: "transparent" },
 });
 

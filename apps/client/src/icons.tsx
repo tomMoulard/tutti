@@ -384,6 +384,16 @@ export const Video = icon(
     <Path d="M12.5 9L17 6.5v7L12.5 11" />
   </>,
 );
+// The steps of a workflow.
+export const IfElse = path("M10 3v5M10 8c0 4-5 3-5 8M10 8c0 4 5 3 5 8");
+export const Repeat = path(
+  "M4 10a6 6 0 0 1 10.5-4L16 7.5M16 4v3.5h-3.5M16 10a6 6 0 0 1-10.5 4L4 12.5M4 16v-3.5h3.5",
+);
+export const Find = path("M9 4a5 5 0 1 0 0 10a5 5 0 0 0 0-10M13 13l3.5 3.5");
+export const Write = path("M4 16l1-4 8-8 3 3-8 8zM11 6l3 3");
+export const Agent = path("M5 7h10v8H5zM10 4v3M8 11v.5M12 11v.5");
+export const Yes = path("M4 10l4 4 8-8");
+export const SendUp = path("M10 16V4M5 9l5-5 5 5");
 /** One line that divides into two. */
 export const Fork = path("M10 4v6l-5 6M10 10l5 6");
 /** Many ways become one. */

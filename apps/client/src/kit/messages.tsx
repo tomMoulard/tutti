@@ -76,7 +76,10 @@ export function BubbleField(props: {
   value: string;
   onChangeText: (text: string) => void;
   autoFocus?: boolean;
+  /** Ends the change. */
+  onEscape?: () => void;
 }) {
+  const { onEscape, ...field } = props;
   const t = useTheme();
   const [focus, setFocus] = useState(false);
   const bubble = useBubble("waits");
@@ -93,8 +96,9 @@ export function BubbleField(props: {
         <T>{`${props.value}\u200B`}</T>
       </View>
       <Input
-        {...props}
+        {...field}
         multiline
+        onKeyPress={(e) => e.nativeEvent.key === "Escape" && onEscape?.()}
         onFocus={() => setFocus(true)}
         onBlur={() => setFocus(false)}
         style={{
@@ -251,7 +255,8 @@ export function Beside(props: {
     <View
       style={{
         alignSelf: right ? "flex-end" : "flex-start",
-        maxWidth: "94%",
+        // The icon is a part of the width.
+        maxWidth: `min(${lineWidth}px, 94%)` as ViewStyle["maxWidth"],
         flexDirection: right ? "row-reverse" : "row",
         gap: 8,
       }}
@@ -261,7 +266,6 @@ export function Beside(props: {
         style={{
           flexShrink: 1,
           minWidth: 0,
-          maxWidth: lineWidth,
           gap: 5,
           alignItems: right ? "flex-end" : "flex-start",
         }}

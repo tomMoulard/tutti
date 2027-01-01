@@ -48,7 +48,9 @@ export function Header(props: {
           heading
           style={{
             flexShrink: 1,
-            ...(!props.large && { letterSpacing: sizes.text.header * t.scale * -0.01 }),
+            ...(props.large
+              ? { lineHeight: Math.round(sizes.text.title * t.scale * 1.3) }
+              : { letterSpacing: sizes.text.header * t.scale * -0.01 }),
           }}
         >
           {props.title}
@@ -86,9 +88,9 @@ export function Header(props: {
           minHeight: low ? 52 : props.large || near ? 68 : 67,
           flexDirection: "row",
           alignItems: "center",
-          gap: low ? 0 : photo ? 6 : tight ? 4 : near ? 12 : 10,
+          gap: low ? (tight ? 0 : 4) : photo ? 6 : tight ? 4 : near ? 12 : 10,
           paddingLeft: start,
-          paddingRight: tight ? (props.closes ? 16 : 8) : props.large || props.narrow ? 12 : 20,
+          paddingRight: tight ? (props.closes ? 16 : 8) : low ? 8 : props.large || props.narrow ? 12 : 20,
           paddingTop: low ? 4 : 10,
           paddingBottom: low ? 4 : near ? 6 : 10,
         }}

@@ -142,6 +142,7 @@ function MessageApproval(props: { waits: Waits; networks: Network[] }) {
   // A file needs no text. A text that the user removed comes back, so it cannot leave as empty.
   const canSend = !busy && (body.trim() !== "" || (r.file !== undefined && edited === undefined));
   const send = () => void run(() => api.approveRun({ runId: r.id, body }));
+  const cancel = () => setEdited(undefined);
   // A card that cannot send still counts, or the keys send the message of a different card.
   useActions([{ id: "approve", alone: true, run: () => canSend && send() }]);
   const content = (
@@ -152,7 +153,13 @@ function MessageApproval(props: { waits: Waits; networks: Network[] }) {
         </MediaCard>
       )}
       {edited !== undefined ? (
-        <BubbleField autoFocus label="Proposed message" value={body} onChangeText={setEdited} />
+        <BubbleField
+          autoFocus
+          label="Proposed message"
+          value={body}
+          onChangeText={setEdited}
+          onEscape={cancel}
+        />
       ) : (
         body !== "" && <BubbleText kind="waits">{body}</BubbleText>
       )}
@@ -170,6 +177,7 @@ function MessageApproval(props: { waits: Waits; networks: Network[] }) {
       {edited === undefined && !r.file?.voice && (
         <Button space="roomy" label="Edit" disabled={busy} onPress={() => setEdited(body)} />
       )}
+      {edited !== undefined && <Button label="Cancel" disabled={busy} onPress={cancel} />}
       <Button
         space="roomy"
         kind="solid"
