@@ -50,6 +50,7 @@ oauth_config:
       - mpim:write
       - reactions:read
       - reactions:write
+      - usergroups:read
       - users:read
       - users:read.email
 settings:

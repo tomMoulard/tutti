@@ -175,6 +175,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 		"EditMessage":         run1(e.EditMessage, &v1.EditMessageRequest{MessageId: id, Body: "x"}),
 		"DeleteMessage":       run1(e.DeleteMessage, &v1.DeleteMessageRequest{MessageId: id}),
 		"UndoDelete":          run1(e.UndoDelete, &v1.UndoDeleteRequest{MessageId: id}),
+		"GetMention":          run1(e.GetMention, &v1.GetMentionRequest{MessageId: id}),
 		"ListReceipts":        run1(e.ListReceipts, &v1.ListReceiptsRequest{MessageId: id}),
 		"TranslateMessage":    run1(e.TranslateMessage, &v1.TranslateMessageRequest{MessageId: id}),
 		"RunWorkflow":         run1(e.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: flow}),

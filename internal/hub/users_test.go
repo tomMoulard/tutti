@@ -249,6 +249,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"GetChatFacts":     run1(ana.GetChatFacts, &v1.GetChatFactsRequest{PersonId: sam})(ctx),
 		"SearchMessages":   run1(ana.SearchMessages, &v1.SearchMessagesRequest{Query: "x", PersonId: sam})(ctx),
 		"ListThreads":      run1(ana.ListThreads, &v1.ListThreadsRequest{PersonId: sam})(ctx),
+		"GetMention":       run1(ana.GetMention, &v1.GetMentionRequest{MessageId: m.Id})(ctx),
 		"ListReceipts":     run1(ana.ListReceipts, &v1.ListReceiptsRequest{MessageId: m.Id})(ctx),
 		"PinMessage":       run1(ana.PinMessage, &v1.PinMessageRequest{MessageId: m.Id, Pinned: true})(ctx),
 		"FollowThread":     run1(ana.FollowThread, &v1.FollowThreadRequest{MessageId: m.Id, Follow: true})(ctx),

@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 
@@ -43,6 +44,9 @@ func readText(s string, name func(id string) string) (string, []connector.Mentio
 			if word == "channel" || word == "here" || word == "everyone" {
 				return mark(connector.Mention{Everyone: true}, "@"+word)
 			}
+			if id, ok := strings.CutPrefix(target, "!subteam^"); ok {
+				return mark(connector.Mention{Group: id}, "@"+strings.TrimPrefix(cmp.Or(label, "group"), "@"))
+			}
 			if label != "" {
 				return label
 			}
@@ -66,6 +70,9 @@ func writeText(s string, mentions []connector.Mention) string {
 	return core.WriteParts(s, connector.Parts(mentions), escapes.Replace, func(i int, _ string) string {
 		if mentions[i].Everyone {
 			return "<!channel>"
+		}
+		if group := mentions[i].Group; group != "" {
+			return "<!subteam^" + escapes.Replace(group) + ">"
 		}
 		return "<@" + escapes.Replace(mentions[i].Address) + ">"
 	})

@@ -135,6 +135,8 @@ const (
 	TuttiServiceGetProfileProcedure = "/tutti.v1.TuttiService/GetProfile"
 	// TuttiServiceSetProfileProcedure is the fully-qualified name of the TuttiService's SetProfile RPC.
 	TuttiServiceSetProfileProcedure = "/tutti.v1.TuttiService/SetProfile"
+	// TuttiServiceGetMentionProcedure is the fully-qualified name of the TuttiService's GetMention RPC.
+	TuttiServiceGetMentionProcedure = "/tutti.v1.TuttiService/GetMention"
 	// TuttiServiceListReceiptsProcedure is the fully-qualified name of the TuttiService's ListReceipts
 	// RPC.
 	TuttiServiceListReceiptsProcedure = "/tutti.v1.TuttiService/ListReceipts"
@@ -593,6 +595,8 @@ type TuttiServiceClient interface {
 	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
 	// SetProfile changes them. The people on the network see the change.
 	SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error)
+	// GetMention tells who a name in a message is, for example the members of a group.
+	GetMention(context.Context, *v1.GetMentionRequest) (*v1.GetMentionResponse, error)
 	// ListReceipts tells which persons received and read your message.
 	ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error)
 	// Loads the page of the first link in a message.
@@ -1109,6 +1113,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceSetProfileProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		getMention: connect.NewClient[v1.GetMentionRequest, v1.GetMentionResponse](
+			httpClient,
+			baseURL+TuttiServiceGetMentionProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetMention")),
 			connect.WithClientOptions(opts...),
 		),
 		listReceipts: connect.NewClient[v1.ListReceiptsRequest, v1.ListReceiptsResponse](
@@ -1989,6 +1999,7 @@ type tuttiServiceClient struct {
 	getPresence            *connect.Client[v1.GetPresenceRequest, v1.GetPresenceResponse]
 	getProfile             *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
 	setProfile             *connect.Client[v1.SetProfileRequest, v1.SetProfileResponse]
+	getMention             *connect.Client[v1.GetMentionRequest, v1.GetMentionResponse]
 	listReceipts           *connect.Client[v1.ListReceiptsRequest, v1.ListReceiptsResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
@@ -2475,6 +2486,15 @@ func (c *tuttiServiceClient) GetProfile(ctx context.Context, req *v1.GetProfileR
 // SetProfile calls tutti.v1.TuttiService.SetProfile.
 func (c *tuttiServiceClient) SetProfile(ctx context.Context, req *v1.SetProfileRequest) (*v1.SetProfileResponse, error) {
 	response, err := c.setProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetMention calls tutti.v1.TuttiService.GetMention.
+func (c *tuttiServiceClient) GetMention(ctx context.Context, req *v1.GetMentionRequest) (*v1.GetMentionResponse, error) {
+	response, err := c.getMention.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3820,6 +3840,8 @@ type TuttiServiceHandler interface {
 	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
 	// SetProfile changes them. The people on the network see the change.
 	SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error)
+	// GetMention tells who a name in a message is, for example the members of a group.
+	GetMention(context.Context, *v1.GetMentionRequest) (*v1.GetMentionResponse, error)
 	// ListReceipts tells which persons received and read your message.
 	ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error)
 	// Loads the page of the first link in a message.
@@ -4332,6 +4354,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceSetProfileProcedure,
 		svc.SetProfile,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetMentionHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetMentionProcedure,
+		svc.GetMention,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetMention")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListReceiptsHandler := connect.NewUnaryHandlerSimple(
@@ -5248,6 +5276,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetProfileHandler.ServeHTTP(w, r)
 		case TuttiServiceSetProfileProcedure:
 			tuttiServiceSetProfileHandler.ServeHTTP(w, r)
+		case TuttiServiceGetMentionProcedure:
+			tuttiServiceGetMentionHandler.ServeHTTP(w, r)
 		case TuttiServiceListReceiptsProcedure:
 			tuttiServiceListReceiptsHandler.ServeHTTP(w, r)
 		case TuttiServiceGetLinkPreviewProcedure:
@@ -5689,6 +5719,10 @@ func (UnimplementedTuttiServiceHandler) GetProfile(context.Context, *v1.GetProfi
 
 func (UnimplementedTuttiServiceHandler) SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetProfile is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetMention(context.Context, *v1.GetMentionRequest) (*v1.GetMentionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetMention is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListReceipts(context.Context, *v1.ListReceiptsRequest) (*v1.ListReceiptsResponse, error) {

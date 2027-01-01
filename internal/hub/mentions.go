@@ -19,13 +19,14 @@ import (
 const maxMentions = 100
 
 // mention is a stored mention. IdentityID is empty for the user, for all the
-// members, and for a person that Tutti does not know.
+// members, for a group, and for a person that Tutti does not know.
 type mention struct {
 	Start      int    `json:"start"`
 	Length     int    `json:"length"`
 	IdentityID string `json:"identity_id,omitempty"`
 	Everyone   bool   `json:"everyone,omitempty"`
 	Me         bool   `json:"me,omitempty"`
+	Group      string `json:"group,omitempty"`
 }
 
 func (m mention) part() core.Part { return core.Part{Start: m.Start, Length: m.Length} }
@@ -69,7 +70,7 @@ func showMentions(data []byte) []*tuttiv1.Mention {
 	var out []*tuttiv1.Mention
 	for _, m := range storedMentions(data) {
 		out = append(out, &tuttiv1.Mention{
-			Start: int32(m.Start), Length: int32(m.Length), IdentityId: m.IdentityID, Everyone: m.Everyone, Me: m.Me, //nolint:gosec // A text has 64 KB at most.
+			Start: int32(m.Start), Length: int32(m.Length), IdentityId: m.IdentityID, Everyone: m.Everyone, Me: m.Me, GroupId: m.Group, //nolint:gosec // A text has 64 KB at most.
 		})
 	}
 	return out
@@ -79,7 +80,7 @@ func showMentions(data []byte) []*tuttiv1.Mention {
 func readBack(all []*tuttiv1.Mention) []mention {
 	out := make([]mention, len(all))
 	for i, m := range all {
-		out[i] = mention{Start: int(m.Start), Length: int(m.Length), IdentityID: m.IdentityId, Everyone: m.Everyone, Me: m.Me}
+		out[i] = mention{Start: int(m.Start), Length: int(m.Length), IdentityID: m.IdentityId, Everyone: m.Everyone, Me: m.Me, Group: m.GroupId}
 	}
 	return out
 }
@@ -98,12 +99,17 @@ func (h *Hub) checkMentions(ctx context.Context, teamID string, legs []db.ListTe
 	}
 	all := make([]mention, len(in))
 	for i, m := range in {
-		all[i] = mention{Start: int(m.Start), Length: int(m.Length), IdentityID: m.IdentityId, Everyone: m.Everyone}
+		all[i] = mention{Start: int(m.Start), Length: int(m.Length), IdentityID: m.IdentityId, Everyone: m.Everyone, Group: m.GroupId}
 		switch {
 		case m.Everyone:
 			all[i].IdentityID = ""
 			if !slices.ContainsFunc(legs, func(l db.ListTeamLegsRow) bool { return l.IsGroup && h.capabilities(l.Network).Everyone }) {
 				return nil, invalid("no network of this team can tell all the members")
+			}
+		case m.GroupId != "":
+			all[i].IdentityID = ""
+			if !slices.ContainsFunc(legs, func(l db.ListTeamLegsRow) bool { return l.IsGroup && h.capabilities(l.Network).NamedGroups }) {
+				return nil, invalid("no network of this team has named groups")
 			}
 		case !slices.ContainsFunc(members, func(r db.ListTeamIdentitiesRow) bool { return r.ID == m.IdentityId }):
 			return nil, invalid("a mention is not for a member of this team")
@@ -136,10 +142,14 @@ func (h *Hub) addMentions(ctx context.Context, out *connector.Outgoing, d db.Get
 		if m.Everyone {
 			// Another person can call only the members of the own group.
 			x.Everyone = caps.Everyone && d.FromMe
+		} else if m.Group != "" {
+			if caps.NamedGroups && d.FromMe {
+				x.Group = m.Group
+			}
 		} else if n := slices.IndexFunc(members, func(r db.ListTeamIdentitiesRow) bool { return r.ID == m.IdentityID && r.Network == d.Network }); n >= 0 {
 			x.Address = members[n].Address
 		}
-		if x.Everyone || x.Address != "" {
+		if x.Everyone || x.Group != "" || x.Address != "" {
 			out.Mentions = append(out.Mentions, x)
 		}
 	}
@@ -156,11 +166,11 @@ func (h *Hub) readMentions(ctx context.Context, q *db.Queries, network, text str
 	slices.SortStableFunc(in, func(a, b connector.Mention) int { return cmp.Compare(a.Start, b.Start) })
 	all, names := make([]mention, len(in)), make([]string, len(in))
 	for i, m := range in {
-		all[i] = mention{Everyone: m.Everyone, Me: m.Owner}
+		all[i] = mention{Everyone: m.Everyone, Me: m.Owner, Group: m.Group}
 		if m.Owner {
 			names[i] = h.name()
 		}
-		if m.Owner || m.Everyone {
+		if m.Owner || m.Everyone || m.Group != "" {
 			continue
 		}
 		identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: m.Address})
@@ -201,4 +211,106 @@ func (h *Hub) nameMentions(ctx context.Context, q *db.Queries, network string, e
 	}
 	msg.Body, msg.Mentions, err = h.readMentions(ctx, q, network, msg.Body, in)
 	return err
+}
+
+// GetMention implements the API.
+func (h *Hub) GetMention(ctx context.Context, r *tuttiv1.GetMentionRequest) (*tuttiv1.GetMentionResponse, error) {
+	m, err := h.visibleMessage(ctx, r.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(m.Mentions, func(x *tuttiv1.Mention) bool { return x.Start == r.Start })
+	if i < 0 {
+		return nil, invalid("the message has no name at this place")
+	}
+	switch name := m.Mentions[i]; {
+	case name.Everyone:
+		return h.everyoneIn(ctx, m)
+	case name.GroupId != "":
+		return h.peopleOfGroup(ctx, m, name.GroupId)
+	case name.IdentityId != "":
+		people, err := h.namedPeople(ctx, []string{name.IdentityId})
+		return &tuttiv1.GetMentionResponse{People: people, Count: 1}, err
+	}
+	return &tuttiv1.GetMentionResponse{}, nil
+}
+
+// everyoneIn returns the members of the team of a message.
+func (h *Hub) everyoneIn(ctx context.Context, m located) (*tuttiv1.GetMentionResponse, error) {
+	d, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &tuttiv1.GetMentionResponse{}
+	t := d.teams[m.TeamId]
+	if t == nil {
+		return res, nil
+	}
+	res.People = t.Members
+	if t.MembersKnown || t.Mode == tuttiv1.TeamMode_TEAM_MODE_RELAY {
+		res.Count = int32(len(t.Members) + 1) //nolint:gosec // The owner is a member too, and a group is small.
+	}
+	return res, nil
+}
+
+// peopleOfGroup asks the network for the members of a named group. They become
+// persons that the user can write to, as the members of a conversation do.
+func (h *Hub) peopleOfGroup(ctx context.Context, m located, group string) (*tuttiv1.GetMentionResponse, error) {
+	res := &tuttiv1.GetMentionResponse{}
+	x, err := h.linkOfGroup(ctx, m)
+	if err != nil || x == nil {
+		return res, err
+	}
+	grouper, ok := x.connector.(connector.Grouper)
+	if !ok {
+		return res, nil
+	}
+	members, count, err := grouper.NamedGroup(ctx, group)
+	if errors.Is(err, connector.ErrUnsupported) {
+		return res, nil
+	}
+	if err != nil {
+		return nil, refusedBy(x.network, err)
+	}
+	ids := make([]string, len(members))
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		for i, c := range members {
+			identity, err := h.findIdentity(onTx(ctx, tx), q, x.network, c)
+			if err != nil {
+				return err
+			}
+			ids[i] = identity.ID
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	res.Count = int32(count) //nolint:gosec // The network counts the members.
+	res.People, err = h.namedPeople(ctx, ids)
+	return res, err
+}
+
+// linkOfGroup returns the account whose network knows the groups of a message. A
+// message that the user wrote to a team has no account.
+func (h *Hub) linkOfGroup(ctx context.Context, m located) (*link, error) {
+	if m.AccountId != "" {
+		return h.links.get(m.AccountId), nil
+	}
+	legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: m.TeamId})
+	for _, leg := range legs {
+		if h.capabilities(leg.Network).NamedGroups {
+			return h.links.get(leg.AccountID), nil
+		}
+	}
+	return nil, err
+}
+
+func (h *Hub) namedPeople(ctx context.Context, identityIDs []string) ([]*tuttiv1.TeamMember, error) {
+	rows, err := h.q.ListNamedPeople(ctx, db.ListNamedPeopleParams{OwnerID: h.ownerID, Ids: identityIDs})
+	people := make([]*tuttiv1.TeamMember, len(rows))
+	for i, p := range rows {
+		people[i] = &tuttiv1.TeamMember{PersonId: p.PersonID, Name: p.Name, Network: p.Network, Address: p.Address, IdentityId: p.ID, NetworkName: p.DisplayName}
+	}
+	return people, err
 }

@@ -116,7 +116,7 @@ func TestTypingShowsOnlyWhereItIsPermitted(t *testing.T) {
 		Must(e.Fake.TypeReceived(ctx, &v1.TypeReceivedRequest{Network: "whatsapp", FromAddress: alice("").FromAddress}))(t)
 	}
 	types()
-	if m := next(v1.ChangeKind_CHANGE_KIND_TYPING); m.PersonId != person || m.Typing.Network != "whatsapp" {
+	if m := next(v1.ChangeKind_CHANGE_KIND_TYPING); m.PersonId != person || m.Typing.Network != "whatsapp" || m.Typing.Name != "Alice" {
 		t.Errorf("typing = %v", m)
 	}
 	receive(t, e, alice("I wrote it"))

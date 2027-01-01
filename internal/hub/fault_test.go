@@ -32,6 +32,17 @@ type world struct {
 	aliceConv, groupConv, carolP string
 }
 
+// mention gives a call that asks who a name in a message is.
+func (w *world) mention(name *v1.FakeMention) func() func(context.Context) error {
+	return func() func(context.Context) error {
+		id, _ := receive(w.t, w.Env, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: w.groupConv, Body: "@x", Mentions: []*v1.FakeMention{name}})
+		// The group has a person whom Tutti does not know yet.
+		w.exec("DELETE FROM team_member WHERE identity_id IN (SELECT id FROM identity WHERE address = 'U0ERIN')")
+		w.exec("DELETE FROM identity WHERE address = 'U0ERIN'")
+		return run1(w.Hub.GetMention, &v1.GetMentionRequest{MessageId: id})
+	}
+}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	e, ctx := Start(t), t.Context()
@@ -402,6 +413,9 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			w.exec("DELETE FROM topic WHERE name = 'Flat visit'")
 			return run1(h.SortTopics, &v1.SortTopicsRequest{PersonId: w.sam})
 		},
+		"GetMention of a person": w.mention(&v1.FakeMention{Address: "U0CAROL", Length: 2}),
+		"GetMention of everyone": w.mention(&v1.FakeMention{Everyone: true, Length: 2}),
+		"GetMention of a group":  w.mention(&v1.FakeMention{GroupId: w.groupConv, Length: 2}),
 		"CreateTeam": func() func(context.Context) error {
 			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}, AcceptRelay: true})
 		},

@@ -1547,7 +1547,13 @@ func (q *Queries) ListChatFiles(ctx context.Context, arg ListChatFilesParams) ([
 
 const listDeliveries = `-- name: ListDeliveries :many
 SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, d.waits_since, d.next_try_at, d.deleted_at, d.delete_error, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
-       coalesce(i.display_name, '')::text AS recipient
+       coalesce(i.display_name, '')::text AS recipient,
+       (CASE WHEN i.id IS NULL THEN (
+           SELECT count(*) FROM message m
+           JOIN team_member tm ON tm.team_id = m.team_id
+           JOIN identity member ON member.id = tm.identity_id AND member.network = c.network
+           WHERE m.id = d.message_id
+       ) ELSE 1 END)::integer AS people
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
@@ -1575,6 +1581,7 @@ type ListDeliveriesRow struct {
 	Network     string
 	IsKnown     bool
 	Recipient   string
+	People      int32
 }
 
 func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) ([]ListDeliveriesRow, error) {
@@ -1601,6 +1608,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 			&i.Network,
 			&i.IsKnown,
 			&i.Recipient,
+			&i.People,
 		); err != nil {
 			return nil, err
 		}

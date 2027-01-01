@@ -26,6 +26,8 @@ const (
 	// patient waits when Slack says so.
 	maxHistory = 50
 	maxPhoto   = 2 << 20
+	// maxNamed is the most members of a named group that have a name.
+	maxNamed = 50
 	// The people of a channel that Tutti asks for at the same time.
 	together = 8
 )
@@ -69,7 +71,7 @@ func (*Connector) Network() string { return "slack" }
 // chat.delete names no time limit, but a workspace can refuse:
 // https://docs.slack.dev/reference/methods/chat.delete.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true}
+	return connector.Capabilities{NamedGroups: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -237,6 +239,31 @@ func (c *Connector) Download(ctx context.Context, remote string) ([]byte, error)
 	var b bytes.Buffer
 	err = c.api.GetFileContext(ctx, remote, &b)
 	return b.Bytes(), explain(err)
+}
+
+// NamedGroup implements connector.Grouper. An app from before this right cannot
+// read the members.
+func (c *Connector) NamedGroup(ctx context.Context, id string) ([]connector.Contact, int, error) {
+	ids, err := patient(ctx, func() ([]string, error) { return c.api.GetUserGroupMembersContext(ctx, id) })
+	var refused slack.SlackErrorResponse
+	if errors.As(err, &refused) && refused.Err == "missing_scope" {
+		return nil, 0, connector.ErrUnsupported
+	}
+	if err != nil {
+		return nil, 0, explain(err)
+	}
+	var members []connector.Contact
+	for _, member := range ids {
+		if member == c.self || len(members) == maxNamed {
+			continue
+		}
+		who, err := c.user(ctx, member)
+		if err != nil {
+			return nil, 0, explain(err)
+		}
+		members = append(members, who)
+	}
+	return members, len(ids), nil
 }
 
 // Photo implements connector.Photographer. A group has no photo. Slack takes the

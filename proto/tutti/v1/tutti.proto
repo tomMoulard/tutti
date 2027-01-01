@@ -101,6 +101,8 @@ service TuttiService {
   rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
   // SetProfile changes them. The people on the network see the change.
   rpc SetProfile(SetProfileRequest) returns (SetProfileResponse);
+  // GetMention tells who a name in a message is, for example the members of a group.
+  rpc GetMention(GetMentionRequest) returns (GetMentionResponse);
   // ListReceipts tells which persons received and read your message.
   rpc ListReceipts(ListReceiptsRequest) returns (ListReceiptsResponse);
   // Loads the page of the first link in a message.
@@ -554,6 +556,8 @@ message Delivery {
   google.protobuf.Timestamp waits_since = 2180;
   // Set while Tutti waits before it tries again by itself.
   google.protobuf.Timestamp next_try_at = 2181;
+  // How many persons get this copy. For a group, the members that Tutti knows.
+  int32 people = 2700;
 }
 
 message Message {
@@ -765,6 +769,9 @@ message Mention {
   bool everyone = 4;
   // You. Only a message that you receive has it.
   bool me = 5;
+  // A group of persons that the network has, such as "@design" in Slack. Only
+  // the network knows its members, see GetMention.
+  string group_id = 2700;
 }
 message Translation {
   string body = 1;
@@ -2740,6 +2747,18 @@ message DeleteFontRequest {
   string name = 1;
 }
 message DeleteFontResponse {}
+message GetMentionRequest {
+  string message_id = 1;
+  // Mention.start of the name.
+  int32 start = 2;
+}
+message GetMentionResponse {
+  // The person, or the members without you. Empty for you, and for a person that
+  // Tutti does not know.
+  repeated TeamMember people = 1;
+  // All the members, with you. 0 when the network does not tell them.
+  int32 count = 2;
+}
 message ListReceiptsRequest {
   // A message that you wrote.
   string message_id = 1;

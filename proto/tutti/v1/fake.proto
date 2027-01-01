@@ -99,6 +99,8 @@ message FakeMention {
   bool everyone = 3;
   int32 start = 4;
   int32 length = 5;
+  // A group of persons that the network has, from CreateGroup.
+  string group_id = 2700;
 }
 message FakeFile {
   string name = 1;

@@ -42,6 +42,13 @@ SELECT i.id, i.network, i.address
 FROM team_member tm JOIN identity i ON i.id = tm.identity_id
 WHERE tm.owner_id = $1 AND tm.team_id = $2;
 
+-- name: ListNamedPeople :many
+-- The persons that a message names.
+SELECT i.id, i.person_id, p.name, i.network, i.address, i.display_name
+FROM identity i JOIN person p ON p.id = i.person_id
+WHERE i.owner_id = $1 AND i.id = ANY (@ids::text[])
+ORDER BY array_position(@ids::text[], i.id);
+
 -- name: ListMemberIdentities :many
 -- The members of one team with all that the hub knows of them.
 SELECT i.* FROM team_member tm JOIN identity i ON i.id = tm.identity_id

@@ -85,6 +85,10 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		t.Error("the connector has no Older")
 	}
 
+	if _, ok := c.(connector.Grouper); c.Capabilities().NamedGroups && !ok {
+		t.Error("the connector has no NamedGroup")
+	}
+
 	if c.Capabilities().Photos {
 		source, ok := c.(connector.Photographer)
 		if !ok {

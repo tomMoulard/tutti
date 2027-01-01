@@ -157,6 +157,55 @@ func (q *Queries) ListMemberIdentities(ctx context.Context, arg ListMemberIdenti
 	return items, nil
 }
 
+const listNamedPeople = `-- name: ListNamedPeople :many
+SELECT i.id, i.person_id, p.name, i.network, i.address, i.display_name
+FROM identity i JOIN person p ON p.id = i.person_id
+WHERE i.owner_id = $1 AND i.id = ANY ($2::text[])
+ORDER BY array_position($2::text[], i.id)
+`
+
+type ListNamedPeopleParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+type ListNamedPeopleRow struct {
+	ID          string
+	PersonID    string
+	Name        string
+	Network     string
+	Address     string
+	DisplayName string
+}
+
+// The persons that a message names.
+func (q *Queries) ListNamedPeople(ctx context.Context, arg ListNamedPeopleParams) ([]ListNamedPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listNamedPeople, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamedPeopleRow{}
+	for rows.Next() {
+		var i ListNamedPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PersonID,
+			&i.Name,
+			&i.Network,
+			&i.Address,
+			&i.DisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamIDsOfGroup = `-- name: ListTeamIDsOfGroup :many
 SELECT l.team_id FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
 WHERE l.owner_id = $1 AND c.account_id = $2 AND c.external_id = $3

@@ -130,7 +130,7 @@ func fakeMentions(in []*tuttiv1.FakeMention) []connector.Mention {
 	var out []connector.Mention
 	for _, m := range in {
 		out = append(out, connector.Mention{
-			Part: core.Part{Start: int(m.Start), Length: int(m.Length)}, Address: m.Address, Owner: m.Owner, Everyone: m.Everyone,
+			Part: core.Part{Start: int(m.Start), Length: int(m.Length)}, Address: m.Address, Owner: m.Owner, Everyone: m.Everyone, Group: m.GroupId,
 		})
 	}
 	return out
@@ -307,7 +307,7 @@ func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tutt
 		var mentions []*tuttiv1.FakeMention
 		for _, x := range m.Mentions {
 			mentions = append(mentions, &tuttiv1.FakeMention{
-				Address: x.Address, Everyone: x.Everyone, Start: int32(x.Start), Length: int32(x.Length), //nolint:gosec // A text has 64 KB at most.
+				Address: x.Address, Everyone: x.Everyone, GroupId: x.Group, Start: int32(x.Start), Length: int32(x.Length), //nolint:gosec // A text has 64 KB at most.
 			})
 		}
 		res.Messages = append(res.Messages, &tuttiv1.SentMessage{

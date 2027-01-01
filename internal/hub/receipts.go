@@ -227,7 +227,7 @@ func (h *Hub) ingestTyping(ctx context.Context, x *link, e connector.Typing) err
 			return err
 		}
 		out := &tuttiv1.SubscribeResponse{
-			Kind: tuttiv1.ChangeKind_CHANGE_KIND_TYPING, Typing: &tuttiv1.Typing{Name: e.From.Name, Network: network, IdentityId: identity.ID},
+			Kind: tuttiv1.ChangeKind_CHANGE_KIND_TYPING, Typing: &tuttiv1.Typing{Name: identity.DisplayName, Network: network, IdentityId: identity.ID},
 		}
 		if conv.IdentityID != nil {
 			// In a direct conversation, the text is private until it has the

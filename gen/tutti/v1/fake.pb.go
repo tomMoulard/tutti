@@ -339,10 +339,12 @@ type FakeMention struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Address string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
 	// The owner of the account.
-	Owner         bool  `protobuf:"varint,2,opt,name=owner,proto3" json:"owner,omitempty"`
-	Everyone      bool  `protobuf:"varint,3,opt,name=everyone,proto3" json:"everyone,omitempty"`
-	Start         int32 `protobuf:"varint,4,opt,name=start,proto3" json:"start,omitempty"`
-	Length        int32 `protobuf:"varint,5,opt,name=length,proto3" json:"length,omitempty"`
+	Owner    bool  `protobuf:"varint,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	Everyone bool  `protobuf:"varint,3,opt,name=everyone,proto3" json:"everyone,omitempty"`
+	Start    int32 `protobuf:"varint,4,opt,name=start,proto3" json:"start,omitempty"`
+	Length   int32 `protobuf:"varint,5,opt,name=length,proto3" json:"length,omitempty"`
+	// A group of persons that the network has, from CreateGroup.
+	GroupId       string `protobuf:"bytes,2700,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -410,6 +412,13 @@ func (x *FakeMention) GetLength() int32 {
 		return x.Length
 	}
 	return 0
+}
+
+func (x *FakeMention) GetGroupId() string {
+	if x != nil {
+		return x.GroupId
+	}
+	return ""
 }
 
 type FakeFile struct {
@@ -2585,13 +2594,14 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\fquote_author\x18\xfb\x10 \x01(\tR\vquoteAuthor\x12#\n" +
 	"\x04card\x18\xf2\x11 \x01(\v2\x0e.tutti.v1.CardR\x04card\x12 \n" +
 	"\vhidden_copy\x18\x88\x13 \x01(\bR\n" +
-	"hiddenCopy\"\x87\x01\n" +
+	"hiddenCopy\"\xa3\x01\n" +
 	"\vFakeMention\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\bR\x05owner\x12\x1a\n" +
 	"\beveryone\x18\x03 \x01(\bR\beveryone\x12\x14\n" +
 	"\x05start\x18\x04 \x01(\x05R\x05start\x12\x16\n" +
-	"\x06length\x18\x05 \x01(\x05R\x06length\"y\n" +
+	"\x06length\x18\x05 \x01(\x05R\x06length\x12\x1a\n" +
+	"\bgroup_id\x18\x8c\x15 \x01(\tR\agroupId\"y\n" +
 	"\bFakeFile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

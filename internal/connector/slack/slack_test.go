@@ -208,6 +208,15 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 			return "method_not_supported_for_channel_type"
 		}
 		out["channel"] = object{"id": form("channel")}
+	case "usergroups.users.list":
+		switch form("usergroup") {
+		case "S1":
+			out["users"] = []string{"ME", "ALICE", "GHOST"}
+		case "secret":
+			return "missing_scope"
+		default:
+			return "no_such_subteam"
+		}
 	case "users.getPresence":
 		out["presence"] = map[bool]string{true: "active", false: "away"}[form("user") == "ALICE"]
 	case "users.info":
@@ -292,6 +301,24 @@ func TestContract(t *testing.T) {
 	s := start(t)
 	s.photo = s.URL + "/files/alice"
 	contracttest.Run(t, s.connect(t), "ALICE")
+}
+
+func TestNamedGroup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	connected := start(t).connect(t)
+	listen(t, connected)
+	c := connected.(connector.Grouper)
+	members, count, err := c.NamedGroup(ctx, "S1")
+	if err != nil || count != 3 || len(members) != 2 || members[0].Name != "Alice" {
+		t.Errorf("members = %+v of %d, %v", members, count, err)
+	}
+	if _, _, err := c.NamedGroup(ctx, "secret"); !errors.Is(err, connector.ErrUnsupported) {
+		t.Errorf("without the right = %v", err)
+	}
+	if _, _, err := c.NamedGroup(ctx, "S9"); err == nil || errors.Is(err, connector.ErrUnsupported) {
+		t.Errorf("no such group = %v", err)
+	}
 }
 
 func TestPhoto(t *testing.T) {
@@ -616,9 +643,9 @@ func TestText(t *testing.T) {
 	t.Parallel()
 	name := func(id string) string { return "N" + id }
 	for in, want := range map[string]string{
-		"<#C1|general> <!here> <!subteam^S1|@devs> :nothing_x:": "#general @here @devs :nothing_x:",
-		"<mailto:a@b.c|a@b.c> <https://x.y>":                    "a@b.c https://x.y",
-		"a &amp; b":                                             "a & b",
+		"<#C1|general> <!here> <!subteam^S1|@devs> <!subteam^S2> :nothing_x:": "#general @here @devs @group :nothing_x:",
+		"<mailto:a@b.c|a@b.c> <https://x.y>":                                  "a@b.c https://x.y",
+		"a &amp; b":                                                           "a & b",
 	} {
 		if got, _ := readText(in, name); got != want {
 			t.Errorf("%q = %q, want %q", in, got, want)
@@ -636,6 +663,10 @@ func TestText(t *testing.T) {
 	}
 	if got := writeText(text, mentions[:2]); got != "🎉 <@U1> &amp; <!channel> @here" {
 		t.Errorf("text = %q", got)
+	}
+	text, mentions = readText("<!subteam^S1|@devs> look", name)
+	if len(mentions) != 1 || mentions[0].Group != "S1" || writeText(text, mentions) != "<!subteam^S1> look" {
+		t.Errorf("group = %q %+v", text, mentions)
 	}
 	for e, want := range map[string]string{"👍": "+1", "🚀": "rocket", ":acme:": "acme"} {
 		if got := nameOf(e); got != want {

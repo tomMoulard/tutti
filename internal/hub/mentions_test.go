@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -223,5 +224,87 @@ func TestMentionHasNoNameOfTheContacts(t *testing.T) {
 	e.Eventually("the copy", func() bool { return strings.HasSuffix(sentTo(t, e, "slack").Body, "is me") })
 	if m := sentTo(t, e, "slack"); m.Body != "Alice: @Alice is me" {
 		t.Errorf("the copy = %q", m.Body)
+	}
+}
+
+func TestWhoANameIs(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	movers := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "movers", Members: []*v1.FakeContact{
+		{Address: "U0CAROL", Name: "Carol"}, {Address: "U0SAM", Name: "Sam"},
+	}}))(t).GroupId
+	studio := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "#studio", Members: []*v1.FakeContact{
+		{Address: "U0CAROL", Name: "Carol"}, {Address: "U0ERIN", Name: "Erin"},
+	}}))(t).GroupId
+	// who tells what the card of a name shows, for example "Carol, Erin of 3".
+	who := func(message string, start int32) string {
+		t.Helper()
+		res := Must(e.GetMention(ctx, &v1.GetMentionRequest{MessageId: message, Start: start}))(t)
+		var people []string
+		for _, p := range res.People {
+			if p.PersonId == "" || p.IdentityId == "" || p.Network != "slack" {
+				t.Errorf("person = %v", p)
+			}
+			people = append(people, p.Name)
+		}
+		slices.Sort(people)
+		return fmt.Sprintf("%s of %d", strings.Join(people, ", "), res.Count)
+	}
+	id, _ := receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: studio, Body: "@erin @movers @channel @tom @nobody @secret", Mentions: []*v1.FakeMention{
+		{Address: "U0ERIN", Start: 0, Length: 5},
+		{GroupId: movers, Start: 6, Length: 7},
+		{Everyone: true, Start: 14, Length: 8},
+		{Owner: true, Start: 23, Length: 4},
+		{Address: "U0NOBODY", Start: 28, Length: 7},
+		{GroupId: "secret", Start: 36, Length: 7},
+	}})
+	for start, want := range map[int32]string{0: "Erin of 1", 6: "Carol, Sam of 2", 14: "Carol, Erin of 3", 23: " of 0", 28: " of 0", 36: " of 0"} {
+		if got := who(id, start); got != want {
+			t.Errorf("the name at %d = %q, want %q", start, got, want)
+		}
+	}
+	// A look at the members makes no chat.
+	for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
+		if c.GetPersonId() != "" && c.LastAt != nil {
+			t.Errorf("chat = %v", c)
+		}
+	}
+
+	// The network tells the group when the user writes its name.
+	team := chatOf(t, e, "#studio").GetTeamId()
+	mine := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "@movers today", Mentions: []*v1.Mention{{Length: 7, GroupId: movers}}}))(t).MessageId
+	e.Eventually("the message", func() bool { return sentTo(t, e, "slack").GetBody() == "@movers today" })
+	if m := sentTo(t, e, "slack").Mentions; len(m) != 1 || m[0].GroupId != movers {
+		t.Errorf("mentions = %v", m)
+	}
+	if got := who(mine, 0); got != "Carol, Sam of 2" {
+		t.Errorf("the group in an own message = %q", got)
+	}
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "slack", LinkError: "no connection"}))(t)
+	_, err := e.GetMention(ctx, &v1.GetMentionRequest{MessageId: id, Start: 6})
+	wantCode(t, err, connect.CodeUnavailable)
+}
+
+func TestNamedGroupNeedsItsNetwork(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	_, err := e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: textTeam(t, e), Body: "@movers", Mentions: []*v1.Mention{{Length: 7, GroupId: "S1"}}})
+	wantCode(t, err, connect.CodeInvalidArgument)
+}
+
+// Two persons of a relay team can share one group, so a copy tells its people.
+func TestACopyTellsItsPeople(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	team, _ := mixedTeam(t, e)
+	id := Must(e.SendTeamMessage(t.Context(), &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "hello"}))(t).MessageId
+	all := teamMessages(t, e, team.Id)
+	people := map[string]int32{}
+	for _, d := range all[slices.IndexFunc(all, func(m *v1.Message) bool { return m.Id == id })].Deliveries {
+		people[d.Network] = d.People
+	}
+	if people["slack"] != 2 || people["whatsapp"] != 1 || people["sms"] != 1 {
+		t.Errorf("people = %v", people)
 	}
 }

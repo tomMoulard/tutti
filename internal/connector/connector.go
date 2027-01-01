@@ -87,6 +87,9 @@ type Capabilities struct {
 	Mentions bool
 	// Everyone tells that a mention can be for all the members of a group.
 	Everyone bool
+	// NamedGroups tells that a mention can be for a named group, and that the
+	// connector is a Grouper.
+	NamedGroups bool
 	// Photos tells that the connector is a Photographer.
 	Photos bool
 	// EditFor and DeleteFor tell how long after the message the owner can
@@ -170,6 +173,15 @@ type Finder interface {
 	// FindNumber sends nothing to the person. phone is an international number.
 	// The address of the contact is the same as in the messages of the person.
 	FindNumber(ctx context.Context, phone string) (Contact, error)
+}
+
+// Grouper is a connector of a network with named groups of persons, such as
+// "@design" in Slack. Such a group is not a conversation.
+type Grouper interface {
+	// NamedGroup returns the members without the owner, and how many there are
+	// with the owner. The error is ErrUnsupported when the network does not tell
+	// them.
+	NamedGroup(ctx context.Context, id string) (members []Contact, count int, err error)
 }
 
 // Photographer is a connector that gives the photos of the persons.
@@ -287,10 +299,12 @@ type Contact struct {
 // Mention is a part of a text that names a person, with its "@".
 type Mention struct {
 	core.Part
-	// Address is the person. It is empty for Owner and Everyone.
+	// Address is the person. It is empty for the other ones.
 	Address  string
 	Owner    bool
 	Everyone bool
+	// Group is a group of persons that the network has, see Grouper.
+	Group string
 }
 
 // ForOwner tells if one of the mentions is for the owner.

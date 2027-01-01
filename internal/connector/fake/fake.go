@@ -122,6 +122,7 @@ var (
 	_ connector.Profiler       = (*Network)(nil)
 	_ connector.Locator        = (*Network)(nil)
 	_ connector.Answerer       = (*Network)(nil)
+	_ connector.Grouper        = (*Network)(nil)
 )
 
 // New creates a network. All networks that share a log appear in one order.
@@ -159,7 +160,7 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"sms":      {Photos: true, History: true, Calls: true, Mute: true, TellsReceived: true, Numbers: true},
 		"telegram": {FillsClear: true, PollAnswers: 10, CardReplies: true, Places: true, Live: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always, Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true},
 		"email":    {History: true, Files: true, Replies: true, Threads: true},
-		"slack":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true},
+		"slack":    {NamedGroups: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true},
 		"teams":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, TellsRead: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
 		"imessage": {History: true, Files: true, OneFile: true, NoCaption: true, TellsReceived: true, TellsRead: true, Numbers: true},
 		"linkedin": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, History: true, Files: true, Reactions: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour, Block: true},
@@ -229,6 +230,21 @@ func directID(address string) string { return "direct:" + address }
 // OpenDirect implements connector.Connector.
 func (n *Network) OpenDirect(_ context.Context, address string) (string, error) {
 	return directID(address), nil
+}
+
+// NamedGroup implements connector.Grouper. Each group of AddGroup is also one that
+// a message can name, and the owner is in none of them.
+func (n *Network) NamedGroup(_ context.Context, id string) ([]connector.Contact, int, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.broken != nil {
+		return nil, 0, n.broken
+	}
+	g, ok := n.groups[id]
+	if !ok || !n.caps.NamedGroups {
+		return nil, 0, connector.ErrUnsupported
+	}
+	return g.members, len(g.members), nil
 }
 
 // FindNumber implements connector.Finder. A number that ends with 0404 does not
@@ -529,7 +545,7 @@ func (n *Network) ReceiveTyping(address, groupID string) {
 	if conversationID == "" {
 		conversationID = directID(address)
 	}
-	n.events <- connector.Typing{ConversationID: conversationID, From: n.contact(address)}
+	n.events <- connector.Typing{ConversationID: conversationID, From: connector.Contact{Address: address}}
 }
 
 func (n *Network) contact(address string) connector.Contact {
