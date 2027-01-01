@@ -495,7 +495,7 @@ func TestLogin(t *testing.T) {
 		t.Error("driver")
 	}
 	if _, err := (driver{}).Start(t.Context(), nil); err == nil {
-		t.Error("a login without a request works")
+		t.Error("a login without a password works")
 	}
 	now, err := readSession(copied)
 	if err != nil {

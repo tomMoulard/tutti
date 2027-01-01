@@ -16,8 +16,10 @@ import {
   openSettings,
   plainKeyboard,
   quotesInChat,
+  select,
   sendWith,
   setPassphrase,
+  stopLinks,
   test,
   unfold,
 } from "./hub.ts";
@@ -25,13 +27,6 @@ import {
 const field = "Message";
 const chats = "Chats";
 const row = (name: string) => new RegExp(`^${name}`);
-
-/** Selects a value in a menu, and waits until the hub has it. */
-async function select(page: Page, label: string, option: string) {
-  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
-  await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
-  await expect(button(page, `${label}: ${option}`)).toBeVisible();
-}
 
 /** Selects a level of the assistant. All the levels are on the screen, and one is active. */
 async function level(page: Page, label: string, option: string) {
@@ -82,16 +77,6 @@ const permitDrafts = async (hub: Hub) => {
   await hub.call("UpdateSettings", {
     settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
   });
-};
-
-/** Keeps the addresses that the app opens, so that no test loads a real page. */
-const stopLinks = async (page: Page) => {
-  await page.addInitScript(() => {
-    const opened: string[] = [];
-    Object.assign(window, { opened, open: (url: string) => void opened.push(url) });
-  });
-  await page.reload();
-  return () => page.evaluate(() => (window as Json).opened as string[]);
 };
 
 test("each option of the look, the chats, and the gestures stays", async ({ page, hub }) => {
@@ -433,23 +418,24 @@ test("two quick changes of the rules both stay", async ({ page, hub }) => {
     await new Promise((done) => setTimeout(done, 1500));
     await r.continue();
   });
+  const press = (label: string) => page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
   const choose = async (label: string, option: string) => {
-    await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+    await press(label);
     await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
   };
   await openSettings(page, "Notifications");
   await page.getByRole("switch", { name: "Weekend, work networks" }).click();
   await button(page, "Rules by network").click();
-  await choose("Quiet hours everywhere", "20:00 to 08:00");
-  await choose("Quiet hours for SMS", "22:00 to 07:00");
+  await press("Quiet hours everywhere");
+  await press("Quiet hours for SMS");
   await choose("Reply language for SMS", "Portuguese");
   // Nothing is on the page yet, so each change above started from the old values.
   await expect(button(page, "Reply language for SMS: Same")).toBeVisible();
   await expect(button(page, "Reply language for SMS: Portuguese")).toBeVisible({ timeout: 15_000 });
-  await expect(button(page, "Quiet hours for SMS: 22:00 to 07:00")).toBeVisible();
+  await expect(button(page, "Quiet hours for SMS: 20:00 to 08:00")).toBeVisible();
   const { settings } = await hub.call("GetSettings");
   expect(settings.networkRules).toEqual({
-    sms: { quiet: { startMinute: 1320, endMinute: 420 }, replyLanguage: "Portuguese" },
+    sms: { quiet: { startMinute: 1200, endMinute: 480 }, replyLanguage: "Portuguese" },
   });
   expect(settings.notifications).toMatchObject({
     quietWorkWeekend: true,

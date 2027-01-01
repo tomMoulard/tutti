@@ -149,6 +149,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         id: "spaces",
         title: "Spaces",
         text: "Work and private, apart",
+        head: "",
         words:
           "work private account separate everything passkey lock dot number switch hours days weekdays reach",
         icon: Grid,
@@ -768,6 +769,8 @@ export function SettingsPage(props: {
   const resetAll = all && (
     <Button space="roomy" kind="quiet" label="Reset all settings" onPress={() => setResetsAll(true)} />
   );
+  // On a phone, the page "Changed options" brings back each one.
+  const resetsPage = changed && !phone;
   const clear = () => start && set(start.clear);
   const reset = async () => {
     if (tab === "rules") {
@@ -788,10 +791,10 @@ export function SettingsPage(props: {
           tab === "fonts" && !phone ? (
             <Button space="roomy" kind="quiet" label="Back to Appearance" onPress={toLook} />
           ) : (
-            (all || changed) && (
+            (all || resetsPage) && (
               <>
                 {!phone && resetAll}
-                {changed && (
+                {resetsPage && (
                   <Button
                     space="roomy"
                     kind="quiet"
@@ -870,7 +873,14 @@ export function SettingsPage(props: {
             onAssistant={() => props.onTab("assistant")}
           />
         ) : tab === "advanced" ? (
-          <AdvancedPage settings={s} set={set} chats={props.chats} error={error} reset={resetAll} />
+          <AdvancedPage
+            current={props.current}
+            settings={s}
+            set={set}
+            chats={props.chats}
+            error={error}
+            reset={resetAll}
+          />
         ) : tab === "account" ? (
           <Account />
         ) : tab === "assistant" ? (
@@ -897,7 +907,7 @@ export function SettingsPage(props: {
                 onFonts={() => props.onTab("fonts")}
               />
             )}
-            {tab === "people" && <People settings={s} set={set} />}
+            {tab === "people" && <People settings={s} set={set} chats={props.chats} />}
             {tab === "rules" && (
               <NetworkTable
                 settings={s}

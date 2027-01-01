@@ -97,12 +97,12 @@ func (d Driver) Renew(_ context.Context, login json.RawMessage) (*connector.Pend
 
 // begin runs a login in the program, which gives each step.
 func (d Driver) begin(method string, params any) *connector.Pending {
-	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (done connector.Step, err error) {
-		err = d.operate(ctx, func(_ context.Context, method string, data json.RawMessage) (any, error) {
+	return connector.BeginAsking(func(ctx context.Context, ask connector.Ask) (done connector.Step, err error) {
+		err = d.operate(ctx, func(ctx context.Context, method string, data json.RawMessage) (any, error) {
 			if method != "step" {
 				return nil, fmt.Errorf("unknown method %q", method)
 			}
-			return with(data, only(func(s connector.Step) error { show(s); return nil }))
+			return with(data, func(s connector.Step) (string, error) { return ask(ctx, s) })
 		}, func(ctx context.Context, p *peer) error { return p.call(ctx, method, params, &done) })
 		return done, err
 	})

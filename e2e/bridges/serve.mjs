@@ -10,8 +10,12 @@ export const event = (type, data) =>
     write({ id: last, method: "event", data: { type, data } });
   });
 
-/** Shows a step of a login. */
-export const step = (data) => write({ id: ++last, method: "step", data });
+/** Shows a step of a login. The answer is the code of the user, after the step "code". */
+export const step = (data) =>
+  new Promise((done) => {
+    answers.set(++last, done);
+    write({ id: last, method: "step", data });
+  });
 
 /** Answers the hub with these methods. An error of `login`, or with the kind "login", is a refused login. */
 export function serve(methods) {
@@ -22,7 +26,7 @@ export function serve(methods) {
     for (const line of lines) {
       const { id, method, data } = JSON.parse(line);
       if (!method) {
-        answers.get(id)?.();
+        answers.get(id)?.(data);
         continue;
       }
       const run = methods[method] ?? (async () => {});

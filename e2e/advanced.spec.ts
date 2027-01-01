@@ -116,6 +116,17 @@ test.describe("with the values of a new user", () => {
   });
 });
 
+test("a phone resets all the settings on the page Advanced", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hub.call("UpdateSettings", { settings: { ...(await settings(hub)), density: "DENSITY_COMPACT" } });
+  await openSettings(page, "Advanced");
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  await button(page, "Reset all settings").click();
+  await dialog(page).getByRole("button", { name: "Reset all settings" }).click();
+  await expect(button(page, "Reset all settings")).toHaveCount(0);
+  expect((await settings(hub)).density).toBeUndefined();
+});
+
 test("the config file shows each value as it is", async ({ page, hub }) => {
   await hub.call("UpdateSettings", {
     settings: {

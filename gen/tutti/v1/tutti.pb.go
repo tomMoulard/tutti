@@ -6381,6 +6381,8 @@ type FormLogin struct {
 	// True asks for the next step of the login that is in progress. The answer
 	// comes when the step changes, or after some seconds.
 	Wait bool `protobuf:"varint,3,opt,name=wait,proto3" json:"wait,omitempty"`
+	// The code that the last step asks for. The answer is the next step.
+	Code string `protobuf:"bytes,3223,opt,name=code,proto3" json:"code,omitempty"`
 	// The account that signs in again with its stored login, without values. Its
 	// network must have the text renew in its login_form.
 	Renew         string `protobuf:"bytes,1790,opt,name=renew,proto3" json:"renew,omitempty"`
@@ -6439,6 +6441,13 @@ func (x *FormLogin) GetWait() bool {
 	return false
 }
 
+func (x *FormLogin) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
 func (x *FormLogin) GetRenew() string {
 	if x != nil {
 		return x.Renew
@@ -6447,8 +6456,8 @@ func (x *FormLogin) GetRenew() string {
 }
 
 // The login page of a network. An app of Tutti opens it in a window of its own
-// and takes these cookies after the login. They go in the first field of the
-// form, as the headers "Cookie" and "User-Agent". A browser cannot do it.
+// and takes these cookies after the login. They go in the field
+// "request", as the headers "Cookie" and "User-Agent". A browser cannot do it.
 type LoginWindow struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Start string                 `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
@@ -11245,16 +11254,25 @@ type NotificationSettings struct {
 	// Tutti makes its sound also while the device is in Do Not Disturb.
 	IgnoreDeviceQuiet bool `protobuf:"varint,9,opt,name=ignore_device_quiet,json=ignoreDeviceQuiet,proto3" json:"ignore_device_quiet,omitempty"`
 	// The times of a summary of the messages that did not tell you, in minutes
-	// after midnight.
+	// after midnight. Empty means 08:00 and 18:00.
 	SummaryMinutes []int32 `protobuf:"varint,10,rep,packed,name=summary_minutes,json=summaryMinutes,proto3" json:"summary_minutes,omitempty"`
-	// The assistant writes the summary. It reads only the chats that it can read.
-	SummaryByAssistant bool        `protobuf:"varint,11,opt,name=summary_by_assistant,json=summaryByAssistant,proto3" json:"summary_by_assistant,omitempty"`
-	Sound              NotifySound `protobuf:"varint,12,opt,name=sound,proto3,enum=tutti.v1.NotifySound" json:"sound,omitempty"`
+	// There is no summary.
+	NoSummary bool `protobuf:"varint,3220,opt,name=no_summary,json=noSummary,proto3" json:"no_summary,omitempty"`
+	// Replaced by summary_by_names, because the assistant writes the summary at
+	// the start.
+	SummaryByAssistant bool `protobuf:"varint,11,opt,name=summary_by_assistant,json=summaryByAssistant,proto3" json:"summary_by_assistant,omitempty"`
+	// The summary is a list of names. Without this, the assistant writes it, and
+	// reads only the chats that it can read.
+	SummaryByNames bool        `protobuf:"varint,3221,opt,name=summary_by_names,json=summaryByNames,proto3" json:"summary_by_names,omitempty"`
+	Sound          NotifySound `protobuf:"varint,12,opt,name=sound,proto3,enum=tutti.v1.NotifySound" json:"sound,omitempty"`
 	// Each network has its own pitch.
 	SoundByNetwork bool `protobuf:"varint,13,opt,name=sound_by_network,json=soundByNetwork,proto3" json:"sound_by_network,omitempty"`
 	// A locked phone shows the text also when the phone hides it at the start.
-	ShowWhenLocked bool           `protobuf:"varint,14,opt,name=show_when_locked,json=showWhenLocked,proto3" json:"show_when_locked,omitempty"`
-	Buttons        []BannerButton `protobuf:"varint,15,rep,packed,name=buttons,proto3,enum=tutti.v1.BannerButton" json:"buttons,omitempty"`
+	ShowWhenLocked bool `protobuf:"varint,14,opt,name=show_when_locked,json=showWhenLocked,proto3" json:"show_when_locked,omitempty"`
+	// Empty means a draft and the archive.
+	Buttons []BannerButton `protobuf:"varint,15,rep,packed,name=buttons,proto3,enum=tutti.v1.BannerButton" json:"buttons,omitempty"`
+	// A notification has no buttons.
+	NoButtons bool `protobuf:"varint,3222,opt,name=no_buttons,json=noButtons,proto3" json:"no_buttons,omitempty"`
 	// The badge counts the messages, and not the chats.
 	BadgeCountsMessages bool `protobuf:"varint,16,opt,name=badge_counts_messages,json=badgeCountsMessages,proto3" json:"badge_counts_messages,omitempty"`
 	// A VIP does not tell you in the quiet hours.
@@ -11365,9 +11383,23 @@ func (x *NotificationSettings) GetSummaryMinutes() []int32 {
 	return nil
 }
 
+func (x *NotificationSettings) GetNoSummary() bool {
+	if x != nil {
+		return x.NoSummary
+	}
+	return false
+}
+
 func (x *NotificationSettings) GetSummaryByAssistant() bool {
 	if x != nil {
 		return x.SummaryByAssistant
+	}
+	return false
+}
+
+func (x *NotificationSettings) GetSummaryByNames() bool {
+	if x != nil {
+		return x.SummaryByNames
 	}
 	return false
 }
@@ -11398,6 +11430,13 @@ func (x *NotificationSettings) GetButtons() []BannerButton {
 		return x.Buttons
 	}
 	return nil
+}
+
+func (x *NotificationSettings) GetNoButtons() bool {
+	if x != nil {
+		return x.NoButtons
+	}
+	return false
 }
 
 func (x *NotificationSettings) GetBadgeCountsMessages() bool {
@@ -34429,11 +34468,12 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05login\"=\n" +
 	"\rPhoneSmsLogin\x12\x16\n" +
 	"\x06secret\x18\x01 \x01(\tR\x06secret\x12\x14\n" +
-	"\x05phone\x18\x02 \x01(\tR\x05phone\"\xc4\x01\n" +
+	"\x05phone\x18\x02 \x01(\tR\x05phone\"\xd9\x01\n" +
 	"\tFormLogin\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x127\n" +
 	"\x06values\x18\x02 \x03(\v2\x1f.tutti.v1.FormLogin.ValuesEntryR\x06values\x12\x12\n" +
-	"\x04wait\x18\x03 \x01(\bR\x04wait\x12\x15\n" +
+	"\x04wait\x18\x03 \x01(\bR\x04wait\x12\x13\n" +
+	"\x04code\x18\x97\x19 \x01(\tR\x04code\x12\x15\n" +
 	"\x05renew\x18\xfe\r \x01(\tR\x05renew\x1a9\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -34900,7 +34940,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\bWordRule\x12\x14\n" +
 	"\x05words\x18\x01 \x03(\tR\x05words\x12\x1a\n" +
 	"\bnetworks\x18\x02 \x03(\tR\bnetworks\x120\n" +
-	"\x05until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\xff\x06\n" +
+	"\x05until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\xea\a\n" +
 	"\x14NotificationSettings\x12<\n" +
 	"\x04ways\x18\x01 \x03(\v2(.tutti.v1.NotificationSettings.WaysEntryR\x04ways\x12=\n" +
 	"\fpaused_until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vpausedUntil\x12*\n" +
@@ -34913,12 +34953,17 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"word_rules\x18\b \x03(\v2\x12.tutti.v1.WordRuleR\twordRules\x12.\n" +
 	"\x13ignore_device_quiet\x18\t \x01(\bR\x11ignoreDeviceQuiet\x12'\n" +
 	"\x0fsummary_minutes\x18\n" +
-	" \x03(\x05R\x0esummaryMinutes\x120\n" +
-	"\x14summary_by_assistant\x18\v \x01(\bR\x12summaryByAssistant\x12+\n" +
+	" \x03(\x05R\x0esummaryMinutes\x12\x1e\n" +
+	"\n" +
+	"no_summary\x18\x94\x19 \x01(\bR\tnoSummary\x120\n" +
+	"\x14summary_by_assistant\x18\v \x01(\bR\x12summaryByAssistant\x12)\n" +
+	"\x10summary_by_names\x18\x95\x19 \x01(\bR\x0esummaryByNames\x12+\n" +
 	"\x05sound\x18\f \x01(\x0e2\x15.tutti.v1.NotifySoundR\x05sound\x12(\n" +
 	"\x10sound_by_network\x18\r \x01(\bR\x0esoundByNetwork\x12(\n" +
 	"\x10show_when_locked\x18\x0e \x01(\bR\x0eshowWhenLocked\x120\n" +
-	"\abuttons\x18\x0f \x03(\x0e2\x16.tutti.v1.BannerButtonR\abuttons\x122\n" +
+	"\abuttons\x18\x0f \x03(\x0e2\x16.tutti.v1.BannerButtonR\abuttons\x12\x1e\n" +
+	"\n" +
+	"no_buttons\x18\x96\x19 \x01(\bR\tnoButtons\x122\n" +
 	"\x15badge_counts_messages\x18\x10 \x01(\bR\x13badgeCountsMessages\x12&\n" +
 	"\x0fno_vip_in_quiet\x18\xf2\a \x01(\bR\fnoVipInQuiet\x12\x1a\n" +
 	"\bno_badge\x18\xd2\x10 \x01(\bR\anoBadge\x1aL\n" +

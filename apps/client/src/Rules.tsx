@@ -241,8 +241,10 @@ const yesNo = [
 type LookOf = (same: boolean) => PickerLook;
 /** A cell of the table has no space for a long text. */
 const inCell = (look: PickerLook | undefined, shown?: string) => (look?.cell ? { ...look, shown } : look);
-const inTable: LookOf = (same) => ({ cell: true, look: same ? "same" : "changed" });
-const inCard: LookOf = (same) => ({ look: same ? "same" : "changed" });
+const inTable: LookOf = (same) => ({ cell: true, steps: true, look: same ? "same" : "changed" });
+const inCard: LookOf = (same) => ({ steps: true, look: same ? "same" : "changed" });
+/** For a long list, and for a choice that can send a message: no press passes over it. */
+const inMenu = (look?: PickerLook): PickerLook => ({ ...look, steps: false });
 
 type Rule = {
   title: string;
@@ -449,7 +451,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
         level &&
         ((look) => (
           <Select
-            {...inCell(look, shortLevels[level.value || AssistantLevel.OFF])}
+            {...inMenu(inCell(look, shortLevels[level.value || AssistantLevel.OFF]))}
             label="Assistant everywhere"
             value={level.value}
             onChange={(level) => set(withLevel(level))}
@@ -458,9 +460,11 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
         )),
       one: (n, same, look) => (
         <Select
-          {...inCell(
-            look(!rule(n)?.assistant),
-            shortLevels[shownLevel(rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED)],
+          {...inMenu(
+            inCell(
+              look(!rule(n)?.assistant),
+              shortLevels[shownLevel(rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED)],
+            ),
           )}
           label={`Assistant for ${n.label}`}
           value={shownLevel(rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED)}
@@ -474,7 +478,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
       now: s.replyLanguage || "Theirs",
       all: (look) => (
         <Select
-          {...look}
+          {...inMenu(look)}
           label="Reply language everywhere"
           value={s.replyLanguage}
           onChange={(replyLanguage) => set({ replyLanguage })}
@@ -485,7 +489,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
         const now = rule(n)?.replyLanguage ?? "";
         return (
           <Select
-            {...look(now === "")}
+            {...inMenu(look(now === ""))}
             label={`Reply language for ${n.label}`}
             value={now}
             onChange={(replyLanguage) => change(n, { replyLanguage })}
@@ -509,6 +513,9 @@ export const rulesWidth = (networks: number, scale: number) => Math.max(960, tab
 function Table(props: { rules: Rule[]; networks: Network[] }) {
   const t = useTheme();
   const { rules, networks } = props;
+  const [room, setRoom] = useState(0);
+  const needs = tableWidth(networks.length, t.scale);
+  const scrolls = room > 0 && room < needs;
   // The columns share the width that is free.
   const width = (column: number) => `${(column / allColumns(networks.length)) * 100}%` as const;
   const wide = { width: width(columns.everywhere), paddingHorizontal: 3 } as const;
@@ -523,80 +530,87 @@ function Table(props: { rules: Rule[]; networks: Network[] }) {
   } as unknown as ViewStyle;
   const middle = { alignItems: "center", justifyContent: "center" } as const;
   return (
-    <Card>
-      <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
-        <View
-          role="table"
-          aria-label="Values by network"
-          style={{ flexGrow: 1, minWidth: tableWidth(networks.length, t.scale) }}
+    <>
+      {scrolls && <T size={14} muted>{`Scroll sideways for all the ${networks.length} networks.`}</T>}
+      <Card>
+        <ScrollView
+          horizontal
+          onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
+          contentContainerStyle={{ flexGrow: 1 }}
         >
-          <View role="row" style={{ flexDirection: "row", backgroundColor: t.panel }}>
-            <View
-              role="columnheader"
-              style={[first, { paddingLeft: 12, paddingVertical: 10, backgroundColor: t.panel }]}
-            >
-              <T size={13} weight="medium" muted>
-                Setting
-              </T>
-            </View>
-            <View role="columnheader" style={[wide, { paddingHorizontal: 0, paddingVertical: 10 }]}>
-              <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
-                Everywhere
-              </T>
-            </View>
-            {networks.map((n) => (
+          <View role="table" aria-label="Values by network" style={{ flexGrow: 1, minWidth: needs }}>
+            <View role="row" style={{ flexDirection: "row", backgroundColor: t.panel }}>
               <View
-                key={n.id}
                 role="columnheader"
-                style={[cell, { alignItems: "center", gap: 4, paddingHorizontal: 0, paddingVertical: 10 }]}
+                style={[first, { paddingLeft: 12, paddingVertical: 10, backgroundColor: t.panel }]}
               >
-                <Net network={n.id} />
-                <T size={12} weight="medium" muted style={{ textAlign: "center" }}>
-                  {n.label}
+                <T size={13} weight="medium" muted>
+                  Setting
                 </T>
               </View>
-            ))}
-          </View>
-          {rules.map((r) => (
-            <View
-              key={r.title}
-              role="row"
-              aria-label={r.title}
-              style={{ flexDirection: "row", minHeight: 49, borderTopWidth: 1, borderColor: t.line }}
-            >
-              <View
-                role="rowheader"
-                style={[first, { paddingLeft: 16, justifyContent: "center", backgroundColor: t.surface }]}
-              >
-                <T size={14} weight="medium">
-                  {r.title}
+              <View role="columnheader" style={[wide, { paddingHorizontal: 0, paddingVertical: 10 }]}>
+                <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
+                  Everywhere
                 </T>
-              </View>
-              <View role="cell" style={[wide, { justifyContent: "center", paddingVertical: 4 }]}>
-                {r.all?.({ cell: true }) ?? (
-                  <View style={{ minHeight: 40, borderRadius: 10, backgroundColor: t.soft, ...middle }}>
-                    <T size={14} weight="medium" style={{ textAlign: "center" }}>
-                      {r.now}
-                    </T>
-                  </View>
-                )}
               </View>
               {networks.map((n) => (
-                <View key={n.id} role="cell" style={[cell, { justifyContent: "center", paddingVertical: 4 }]}>
-                  {r.has?.(n) === false ? (
-                    <T size={13} muted style={{ textAlign: "center" }}>
-                      None
-                    </T>
-                  ) : (
-                    r.one(n, "Same", inTable)
-                  )}
+                <View
+                  key={n.id}
+                  role="columnheader"
+                  style={[cell, { alignItems: "center", gap: 4, paddingHorizontal: 0, paddingVertical: 10 }]}
+                >
+                  <Net network={n.id} />
+                  <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
+                    {n.label}
+                  </T>
                 </View>
               ))}
             </View>
-          ))}
-        </View>
-      </ScrollView>
-    </Card>
+            {rules.map((r) => (
+              <View
+                key={r.title}
+                role="row"
+                aria-label={r.title}
+                style={{ flexDirection: "row", minHeight: 49, borderTopWidth: 1, borderColor: t.line }}
+              >
+                <View
+                  role="rowheader"
+                  style={[first, { paddingLeft: 16, justifyContent: "center", backgroundColor: t.surface }]}
+                >
+                  <T size={14} weight="medium">
+                    {r.title}
+                  </T>
+                </View>
+                <View role="cell" style={[wide, { justifyContent: "center", paddingVertical: 4 }]}>
+                  {r.all?.({ cell: true, steps: true }) ?? (
+                    <View style={{ minHeight: 40, borderRadius: 10, backgroundColor: t.soft, ...middle }}>
+                      <T size={14} weight="medium" style={{ textAlign: "center" }}>
+                        {r.now}
+                      </T>
+                    </View>
+                  )}
+                </View>
+                {networks.map((n) => (
+                  <View
+                    key={n.id}
+                    role="cell"
+                    style={[cell, { justifyContent: "center", paddingVertical: 4 }]}
+                  >
+                    {r.has?.(n) === false ? (
+                      <T size={13} muted style={{ textAlign: "center" }}>
+                        None
+                      </T>
+                    ) : (
+                      r.one(n, "Same", inTable)
+                    )}
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </Card>
+    </>
   );
 }
 
@@ -651,7 +665,7 @@ function OneByOne(props: { rules: Rule[]; networks: Network[] }) {
                     lines={2}
                     style={{ textAlign: "center", lineHeight: Math.round(14 * t.scale) }}
                   >
-                    {x?.label ?? "All"}
+                    {x ? (x.id === "imessage" ? "Apple" : x.label) : "All"}
                   </T>
                 </Tap>
               );
@@ -676,7 +690,7 @@ function OneByOne(props: { rules: Rule[]; networks: Network[] }) {
               ) : n ? (
                 r.one(n, `Same, ${r.now}`, inCard)
               ) : (
-                r.all?.()
+                r.all?.({ steps: true })
               )}
             </OptionRow>
           );
@@ -748,7 +762,7 @@ function personText(c: Chat, networks: Network[]): string {
     o?.keepDeleted !== undefined && `${o.keepDeleted ? "Keeps" : "Does not keep"} deleted messages`,
     o?.replyBy && `Reply by ${networks.find((n) => n.id === o.replyBy)?.label ?? o.replyBy}`,
   ].filter(Boolean);
-  return all.length > 0 ? `${all.join(". ")}.` : "";
+  return all.length > 1 ? `${all.join(". ")}.` : all.join();
 }
 
 /** A menu with all the other chats. */

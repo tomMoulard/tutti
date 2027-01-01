@@ -549,6 +549,16 @@ export async function openNetwork(page: Page, label: string) {
   await page.getByRole("button", { name: new RegExp(`^${label}\\. `) }).click();
 }
 
+/** Keeps the addresses that the app opens, so that no test loads a real page. */
+export async function stopLinks(page: Page) {
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    Object.assign(window, { opened, open: (url: string) => void opened.push(url) });
+  });
+  await page.reload();
+  return () => page.evaluate(() => (window as Json).opened as string[]);
+}
+
 /** Disconnects an account on the page of its network. */
 export async function disconnect(page: Page, name: string) {
   await button(page, `Options for ${name}`).click();
@@ -576,9 +586,19 @@ export function recording(level: number): Buffer {
   return wav;
 }
 
-/** Selects a value in a menu of the settings. */
+/** Selects a value of the settings: in a menu, or with presses that each take the next value. */
 export async function select(page: Page, label: string, option: string) {
-  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+  const field = page.getByRole("button", { name: new RegExp(`^${label}: `) });
+  const chosen = button(page, `${label}: ${option}`);
+  if (!(await field.getAttribute("aria-haspopup"))) {
+    for (let press = 0; press < 12 && (await chosen.count()) === 0; press++) {
+      const before = (await field.getAttribute("aria-label")) ?? "";
+      await field.click();
+      await expect(field).not.toHaveAttribute("aria-label", before);
+    }
+    return expect(chosen).toBeVisible();
+  }
+  await field.click();
   await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
-  await expect(button(page, `${label}: ${option}`)).toBeVisible();
+  await expect(chosen).toBeVisible();
 }

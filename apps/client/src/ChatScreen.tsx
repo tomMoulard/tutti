@@ -23,7 +23,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { messageActions } from "./gestures";
 import { useThreadBeside } from "./InPlace";
-import { Dots, More, Phone } from "./icons";
+import { More, Phone } from "./icons";
 import {
   Avatar,
   Button,
@@ -1008,7 +1008,7 @@ function TeamView(props: Common & { teamId: string }) {
         onBack={props.onBack}
       >
         {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}
-        <IconButton label="Chat options" icon={mail ? Dots : More} onPress={() => setSheet("more")} />
+        <IconButton label="Chat options" icon={More} onPress={() => setSheet("more")} />
       </Header>
       <OfflineBar networks={nets} />
       <LiveBar />

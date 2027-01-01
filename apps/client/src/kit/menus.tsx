@@ -148,7 +148,8 @@ export function MenuRow(props: {
       label={props.hint ?? props.label}
       kind={onPage ? "list" : "plain"}
       corner="control"
-      selected={props.selected}
+      // In a menu, the check alone shows the choice.
+      selected={onPage && props.selected}
       aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={{
@@ -238,9 +239,12 @@ export function MenuSwitch(props: {
 export type PickerLook = {
   /**
    * "same" is a value that follows a different one, "changed" is a value of the user, "add" is a
-   * soft button with a plus, and "quiet" has no border, for the header of a screen.
+   * soft button with a plus, "quiet" has no border, for the header of a screen, and "plain" is only
+   * the gray text of a value.
    */
-  look?: "same" | "changed" | "add" | "quiet";
+  look?: "same" | "changed" | "add" | "quiet" | "plain";
+  /** Each press takes the next choice, without a menu. */
+  steps?: boolean;
   /** Fills the cell of a table, without an arrow. */
   cell?: boolean;
   /** Has less space at its sides, for a small place. */
@@ -265,6 +269,7 @@ function sidesOf(props: PickerLook & { next?: string }) {
   if (props.cell) return [1, 1];
   if (props.look === "quiet") return [8, 8];
   if (props.snug) return [12, 12];
+  if (props.look === "plain") return [0, 0];
   if (props.look === "add" || props.roomy) return [16, 16];
   return props.tight ? [12, 8] : [14, 10];
 }
@@ -289,13 +294,14 @@ export function Picker(
   const t = useTheme();
   const { cell, look, next, tight, roomy } = props;
   const add = look === "add";
-  const quiet = look === "quiet";
+  const plain = look === "plain";
+  const quiet = look === "quiet" || plain;
   const size = cell ? cellSize(props.shown ?? props.text) : add || roomy ? 15 : 14;
   const wide = props.wide || cell;
   const long = cell || tight;
   const soft = add || (cell && !look);
   const [left, right] = sidesOf(props);
-  const color = look === "same" ? t.muted : t.ink;
+  const color = look === "same" || plain ? t.muted : t.ink;
   return (
     <Touch
       ref={props.ref}
@@ -339,7 +345,7 @@ export function Picker(
       ) : (
         <T
           size={size}
-          weight={cell && look === "same" ? "regular" : "medium"}
+          weight={plain || (cell && look === "same") ? "regular" : "medium"}
           color={color}
           lines={long ? 2 : 1}
           texts={wide || long ? undefined : props.texts}
@@ -352,7 +358,7 @@ export function Picker(
           {props.shown ?? props.text}
         </T>
       )}
-      {!cell && !add && <Down size={quiet || (next && !roomy) ? 14 : 16} color={color} />}
+      {!cell && !add && !plain && <Down size={quiet || (next && !roomy) ? 14 : 16} color={color} />}
     </Touch>
   );
 }
@@ -384,22 +390,28 @@ export function Select<V>(
 ) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
-  const { look, cell, tight, roomy, snug, width, shown, hideIcon } = props;
+  const { look, cell, tight, roomy, snug, width, shown, hideIcon, steps } = props;
   const options = props.options.filter((o) => !o.old || o.value === props.value);
   const now = options.find((o) => o.value === props.value);
+  const takeNext = () => {
+    const next = options[now ? (options.indexOf(now) + 1) % options.length : 0];
+    if (next) props.onChange(next.value);
+  };
   return (
     <>
       <Picker
         {...{ look, cell, tight, roomy, snug, width, shown, hideIcon }}
         ref={ref}
-        opens="menu"
+        opens={steps ? undefined : "menu"}
         label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
         text={props.text ?? now?.label ?? ""}
-        texts={props.text || shown || snug ? undefined : options.map((o) => o.label)}
+        texts={
+          props.text || shown || snug || steps || look === "plain" ? undefined : options.map((o) => o.label)
+        }
         icon={now?.icon}
         wide={props.wide}
         next={props.place ? now?.network : undefined}
-        onPress={open}
+        onPress={steps ? takeNext : open}
       />
       {anchor && (
         <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>

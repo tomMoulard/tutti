@@ -1,9 +1,10 @@
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
-import { ChangeKind, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Chat, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, ListRow, Net, Row, Section, SwitchRow, T } from "./kit";
 import type { Common } from "./Rules";
+import { BlockedPeople } from "./Safety";
 import { placeName } from "./targets";
 
 /** The option for the questions about two chats of one person. */
@@ -19,7 +20,7 @@ export function SuggestRow(props: Common) {
 }
 
 /** The merges: what Tutti suggests, and what the user did. */
-export function People(props: Common) {
+export function People(props: Common & { chats: Chat[] }) {
   const { data, error } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
     hub.listMergeSuggestions({}),
   );
@@ -76,6 +77,7 @@ export function People(props: Common) {
           <ErrorText text={undoError} />
         </Section>
       )}
+      <BlockedPeople chats={props.chats} />
     </>
   );
 }

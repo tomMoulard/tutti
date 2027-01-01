@@ -115,8 +115,8 @@ for (const width of [600, 820, 1024])
   }) => {
     await page.setViewportSize({ width, height: 900 });
     await openSettings(page, "Notifications");
-    const name = await page.getByText("Someone mentions you", { exact: true }).boundingBox();
-    expect(name?.width).toBeGreaterThan(150);
+    const name = page.getByText("Someone mentions you", { exact: true });
+    expect(await name.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
     const watch = page.getByRole("checkbox", { name: "Someone mentions you: watch" });
     expect(await rightEnd(watch)).toBeLessThanOrEqual(width - 16);
     const head = await page.getByText("Watch", { exact: true }).boundingBox();
@@ -221,10 +221,18 @@ test("a download that fails makes no file in the selected place", async ({ page,
 test("the badge counts a workflow that failed, until the user looks", async ({ page, hub }) => {
   const off = { badge: false };
   const ways = Object.fromEntries(
-    ["vip", "person", "team", "mention", "reaction", "failed", "assistant", "call", "reminder"].map((k) => [
-      k,
-      off,
-    ]),
+    [
+      "workflow",
+      "vip",
+      "person",
+      "team",
+      "mention",
+      "reaction",
+      "failed",
+      "assistant",
+      "call",
+      "reminder",
+    ].map((k) => [k, off]),
   );
   await change(hub, { notifications: { ways } });
   const runs = [{ id: "r2", status: "RUN_STATUS_FAILED", createdAt: "2027-01-05T10:05:00Z" }];

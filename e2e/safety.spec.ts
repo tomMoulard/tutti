@@ -11,6 +11,7 @@ import {
   openMerged,
   openNetwork,
   openSettings,
+  select,
   test,
   unfold,
 } from "./hub.ts";
@@ -262,13 +263,9 @@ test("each network has its own rule for the timed messages", async ({ page, hub 
   const table = page.getByRole("table", { name: "Values by network" });
   const line = table.getByRole("row", { name: /Timed messages/ });
   await expect(line).toContainText("None");
-  await button(page, "Timed messages for Signal: Same").click();
-  await page.getByRole("menu").getByRole("button", { name: "Keep", exact: true }).click();
-  await expect(button(page, "Timed messages for Signal: Keep")).toBeVisible();
+  await select(page, "Timed messages for Signal", "Keep");
   expect((await settings(hub)).networkRules).toEqual({ signal: { keepTimed: true } });
-  await button(page, "Timed messages everywhere: Delete").click();
-  await page.getByRole("menu").getByRole("button", { name: "Keep", exact: true }).click();
-  await expect(button(page, "Timed messages everywhere: Keep")).toBeVisible();
+  await select(page, "Timed messages everywhere", "Keep");
   await button(page, "Reset this page").click();
   await expect(button(page, "Timed messages for Signal: Same")).toBeVisible();
 });
@@ -308,7 +305,7 @@ test("the user blocks a person, and ends the block", async ({ page, hub }, info)
     blocked: true,
   });
   await openMerged(page, "Sam Rivera");
-  await openSettings(page, "Privacy and data");
+  await openSettings(page, "People");
   await page.getByText("Blocked people").scrollIntoViewIfNeeded();
   const block = async () => {
     await button(page, /^Block a person/).click();
@@ -332,7 +329,7 @@ test("the user blocks a person, and ends the block", async ({ page, hub }, info)
   await page.getByRole("link", { name: "Sam Rivera" }).click();
   await expect(page.getByText("Blocked. +33 6 00 00 00 01")).toBeVisible();
 
-  await openSettings(page, "Privacy and data");
+  await openSettings(page, "People");
   await button(page, "Unblock Zoe on Signal").click();
   await button(page, "Unblock Sam Rivera on WhatsApp").click();
   await expect(page.getByText("Nobody", { exact: true })).toBeVisible();
@@ -345,7 +342,7 @@ test("only LinkedIn can end a block there, and a network without an answer is na
 }) => {
   const linkedin = { network: "linkedin", fromAddress: "ACoAA1", fromName: "Lea Roy", body: "Hello" };
   await hub.call("Receive", linkedin);
-  await openSettings(page, "Privacy and data");
+  await openSettings(page, "People");
   await button(page, /^Block a person/).click();
   await button(page, "Block Lea Roy on LinkedIn").click();
   await expect(dialog(page)).toContainText("Only the app of LinkedIn can.");
@@ -354,7 +351,7 @@ test("only LinkedIn can end a block there, and a network without an answer is na
   await expect(button(page, "Unblock Lea Roy on LinkedIn")).toHaveCount(0);
   await button(page, "Chats").click();
   await hub.call("SetBehavior", { network: "signal", sendError: "no network" });
-  await openSettings(page, "Privacy and data");
+  await openSettings(page, "People");
   await expect(page.getByText("Unblock in LinkedIn")).toBeVisible();
   await expect(page.getByText("No answer from Signal. The list can be incomplete.")).toBeVisible();
 });

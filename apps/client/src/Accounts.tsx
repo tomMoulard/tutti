@@ -9,6 +9,7 @@ import {
   AccountState,
   type ConnectAccountResponse,
   type LoginForm,
+  type LoginForm_Field,
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
 import { LoginWith } from "./gen/tutti/v1/users_pb";
@@ -45,7 +46,7 @@ const ways: Record<string, { first: string; more?: string }> = {
   email: { first: "Gmail, Outlook or IMAP" },
   slack: { first: "Sign in to a workspace", more: "Sign in to another workspace" },
   teams: { first: "Sign in with your work account", more: "Sign in with another work account" },
-  linkedin: { first: copied },
+  linkedin: { first: "Sign in with your email and password" },
   instagram: { first: copied },
   messenger: { first: copied },
   gvoice: { first: "Use your US number of Google Voice", more: "Use another Google account" },
@@ -171,6 +172,7 @@ export function AddAccount(props: {
     );
   }
   const form = all.find((a) => a.network === n.id)?.loginForm;
+  const way = wayOf(n.id, n.accounts.length > 0);
   const title = account || !titles[n.id] ? `Connect ${n.label}` : (titles[n.id] ?? "");
   const cancel = () => {
     closeLogin();
@@ -208,6 +210,7 @@ export function AddAccount(props: {
         </T>
       ) : (
         <>
+          {!account && way && <T>{`${way}.`}</T>}
           {!form && nameField}
           {n.id === "telegram" && <TelegramForm hasApp={telegramApp} {...login} />}
           {n.id === "email" && <EmailForm google={google} address={account?.address ?? ""} {...login} />}
@@ -321,6 +324,8 @@ type Login = {
 };
 
 const kept = "Your Tutti server keeps it to stay signed in.";
+/** For a network that gives a session for the password. */
+const keptLogin = "Your Tutti server keeps the login to stay signed in, and not the password.";
 
 const appPasswords = [
   {
@@ -486,8 +491,9 @@ function EmailForm(props: Login & { google: boolean; address: string }) {
   );
 }
 
-/** How a network with its own form gets a login: the stored one, its login page, or the fields. */
-type Way = "renew" | "page" | "fields";
+/** How a network with its own form gets a login: the stored one, the fields, its login page, or a copied request. */
+type Way = "renew" | "fields" | "page" | "request";
+const requestKey = "request";
 
 /** The login of a network that describes its own form. */
 function NetworkForm(
@@ -505,57 +511,84 @@ function NetworkForm(
   const { form, network, account, accountName, onDone } = props;
   const page = form.window;
   const openPage = page && loginWindow();
-  const newLogin: Way = openPage ? "page" : "fields";
-  const [way, setWay] = useState<Way>(account?.signedOut && form.renew ? "renew" : newLogin);
+  const requests = form.fields.filter((f) => f.key === requestKey);
+  const fields = form.fields.filter((f) => f.key !== requestKey);
+  const possible: Way[] = [];
+  if (account?.signedOut && form.renew) possible.push("renew");
+  if (fields.length > 0 || requests.length === 0) possible.push("fields");
+  if (openPage) possible.push("page");
+  if (requests.length > 0) possible.push("request");
+  const [way, setWay] = useState<Way>(possible[0] ?? "fields");
+  const other = possible[possible.indexOf(way) + 1];
   const [values, setValues] = useState<Record<string, string>>({});
   const [step, setStep] = useState<ConnectAccountResponse>();
   const [scanned, setScanned] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
   const trip = useTrip();
-  const ask = (value: { values?: Record<string, string>; renew?: string; wait?: boolean }) =>
+  const ask = (value: { values?: Record<string, string>; renew?: string; wait?: boolean; code?: string }) =>
     api.connectAccount(
       { accountName, login: { case: "form", value: { network, ...value } } },
       { signal: trip.signal() },
     );
-  // The user does each step in a different app or on a different device.
-  const signIn = async (login: { values?: Record<string, string>; renew?: string }) => {
+  const signIn = async (login: { values?: Record<string, string>; renew?: string; code?: string }) => {
     trip.start();
     let next = await ask(login);
     while (next.next !== LoginStep.UNSPECIFIED) {
       setStep(next);
+      if (next.next === LoginStep.CODE) return; // The user enters it here.
+      // The user does all other steps in a different app or on a different device.
       next = await askAgain(trip.signal(), () => ask({ wait: true }));
     }
     onDone();
   };
   const signInOnPage = async () => {
-    const [field] = form.fields;
     const headers = page && (await openPage?.(page));
-    if (field && headers) await signIn({ values: { [field.key]: headers } });
+    if (headers) await signIn({ values: { [requestKey]: headers } });
   };
   const start: Record<Way, () => Promise<void>> = {
     renew: () => signIn({ renew: account?.id }),
     page: signInOnPage,
-    fields: () => signIn({ values }),
+    fields: () => signIn({ values: { ...values, [requestKey]: "" } }),
+    request: () => signIn({ values }),
   };
   const action: Record<Way, string> = {
     renew: "Sign in again",
     page: `Log in to ${page?.name}`,
     fields: form.action,
+    request: form.action,
+  };
+  const otherLabel = () => {
+    if (way === "renew") return "Use a new login";
+    return other === "page" ? action.page : "Paste a request";
   };
   const backToForm = (e: unknown) => {
     setStep(undefined);
     if (trip.signal().aborted) return; // The user went back.
     const isRefused = ConnectError.from(e).code === Code.InvalidArgument;
-    if (isRefused && way === "renew") setWay(newLogin);
+    if (isRefused && way === "renew" && other) setWay(other);
     throw e;
   };
   const connect = () => void run(() => start[way]().catch(backToForm));
   // A phone cannot scan its own screen, so there the user can enter a number first.
   useEffect(() => {
-    if (props.alone && !(onlyTouch() && form.fields.length > 0)) connect();
+    if (props.alone && !(onlyTouch() && fields.length > 0)) connect();
   }, []);
-  const ready = way !== "fields" || form.fields.every((f) => f.optional || values[f.key]?.trim());
+  const ready =
+    (way !== "fields" || fields.every((f) => f.optional || values[f.key]?.trim())) &&
+    (way !== "request" || Boolean(values[requestKey]?.trim()));
   if (step && step === scanned) return <Connecting to={props.label} />;
+  if (step?.next === LoginStep.CODE)
+    return (
+      <View style={{ gap: 12 }}>
+        <CodeStep
+          key={step.help}
+          help={step.help}
+          busy={busy}
+          onCode={(code) => void run(() => signIn({ code }).catch(backToForm))}
+        />
+        <ErrorText text={error} />
+      </View>
+    );
   if (step)
     return (
       <View style={{ gap: 12 }}>
@@ -563,7 +596,7 @@ function NetworkForm(
         {step.next === LoginStep.SCAN && (
           <Button wide kind="solid" label="I scanned it" onPress={() => setScanned(step)} />
         )}
-        {step.next === LoginStep.SCAN && form.fields.length > 0 && (
+        {step.next === LoginStep.SCAN && fields.length > 0 && (
           <Button kind="quiet" label="Use the phone number" onPress={trip.end} />
         )}
       </View>
@@ -582,7 +615,12 @@ function NetworkForm(
               server keeps the login to stay signed in.
             </T>
           ) : (
-            <FormValues form={form} values={values} onChange={setValues} />
+            <FormValues
+              form={form}
+              fields={way === "request" ? requests : fields}
+              values={values}
+              onChange={setValues}
+            />
           )}
         </>
       )}
@@ -594,8 +632,7 @@ function NetworkForm(
         disabled={busy || !ready}
         onPress={connect}
       />
-      {way === "renew" && <Button label="Use a new login" disabled={busy} onPress={() => setWay(newLogin)} />}
-      {way === "page" && <Button label="Paste a request" disabled={busy} onPress={() => setWay("fields")} />}
+      {other && <Button label={otherLabel()} disabled={busy} onPress={() => setWay(other)} />}
       <ErrorText text={error} />
     </View>
   );
@@ -631,14 +668,16 @@ function AppHint() {
 
 function FormValues(props: {
   form: LoginForm;
+  fields: LoginForm_Field[];
   values: Record<string, string>;
   onChange: (values: Record<string, string>) => void;
 }) {
-  const { form, values, onChange } = props;
+  const { form, fields, values, onChange } = props;
+  const isRequest = fields[0]?.key === requestKey;
   return (
     <>
-      {form.window && !loginWindow() && <AppHint />}
-      {form.copy !== "" && <T size={14}>{form.copy}</T>}
+      {isRequest && form.window && !loginWindow() && <AppHint />}
+      {isRequest && form.copy !== "" && <T size={14}>{form.copy}</T>}
       {form.links.length > 0 && (
         <Row>
           {form.links.map((l) => (
@@ -646,7 +685,7 @@ function FormValues(props: {
           ))}
         </Row>
       )}
-      {form.fields.map((f) => (
+      {fields.map((f) => (
         <Field
           key={f.key}
           label={f.label}
@@ -657,11 +696,34 @@ function FormValues(props: {
           onChangeText={(x) => onChange({ ...values, [f.key]: x })}
         />
       ))}
-      {form.fields.some((f) => f.secret) && (
+      {fields.some((f) => f.secret) && (
         <T size={14} muted>
-          {kept}
+          {fields.length < form.fields.length && !isRequest ? keptLogin : kept}
         </T>
       )}
+    </>
+  );
+}
+
+/** The network sent a code to the user. */
+function CodeStep(props: { help: string; busy: boolean; onCode: (code: string) => void }) {
+  const [code, setCode] = useState("");
+  const send = () => props.onCode(code.trim());
+  return (
+    <>
+      <T>{props.help}</T>
+      <Field
+        label="Code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        autoFocus
+        value={code}
+        onChangeText={setCode}
+        onSubmitEditing={() => code.trim() && send()}
+      />
+      <Row>
+        <Button kind="solid" label="Continue" disabled={props.busy || !code.trim()} onPress={send} />
+      </Row>
     </>
   );
 }

@@ -4,19 +4,9 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./kit";
 import { canPush, pushWay, setPush, startPush, usablePushes } from "./push";
-import { askToStayAwake, type PhonePush, phonePushes, shell } from "./shell";
+import { askToStayAwake, phonePushes, shell } from "./shell";
 import { sizes, spaces } from "./theme";
 import { dayInside, time } from "./time";
-
-const wayNotes: Record<PhonePush["by"], string> = {
-  Apple: "The notifications go through Apple. It cannot read them.",
-  Firebase: "The notifications go through Firebase, a service of Google. It cannot read them.",
-  connection:
-    "The app keeps a connection to your server. Android shows a small notification for it. No other service is in between.",
-};
-
-const browserNote =
-  "The notifications go through the service of your browser, for example Google or Apple. It cannot read them.";
 
 /** Why nothing can bring the notifications to the app of this phone. */
 const noWayNote = () =>
@@ -49,6 +39,7 @@ const title = "Devices that get notifications";
 export function PushDevices(props: { permitted: boolean }) {
   const { data, reload } = useLive("push-devices", [], (hub) => hub.listPushDevices({}));
   const { can, blocked, by } = useThisDevice(props.permitted, reload);
+  /** The ID of the device that the user just tested. */
   const [tested, setTested] = useState("");
   const { run, error, busy } = useAction();
   const act = (action: () => Promise<unknown>) => {
@@ -75,13 +66,19 @@ export function PushDevices(props: { permitted: boolean }) {
           {devices.map((d) => {
             const name = d.name || "Unknown device";
             const test = async () => {
-              if (await act(() => api.testPush({ deviceId: d.id }))) setTested(name);
+              if (await act(() => api.testPush({ deviceId: d.id }))) setTested(d.id);
             };
             return (
               <OptionRow
                 key={d.id}
                 title={name}
-                subtitle={d.current ? "You are here" : d.lastSeen && lastSeen(d.lastSeen)}
+                subtitle={
+                  d.id === tested
+                    ? "Test sent. Did you see it?"
+                    : d.current
+                      ? "You are here"
+                      : d.lastSeen && lastSeen(d.lastSeen)
+                }
               >
                 <Row wrap={false}>
                   <Button label="Test" hint={`Test ${name}`} disabled={busy} onPress={() => void test()} />
@@ -99,8 +96,7 @@ export function PushDevices(props: { permitted: boolean }) {
               </OptionRow>
             );
           })}
-          {tested !== "" && <Line text={`Test sent to ${tested}. It shows there in a moment.`} />}
-          {can && <Line text={blocked ? noWayNote() : by ? wayNotes[by] : browserNote} />}
+          {blocked && <Line text={noWayNote()} />}
           <Line text="To add a device, open Tutti on it and allow notifications." />
         </Card>
       </View>

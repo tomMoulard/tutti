@@ -5,7 +5,14 @@ import { Agents, Logs, OwnCSS, Webhooks, webhooksText } from "./AdvancedSheets";
 import { AssistantDetails } from "./AssistantDetails";
 import { useLive } from "./api";
 import { ConfigEditor } from "./ConfigEditor";
-import { ChangeKind, type Chat, type Profile, ProfileSchema, type Settings } from "./gen/tutti/v1/tutti_pb";
+import {
+  ChangeKind,
+  type Chat,
+  type GetSettingsResponse,
+  type Profile,
+  ProfileSchema,
+  type Settings,
+} from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import {
   Button,
@@ -24,12 +31,14 @@ import { useUser } from "./Login";
 import { ProfileSheet } from "./ProfileSheet";
 import type { SetOptions } from "./Settings";
 import { useSpaces } from "./Spaces";
+import { keepsData, setKeepsData } from "./saved";
 
 type Common = { settings: Settings; set: SetOptions };
 
 /** The options as a file, the profiles, and what other programs can do. */
 export function AdvancedPage(
   props: Common & {
+    current: GetSettingsResponse;
     chats: Chat[];
     error?: string;
     /** On a phone, the header has no space for it. */
@@ -50,6 +59,7 @@ export function AdvancedPage(
           </Card>
         </Section>
         <AssistantDetails {...props} />
+        <DeviceOptions {...props} />
         <Folded>
           <NewProfile />
           {props.reset}
@@ -67,8 +77,39 @@ export function AdvancedPage(
         <Scripts {...props} />
         <UnderTheHood />
         <AssistantDetails {...props} />
+        <DeviceOptions {...props} />
       </Column>
     </>
+  );
+}
+
+/** What few people change: the copy of the messages on this device, and a lock without its face and its finger. */
+function DeviceOptions(props: Common & { current: GetSettingsResponse }) {
+  const { hasPassphrase, unlocked } = props.current;
+  const [copies, setCopies] = useState(keepsData);
+  return (
+    <Section title="On this device">
+      <Card>
+        <SwitchRow
+          title="Keep a copy on this device"
+          subtitle="Chats open faster, and you can read and write without a connection"
+          on={copies}
+          onChange={(on) => {
+            setCopies(on);
+            void setKeepsData(on);
+          }}
+        />
+        {hasPassphrase && (
+          <SwitchRow
+            title="Open Tutti with the passphrase only"
+            subtitle={unlocked ? undefined : "Unlock the hidden chats to change it"}
+            disabled={!unlocked}
+            on={props.settings.lockPassphraseOnly}
+            onChange={(lockPassphraseOnly) => props.set({ lockPassphraseOnly })}
+          />
+        )}
+      </Card>
+    </Section>
   );
 }
 

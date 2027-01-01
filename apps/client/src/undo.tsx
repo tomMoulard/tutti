@@ -103,6 +103,7 @@ export function UndoBar(props: { error?: string }) {
           text={undo.text}
           action={back && "Undo"}
           hint={undo.label}
+          quiet={undo.always}
           onPress={() => {
             offerUndo(undefined);
             if (back) void run(back);

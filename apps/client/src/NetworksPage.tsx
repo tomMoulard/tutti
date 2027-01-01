@@ -120,6 +120,7 @@ export function NetworksPage(
 ) {
   const { settings: s, set } = props;
   const { width } = useWindowDimensions();
+  const phone = width < 600;
   const both = width >= 1100;
   const accounts = useAccounts();
   const { all, networks, error } = accounts;
@@ -171,6 +172,7 @@ export function NetworksPage(
         subtitle={props.text}
         onBack={props.onBack}
         reset={
+          !phone &&
           (s.networkOrder.length > 0 || hasNetworkPage(s)) && (
             <Button
               space="roomy"

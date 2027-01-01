@@ -32,8 +32,6 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   networks: [
     "Show in the composer: hide",
-    "Place in the list: order",
-    "Old messages: pause import how far back",
     "Import older messages: history",
     "Tell people you read their message: receipts",
     "Save files by itself: download photos",
@@ -191,7 +189,6 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   privacy: [
     "Lock Tutti: time minutes",
-    "Lock Tutti when I leave: away minute",
     "Lock now",
     "Open with: touch id face fingerprint passkey",
     "Blur Tutti in the app switcher",
@@ -204,9 +201,8 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Find them in search: hidden chats",
     "Their photos go to the camera roll: hidden chats phone",
     "The assistant can read them by itself: hidden chats",
-    "Your passphrase: change password lock",
+    "Passphrase: change password lock",
     "Stored on: server computer",
-    "Keep a copy on this device: offline",
     "Keep messages: delete old days",
     "Keep messages that the author deletes: deleted for everyone unsend",
     "Space used: clean up files disk",
@@ -224,17 +220,15 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Sort messages by topic: assistant",
     "Messages in a day: assistant limit",
     "The assistant can use my free and busy times: calendar",
+    "Keep a copy on this device: offline",
+    "Open Tutti with the passphrase only: lock fingerprint face",
   ],
-  version: [
-    "Version of this device: number code",
-    "Server started: restart time docker image",
-    "Checked for a new version: update",
-  ],
+  version: ["Version of this device: number docker image server", "Checked for a new version: update"],
 };
 
 /** The pages of a phone have these names, and not the ones of a computer. */
 const onlyPhone = ["Text size", "Follow Do Not Disturb"];
-/** A phone has no mouse, no second column, and a shorter page for experts. */
+/** A phone has no mouse, no second column, and shorter pages for the notifications and for experts. */
 const onlyComputer = [
   "Text",
   "Chat list width",
@@ -243,6 +237,17 @@ const onlyComputer = [
   "Longest line of a message",
   "Open a thread",
   "Follow Do Not Disturb and Focus",
+  "Weekend, work networks",
+  "Put quiet chats in one summary",
+  "Written by",
+  "What it shows",
+  "Clear the dot",
+  "Add a word",
+  "Sound",
+  "Different sound for each network",
+  "Show the text",
+  "Buttons on the banner",
+  "Badge counts",
   "Two-finger swipe on a chat",
   "Middle click",
   "Drag a chat onto another",
@@ -278,10 +283,10 @@ export const optionsOn = (phone: boolean, touch: boolean) =>
 /** Goes to an option on the page that opens now, and marks it for a moment. */
 export function showOption(title: string, color: string) {
   let tries = 0;
+  const named = (roles: string) =>
+    [...document.querySelectorAll<HTMLElement>(roles)].find((x) => x.getAttribute("aria-label") === title);
   const find = () => {
-    const row = [...document.querySelectorAll<HTMLElement>('[role="group"], [role="row"]')].find(
-      (x) => x.getAttribute("aria-label") === title,
-    );
+    const row = named('[role="group"], [role="row"]') ?? named('[role="button"]');
     if (!row) {
       for (const folded of document.querySelectorAll<HTMLElement>(
         `[aria-label="${foldedTitle}"][aria-expanded="false"]`,

@@ -8,7 +8,7 @@ Tutti connects a mail account with IMAP and SMTP. These rules apply:
 
 - Mail from one person goes to the chat of that person. Mail between several people is a group.
 - Tutti ignores newsletters and automatic mail. It shows the report of a failed delivery.
-- At each start of the hub, Tutti reads the last 30 days again, or the period that the user selected, 1000 mails per folder at most. The hub ignores the mail that it has. After a lost connection, Tutti reads the new mail only. If Tutti is off for more than this period, it misses the older mail.
+- At each start of the hub, Tutti reads the last 30 days again, or a longer period that the user selected, 1000 mails per folder at most. The hub ignores the mail that it has. After a lost connection, Tutti reads the new mail only. If Tutti is off for more than this period, it misses the older mail.
 - A message answers the last mail of the chat, so the other person sees one discussion.
 - The chat hides the copy of the earlier mail in an answer. The attached files show in the chat.
 - Mail in the inbox that says it comes from the user is ignored, because the sender of a mail can be false. The folder of sent mail is the only source for the mail of the user.

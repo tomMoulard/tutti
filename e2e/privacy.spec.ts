@@ -8,6 +8,7 @@ import {
   messages,
   openHidden,
   openSettings,
+  select,
   test,
   user,
 } from "./hub.ts";
@@ -17,11 +18,6 @@ const row = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
 const lock = (page: Page) => page.getByRole("region", { name: "Lock", exact: true });
 
-const select = async (page: Page, label: string, option: string) => {
-  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
-  await page.getByRole("menu").getByRole("button", { name: option, exact: true }).click();
-  await expect(button(page, `${label}: ${option}`)).toBeVisible();
-};
 const flip = async (page: Page, name: string) => {
   const s = page.getByRole("switch", { name, exact: true });
   const before = await s.getAttribute("aria-checked");
@@ -47,7 +43,7 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await page.screenshot({ path: info.outputPath("privacy.png"), fullPage: true });
   await openPrivacy(page, hub);
   await select(page, "Lock Tutti", "After 5 minutes");
-  await select(page, "Open with", "Passphrase only");
+  await expect(page.getByText("Open with", { exact: true })).toBeVisible();
   await select(page, "Lock again by itself", "After 1 hour");
   await select(page, "When unlocked, show them", "In their own section");
   await select(page, "Forward from hidden chats", "Never");
@@ -60,7 +56,6 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
     showInSwitcher: true,
     blockScreenshots: true,
     lockMinutes: 5,
-    lockPassphraseOnly: true,
     autoLockMinutes: 60,
     hiddenApart: true,
     hiddenForward: "HIDDEN_FORWARD_NEVER",
@@ -69,18 +64,14 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
     assistantReadsHidden: true,
     hiddenCameraRoll: true,
   });
-  await button(page, "Chats of the assistant").click();
-  await expect(page.getByRole("heading", { name: "Assistant" }).first()).toBeVisible();
-  await button(page, "Privacy and data").click();
   await button(page, "Reset this page").click();
   await expect(button(page, "Reset this page")).toHaveCount(0);
   await button(page, lockAgain).click();
   await expect(page.getByText("These options are locked", { exact: true })).toBeVisible();
   await expect(page.getByText("They tell which chats you hide.")).toBeVisible();
-  await expect(page.getByText("Unlock the hidden chats to change it")).toHaveCount(1);
   await expect(button(page, "Change the passphrase")).toHaveCount(0);
   // The menu of the lock asks for the passphrase after the choice.
-  await expect(page.getByRole("group", { name: "Open with" })).toContainText("Passphrase");
+  await expect(page.getByText("Open with", { exact: true })).toBeVisible();
   await button(page, "Lock Tutti: Never").click();
   await page.getByRole("menu").getByRole("button", { name: "After 1 hour" }).click();
   await dialog(page).getByLabel("Passphrase", { exact: true }).fill(passphrase);
@@ -324,7 +315,7 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
 
 test("old messages and files go away, after a question", async ({ page, hub }, info) => {
   await openSettings(page, "Privacy and data");
-  await expect(page.getByText(/ in \d+ files?, \d+ messages$/)).toBeVisible();
+  await expect(page.getByRole("group", { name: "Space used" })).toContainText("0 B of files");
   await expect(button(page, "Clean up")).toBeDisabled();
   await hub.call("Receive", {
     network: "sms",
@@ -427,4 +418,81 @@ test("a button of a notification acts one time, also after the screen was locked
   await expect.poll(() => reads).toBe(1);
   await page.waitForTimeout(1500);
   expect(reads).toBe(1);
+});
+
+test("the user selects the chats that the assistant reads", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: {
+      ...settings,
+      assistant: { level: "ASSISTANT_LEVEL_ALONE" },
+      networkRules: { slack: { assistant: "ASSISTANT_LEVEL_OFF" } },
+    },
+  });
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SetChatOptions", { personId, options: { assistant: "ASSISTANT_LEVEL_OFF" } });
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText("Never, it gets the names only")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Chats of the assistant: All but \d+$/ })).toBeVisible();
+  await page.route("**/SetChatOptions", (r) => r.abort());
+  const readAll = async () => {
+    await page.getByRole("button", { name: /^Chats of the assistant: / }).click();
+    await page.getByRole("menu").getByRole("button", { name: "All", exact: true }).click();
+  };
+  await readAll();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(button(page, "Chats of the assistant: All but 1")).toBeVisible();
+  await page.unroute("**/SetChatOptions");
+  await readAll();
+  await expect(button(page, "Chats of the assistant: All")).toBeVisible();
+
+  // The assistant reads what had "Do nothing", and still does nothing there by itself.
+  expect((await options(hub)).networkRules?.slack?.assistant).toBe("ASSISTANT_LEVEL_DRAFT");
+  const after = (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Bob Chen");
+  expect(after.options?.assistant).toBe("ASSISTANT_LEVEL_DRAFT");
+  expect((await options(hub)).assistant.level).toBe("ASSISTANT_LEVEL_ALONE");
+
+  // The page of the assistant has the list.
+  await button(page, "Chats of the assistant: All").click();
+  await page.getByRole("menu").getByRole("button", { name: "Only the ones I pick" }).click();
+  await expect(page.getByRole("heading", { name: "Assistant" }).first()).toBeVisible();
+  await button(page, "Privacy and data").click();
+  await expect(button(page, "Chats of the assistant: Only the ones I pick")).toBeVisible();
+});
+
+test("an open hidden chat does not count as a chat that the assistant cannot read", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
+  });
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await openPrivacy(page, hub);
+  await expect(page.getByRole("region", { name: "Hidden chats" })).toContainText("Bob Chen");
+  await expect(button(page, "Chats of the assistant: All")).toBeVisible();
+});
+
+test("a phone shows the open hidden chats first", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const top = async (text: string) =>
+    (await page.getByText(text, { exact: true }).first().boundingBox())?.y ?? 0;
+  await hub.call("SetPassphrase", { new: passphrase });
+  await openSettings(page, "Privacy and data");
+  expect(await top("Lock")).toBeLessThan(await top("Hidden chats"));
+  await openHidden(page, passphrase);
+  await expect(button(page, lockAgain)).toBeVisible();
+  expect(await top("Hidden chats")).toBeLessThan(await top("Passkeys"));
+  expect(await top("Passkeys")).toBeLessThan(await top("Lock"));
+  await page.screenshot({ path: info.outputPath("privacy-phone.png"), fullPage: true });
+});
+
+test("the passphrase only is an option of the advanced page", async ({ page, hub }) => {
+  await openPrivacy(page, hub);
+  await openSettings(page, "Advanced");
+  await flip(page, "Open Tutti with the passphrase only");
+  await expect.poll(async () => (await options(hub)).lockPassphraseOnly).toBe(true);
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText("Passphrase", { exact: true })).toHaveCount(3);
 });

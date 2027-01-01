@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+// A simulated bridge for LinkedIn. It refuses the password "wrong", and each
+// good one needs the code 123456.
+import { event, forever, serve, step } from "./serve.mjs";
+
+const askCode = async (Help) => {
+  const code = await step({ Kind: "code", Help });
+  return code === "123456" || askCode(`LinkedIn did not accept this code. ${Help}`);
+};
+
+serve({
+  async login({ email, password, request }) {
+    if (!request) {
+      if (password === "wrong") throw new Error("LinkedIn refused the email address or the password");
+      await askCode("LinkedIn sent a code of 6 digits to your email address. Enter it here.");
+    }
+    return { Kind: "done", Login: { session: "1" }, Address: request ? "Ada from a browser" : email };
+  },
+  async run() {
+    await event("Connected", {});
+    await forever();
+  },
+});

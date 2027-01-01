@@ -113,6 +113,8 @@
       stop: () => send("pushStop"),
     };
     window.tuttiPushed = (values) => answer(JSON.parse(values));
+    // The app answers now and after each change of the Focus, in tuttiFocus of the page.
+    window.tuttiAskFocus = () => send("focus");
   } else {
     // The keys that the Mac app takes from all the apps. It calls tuttiGlobalKey and
     // tuttiKeysRefused of the page.

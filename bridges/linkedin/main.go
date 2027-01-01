@@ -1,5 +1,5 @@
-// Command linkedin connects Tutti to the messages of LinkedIn, with the session
-// of the browser of the user.
+// Command linkedin connects Tutti to the messages of LinkedIn, with the password
+// of the user or the session of the browser.
 package main
 
 import (
@@ -41,11 +41,27 @@ func newClient(l login, h linkedingo.Handlers) site {
 }
 
 func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
+	if fields["request"] == "" {
+		return signIn(newDoor(), fields["email"], fields["password"])
+	}
 	now, err := readSession(fields["request"])
 	if err != nil {
 		return nil, err
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
+		return connect(ctx, now, newClient(login{session: now}, linkedingo.Handlers{}))
+	}), nil
+}
+
+func signIn(d door, address, password string) (*connector.Pending, error) {
+	if address == "" || password == "" {
+		return nil, errors.New("enter your email address and your password")
+	}
+	return connector.BeginAsking(func(ctx context.Context, ask connector.Ask) (connector.Step, error) {
+		now, err := d.enter(ctx, address, password, ask)
+		if err != nil {
+			return connector.Step{}, err
+		}
 		return connect(ctx, now, newClient(login{session: now}, linkedingo.Handlers{}))
 	}), nil
 }

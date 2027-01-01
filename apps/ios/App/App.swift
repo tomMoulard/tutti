@@ -36,6 +36,9 @@ final class Window: Page, UIWindowSceneDelegate {
   }
 
   func start(_ permission: String) {
+    NotificationCenter.default.addObserver(forName: FocusSpace.changed, object: nil, queue: .main) { [weak self] _ in
+      self?.tellFocus()
+    }
     makePage(permission) {
       $0.allowsInlineMediaPlayback = true
       $0.userContentController.addUserScript(
@@ -58,6 +61,9 @@ final class Window: Page, UIWindowSceneDelegate {
     }
   }
 
+  /// Gives the page the space of the Focus that is on, or nothing.
+  func tellFocus() { call("tuttiFocus", FocusSpace.now) }
+
   func sceneDidBecomeActive(_: UIScene) { retry() }
 
   // MARK: what an iPhone does in its own way
@@ -74,6 +80,7 @@ final class Window: Page, UIWindowSceneDelegate {
     case "push":
       App.answer = { self.answer($0) }
       UIApplication.shared.registerForRemoteNotifications()
+    case "focus": tellFocus()
     case "pushStop":
       hasPush = false
       Secret.forget()

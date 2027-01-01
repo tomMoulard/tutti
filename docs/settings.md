@@ -16,7 +16,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Lock of the app, blocked screenshots | Done. The app lock needs a passphrase. Blocked screenshots work in the Android app only. |
 | Last seen, online status | Done, on Telegram, Slack, and Zulip. WhatsApp tells it only to a person who is online, and then the phone gives no notifications, so Tutti does not ask. Tutti never shows you as online. |
 | Disappearing messages | Done, on WhatsApp, Signal, and Telegram. Tutti deletes its copy at the end of the time, unless you keep it. The library of Instagram does not tell the timer. |
-| Blocked people | Done, on WhatsApp, Signal, Telegram, LinkedIn, Instagram, and Discord. The page "Privacy and data" starts and ends a block. Only the app of LinkedIn can end a block there. The library of Instagram gives no list, so Tutti knows only the blocks that you made in Tutti. |
+| Blocked people | Done, on WhatsApp, Signal, Telegram, LinkedIn, Instagram, and Discord. The page "People" starts and ends a block. Only the app of LinkedIn can end a block there. The library of Instagram gives no list, so Tutti knows only the blocks that you made in Tutti. |
 | Profile photo and name | Done. Email and iMessage give no photo, so only your address book has it. Teams needs a new connection for it, because it asks for one more permission. |
 | Picture of a group | Done, on WhatsApp, Telegram, Signal, Instagram, Messenger, and Discord. A new picture arrives when the group changes it. Slack, Teams, Bluesky, Google Voice, X, and Google Chat give no picture for a group, and a team that Tutti relays keeps its initials. |
 | Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS, Google Voice, and the group messages of Slack do not permit it. Tutti cannot change a group on X, or a channel of a server on Discord. |
@@ -79,10 +79,10 @@ The options of a chat have no such bar, because each of them shows its old value
 | Follow Do Not Disturb and Focus. A browser does not tell Tutti about it, so the device then plays the sound | On |
 | Words that always tell you, for all the networks or for some, and until a day | None |
 | Chats that tell you in every space, and also in the quiet hours. A click opens the space of the chat | None |
-| One summary of the messages that did not tell you, at fixed times. The assistant can write it, from the chats that it can read | Never, a list of names |
+| One summary of the messages that did not tell you, at fixed times. The assistant can write it, from the chats that it can read | 08:00 and 18:00, the assistant |
 | Sound: as the device, a short tone, or none. A different pitch for each network | Same as the device, off |
 | Text of a banner: also on a locked phone, or never | Same as the device |
-| Buttons on a banner: draft a reply or write one, and archive. No button sends a message | None |
+| Buttons on a banner: draft a reply or write one, and archive. No button sends a message | Draft, Archive |
 | The badge counts the chats, each message, or nothing | The chats |
 | What the activity shows, and when its dot goes away: when you open it, or when you answered each message of the last week | All, when you open it |
 | Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |
@@ -112,6 +112,7 @@ The options of a chat have no such bar, because each of them shows its old value
 | Icon of the network beside a message: always, never, or while the mouse is on the message | Always |
 | Spaces such as Work and Private: each one shows only the chats, calls, activity, and numbers of its accounts. An account can be in more than one. Each space has its own sections and pins | None, so Tutti shows all the accounts |
 | Hours of a space: its days, and a start and an end in the time zone of the user. Outside them, its accounts send no notifications, as in the quiet hours | None |
+| Follow the Focus of this device, in the iPhone app only: a Focus with the name of a space opens this space, and its end brings back the one from before | Off |
 | Switch by itself: a space opens at the start of its hours. At the end, the first space without hours opens. A bar tells it, and "Stay" stops the switches until you open a space | Off |
 | What you see of a closed space: nothing, a dot, or a number. A message that was not sent always shows | Nothing |
 | A space asks for the passkey. It opens together with the hidden chats | Off |
@@ -145,7 +146,7 @@ The options of a chat have no such bar, because each of them shows its old value
 | Correct spelling: as the device, on, or off | Same as the device |
 | Say who wrote a message that you forward: yes, no, or a question each time | Yes |
 | Speed of a voice message | 1x |
-| Order of the networks in the composer. The mouse drags a network in the list, and a finger drags its icon | The order of Tutti |
+| Order of the networks in the composer. The mouse drags a network in the list, a finger drags its icon, and Shift with an arrow key moves the open row | The order of Tutti |
 | Show a network in the composer. A hidden network still answers its own messages | On |
 | Signature below each message that you write on a network. A forwarded message does not get it | None |
 | Import older messages of a network: 1 month, 1 year, or everything that the network gives. The page "Old messages" also has 3 months, and sets it for all the networks. "Show older messages" in a chat asks the network for the messages from before. A chat that is shorter than the window asks by itself, but not while the import is paused. An account from before this start value keeps 1 month | 1 year |
@@ -176,8 +177,8 @@ The options of a chat have no such bar, because each of them shows its old value
 | Lock Tutti when you leave it, or after 1 minute to 1 hour without a touch or a key | Never |
 | Lock the hidden chats again when you leave Tutti, after 1 minute to 1 hour, or never | After 5 minutes |
 | Lock Tutti now, with a button or a key | `alt+shift+k` |
-| Open the locked screen: as the device does, or with the passphrase only | As the device does |
-| Keep a copy on this device, to open Tutti fast and without a connection. Each device has its own choice | On |
+| Open the locked screen: as the device does, or with the passphrase only. This option is on the advanced page | As the device does |
+| Keep a copy on this device, to open Tutti fast and without a connection. Each device has its own choice, on the advanced page | On |
 | Blur Tutti in the app switcher | On |
 | Block screenshots in the Android app | Off |
 | Open hidden chats: in the main list, or in their own section | In the main list |

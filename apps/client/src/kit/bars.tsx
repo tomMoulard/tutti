@@ -303,17 +303,20 @@ function InkButton(props: {
   large?: boolean;
   /** The color of the letters behind it, for the one thing that the user wants. */
   strong?: boolean;
+  /** Only its text, until the pointer is on it. */
+  quiet?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
-  const { strong, large } = props;
+  const { strong, large, quiet } = props;
+  const rest = strong || quiet ? 0 : 0.13;
   return (
     <Touch
       role="button"
       aria-label={props.hint ?? props.label}
       onPress={props.onPress}
       style={({ pressed, hovered }) => ({
-        minHeight: sizes.touch,
+        minHeight: quiet ? 40 : sizes.touch,
         justifyContent: "center",
         paddingHorizontal: props.soft ? 14 : spaces.near,
         borderRadius: props.soft || large ? corners.control : corners.inner,
@@ -322,7 +325,7 @@ function InkButton(props: {
         backgroundColor: mix(
           strong ? t.onInk : t.ink,
           strong ? t.ink : t.onInk,
-          (pressed ? 0.32 : hovered ? 0.23 : 0.13) - (strong ? 0.13 : 0),
+          rest + (pressed ? 0.19 : hovered ? 0.1 : 0),
         ),
       })}
     >
@@ -346,6 +349,7 @@ export function ActionBar(props: {
   strong?: boolean;
   /** Above the message field of a phone. */
   large?: boolean;
+  quiet?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
@@ -380,6 +384,7 @@ export function ActionBar(props: {
           hint={props.hint}
           strong={props.strong}
           large={large}
+          quiet={props.quiet}
           onPress={props.onPress}
         />
       )}

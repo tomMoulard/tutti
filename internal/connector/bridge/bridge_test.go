@@ -33,6 +33,15 @@ func (example) Start(_ context.Context, values map[string]string) (*connector.Pe
 		os.Exit(3)
 	case "now":
 		return connector.Done("secret", "+1")
+	case "code":
+		return connector.BeginAsking(func(ctx context.Context, ask connector.Ask) (connector.Step, error) {
+			for {
+				code, err := ask(ctx, connector.Step{Kind: connector.StepCode, Help: "the code"})
+				if err != nil || code == "1234" {
+					return connector.Step{Kind: connector.StepDone, Login: json.RawMessage(`"secret"`), Address: "+5"}, err
+				}
+			}
+		}), nil
 	}
 	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
 		for i := range 3 {
@@ -277,6 +286,29 @@ func TestLoginSteps(t *testing.T) {
 	defer cancel()
 	if again, err := p.Next(short, step); err != nil || again.Kind != connector.StepDone {
 		t.Errorf("the same step = %+v, %v", again, err)
+	}
+}
+
+func TestLoginAsksForACode(t *testing.T) {
+	t.Parallel()
+	p, err := driver(t).Start(t.Context(), map[string]string{"phone": "code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.Answer("1234"); err == nil {
+		t.Error("an answer before the question works")
+	}
+	for _, code := range []string{"wrong", "1234"} {
+		if step, err := p.Next(t.Context(), connector.Step{}); err != nil || step.Kind != connector.StepCode || step.Help != "the code" {
+			t.Fatalf("step = %+v, %v", step, err)
+		}
+		if err := p.Answer(code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if step, err := p.Next(t.Context(), connector.Step{}); err != nil || step.Address != "+5" {
+		t.Errorf("the last step = %+v, %v", step, err)
 	}
 }
 

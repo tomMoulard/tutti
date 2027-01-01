@@ -82,7 +82,6 @@ export function KeepQuestion(props: {
   onAgree: (days?: number) => void;
 }) {
   const { days, loss } = props;
-  const file = useAction();
   const count = Number(loss.oldMessages);
   const size = loss.oldBytes ? ` and ${sizeText(loss.oldBytes)} of files` : "";
   const since = days ? ` from before ${onDate(new Date(Date.now() - days * 24 * 3600_000))}` : "";
@@ -101,14 +100,6 @@ export function KeepQuestion(props: {
       <T size={14} muted>
         You cannot undo this. Export first if you want your own copy.
       </T>
-      <ErrorText text={file.error} />
-      <Button
-        wide
-        label={file.busy ? "Please wait" : "Export"}
-        hint="Export everything first"
-        disabled={file.busy}
-        onPress={() => void file.run(exportData)}
-      />
       <SheetButtons>
         <Button label="Keep all messages" onPress={props.onClose} />
         <Button

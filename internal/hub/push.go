@@ -136,15 +136,19 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 // chat has none. In another space only "Reply" works, because it opens the chat.
 // Nobody is named in the chat of one person.
 func bannerButtons(e *tuttiv1.SubscribeResponse, x *tuttiv1.NotificationSettings) []tuttiv1.BannerButton {
+	wanted := slices.Clone(x.GetButtons())
+	if len(wanted) == 0 && !x.GetNoButtons() {
+		wanted = []tuttiv1.BannerButton{tuttiv1.BannerButton_BANNER_BUTTON_DRAFT, tuttiv1.BannerButton_BANNER_BUTTON_ARCHIVE}
+	}
 	switch {
 	case e.PersonId+e.TeamId == "":
 		return nil
 	case e.Notification.SpaceId != nil:
-		return slices.DeleteFunc(slices.Clone(x.GetButtons()), func(b tuttiv1.BannerButton) bool { return b != tuttiv1.BannerButton_BANNER_BUTTON_REPLY })
+		return slices.DeleteFunc(wanted, func(b tuttiv1.BannerButton) bool { return b != tuttiv1.BannerButton_BANNER_BUTTON_REPLY })
 	case e.TeamId == "":
-		return slices.DeleteFunc(slices.Clone(x.GetButtons()), func(b tuttiv1.BannerButton) bool { return b == tuttiv1.BannerButton_BANNER_BUTTON_ONLY_NAMED })
+		return slices.DeleteFunc(wanted, func(b tuttiv1.BannerButton) bool { return b == tuttiv1.BannerButton_BANNER_BUTTON_ONLY_NAMED })
 	default:
-		return x.GetButtons()
+		return wanted
 	}
 }
 

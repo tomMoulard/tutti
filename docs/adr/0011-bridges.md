@@ -12,7 +12,7 @@ The rules of the networks are different:
 - Signal: Tutti is a linked device, and signal-cli does the work. The section below has the details.
 - SMS: an Android phone connects with Google Messages. The answer of the phone to a request does not mean that the message left. Thus Tutti waits for the state of the message, one minute at most. Without an answer, the message fails, and the user looks at the phone.
 - Messages on a Mac: Tutti reads the database of the Messages app and sends with AppleScript. This needs Full Disk Access.
-- LinkedIn: Tutti uses the complete session of one browser window: all its cookies, and the name of the browser. With two cookies only, LinkedIn ended a real session after some requests. The user closes the window, because two programs cannot share one session. It reads one chat at a time and waits between two chats. LinkedIn creates a chat only together with a message. Tutti never writes a message that the user did not write, so the first message of a new chat starts on LinkedIn.
+- LinkedIn: the user enters the email address and the password, and then the code that LinkedIn sends. Tutti gives the password to LinkedIn one time and never keeps it. The session stays. The session of a browser also works: Tutti then uses the complete one of one window: all its cookies, and the name of the browser. With two cookies only, LinkedIn ended a real session after some requests. The user closes the window, because two programs cannot share one session. It reads one chat at a time and waits between two chats. LinkedIn creates a chat only together with a message. Tutti never writes a message that the user did not write, so the first message of a new chat starts on LinkedIn.
 - Instagram: the official API is only for the accounts of a business, so Tutti uses the cookies of the browser. It speaks to the website of Instagram, not to the app of the phone.
   - A message has one file or one text. A file is a picture, a video, or a sound. A new chat starts with a text. A text has 1000 characters at most.
   - Instagram takes a voice message as MP4 only. Chrome records in WebM, so a voice message from Chrome fails with a clear error. Tutti does not convert it.
@@ -134,7 +134,7 @@ An unofficial network can block the account of the user. The form shows this bef
 
 ## The login window
 
-Tutti never asks for the password of a network whose page can do the login. LinkedIn, Instagram, Messenger, X, Google Voice, Google Chat, and SMS open their real page in a window of the app. After the login, the window closes. The page gives the cookies of the session to the hub, as a paste does.
+LinkedIn is the only network here whose form asks for the password. Instagram, Messenger, X, Google Voice, Google Chat, and SMS open their real page in a window of the app. LinkedIn does this too, as the second way. After the login, the window closes. The page gives the cookies of the session to the hub, as a paste does.
 
 - An `iframe` cannot do this: the networks refuse to load in one, and a page cannot read the cookies of a different website.
 - The window has its own empty store of cookies, and the app empties it at the end. Thus one network can have two accounts, and no login stays on the device.

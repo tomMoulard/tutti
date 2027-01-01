@@ -36,29 +36,23 @@ export const events = [
   { id: "vip", title: "A VIP writes", start: "banner sound badge phone watch" },
   { id: "person", title: "A person writes", start: "banner sound badge phone watch" },
   { id: "team", title: "A team writes", start: "badge" },
-  {
-    id: "mention",
-    title: "Someone mentions you",
-    note: "Also in a muted chat",
-    start: "banner sound badge phone watch",
-  },
+  { id: "mention", title: "Someone mentions you", start: "banner sound badge phone watch" },
   { id: "reaction", title: "Someone reacts", start: "" },
   { id: "failed", title: "A message was not sent", start: "banner sound badge phone" },
   { id: "assistant", title: "The assistant needs you", start: "banner badge phone" },
-  { id: "workflow", title: "A workflow failed", start: "banner" },
+  { id: "workflow", title: "A workflow failed", start: "banner badge" },
   { id: "call", title: "A call you missed", start: "banner sound badge phone watch" },
-  { id: "reminder", title: "A reminder", start: "banner sound badge phone watch" },
 ];
+/** The user asks for a reminder, so the table does not have it. */
+const reminder = { id: "reminder", start: "banner sound badge phone watch" };
+const everyEvent = [...events, reminder];
 export const parts = ["banner", "sound", "badge", "phone", "watch"] as const;
 export type Part = (typeof parts)[number];
-
-/** The parts that belong to an amount. A user turns on the badge of a workflow in the table. */
-const partsOf = (event: string) => parts.filter((p) => event !== "workflow" || p !== "badge");
 
 /** Tells if an event uses a part, such as the badge. */
 export function uses(n: NotificationSettings | undefined, event: string, part: Part): boolean {
   const start =
-    events
+    everyEvent
       .find((e) => e.id === event)
       ?.start.split(" ")
       .includes(part) ?? false;
@@ -73,9 +67,9 @@ export function waysOf(amount: Amount): NotificationSettings["ways"] {
   if (amount === "people") return {};
   const on = amount === "everything";
   return Object.fromEntries(
-    events
+    everyEvent
       .filter((e) => on || e.id !== "failed")
-      .map((e) => [e.id, create(NotifyWaySchema, Object.fromEntries(partsOf(e.id).map((p) => [p, on])))]),
+      .map((e) => [e.id, create(NotifyWaySchema, Object.fromEntries(parts.map((p) => [p, on])))]),
   );
 }
 
@@ -83,7 +77,7 @@ export function waysOf(amount: Amount): NotificationSettings["ways"] {
 export function amountOf(n?: NotificationSettings): Amount | undefined {
   const same = (amount: Amount) => {
     const ways = create(NotificationSettingsSchema, { ways: waysOf(amount) });
-    return events.every((e) => partsOf(e.id).every((p) => uses(n, e.id, p) === uses(ways, e.id, p)));
+    return everyEvent.every((e) => parts.every((p) => uses(n, e.id, p) === uses(ways, e.id, p)));
   };
   return (["people", "everything", "nothing"] as const).find(same);
 }
@@ -130,6 +124,18 @@ export const buttons = [
   { value: BannerButton.MUTE_HOUR, id: "mutehour", label: "Mute 1 hour", opens: false },
   { value: BannerButton.ONLY_NAMED, id: "onlynamed", label: "Only when named", opens: false },
 ];
+
+/** The buttons that a notification has. The hub has the same start. */
+export function buttonsOf(n: NotificationSettings | undefined): BannerButton[] {
+  if (n?.noButtons) return [];
+  return n?.buttons.length ? n.buttons : [BannerButton.DRAFT, BannerButton.ARCHIVE];
+}
+
+/** The times of the summary, in minutes after midnight. The hub has the same start. */
+export function summaryTimes(n: NotificationSettings): number[] {
+  if (n.noSummary) return [];
+  return n.summaryMinutes.length > 0 ? n.summaryMinutes : [8 * 60, 18 * 60];
+}
 
 /**
  * What a click on a notification wants: "personId/1", or "personId/1#archive".
@@ -217,9 +223,10 @@ export function startNotifications(
     if (!banner) return;
     const target = targetOf(e);
     const silent = own || !n.sound;
+    const has = buttonsOf(s);
     // A hidden chat has no target, and so it has no buttons.
     const shown = buttons.filter(
-      (b) => target.includes("/") && s?.buttons.includes(b.value) && canPress(b.value, target, n.spaceId),
+      (b) => target.includes("/") && has.includes(b.value) && canPress(b.value, target, n.spaceId),
     );
     if (app?.notifyWith) {
       const at = n.at ? `@${timestampMs(n.at)}` : "";

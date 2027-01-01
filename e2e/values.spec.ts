@@ -9,6 +9,7 @@ import {
   messages,
   openHidden,
   openSettings,
+  select,
   sendWith,
   setPassphrase,
   test,
@@ -17,9 +18,10 @@ import {
 
 const row = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
-const select = async (page: Page, label: string, option: string) => {
-  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
-  await page.getByRole("menu").getByRole("button", { name: option, exact: true }).click();
+/** Selects a choice of a menu that opens a sheet. */
+const choose = async (page: Page, menu: string, name: string) => {
+  await page.getByRole("button", { name: new RegExp(`^${menu}: `) }).click();
+  await page.getByRole("menu").getByRole("button", { name, exact: true }).click();
 };
 const optionsOf = async (hub: Hub, title: string) => {
   const { chats } = await hub.call("ListChats");
@@ -29,13 +31,15 @@ const optionsOf = async (hub: Hub, title: string) => {
 test("a person has values that win over the network", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 1360, height: 1200 });
   await openSettings(page, "Rules by network");
-  await select(page, "Keep messages for Slack", "1 year");
+  // "Always" deletes nothing. The next time asks.
+  await select(page, "Keep messages for Slack", "Always");
+  await button(page, "Keep messages for Slack: Always").click();
   await expect(dialog(page)).toHaveAttribute("aria-label", "Keep messages for 1 year?");
   await button(page, "Delete, then keep 1 year").click();
   await expect(button(page, "Keep messages for Slack: 1 year")).toBeVisible();
   await page.screenshot({ path: info.outputPath("rules.png") });
 
-  await select(page, "Add a person or a team", "Bob Chen");
+  await choose(page, "Add a person or a team", "Bob Chen");
   const sheet = page.getByRole("dialog", { name: "Chat options" });
   await sheet.getByRole("button", { name: "More", exact: true }).click();
   const more = page.getByRole("dialog", { name: "More", exact: true });
@@ -50,11 +54,8 @@ test("a person has values that win over the network", async ({ page, hub }, info
   await page.keyboard.press("Escape");
   await expect(button(page, "Reply language in this chat: French or German")).toBeVisible();
   // A longer time than the wider rule deletes nothing now, but later it does.
-  await select(page, "Keep messages in this chat", "90 days");
+  await choose(page, "Keep messages in this chat", "90 days");
   const question = page.getByRole("dialog", { name: "Keep messages for 90 days?" });
-  const download = page.waitForEvent("download");
-  await question.getByRole("button", { name: "Export everything first" }).click();
-  expect((await download).suggestedFilename()).toMatch(/^tutti-.*\.zip$/);
   await question.getByRole("button", { name: "Delete, then keep 90 days" }).click();
   await expect(button(page, "Keep messages in this chat: 90 days")).toBeVisible();
   // "Always" deletes nothing, so it asks nothing.
@@ -75,7 +76,7 @@ test("a person has values that win over the network", async ({ page, hub }, info
   });
 
   // A network with files also has the choices for them.
-  await select(page, "Add a person or a team", "Carol Diaz");
+  await choose(page, "Add a person or a team", "Carol Diaz");
   const carol = page.getByRole("dialog", { name: "Chat options" });
   await carol.getByRole("button", { name: "Do not save" }).click();
   await carol.getByRole("button", { name: "More", exact: true }).click();
@@ -96,6 +97,18 @@ test("a person has values that win over the network", async ({ page, hub }, info
   await page.getByLabel("Message", { exact: true }).fill("Now");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
+});
+
+test("the table of the rules tells when more networks follow", async ({ page }) => {
+  const table = page.getByRole("table", { name: "Values by network" });
+  const more = page.getByText(/^Scroll sideways for all the \d+ networks\.$/);
+  await page.setViewportSize({ width: 1000, height: 1100 });
+  await openSettings(page, "Rules by network");
+  await expect(more).toBeInViewport();
+  await expect(table.getByText("WhatsApp", { exact: true })).toHaveCSS("font-size", "13px");
+  await expect(table.getByText("Read receipts", { exact: true })).toHaveCSS("font-size", "14px");
+  await page.setViewportSize({ width: 2200, height: 1100 });
+  await expect(more).toHaveCount(0);
 });
 
 test("the reset of the rules also clears the language of the replies", async ({ page, hub }) => {
@@ -207,7 +220,10 @@ async function missingOptions(page: Page, options: OptionInfo[], next = async ()
     await expect(page.getByRole("heading", { name: names[tab], exact: true }).first()).toBeVisible();
     for (const { title } of options.filter((o) => o.tab === tab)) {
       const group = page.getByRole("group", { name: title, exact: true });
-      const one = group.or(page.getByRole("row", { name: title, exact: true })).first();
+      const one = group
+        .or(page.getByRole("row", { name: title, exact: true }))
+        .or(button(page, title)) // A row that opens something.
+        .first();
       const isThere = (part: Locator) =>
         part.waitFor({ state: "attached", timeout: 3000 }).then(
           () => true,
@@ -297,4 +313,26 @@ test("a key locks Tutti now, and a new page is locked too", async ({ page, hub }
   await expect(row(page, "Bob Chen")).toBeVisible();
   await page.reload();
   await expect(row(page, "Bob Chen")).toBeVisible();
+});
+
+test("each press on a rule takes its next value", async ({ page, hub }) => {
+  await openSettings(page, "Rules by network");
+  const value = page.getByRole("button", { name: /^Undo send for SMS: / });
+  const start = await value.getAttribute("aria-label");
+  await value.click();
+  await expect(value).not.toHaveAttribute("aria-label", start ?? "");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  for (let press = 0; press < 10 && (await button(page, start ?? "").count()) === 0; press++) {
+    const now = (await value.getAttribute("aria-label")) ?? "";
+    await value.press("Enter");
+    await expect(value).not.toHaveAttribute("aria-label", now);
+  }
+  await expect(value).toHaveAttribute("aria-label", start ?? "");
+  expect((await hub.call("GetSettings")).settings.networkRules?.sms?.undoSendSeconds).toBeUndefined();
+
+  // A level can send a message, so it stays a list.
+  await expect(page.getByRole("button", { name: /^Assistant for SMS: / })).toHaveAttribute(
+    "aria-haspopup",
+    "menu",
+  );
 });

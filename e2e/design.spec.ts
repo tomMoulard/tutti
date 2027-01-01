@@ -16,6 +16,7 @@ import {
   openRareOptions,
   openSettings,
   quotesInChat,
+  select,
   sendWith,
   setPassphrase,
   test,
@@ -535,9 +536,7 @@ test("notifications and rules by network", async ({ page, hub }) => {
   await expect(page.getByRole("button", { name: /^Paused until/ })).toBeVisible();
 
   await button(page, "Rules by network").click();
-  await button(page, "Undo send for Email: Same").click();
-  await button(page, "30 s").click();
-  await expect(button(page, "Undo send for Email: 30 s")).toBeVisible();
+  await select(page, "Undo send for Email", "30 s");
   await button(page, "Reply language for Slack: Same").click();
   await button(page, "German").click();
   await expect(button(page, "Reply language for Slack: German")).toBeVisible();

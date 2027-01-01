@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +98,10 @@ func protoForm(f connector.Form) *tuttiv1.LoginForm {
 
 func valuesOf(f connector.Form, given map[string]string) (map[string]string, error) {
 	values := map[string]string{}
+	isRequest := func(x connector.Field) bool { return x.Key == connector.RequestKey }
+	if request := strings.TrimSpace(given[connector.RequestKey]); request != "" && slices.ContainsFunc(f.Fields, isRequest) {
+		return map[string]string{connector.RequestKey: request}, nil
+	}
 	for _, x := range f.Fields {
 		values[x.Key] = strings.TrimSpace(given[x.Key])
 		if values[x.Key] == "" && !x.Optional {
@@ -144,7 +149,7 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 	if d == nil {
 		return nil, invalid("Tutti cannot connect the network %q", in.Network)
 	}
-	if !in.Wait {
+	if !in.Wait && in.Code == "" {
 		x, resume, err := h.startForm(ctx, d, in)
 		defer resume()
 		if err != nil {
@@ -155,6 +160,13 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 	x, last := h.logins.get(in.Network)
 	if x == nil {
 		return nil, precondition("the login ended: start again")
+	}
+	if in.Code != "" {
+		if err := x.pending.Answer(strings.TrimSpace(in.Code)); err != nil {
+			return nil, err
+		}
+		h.logins.show(x, connector.Step{})
+		last = connector.Step{}
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, stepWait)
 	defer cancel()
@@ -221,7 +233,7 @@ func (h *Hub) saveForm(ctx context.Context, d connector.Driver, paused *link, na
 func protoStep(step connector.Step) (*tuttiv1.ConnectAccountResponse, error) {
 	res := &tuttiv1.ConnectAccountResponse{Text: step.Text, Url: step.URL, Help: step.Help, Next: map[connector.StepKind]tuttiv1.LoginStep{
 		connector.StepScan: tuttiv1.LoginStep_LOGIN_STEP_SCAN, connector.StepOpen: tuttiv1.LoginStep_LOGIN_STEP_OPEN,
-		connector.StepConfirm: tuttiv1.LoginStep_LOGIN_STEP_CONFIRM,
+		connector.StepConfirm: tuttiv1.LoginStep_LOGIN_STEP_CONFIRM, connector.StepCode: tuttiv1.LoginStep_LOGIN_STEP_CODE,
 	}[step.Kind]}
 	if step.Kind == connector.StepScan {
 		code, err := qr.Encode(step.Text, qr.L)

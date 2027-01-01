@@ -9,6 +9,7 @@ import {
   openActions,
   openHidden,
   openSettings,
+  stopLinks,
   test,
   user,
 } from "./hub.ts";
@@ -521,7 +522,7 @@ test("a new version of the web app opens without a click, but not while the user
 test("the settings show the version, and load the latest one", async ({ page, hub }, info) => {
   await openSettings(page, "Version");
   await expect(page.getByText(/^Tutti 0\.1\.\d+$/)).toBeVisible();
-  await expect(page.getByText(/^Loaded today\. Code [0-9a-f]+/)).toBeVisible();
+  await expect(page.getByText("Loaded today", { exact: true })).toBeVisible();
   const status = page.getByRole("status").filter({ hasText: "version" });
   await expect(status).toContainText("This is the newest version");
   await expect(page.getByRole("group", { name: "Checked for a new version" })).toContainText(
@@ -561,9 +562,19 @@ test("the settings show the version, and load the latest one", async ({ page, hu
   await button(page, "Networks").click();
   await button(page, "Version").first().click();
   await expect(page.getByRole("group", { name: "Commands for a new version" })).toContainText("./update.sh");
-  await expect(page.getByText("Load a new version by hand")).toBeVisible();
+  // The commands are in the card of the new version.
+  await expect(page.getByText("The update script is not running")).toBeVisible();
+  // The test cannot look at a page that goes away, so the page writes what it shows.
+  await page.evaluate(() => {
+    const look = () => {
+      const all = [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent);
+      if (all.includes("Tutti loads version 0.1.9999")) sessionStorage.setItem("loads", "shown");
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+  });
   await button(page, "Load version 0.1.9999").click();
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("loads"))).toBe("shown");
   await openSettings(page, "Version");
   await expect(page.getByText("Tutti 0.1.9999", { exact: true })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
@@ -576,7 +587,7 @@ test("the version page tells how the server gets a new version", async ({ page, 
   await openSettings(page, "Version");
   await expect(row("Server started")).toContainText(/(Today|Yesterday) at \d?\d:\d\d/);
   // This hub runs without Docker.
-  await expect(row("Docker image")).toHaveCount(0);
+  await expect(page.getByText("Docker image")).toHaveCount(0);
   await expect(page.getByText("Automatic updates")).toHaveCount(0);
   await expect(button(page, "Copy")).toHaveCount(0);
 
@@ -595,32 +606,36 @@ test("the version page tells how the server gets a new version", async ({ page, 
     await openSettings(page, "Version");
   };
   await again();
-  await expect(row("Server started")).toContainText(/Yesterday at 0?4:00/);
-  await expect(row("Docker image")).toContainText("tutti:0.1.12");
-  const script = row("Update script");
-  await expect(script).toContainText("Running. Looks for a new version every 5 minutes");
-  await expect(row("Last update")).toContainText(/Yesterday at 0?4:00.*, version 0\.1\.12/);
+  await expect(page.getByText("Docker image")).toBeVisible();
+  await expect(page.getByText("tutti:0.1.12", { exact: true })).toBeVisible();
+  await expect(page.getByText("Running. Looks for a new version every 5 minutes")).toBeVisible();
+  await expect(page.getByText(/^Yesterday at 0?4:00.*, version 0\.1\.12$/)).toBeVisible();
   await expect(button(page, "Set it up")).toHaveCount(0);
   // The script gets each version, so there is nothing to do by hand.
-  await expect(page.getByText("Load a new version by hand")).toHaveCount(0);
+  await expect(page.getByText("The update script is not running")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("server.png") });
 
   server.updates.running = false;
   await again();
-  await expect(script).toContainText("Not running");
+  await expect(page.getByText("Not running", { exact: true })).toBeVisible();
   const byHand = row("Commands for a new version");
   await byHand.getByRole("button", { name: "Copy" }).click();
   await expect(byHand.getByRole("button", { name: "Copied" })).toBeVisible();
+  await expect(byHand.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
   expect(await copied()).toBe("./update.sh");
+  // The steps are in the repository.
+  const opened = await stopLinks(page);
+  await openSettings(page, "Version");
   await button(page, "Set it up").click();
-  await row("Commands to set up the updates").getByRole("button", { name: "Copy" }).click();
-  await expect.poll(copied).toMatch(/^\(crontab -l .*\.\/update\.sh.*\| crontab -$/);
+  expect(await opened()).toEqual([
+    "https://github.com/tomMoulard/tutti/blob/main/deploy/README.md#a-new-version",
+  ]);
   await page.setViewportSize({ width: 390, height: 1100 });
   await page.screenshot({ path: info.outputPath("server-phone.png") });
   // Only the administrator can start a command on the server.
   server.commands = "";
   await again();
-  await expect(script).toContainText("Not running");
+  await expect(page.getByText("Not running", { exact: true })).toBeVisible();
   await expect(button(page, "Set it up")).toHaveCount(0);
   await expect(byHand).toHaveCount(0);
 });

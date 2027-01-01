@@ -56,6 +56,18 @@ func checkNotifications(n *tuttiv1.NotificationSettings) error {
 	return nil
 }
 
+// summaryMinutes returns the times of the summaries of a day.
+func summaryMinutes(n *tuttiv1.NotificationSettings) []int32 {
+	switch {
+	case n.GetNoSummary():
+		return nil
+	case len(n.GetSummaryMinutes()) == 0:
+		return []int32{8 * 60, 18 * 60}
+	default:
+		return n.GetSummaryMinutes()
+	}
+}
+
 type summaryArgs struct {
 	At time.Time `json:"at"`
 }
@@ -81,7 +93,7 @@ func (w *summaryWorker) Work(ctx context.Context, job *river.Job[summaryArgs]) e
 // holdForSummary keeps a message that did not tell the user for the next
 // summary. Without a summary, it does nothing.
 func (h *Hub) holdForSummary(ctx context.Context, s *tuttiv1.Settings, messageID string, now time.Time) error {
-	at := core.NextAt(s.Notifications.GetSummaryMinutes(), now)
+	at := core.NextAt(summaryMinutes(s.Notifications), now)
 	if at.IsZero() {
 		return nil
 	}
@@ -110,9 +122,10 @@ func (h *Hub) summarize(ctx context.Context, at time.Time) error {
 		return err
 	}
 	n, now := s.Notifications, time.Now().In(location(s))
-	next := core.NextAt(n.GetSummaryMinutes(), now)
+	times := summaryMinutes(n)
+	next := core.NextAt(times, now)
 	local := at.In(location(s))
-	planned := slices.Contains(n.GetSummaryMinutes(), int32(local.Hour()*60+local.Minute())) //nolint:gosec // At most 1439.
+	planned := slices.Contains(times, int32(local.Hour()*60+local.Minute())) //nolint:gosec // At most 1439.
 	paused := n.GetPausedUntil() != nil && now.Before(n.PausedUntil.AsTime())
 	if !next.IsZero() && (!planned || paused) { // The user changed the times, or wants silence now.
 		return h.inTx(ctx, func(tx pgx.Tx, _ *db.Queries) error { return h.planSummary(ctx, tx, next) })
@@ -144,7 +157,7 @@ func (h *Hub) summarize(ctx context.Context, at time.Time) error {
 	if len(fresh) == 1 {
 		e.Notification.Title = "1 quiet message"
 	}
-	if n.GetSummaryByAssistant() && !n.GetHideText() && !next.IsZero() {
+	if !n.GetSummaryByNames() && !n.GetHideText() && !next.IsZero() {
 		text, err := h.writeSummary(ctx, s, chats)
 		if err != nil {
 			slog.Error("the assistant did not write the summary", "error", err)

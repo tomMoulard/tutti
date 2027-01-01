@@ -12,6 +12,7 @@ import {
   openNetwork,
   openSettings,
   quotesInChat,
+  select,
   startMailServer,
   test,
   unfold,
@@ -276,9 +277,7 @@ test("a short chat asks for no older messages while the import is paused", async
 
 test("the import period and the signals are options of one network", async ({ page, hub }) => {
   await openNetwork(page, "SMS");
-  await button(page, "Import older messages: 1 year").click();
-  await page.getByRole("menu").getByRole("button", { name: "1 month" }).click();
-  await expect(button(page, "Import older messages: 1 month")).toBeVisible();
+  await select(page, "Import older messages", "1 month");
   await expect(page.getByRole("group", { name: "If sending fails" })).toContainText(
     "Keep it here and ask me",
   );
@@ -413,5 +412,49 @@ test.describe("with real accounts", () => {
     } finally {
       mail.stop();
     }
+  });
+});
+
+test.describe("with the program of LinkedIn", () => {
+  test.use({ simulated: false, bridges: "bridges" });
+
+  test("the user logs in to LinkedIn with a password and a code", async ({ page }, info) => {
+    await button(page, "Connect LinkedIn").click();
+    const form = dialog(page);
+    await expect(form).toContainText("Sign in with your email and password");
+    await expect(form.getByLabel("The copied request")).toHaveCount(0);
+    const password = form.getByLabel("Password", { exact: true });
+    const connect = form.getByRole("button", { name: "Connect LinkedIn" });
+    await expect(connect).toBeDisabled();
+    await form.getByLabel("Email address").fill("ada@example.com");
+    await password.fill("wrong");
+    await page.screenshot({ path: info.outputPath("form.png") });
+    await connect.click();
+    await expect(form.getByRole("alert")).toContainText("refused the email address or the password");
+    await password.fill("right");
+    await connect.click();
+    const code = form.getByLabel("Code", { exact: true });
+    await expect(form).toContainText("LinkedIn sent a code of 6 digits to your email address.");
+    await expect(form.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await code.fill("111111");
+    await code.press("Enter");
+    await expect(form).toContainText("LinkedIn did not accept this code.");
+    await expect(code).toHaveValue("");
+    await code.fill("123456");
+    await page.screenshot({ path: info.outputPath("code.png") });
+    await form.getByRole("button", { name: "Continue" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "LinkedIn", exact: true })).toContainText("Connected");
+  });
+
+  test("the session of a browser also logs in to LinkedIn", async ({ page }) => {
+    await button(page, "Connect LinkedIn").click();
+    const form = dialog(page);
+    await form.getByRole("button", { name: "Paste a request" }).click();
+    await expect(form.getByLabel("Email address")).toHaveCount(0);
+    await form.getByLabel("The copied request").fill("curl 'https://www.linkedin.com/'");
+    await form.getByRole("button", { name: "Connect LinkedIn" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "LinkedIn", exact: true })).toContainText("Connected");
   });
 });

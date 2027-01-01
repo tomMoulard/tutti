@@ -180,15 +180,14 @@ test("a person becomes a VIP in the chat options, on its page, and in the notifi
 
   await openSettings(page, "Notifications");
   await button(page, "Add a VIP").click();
-  await expect(dialog(page).getByRole("button", { name: "Climbing" })).toHaveCount(0);
-  await dialog(page).getByLabel("Search").fill("bob");
-  await dialog(page).getByRole("button", { name: "Bob Chen", exact: true }).click();
+  const people = page.getByRole("menu", { name: "Add a VIP" });
+  await expect(people.getByRole("button", { name: "Climbing" })).toHaveCount(0);
+  await people.getByRole("button", { name: "Bob Chen", exact: true }).click();
   await expect.poll(() => isVip("Bob Chen")).toBe(true);
-  await dialog(page).getByRole("button", { name: "Close" }).click();
   await page.getByRole("switch", { name: "Also in quiet hours" }).click();
   await expect.poll(async () => (await settings(hub)).notifications?.noVipInQuiet).toBe(true);
   await openSettings(page, "Rules by network");
-  await expect(page.getByText("VIP.", { exact: true })).toBeVisible();
+  await expect(page.getByText("VIP", { exact: true })).toBeVisible();
   await openSettings(page, "Notifications");
   await button(page, "Remove Bob Chen").click();
   await expect.poll(() => isVip("Bob Chen")).toBe(false);

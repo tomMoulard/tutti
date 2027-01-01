@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { hasFocus, knowsFocus, useFollowFocus } from "./focus";
 import { type Space, type SpaceHours, SpaceHoursSchema } from "./gen/tutti/v1/tutti_pb";
 import { Card, Chip, OptionRow, Row, Select, SwitchRow } from "./kit";
 import { clock, firstWeekday } from "./time";
@@ -84,13 +85,30 @@ function TimeRow(props: { title: string; of: string; value: number; onChange: (m
   return (
     <OptionRow title={props.title}>
       <Select
-        look="quiet"
+        look="plain"
         label={`${props.title}, ${props.of}`}
         value={props.value}
         onChange={props.onChange}
         options={minutes.map((value) => ({ label: clock(value), value }))}
       />
     </OptionRow>
+  );
+}
+
+function FocusRow(props: { name: string }) {
+  const { on, change } = useFollowFocus();
+  const isNew = on && !knowsFocus();
+  return (
+    <SwitchRow
+      title="Follow the Focus of this device"
+      subtitle={
+        isNew
+          ? `In the iPhone settings, add Tutti to the filters of a Focus, with the name ${props.name}`
+          : `${props.name} Focus opens ${props.name}`
+      }
+      on={on}
+      onChange={change}
+    />
   );
 }
 
@@ -149,6 +167,7 @@ export function HoursCard(props: {
           onChange={(switches) => edit(() => ({ switches }))}
         />,
       ]}
+      {hasFocus() && <FocusRow name={name} />}
     </Card>
   );
 }

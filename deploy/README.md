@@ -79,7 +79,7 @@ GitHub builds a version from each commit of `main` that passes the tests. The im
 ./update.sh
 ```
 
-The script looks for the newest version. If it is newer than the one that runs, it makes a backup, gets the image and the apps, and starts the new version. An older version never replaces a newer one. `TUTTI_REPO` in `.env` names a different repository. The page "Version" of the settings shows the version that runs, the time of its start, and this command.
+The script looks for the newest version. If it is newer than the one that runs, it makes a backup, gets the image and the apps, and starts the new version. An older version never replaces a newer one. `TUTTI_REPO` in `.env` names a different repository. The page "Version" of the settings shows the version that runs, and this command when the script is not running.
 
 To get each new version without a command, run this one time in this folder:
 

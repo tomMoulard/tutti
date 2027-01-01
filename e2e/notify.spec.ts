@@ -30,7 +30,7 @@ test("each option of the notifications stays", async ({ page, hub }, info) => {
   await expect(watch).toHaveAttribute("aria-checked", "false");
   await page.getByRole("switch", { name: "Follow Do Not Disturb and Focus" }).click();
   await select(page, "Put quiet chats in one summary", "08:00 and 18:00");
-  await select(page, "Written by", "The assistant");
+  await select(page, "Written by", "A list of names");
   await select(page, "Clear the dot", "When I answer it");
   await select(page, "Sound", "None");
   await select(page, "Sound", "Short tone");
@@ -61,7 +61,7 @@ test("each option of the notifications stays", async ({ page, hub }, info) => {
     ways: { person: { banner: true, sound: true, badge: true, phone: true, watch: false } },
     ignoreDeviceQuiet: true,
     summaryMinutes: [480, 1080],
-    summaryByAssistant: true,
+    summaryByNames: true,
     sound: "NOTIFY_SOUND_TONES",
     soundByNetwork: true,
     showWhenLocked: true,
@@ -278,7 +278,7 @@ test("the user tests and removes a different device", async ({ page, hub }, info
   await expect(page.getByText(/^Last seen today, \d?\d:\d\d/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("devices.png"), fullPage: true });
   await button(page, "Test Firefox on Linux").click();
-  await expect(page.getByText("Test sent to Firefox on Linux.")).toBeVisible();
+  await expect(page.getByText("Test sent. Did you see it?")).toBeVisible();
   expect(JSON.parse(service.texts[0] ?? "")).toMatchObject({ title: "Tutti", test: true });
   service.stop();
   await button(page, "Test Firefox on Linux").click();
@@ -370,7 +370,7 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   await expect(here).toBeVisible();
 
   await page.getByRole("button", { name: /^Test / }).click();
-  await expect(page.getByText(/^Test sent to /)).toBeVisible();
+  await expect(page.getByText("Test sent. Did you see it?")).toBeVisible();
   expect(JSON.parse(service.texts.splice(0)[0] ?? "")).toMatchObject({ title: "Tutti", test: true });
 
   await change(hub, { buttons: ["BANNER_BUTTON_READ"] });
@@ -495,7 +495,6 @@ test.describe("with a key of Apple", () => {
     await useIPhone(page, { id, key: keys.key.toString("base64"), auth: keys.auth.toString("base64") });
     await openSettings(page, "Notifications");
     await expect(page.getByText("You are here")).toBeVisible();
-    await expect(page.getByText("The notifications go through Apple. It cannot read them.")).toBeVisible();
     const write = (body: string) =>
       hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
     await write("are you there?");
@@ -518,4 +517,49 @@ test("the iPhone app tells that the server has no key of Apple", async ({ page }
   await openSettings(page, "Notifications");
   await expect(page.getByText("This server has no key of Apple")).toBeVisible();
   await expect(button(page, "Add this device")).toHaveCount(0);
+});
+
+test("a phone shows only the options that a phone needs", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Notifications");
+  await expect(page.getByText("Quiet hours", { exact: true })).toBeVisible();
+  for (const name of ["Bundles", "Activity", "Words that always tell you", "Look and sound"])
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("notifications-phone.png"), fullPage: true });
+});
+
+test("the Focus of an iPhone opens its space", async ({ page, hub }) => {
+  await useIPhone(page, {});
+  await openSettings(page, "Spaces");
+  for (const name of ["Work", "Private"]) {
+    await button(page, "Add a space").click();
+    await expect(button(page, name).first()).toBeVisible();
+  }
+  const { spaces } = await hub.call("ListSpaces");
+  const hours = { weekdays: [1], startMinute: 540, endMinute: 1080 };
+  await hub.call("SaveSpace", { space: { ...spaces[0], hours } });
+  await page.reload();
+  await openSettings(page, "Spaces");
+  const follow = page.getByRole("switch", { name: "Follow the Focus of this device" });
+  await expect(follow).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByText("Work Focus opens Work")).toBeVisible();
+  await follow.click();
+  await expect(page.getByText("In the iPhone settings, add Tutti to the filters of a Focus")).toBeVisible();
+  const focus = (name: string) => page.evaluate((n) => (window as Json).tuttiFocus(n), name);
+  const title = (name: string) => button(page, `Space: ${name}. Change`);
+  await button(page, "Chats").click();
+  const before = await page.getByRole("button", { name: /^Space: / }).getAttribute("aria-label");
+  await focus("Private");
+  await expect(title("Private")).toBeVisible();
+  await focus("work");
+  await expect(title("Work")).toBeVisible();
+  await focus("");
+  await expect(button(page, before ?? "")).toBeVisible();
+});
+
+test("a browser has no Focus to follow", async ({ page }) => {
+  await openSettings(page, "Spaces");
+  await button(page, "Add a space").click();
+  await expect(button(page, "Work").first()).toBeVisible();
+  await expect(page.getByText("Follow the Focus of this device")).toHaveCount(0);
 });

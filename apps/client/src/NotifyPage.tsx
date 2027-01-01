@@ -18,7 +18,7 @@ import {
   WordRuleSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { hasHours, spacesWithHours } from "./Hours";
-import { Bell, Mute, Plus } from "./icons";
+import { Bell, MicOff, Plus } from "./icons";
 import {
   Button,
   Card,
@@ -41,16 +41,26 @@ import {
   Tap,
 } from "./kit";
 import { names } from "./names";
-import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
+import {
+  askToNotify,
+  buttonsOf,
+  events,
+  notifyState,
+  type Part,
+  parts,
+  play,
+  summaryTimes,
+  uses,
+} from "./notify";
 import { PushDevices } from "./PushDevices";
 import { changeChat, chatKey } from "./prefs";
 import { canPush } from "./push";
-import { ChatsSheet, useReach } from "./Reach";
+import { useReach } from "./Reach";
 import { type Common, notifications, QuietSelect } from "./Rules";
 import { useSpaces } from "./Spaces";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
-import { clock, endOfDay, time, whenLater } from "./time";
+import { clock, endOfDay, lastDay, time } from "./time";
 import { isVip, VipMark } from "./Vip";
 
 /** The end of the pause, or nothing when the notifications are not paused. */
@@ -81,12 +91,12 @@ export function PauseButton(
         onPress={() => set(undefined)}
       />
     ) : (
-      <IconButton icon={Mute} label="Pause for 1 hour" onPress={pause} />
+      <IconButton icon={MicOff} label="Pause for 1 hour" onPress={pause} />
     );
   return paused ? (
     <Button label={`Paused until ${time(until)}. Start again`} onPress={() => set(undefined)} />
   ) : (
-    <Button icon={Mute} label="Pause for 1 hour" onPress={pause} />
+    <Button icon={MicOff} label="Pause for 1 hour" onPress={pause} />
   );
 }
 
@@ -109,26 +119,21 @@ function Ways(props: {
   const phone = useWindowDimensions().width < 600;
   const { value: n } = props;
   const columns = phone ? phoneColumns : parts.map((part) => ({ part, name: part }));
-  // Beside the list of the settings, the columns get smaller before the names do.
-  const named = phone ? { flex: 1 } : { flexGrow: 1, flexShrink: 0, flexBasis: 180 };
+  const named = phone ? ({ flex: 1, minWidth: 0 } as const) : ({ width: "38%" } as const);
   const cell = {
-    flexShrink: phone ? 0 : 1,
-    flexBasis: phone ? 54 : 124,
-    minWidth: 0,
+    width: phone ? 44 : "12.4%",
     alignItems: "center",
     justifyContent: "center",
   } as const;
-  const end = phone ? 11 : 0;
+  const row = { flexDirection: "row", gap: phone ? 10 : 0, paddingRight: phone ? 16 : 0 } as const;
   const change = (id: string, part: Part) => {
     const now = Object.fromEntries(parts.map((p) => [p, uses(n, id, p)]));
     props.onChange({ ...n.ways, [id]: create(NotifyWaySchema, { ...now, [part]: !now[part] }) });
   };
   return (
     <Card>
-      <View
-        style={{ flexDirection: "row", paddingVertical: 10, paddingRight: end, backgroundColor: t.panel }}
-      >
-        <T size={13} muted style={{ ...named, paddingLeft: 16 }}>
+      <View style={{ ...row, paddingVertical: 10, backgroundColor: t.panel }}>
+        <T size={13} muted style={{ ...named, paddingLeft: phone ? 16 : 12 }}>
           When
         </T>
         {columns.map(({ name }) => (
@@ -140,22 +145,9 @@ function Ways(props: {
         ))}
       </View>
       {events.map((e) => (
-        <View
-          key={e.id}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            minHeight: phone ? 65 : 53,
-            paddingRight: end,
-          }}
-        >
+        <View key={e.id} style={{ ...row, alignItems: "center", minHeight: phone ? 64 : 52 }}>
           <View style={{ ...named, paddingLeft: 16, paddingVertical: 6 }}>
             <T weight="medium">{e.title}</T>
-            {e.note && (
-              <T size={13} muted>
-                {e.note}
-              </T>
-            )}
           </View>
           {columns.map(({ part, name }) => (
             <Tap
@@ -167,7 +159,7 @@ function Ways(props: {
               onPress={() => change(e.id, part)}
               style={{ ...cell, minHeight: 44 }}
             >
-              <CheckBox on={uses(n, e.id, part)} />
+              <CheckBox inTable on={uses(n, e.id, part)} />
             </Tap>
           ))}
         </View>
@@ -180,8 +172,10 @@ const wordTitle = (r: WordRule) => r.words.join(", ");
 
 function wordText(r: WordRule, networks: Network[]) {
   const where = r.networks.map((id) => networks.find((n) => n.id === id)?.label ?? id).join(", ");
-  const until = r.until && `until ${whenLater(timestampDate(r.until))}`;
-  return [where ? `In ${where}` : "In every network", until].filter(Boolean).join(", ");
+  const until = r.until && `until ${lastDay(r.until)}`;
+  return [where ? `In ${where}` : until ? "From anyone" : "In every network", until]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** Changes one row of the words. onSave without a rule removes it. */
@@ -250,7 +244,7 @@ function WordSheet(props: {
             onChange={last}
             options={[
               { label: "Always", value: 0 },
-              ...(rule?.until ? [{ label: `Until ${whenLater(timestampDate(rule.until))}`, value: -1 }] : []),
+              ...(rule?.until ? [{ label: `Until ${lastDay(rule.until)}`, value: -1 }] : []),
               { label: "Today", value: 1 },
               { label: "3 days", value: 3 },
               { label: "7 days", value: 7 },
@@ -277,32 +271,29 @@ function WordSheet(props: {
   );
 }
 
-const writtenByVip = "Tutti always tells you when they write, also in a team.";
-
 /** The VIPs, and when they can tell the user. */
-function Vips(props: {
-  chats: Chat[];
-  inQuiet: boolean;
-  onInQuiet: (on: boolean) => void;
-  onAdd: () => void;
-}) {
+function Vips(props: { chats: Chat[]; inQuiet: boolean; onInQuiet: (on: boolean) => void }) {
   const { run, error } = useAction();
+  const others = props.chats.filter((c) => c.target.case === "personId" && !isVip(c));
+  const change = (c: Chat, vip: boolean) => void run(() => changeChat(c, { vip }));
   return (
-    <Section title="VIPs" note={writtenByVip}>
+    <Section title="VIPs" note="Tutti always tells you when they write, also in a team.">
       <ErrorText text={error} />
       <Card>
         {props.chats.filter(isVip).map((c) => (
           <OptionRow key={chatKey(c)} title={c.title} left={<VipMark size={16} />}>
-            <Button
-              kind="quiet"
-              label="Remove"
-              hint={`Remove ${c.title}`}
-              onPress={() => void run(() => changeChat(c, { vip: false }))}
-            />
+            <Button kind="quiet" label="Remove" hint={`Remove ${c.title}`} onPress={() => change(c, false)} />
           </OptionRow>
         ))}
         <View style={{ paddingVertical: 8, paddingHorizontal: 16 }}>
-          <Button kind="light" label="Add a person" hint="Add a VIP" onPress={props.onAdd} />
+          <Select
+            wide
+            label="Add a VIP"
+            text="Add a person"
+            value={undefined}
+            options={others.map((c) => ({ key: chatKey(c), label: c.title, value: c }))}
+            onChange={(c) => c && change(c, true)}
+          />
         </View>
         <SwitchRow
           title="Also in quiet hours"
@@ -347,10 +338,15 @@ const buttonSets: Choice<BannerButton[]>[] = [
 const isIPhonePage = () =>
   typeof navigator !== "undefined" && /iphone|ipad/i.test(navigator.userAgent) && notifyState() === "none";
 
-const bannerNote =
-  "A banner shows only while you use a different window. A phone uses the column Phone in place of Banner.";
 const stopsNote =
   "Android stops Tutti after some time in the background, and then nothing arrives. To get the notifications at all times, open Tutti in Chrome and permit its notifications.";
+
+/** In one line: "Messages, mentions, threads, and 4 more". */
+function shortList(labels: string[]): string {
+  const [first = "", ...rest] = labels;
+  const all = [first, ...rest.map((x) => x.toLowerCase())];
+  return all.length > 4 ? `${all.slice(0, 3).join(", ")}, and ${all.length - 3} more` : all.join(", ");
+}
 
 /** The page "Notifications". */
 export function NotifyPage(
@@ -359,12 +355,12 @@ export function NotifyPage(
   const { settings: s, chats, networks } = props;
   const n = notifications(s);
   const [permission, setPermission] = useState(notifyState());
-  const [sheet, setSheet] = useState<"vips" | "activity" | { word: number }>();
+  const [sheet, setSheet] = useState<"activity" | { word: number }>();
   const set = (change: Partial<NotificationSettings>) =>
     props.set((now) => ({ notifications: { ...notifications(now), ...change } as NotificationSettings }));
   const reach = useReach();
   const { spaces } = useSpaces();
-  const shown = kindNames.filter((k) => !s.activityHidden.includes(k.kind)).map((k) => k.label);
+  const shown = shortList(kindNames.filter((k) => !s.activityHidden.includes(k.kind)).map((k) => k.label));
   const saveWord = (at: number, rule?: WordRule) =>
     set({
       wordRules: rule
@@ -374,9 +370,9 @@ export function NotifyPage(
         : n.wordRules.filter((_, i) => i !== at),
     });
   const close = () => setSheet(undefined);
-  const times = summaries.some((x) => timesText(x) === timesText(n.summaryMinutes))
-    ? summaries
-    : [...summaries, n.summaryMinutes];
+  const now = summaryTimes(n);
+  const times = summaries.some((x) => timesText(x) === timesText(now)) ? summaries : [...summaries, now];
+  const buttons = buttonsOf(n);
   const work = networks.filter((x) => x.work).map((x) => x.label);
   const phone = useWindowDimensions().width < 600;
   const stops = shell() && !canPush();
@@ -413,20 +409,15 @@ export function NotifyPage(
         )}
         <Section
           title={phone ? "What tells you" : "What tells you, and how"}
-          note={stops ? stopsNote : phone ? undefined : bannerNote}
+          note={stops ? stopsNote : undefined}
         >
           <Ways value={n} onChange={(ways) => set({ ways })} />
         </Section>
       </View>
       <Column width={400}>
-        <Vips
-          chats={chats}
-          inQuiet={!n.noVipInQuiet}
-          onInQuiet={(on) => set({ noVipInQuiet: !on })}
-          onAdd={() => setSheet("vips")}
-        />
+        <Vips chats={chats} inQuiet={!n.noVipInQuiet} onInQuiet={(on) => set({ noVipInQuiet: !on })} />
         <PushDevices permitted={permission === "granted"} />
-        <Section title="Quiet hours" note="A message that you could not send always tells you.">
+        <Section title="Quiet hours">
           <Card>
             {spacesWithHours(spaces).map((x) => (
               <ListRow
@@ -451,181 +442,185 @@ export function NotifyPage(
                 onChange={(quiet) => set({ quiet })}
               />
             </OptionRow>
-            <SwitchRow
-              title="Weekend, work networks"
-              subtitle={names(work) || "Slack and Teams"}
-              on={n.quietWorkWeekend}
-              onChange={(quietWorkWeekend) => set({ quietWorkWeekend })}
-            />
+            {!phone && (
+              <SwitchRow
+                title="Weekend, work networks"
+                subtitle={names(work) || "Slack and Teams"}
+                on={n.quietWorkWeekend}
+                onChange={(quietWorkWeekend) => set({ quietWorkWeekend })}
+              />
+            )}
             <SwitchRow
               title="While your calendar says busy"
-              subtitle="Add a calendar in the settings of the assistant"
               on={n.quietWhenBusy}
               onChange={(quietWhenBusy) => set({ quietWhenBusy })}
             />
-            <OptionRow title="Who can still reach you" subtitle={reach.names}>
-              <Button
-                kind="quiet"
-                label="Change"
-                hint="Change who can still reach you"
-                onPress={reach.change}
-              />
-            </OptionRow>
-          </Card>
-        </Section>
-        <Section title="Bundles" note="A summary has the new messages that did not tell you.">
-          <Card>
-            <OptionRow title="Put quiet chats in one summary">
-              <Select
-                label="Put quiet chats in one summary"
-                value={timesText(n.summaryMinutes)}
-                onChange={(v) => set({ summaryMinutes: times.find((x) => timesText(x) === v) ?? [] })}
-                options={times.map((x) => ({ label: timesText(x), value: timesText(x) }))}
-              />
-            </OptionRow>
-            <OptionRow
-              title="Written by"
-              subtitle={n.summaryByAssistant ? "Only the chats that it can read" : undefined}
-            >
-              <Select
-                label="Written by"
-                value={n.summaryByAssistant}
-                onChange={(summaryByAssistant) => set({ summaryByAssistant })}
-                options={[
-                  { label: "A list of names", value: false },
-                  { label: "The assistant", value: true },
-                ]}
-              />
-            </OptionRow>
-          </Card>
-        </Section>
-        <Section title="Activity">
-          <Card>
-            <OptionRow title="What it shows" subtitle={shown.join(", ") || "Nothing"}>
-              <Button
-                kind="quiet"
-                label="Change"
-                hint="Change what the activity shows"
-                onPress={() => setSheet("activity")}
-              />
-            </OptionRow>
-            <OptionRow title="Clear the dot">
-              <Select
-                label="Clear the dot"
-                value={s.activityDotByAnswer ? "answer" : s.activityDotByLine ? "line" : "open"}
-                onChange={(v) =>
-                  props.set({ activityDotByAnswer: v === "answer", activityDotByLine: v === "line" })
-                }
-                options={[
-                  { label: "When I open it", value: "open" },
-                  { label: "When I answer it", value: "answer" },
-                  { label: "When I read each line", value: "line", old: true },
-                ]}
-              />
-            </OptionRow>
-          </Card>
-        </Section>
-      </Column>
-      <Column width={400}>
-        <Section title="Words that always tell you" note="Also in the quiet hours, and in a muted chat.">
-          <Card>
-            {n.wordRules.map((r, i) => (
-              <OptionRow
-                // Two rows can have the same words.
-                key={`${i}/${wordTitle(r)}`}
-                title={wordTitle(r)}
-                subtitle={wordText(r, networks)}
-              >
+            {phone ? (
+              <ListRow title="Who can still reach you" subtitle={reach.names} opens onPress={reach.change} />
+            ) : (
+              <OptionRow title="Who can still reach you" subtitle={reach.names}>
                 <Button
                   kind="quiet"
-                  label="Edit"
-                  hint={`Edit ${wordTitle(r)}`}
-                  onPress={() => setSheet({ word: i })}
+                  label="Change"
+                  hint="Change who can still reach you"
+                  onPress={reach.change}
                 />
               </OptionRow>
-            ))}
-            <OptionRow title="Add a word">
-              <IconButton
-                label="Add a word"
-                icon={Plus}
-                onPress={() => setSheet({ word: n.wordRules.length })}
-              />
-            </OptionRow>
+            )}
           </Card>
         </Section>
-        <Section title="Look and sound">
-          <Card>
-            <OptionRow title="Sound">
-              <Select
-                label="Sound"
-                value={n.sound}
-                onChange={(sound) => {
-                  play(sound);
-                  set({ sound });
-                }}
-                options={sounds}
-              />
-            </OptionRow>
-            <SwitchRow
-              title="Different sound for each network"
-              on={n.soundByNetwork}
-              onChange={(soundByNetwork) => set({ soundByNetwork })}
-            />
-            <OptionRow
-              title="Show the text"
-              subtitle={
-                n.hideText
-                  ? 'The banner says "New message"'
-                  : n.showWhenLocked
-                    ? "Also on a locked phone"
-                    : undefined
-              }
-            >
-              <Select
-                label="Show the text"
-                value={n.hideText ? "never" : n.showWhenLocked ? "always" : "device"}
-                onChange={(v) => set({ hideText: v === "never", showWhenLocked: v === "always" })}
-                options={[
-                  { label: "Same as device", value: "device" },
-                  { label: "Always", value: "always" },
-                  { label: "Never", value: "never" },
-                ]}
-              />
-            </OptionRow>
-            <OptionRow title="Buttons on the banner">
-              <Select
-                label="Buttons on the banner"
-                value={n.buttons.join()}
-                onChange={(v) => set({ buttons: buttonSets.find((x) => x.value.join() === v)?.value ?? [] })}
-                options={buttonSets.map((x) => ({ ...x, value: x.value.join() }))}
-              />
-            </OptionRow>
-            <OptionRow title="Badge counts">
-              <Select
-                label="Badge counts"
-                value={n.noBadge ? "nothing" : n.badgeCountsMessages ? "messages" : "people"}
-                onChange={(v) => set({ noBadge: v === "nothing", badgeCountsMessages: v === "messages" })}
-                options={[
-                  { label: "People, not messages", value: "people" },
-                  { label: "Messages", value: "messages" },
-                  { label: "Nothing", value: "nothing" },
-                ]}
-              />
-            </OptionRow>
-          </Card>
-        </Section>
+        {!phone && (
+          <>
+            <Section title="Bundles">
+              <Card>
+                <OptionRow title="Put quiet chats in one summary">
+                  <Select
+                    label="Put quiet chats in one summary"
+                    value={timesText(now)}
+                    onChange={(v) => {
+                      const summaryMinutes = times.find((x) => timesText(x) === v) ?? [];
+                      set({ summaryMinutes, noSummary: summaryMinutes.length === 0 });
+                    }}
+                    options={times.map((x) => ({ label: timesText(x), value: timesText(x) }))}
+                  />
+                </OptionRow>
+                <OptionRow title="Written by">
+                  <Select
+                    label="Written by"
+                    value={n.summaryByNames}
+                    onChange={(summaryByNames) => set({ summaryByNames })}
+                    options={[
+                      { label: "The assistant", value: false },
+                      { label: "A list of names", value: true },
+                    ]}
+                  />
+                </OptionRow>
+              </Card>
+            </Section>
+            <Section title="Activity">
+              <Card>
+                <OptionRow title="What it shows" subtitle={shown || "Nothing"}>
+                  <Button
+                    kind="quiet"
+                    label="Change"
+                    hint="Change what the activity shows"
+                    onPress={() => setSheet("activity")}
+                  />
+                </OptionRow>
+                <OptionRow title="Clear the dot">
+                  <Select
+                    label="Clear the dot"
+                    value={s.activityDotByAnswer ? "answer" : s.activityDotByLine ? "line" : "open"}
+                    onChange={(v) =>
+                      props.set({ activityDotByAnswer: v === "answer", activityDotByLine: v === "line" })
+                    }
+                    options={[
+                      { label: "When I open it", value: "open" },
+                      { label: "When I answer it", value: "answer" },
+                      { label: "When I read each line", value: "line", old: true },
+                    ]}
+                  />
+                </OptionRow>
+              </Card>
+            </Section>
+          </>
+        )}
       </Column>
-      {reach.sheet}
-      {sheet === "vips" && (
-        <ChatsSheet
-          title="VIPs"
-          text={writtenByVip}
-          chats={chats.filter((c) => c.target.case === "personId")}
-          isOn={isVip}
-          onChange={(c, vip) => changeChat(c, { vip })}
-          onClose={close}
-        />
+      {!phone && (
+        <Column width={400}>
+          <Section title="Words that always tell you">
+            <Card>
+              {n.wordRules.map((r, i) => (
+                <OptionRow
+                  // Two rows can have the same words.
+                  key={`${i}/${wordTitle(r)}`}
+                  title={wordTitle(r)}
+                  subtitle={wordText(r, networks)}
+                >
+                  <Button
+                    kind="quiet"
+                    label="Edit"
+                    hint={`Edit ${wordTitle(r)}`}
+                    onPress={() => setSheet({ word: i })}
+                  />
+                </OptionRow>
+              ))}
+              <OptionRow title="Add a word">
+                <IconButton
+                  label="Add a word"
+                  icon={Plus}
+                  onPress={() => setSheet({ word: n.wordRules.length })}
+                />
+              </OptionRow>
+            </Card>
+          </Section>
+          <Section title="Look and sound">
+            <Card>
+              <OptionRow title="Sound">
+                <Select
+                  label="Sound"
+                  value={n.sound}
+                  onChange={(sound) => {
+                    play(sound);
+                    set({ sound });
+                  }}
+                  options={sounds}
+                />
+              </OptionRow>
+              <SwitchRow
+                title="Different sound for each network"
+                on={n.soundByNetwork}
+                onChange={(soundByNetwork) => set({ soundByNetwork })}
+              />
+              <OptionRow
+                title="Show the text"
+                subtitle={
+                  n.hideText
+                    ? 'The banner says "New message"'
+                    : n.showWhenLocked
+                      ? "Also on a locked phone"
+                      : undefined
+                }
+              >
+                <Select
+                  label="Show the text"
+                  value={n.hideText ? "never" : n.showWhenLocked ? "always" : "device"}
+                  onChange={(v) => set({ hideText: v === "never", showWhenLocked: v === "always" })}
+                  options={[
+                    { label: "Same as device", value: "device" },
+                    { label: "Always", value: "always" },
+                    { label: "Never", value: "never" },
+                  ]}
+                />
+              </OptionRow>
+              <OptionRow title="Buttons on the banner">
+                <Select
+                  label="Buttons on the banner"
+                  value={buttons.join()}
+                  onChange={(v) => {
+                    const buttons = buttonSets.find((x) => x.value.join() === v)?.value ?? [];
+                    set({ buttons, noButtons: buttons.length === 0 });
+                  }}
+                  options={buttonSets.map((x) => ({ ...x, value: x.value.join() }))}
+                />
+              </OptionRow>
+              <OptionRow title="Badge counts">
+                <Select
+                  label="Badge counts"
+                  value={n.noBadge ? "nothing" : n.badgeCountsMessages ? "messages" : "people"}
+                  onChange={(v) => set({ noBadge: v === "nothing", badgeCountsMessages: v === "messages" })}
+                  options={[
+                    { label: "People, not messages", value: "people" },
+                    { label: "Messages", value: "messages" },
+                    { label: "Nothing", value: "nothing" },
+                  ]}
+                />
+              </OptionRow>
+            </Card>
+          </Section>
+        </Column>
       )}
+      {reach.sheet}
       {sheet === "activity" && (
         <Sheet title="What the activity shows" onClose={close}>
           <Card>

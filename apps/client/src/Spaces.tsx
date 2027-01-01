@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useActions } from "./actions";
 import { api, inOrder, useAction, useLive } from "./api";
+import { useFocusSpace } from "./focus";
 import {
   type Account,
   ChangeKind,
@@ -109,6 +110,7 @@ export function Spaces(props: { unlocked: boolean; minutes: number; children: Re
         () => void run(() => inOrder(save)).then((ok) => ok && then?.()),
       ),
   };
+  useFocusSpace(spaces, data?.openSpaceId ?? everything, now.go);
   return (
     <SpacesContext value={now}>
       {props.children}

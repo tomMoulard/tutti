@@ -209,7 +209,7 @@ test("the device keeps files, and nothing of a hidden chat", async ({ page, hub,
 test("a log out, and the option of the device, remove the copy", async ({ page, hub, context }) => {
   test.slow(); // The page starts six times.
   await ready(page, hub);
-  await openSettings(page, "Privacy and data");
+  await openSettings(page, "Advanced");
   const option = page.getByRole("switch", { name: "Keep a copy on this device" });
   await option.click();
   await expect(option).toHaveAttribute("aria-checked", "false");
@@ -218,7 +218,7 @@ test("a log out, and the option of the device, remove the copy", async ({ page, 
   await expect(row(page, "Bob Chen")).toBeVisible();
   await page.waitForTimeout(2500); // The copy starts after a moment.
   expect(await saved(page)).toEqual([]);
-  await openSettings(page, "Privacy and data");
+  await openSettings(page, "Advanced");
   await option.click();
   await button(page, "Chats").click();
   await page.reload();

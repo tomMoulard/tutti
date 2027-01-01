@@ -20,11 +20,10 @@ export const fileChoices = [
   { label: "Never", value: SaveFiles.NEVER },
 ];
 
-/** What this device needs before it can put a photo in the photos of a phone. A browser cannot do it. */
+/** What an old app needs before it can put a photo in the photos of the phone. */
 export const rollNote = () => {
   const app = shell();
-  if (!app) return "In the Android app.";
-  return app.photoStart ? "" : "Install the new phone app first.";
+  return !app || app.photoStart ? "" : "Install the new phone app first.";
 };
 
 /** The pictures of an email are often logos, so they stay in Tutti. */

@@ -204,9 +204,9 @@ const sizeOptions = [
   { label: "Large", value: "large" },
 ];
 
-function SelectExample(props: { look?: "same" | "changed" | "add" | "quiet" }) {
+function SelectExample(props: { look?: "same" | "changed" | "add" | "quiet" | "plain"; steps?: boolean }) {
   const [value, setValue] = useState("medium");
-  return <Select label="Size" look={props.look} options={sizeOptions} value={value} onChange={setValue} />;
+  return <Select label="Size" {...props} options={sizeOptions} value={value} onChange={setValue} />;
 }
 
 const noMenu = { ref: { current: null }, open: nothing };
@@ -874,6 +874,10 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             <CheckBox small on />
             <CheckBox small on={false} />
           </Shown>
+          <Shown name="In a table">
+            <CheckBox inTable on />
+            <CheckBox inTable on={false} />
+          </Shown>
         </>
       ),
     },
@@ -1363,11 +1367,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Without it">
             <OldChoiceExample value="tone" />
           </Shown>
-          {(["same", "changed", "add", "quiet"] as const).map((look) => (
+          {(["same", "changed", "add", "quiet", "plain"] as const).map((look) => (
             <Shown key={look} name={look}>
               <SelectExample look={look} />
             </Shown>
           ))}
+          <Shown name="Each press takes the next one">
+            <SelectExample look="same" steps />
+          </Shown>
         </>
       ),
     },
@@ -1574,6 +1581,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Presses wide>
             <ActionBar text="Deleted for everyone" action="Undo" onPress={nothing} />
           </Presses>
+          <Shown name="After a change of an option" wide>
+            <ActionBar quiet text="WhatsApp is now fixed for Inès" action="Undo" onPress={nothing} />
+          </Shown>
           <Shown name="The one thing that the user wants" wide>
             <ActionBar
               strong

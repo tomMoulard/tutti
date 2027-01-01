@@ -296,22 +296,32 @@ export function CheckBox(props: {
   on: boolean;
   /** Beside a photo in a card of the assistant. */
   small?: boolean;
+  /** Square, with a bold check that fills it. */
+  inTable?: boolean;
 }) {
   const t = useTheme();
+  const { on, small, inTable } = props;
+  const size = inTable ? 20 : small ? 22 : 24;
   return (
     <View
       style={{
-        width: props.small ? 22 : 24,
-        height: props.small ? 22 : 24,
-        borderRadius: props.small ? 7 : 8,
-        borderWidth: 1.5,
-        borderColor: props.on || props.small ? t.ink : t.strong,
-        backgroundColor: props.on ? t.ink : t.surface,
+        width: size,
+        height: size,
+        borderRadius: inTable ? 3 : small ? 7 : 8,
+        borderWidth: on && inTable ? 0 : 1.5,
+        borderColor: on || small ? t.ink : t.strong,
+        backgroundColor: on ? t.ink : inTable && t.dark ? t.tile : t.surface,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      {props.on && <Check size={props.small ? 14 : 16} color={t.onInk} />}
+      {on && (
+        <Check
+          size={inTable ? 18 : small ? 14 : 16}
+          color={t.onInk}
+          strokeWidth={inTable ? 3.4 : undefined}
+        />
+      )}
     </View>
   );
 }

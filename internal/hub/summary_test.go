@@ -66,6 +66,7 @@ func TestSummary(t *testing.T) {
 	}
 	mute(t, e, "Alice", &v1.ChatFlags{Muted: true})
 	mute(t, e, "Carol", &v1.ChatFlags{Muted: true})
+	changeNews(t, e, &v1.NotificationSettings{NoSummary: true})
 	receive(t, e, alice("nobody asked for a summary"))
 	if silent(t, e) != 0 {
 		t.Error("a message waits for no summary")
@@ -108,6 +109,56 @@ func TestSummary(t *testing.T) {
 	}
 }
 
+func TestSummaryOfANewUser(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	receive(t, e, alice("first"))
+	mute(t, e, "Alice", &v1.ChatFlags{Muted: true})
+	receive(t, e, alice("for 8:00 or 18:00"))
+	e.Eventually("a silent message", func() bool { return silent(t, e) == 1 })
+	var at time.Time
+	if err := e.Pool.QueryRow(t.Context(), "SELECT (args->>'at')::timestamptz FROM river_job WHERE kind = 'summary'").Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	if hour := at.Local().Hour(); hour != 8 && hour != 18 {
+		t.Errorf("the summary comes at %s", at)
+	}
+}
+
+// A user from before the update has no summary and no buttons, unless they chose some.
+func TestTheUpdateKeepsTheNotifications(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	news := func() *v1.NotificationSettings {
+		return Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings.Notifications
+	}
+	setOptions(ctx, t, e, func(s *v1.Settings) { s.Notifications = nil })
+	Must(e.SaveProfile(ctx, &v1.SaveProfileRequest{Profile: &v1.Profile{Name: "Old"}}))(t)
+	migrateAgain(t, e, "new_starts")
+	if n := news(); !n.GetNoSummary() || !n.GetNoButtons() || !n.GetSummaryByNames() {
+		t.Errorf("a user who chose nothing: %v", n)
+	}
+	for _, table := range []string{"settings", "settings_version", "profile"} {
+		if count(t, e, "SELECT count(*) FROM "+table+" WHERE NOT options @> '{\"notifications\": {\"noSummary\": true}}'") > 0 {
+			t.Errorf("the table %s has the new start", table)
+		}
+	}
+
+	button, on := v1.BannerButton_BANNER_BUTTON_READ, true
+	changeNews(t, e, &v1.NotificationSettings{
+		SummaryMinutes: []int32{600}, SummaryByAssistant: true, Buttons: []v1.BannerButton{button},
+		Ways: map[string]*v1.NotifyWay{"workflow": {Banner: &on}},
+	})
+	migrateAgain(t, e, "new_starts")
+	n := news()
+	if n.NoSummary || n.NoButtons || n.SummaryByNames || !slices.Equal(n.SummaryMinutes, []int32{600}) || !slices.Equal(n.Buttons, []v1.BannerButton{button}) {
+		t.Errorf("a user with choices: %v", n)
+	}
+	if !n.Ways["workflow"].GetBadge() {
+		t.Error("the badge does not count a failed workflow")
+	}
+}
+
 func TestSummaryByTheAssistant(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -133,7 +184,7 @@ func TestSummaryByTheAssistant(t *testing.T) {
 	mute(t, e, "Alice", &v1.ChatFlags{Muted: true})
 	mute(t, e, "Carol", &v1.ChatFlags{Muted: true})
 	setLLM(t, e, server.URL, "")
-	news := &v1.NotificationSettings{SummaryMinutes: []int32{in(2)}, SummaryByAssistant: true}
+	news := &v1.NotificationSettings{SummaryMinutes: []int32{in(2)}}
 	changeNews(t, e, news)
 	summary := func() string {
 		t.Helper()
@@ -165,6 +216,13 @@ func TestSummaryByTheAssistant(t *testing.T) {
 	broken.Store(true)
 	if got := summary(); got != "Alice, Carol" {
 		t.Errorf("without the model: %q", got)
+	}
+	broken.Store(false)
+	prompt.Store("")
+	news.SummaryByNames = true
+	changeNews(t, e, news)
+	if got := summary(); got != "Alice, Carol" || prompt.Load() != "" {
+		t.Errorf("the user wants names, and got %q", got)
 	}
 }
 

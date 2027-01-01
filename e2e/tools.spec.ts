@@ -9,6 +9,7 @@ import {
   openMerged,
   openMore,
   openSettings,
+  select,
   test,
   unfold,
 } from "./hub.ts";
@@ -33,9 +34,7 @@ test("receipts and the typing signal leave only after the user permits them", as
   await page.getByRole("switch", { name: "Show when you are typing" }).click();
   await button(page, "Rules by network").click();
   await expect(page.getByRole("row", { name: /^Read receipts/ })).toContainText("None");
-  await button(page, "Typing signal for WhatsApp: Same").click();
-  await button(page, "Off").last().click();
-  await expect(button(page, "Typing signal for WhatsApp: Off")).toBeVisible();
+  await select(page, "Typing signal for WhatsApp", "Off");
 
   await button(page, chats).click();
   await page.getByRole("button", { name: row("Dan Okafor") }).click();

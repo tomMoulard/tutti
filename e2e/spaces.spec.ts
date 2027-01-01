@@ -54,12 +54,11 @@ test("the user makes the spaces, and gives them the accounts", async ({ page, hu
   await expect(page.getByRole("menu")).toHaveCount(0);
 
   await openSettings(page, "Spaces");
-  for (const name of ["Work", "Private"]) {
-    await button(page, "Add a space").click();
-    await dialog(page).getByLabel("Name").fill(name);
-    await button(page, "Save").click();
-    await expect(dialog(page)).toHaveCount(0);
-  }
+  // A new space has a name at once, and its row changes it.
+  await button(page, "Add a space").dblclick();
+  await expect(button(page, "Work").first()).toBeVisible();
+  await expect(button(page, "Private").first()).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
   await expect(button(page, "Work").first()).toContainText("No accounts");
   const slack = page.getByRole("group", { name: "Space of Slack, First account" });
   await slack.getByRole("button", { name: "Work" }).click();
@@ -483,13 +482,12 @@ test("the user gives a space its hours", async ({ page, hub }, info) => {
   await privateDays.getByRole("button", { name: "Sunday" }).click();
   await expect(button(page, "Private").first()).toContainText("3 accounts, Sun 10:00 to 18:00");
   await button(page, "Add a space").click();
+  await button(page, "Side project").first().click();
   await dialog(page).getByLabel("Name").fill("Club");
   await dialog(page).getByLabel("Name").press("Enter");
   await expect(button(page, "Club").first()).toContainText("No accounts, the rest of the time");
   await button(page, "Add a space").click();
-  await dialog(page).getByLabel("Name").fill("Side");
-  await dialog(page).getByLabel("Name").press("Enter");
-  await expect(button(page, "Side").first()).toContainText("No accounts, no hours yet");
+  await expect(button(page, "Side project").first()).toContainText("No accounts, no hours yet");
 
   await button(page, "Chats").click();
   await title(page, "Private").click();

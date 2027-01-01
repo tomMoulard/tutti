@@ -97,9 +97,10 @@ var all = []Driver{
 				"Then close the private window without a log out, and paste the text here. Two programs cannot share one session.",
 			Window:  windows["linkedin"],
 			Warning: "LinkedIn does not permit this. It can restrict or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
-			Links:   []connector.Link{{Label: "Open LinkedIn", URL: "https://www.linkedin.com/messaging/"}},
 			Fields: []connector.Field{
-				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://www.linkedin.com/...", Secret: true},
+				{Key: "email", Label: "Email address"},
+				{Key: "password", Label: "Password", Secret: true},
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://www.linkedin.com/...", Secret: true, Optional: true},
 			},
 			Action: "Connect LinkedIn",
 		},

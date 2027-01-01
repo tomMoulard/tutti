@@ -236,15 +236,7 @@ export const Look = icon(
     <Path d="M4 14.5l4-3.5 3 2.5 2.5-2 3 2.5" />
   </>,
 );
-/** Larger than `More`, for the head of an email. */
-export const Dots = icon(<Path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth={2.4} />);
-export const More = icon(
-  <>
-    <Circle cx={4} cy={10} r={0.8} />
-    <Circle cx={10} cy={10} r={0.8} />
-    <Circle cx={16} cy={10} r={0.8} />
-  </>,
-);
+export const More = icon(<Path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth={2.4} />);
 /** The same for the line below a message. */
 export const LineDots: Icon = ({ size = 20, color }) => (
   <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>

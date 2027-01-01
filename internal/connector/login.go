@@ -34,8 +34,8 @@ type Form struct {
 }
 
 // Window is the login page of a network. The apps of Tutti open it in a window
-// of its own and take the cookies after the login, for the first field of the
-// form, as the headers of a request. So the user copies nothing
+// of its own and take the cookies after the login, for the field
+// RequestKey, as the headers of a request. So the user copies nothing
 // and Tutti never sees the password. apps/apple/logins.txt limits what an app takes.
 type Window struct {
 	// Name is the name of the website, for the button.
@@ -54,6 +54,10 @@ type Window struct {
 // Link is a page to open in a browser.
 type Link struct{ Label, URL string }
 
+// RequestKey is the field for the headers of a browser that is logged in. Its value
+// replaces all the other fields.
+const RequestKey = "request"
+
 // Field is one value that the user enters.
 type Field struct {
 	Key, Label, Placeholder string
@@ -71,6 +75,8 @@ const (
 	StepOpen StepKind = "open"
 	// StepConfirm asks the user to select or enter Text on the phone.
 	StepConfirm StepKind = "confirm"
+	// StepCode asks the user for a code that the network sent. Help tells where it is.
+	StepCode StepKind = "code"
 	// StepDone has the complete login.
 	StepDone StepKind = "done"
 )
@@ -120,16 +126,28 @@ type Pending struct {
 	step   Step
 	err    error
 	change chan struct{}
+	// answers has the code of the user after a StepCode.
+	answers chan string
 }
 
 // Begin runs a login that needs more than one step. run calls show for each
 // step, and returns the last one.
 func Begin(run func(ctx context.Context, show func(Step)) (Step, error)) *Pending {
+	return BeginAsking(func(ctx context.Context, ask Ask) (Step, error) {
+		return run(ctx, func(s Step) { _, _ = ask(ctx, s) })
+	})
+}
+
+// Ask shows a step. After a StepCode, it waits for the code of the user.
+type Ask func(ctx context.Context, step Step) (code string, err error)
+
+// BeginAsking is Begin for a login that can ask the user for a code.
+func BeginAsking(run func(ctx context.Context, ask Ask) (Step, error)) *Pending {
 	ctx, cancel := context.WithTimeout(context.Background(), loginLife)
-	p := &Pending{cancel: cancel, change: make(chan struct{})}
+	p := &Pending{cancel: cancel, change: make(chan struct{}), answers: make(chan string, 1)}
 	go func() {
 		defer cancel()
-		step, err := run(ctx, func(s Step) { p.set(s, nil) })
+		step, err := run(ctx, p.ask)
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = errors.New("the login took too long: start again")
 		}
@@ -144,6 +162,31 @@ func Done(login any, address string) (*Pending, error) {
 	p := &Pending{cancel: func() {}, change: make(chan struct{})}
 	p.set(Step{Kind: StepDone, Login: text, Address: address}, err)
 	return p, err
+}
+
+func (p *Pending) ask(ctx context.Context, s Step) (string, error) {
+	p.set(s, nil)
+	if s.Kind != StepCode {
+		return "", nil
+	}
+	select {
+	case code := <-p.answers:
+		return code, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// Answer gives the code that the present step asks for.
+func (p *Pending) Answer(code string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.step.Kind != StepCode {
+		return errors.New("the login does not ask for a code now")
+	}
+	p.step = Step{} // Until the next step, and it can be the same question again.
+	p.answers <- code
+	return nil
 }
 
 func (p *Pending) set(s Step, err error) {

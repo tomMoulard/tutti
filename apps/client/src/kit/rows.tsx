@@ -123,7 +123,9 @@ export function ListRow(props: {
       {content}
     </Tap>
   ) : (
-    <View style={style}>{content}</View>
+    <View role="group" aria-label={props.title} style={style}>
+      {content}
+    </View>
   );
   if (!props.beside) return row;
   return (

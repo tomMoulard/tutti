@@ -241,8 +241,15 @@ func (s *server) follow(ctx context.Context, p *connector.Pending, err error) (c
 			return next, ctx.Err()
 		}
 		step = next
-		if err := s.peer.call(ctx, "step", step, nil); err != nil {
+		var code string
+		if err := s.peer.call(ctx, "step", step, &code); err != nil {
 			return step, err
+		}
+		if step.Kind == connector.StepCode {
+			if err := p.Answer(code); err != nil {
+				return step, err
+			}
+			step = connector.Step{}
 		}
 	}
 }

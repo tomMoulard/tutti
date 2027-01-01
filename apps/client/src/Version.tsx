@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useLive } from "./api";
 import { hasUnkept } from "./drafts";
-import { Refresh } from "./icons";
-import { Button, Card, ErrorText, OptionRow, Section, T } from "./kit";
+import { Check, Refresh } from "./icons";
+import { Button, Card, ErrorText, ListRow, OptionRow, Row, Section, Spinner, T } from "./kit";
 import { hasUnkeptMessage } from "./outbox";
 import { useTheme } from "./theme";
 import { day, onDay, time } from "./time";
@@ -33,37 +33,24 @@ export function VersionPage() {
   const checked = at === undefined ? undefined : timestampFromMs(at);
   // A server with a running script gets each new version by itself.
   const commands = server?.updates?.running ? "" : (server?.commands ?? "");
+  const isNewest = state === "done" && !next;
+  const byHand = commands && <ByHand commands={commands} />;
   const load = () => {
     setState("loads");
     location.reload();
   };
   return (
     <>
-      <Section
-        title="This server"
-        note="Tutti loads a new version when you come back to the app and do not write. The phone app shows the same version."
-      >
+      <Section title="This server">
         <Card>
           <OptionRow
             title={`Tutti ${now.name}`}
             name="Version of this device"
-            subtitle={`Loaded ${onDay(timestampFromMs(loadedAt()))}. Code ${now.code}`}
+            subtitle={`Loaded ${onDay(timestampFromMs(loadedAt()))}`}
           >
-            <Refresh color={t.ink} />
+            {isNewest ? <Check color={t.ink} /> : <Refresh color={t.ink} />}
           </OptionRow>
-          {server?.startedAt && (
-            <OptionRow
-              title="Server started"
-              subtitle={`${day(server.startedAt)} at ${time(server.startedAt)}`}
-            >
-              {null}
-            </OptionRow>
-          )}
-          {!!server?.image && (
-            <OptionRow title="Docker image" subtitle={server.image}>
-              {null}
-            </OptionRow>
-          )}
+          {!!server?.image && <ListRow title="Docker image" subtitle={server.image} />}
           <OptionRow
             title="Checked for a new version"
             subtitle={
@@ -83,7 +70,7 @@ export function VersionPage() {
         <Section title={`Tutti ${next.name}`} note="Ready to load">
           <Card padded>
             {news.length > 0 && (
-              <View role="list" aria-label={`New in ${next.name}`} style={{ gap: 6 }}>
+              <View role="list" aria-label={`New in ${next.name}`} style={{ gap: 4 }}>
                 {news.map((c) => (
                   <View
                     key={c.code}
@@ -91,7 +78,7 @@ export function VersionPage() {
                     style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
                   >
                     <Dot />
-                    <T style={{ flex: 1 }}>{titleOf(c.text)}</T>
+                    <T style={{ flex: 1, lineHeight: 21.5 * t.scale }}>{titleOf(c.text)}</T>
                   </View>
                 ))}
               </View>
@@ -101,28 +88,55 @@ export function VersionPage() {
                 You have a message in a hidden chat, or a file that is not ready. The new version removes it.
               </T>
             )}
-            <Button
-              kind="solid"
-              label={state === "loads" ? `Loading version ${next.name}` : `Load version ${next.name}`}
-              disabled={state === "loads"}
-              onPress={load}
-            />
+            {state === "loads" ? (
+              <View
+                role="status"
+                style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 }}
+              >
+                <Spinner />
+                <T>Tutti loads version {next.name}</T>
+              </View>
+            ) : (
+              <Row>
+                <Button kind="solid" label={`Load version ${next.name}`} onPress={load} />
+              </Row>
+            )}
+            {byHand || (
+              <T size={14} muted>
+                The page starts again in some seconds. Messages wait on the server, and nothing is lost. On
+                the free hosting, we load new versions for you.
+              </T>
+            )}
           </Card>
         </Section>
       ) : (
-        state === "done" && (
-          <Card padded>
-            <View role="status" style={{ gap: 2 }}>
-              <T weight="medium">This is the newest version</T>
-              <T size={14} muted>
-                All your devices use it from now on
-              </T>
+        <>
+          {isNewest && (
+            <View
+              role="status"
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingVertical: 14,
+                paddingHorizontal: 16,
+                borderRadius: t.radius,
+                backgroundColor: t.panel,
+              }}
+            >
+              <Check color={t.ink} />
+              <View style={{ flex: 1 }}>
+                <T weight="medium">This is the newest version</T>
+                <T size={14} muted>
+                  All your devices use it from now on
+                </T>
+              </View>
             </View>
-          </Card>
-        )
+          )}
+          {byHand && <Card padded>{byHand}</Card>}
+        </>
       )}
       {server?.updates && <AutomaticUpdates updates={server.updates} canSetUp={!!server.commands} />}
-      {commands && <ByHand commands={commands} />}
     </>
   );
 }

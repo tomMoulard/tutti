@@ -1,10 +1,11 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { atOnce, lockApp } from "./AppLock";
 import { api, setUnlockToken, useAction, useLive, users } from "./api";
 import { sizeText } from "./files";
 import {
+  AssistantLevel,
   ChangeKind,
   type Chat,
   type GetSettingsResponse,
@@ -33,18 +34,16 @@ import {
   T,
 } from "./kit";
 import { languageNames } from "./languages";
-import { usesChat } from "./levels";
+import { isStopped, usesChat, withLevel } from "./levels";
 import { names } from "./names";
 import type { Kept } from "./onDevice";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { Proof, withProof } from "./password";
 import { forgetPictures } from "./pictures";
-import { changeSettings } from "./prefs";
-import type { Common } from "./Rules";
-import { BlockedPeople } from "./Safety";
+import { changeChat, changeSettings } from "./prefs";
+import { type Common, withRule } from "./Rules";
 import type { SetOptions } from "./Settings";
-import { forgetSaved, keepsData, setKeepsData } from "./saved";
-import { rollNote } from "./saving";
+import { forgetSaved } from "./saved";
 import { shell } from "./shell";
 import { removeSpeech, speechPacks } from "./speech";
 import { useTheme } from "./theme";
@@ -81,16 +80,28 @@ export function PrivacyPage(props: {
   const { hasPassphrase, unlocked } = current;
   // The person at the screen must know the passphrase to change the lock.
   const locked = hasPassphrase && !unlocked;
+  const phone = useWindowDimensions().width < 600;
   const ways = useWays(!s.lockPassphraseOnly);
   const all = [ways.device && deviceCheck(), ways.key && "passkey", "passphrase"].filter(Boolean).join(", ");
   // For example "Touch ID, passkey or passphrase".
   const openWith = `${all.charAt(0).toUpperCase()}${all.slice(1)}`.replace(/, (\w+)$/, " or $1");
   /** The time before the lock that waits for the passphrase. */
   const [wanted, setWanted] = useState<number>();
+  const hiddenChats = <HiddenChats current={current} settings={s} set={set} chats={chats} />;
+  const keys = (
+    <>
+      {hasPassphrase && unlocked && <Passkeys />}
+      {!locked && <Passphrase has={hasPassphrase} setAt={current.passphraseSetAt} />}
+    </>
+  );
+  // On a phone, the chats that the user just opened come first.
+  const hiddenFirst = phone && hasPassphrase && unlocked;
   return (
     <>
       <Column width={400}>
         <ErrorText text={props.error} />
+        {hiddenFirst && hiddenChats}
+        {hiddenFirst && keys}
         <Section title="Lock">
           <Card>
             <OptionRow
@@ -119,22 +130,7 @@ export function PrivacyPage(props: {
                 onClose={() => setWanted(undefined)}
               />
             )}
-            <LockOnLeaveRow current={current} settings={s} set={set} />
-            {hasPassphrase && (
-              <OptionRow title="Open with" subtitle={openWith}>
-                {!locked && (
-                  <Select
-                    label="Open with"
-                    value={s.lockPassphraseOnly}
-                    onChange={(lockPassphraseOnly) => set({ lockPassphraseOnly })}
-                    options={[
-                      { label: "Same as device", value: false },
-                      { label: "Passphrase only", value: true },
-                    ]}
-                  />
-                )}
-              </OptionRow>
-            )}
+            {hasPassphrase && <ListRow title="Open with" subtitle={openWith} />}
             <SwitchRow
               title="Blur Tutti in the app switcher"
               on={!s.showInSwitcher}
@@ -153,9 +149,8 @@ export function PrivacyPage(props: {
             )}
           </Card>
         </Section>
-        <HiddenChats current={current} settings={s} set={set} chats={chats} />
-        {hasPassphrase && unlocked && <Passkeys />}
-        {!locked && <Passphrase has={hasPassphrase} setAt={current.passphraseSetAt} />}
+        {!hiddenFirst && hiddenChats}
+        {!hiddenFirst && keys}
       </Column>
       <Column width={400}>
         <Storage settings={s} set={set} />
@@ -165,16 +160,18 @@ export function PrivacyPage(props: {
         >
           <Card>
             <OptionRow title="Chats">
-              <Button label={readable(s, chats)} hint="Chats of the assistant" onPress={props.onAssistant} />
+              <ReadableChats {...props} />
             </OptionRow>
-            <OptionRow title="Files">
-              <T size={14} muted>
-                Never, it gets the names only
-              </T>
-            </OptionRow>
+            <ListRow
+              title="Files"
+              right={
+                <T size={14} muted>
+                  Never, it gets the names only
+                </T>
+              }
+            />
           </Card>
         </Section>
-        <BlockedPeople chats={chats} />
         <Section title="In a relay team">
           <T>
             Tutti passes messages between networks. Each person sees names only, never the number or address
@@ -225,11 +222,66 @@ export function LockOnLeaveRow(props: Common & { current: GetSettingsResponse })
   );
 }
 
-/** For example "All but 3". */
-function readable(s: Settings, chats: Chat[]): string {
-  const known = chats.filter((c) => c.lastAt);
-  const no = known.filter((c) => !usesChat(s, c)).length;
-  return no === known.length ? "None" : no === 0 ? "All" : `All but ${no}`;
+/** Which chats the assistant knows without a press on its button. */
+function ReadableChats(props: {
+  settings: Settings;
+  set: SetOptions;
+  chats: Chat[];
+  onAssistant: () => void;
+}) {
+  const { settings: s, set, onAssistant } = props;
+  const { run, error } = useAction();
+  // Only the page of the assistant starts it again.
+  if (isStopped(s)) return <Button label="None" hint="Chats of the assistant: none" onPress={onAssistant} />;
+  // The hidden chats have their own switch.
+  const known = props.chats.filter((c) => c.lastAt && (!c.flags?.hidden || s.assistantReadsHidden));
+  const others = known.filter((c) => !usesChat(s, c));
+  const all = Boolean(s.assistant?.level);
+  const change = (to: "all" | "some" | "picked") => {
+    if (to === "all") {
+      set(readEverywhere);
+      void run(() => readEach(others));
+    }
+    if (to === "picked") {
+      set(withLevel(AssistantLevel.UNSPECIFIED));
+      onAssistant();
+    }
+  };
+  return (
+    <View style={{ alignItems: "flex-end" }}>
+      <Select
+        label="Chats of the assistant"
+        value={!all ? "picked" : others.length > 0 ? "some" : "all"}
+        onChange={change}
+        options={[
+          { label: "All", value: "all" },
+          ...(all && others.length > 0
+            ? [{ label: `All but ${others.length}`, value: "some" as const }]
+            : []),
+          { label: "Only the ones I pick", value: "picked" },
+        ]}
+      />
+      <ErrorText text={error} />
+    </View>
+  );
+}
+
+// DRAFT reads, and does nothing by itself. Without it, a chat with "Do nothing"
+// follows the level of all the chats, which can send.
+
+/** Lets the assistant read each network, also the ones with "Do nothing". */
+function readEverywhere(s: Settings) {
+  let now = { ...s, ...withLevel(s.assistant?.level || AssistantLevel.DRAFT)(s) };
+  for (const [id, rule] of Object.entries(s.networkRules))
+    if (rule.assistant === AssistantLevel.OFF)
+      now = { ...now, ...withRule(now, id, { assistant: AssistantLevel.DRAFT }) };
+  return { assistant: now.assistant, networkRules: now.networkRules };
+}
+
+/** Lets the assistant read these chats, also the ones with "Do nothing". */
+async function readEach(chats: Chat[]) {
+  for (const c of chats)
+    if (c.options?.assistant === AssistantLevel.OFF) await changeChat(c, { assistant: AssistantLevel.DRAFT });
 }
 
 function HiddenChats(props: {
@@ -333,13 +385,11 @@ function HiddenChats(props: {
           </OptionRow>
           <SwitchRow
             title="Their photos go to the camera roll"
-            subtitle={`${rollNote()} Only while unlocked. Other apps see them there.`.trim()}
             on={s.hiddenCameraRoll}
             onChange={(hiddenCameraRoll) => set({ hiddenCameraRoll })}
           />
           <SwitchRow
             title="The assistant can read them by itself"
-            subtitle="Only while unlocked. Its answers stay visible after the lock."
             on={s.assistantReadsHidden}
             onChange={(assistantReadsHidden) => set({ assistantReadsHidden })}
           />
@@ -380,7 +430,7 @@ function Passphrase(props: {
     >
       <Card>
         {has && !changes ? (
-          <OptionRow title="Your passphrase" subtitle={props.setAt ? `Set ${onDay(props.setAt)}` : "Set"}>
+          <OptionRow title="Passphrase" subtitle={props.setAt ? `Set ${onDay(props.setAt)}` : "Set"}>
             <Button label="Change" hint="Change the passphrase" onPress={() => setChanges(true)} />
           </OptionRow>
         ) : (
@@ -388,13 +438,7 @@ function Passphrase(props: {
             {has && (
               <Field label="Passphrase now" secureTextEntry value={current} onChangeText={setCurrent} />
             )}
-            <Field
-              label="New passphrase"
-              placeholder="Four words are easy to keep in mind"
-              secureTextEntry
-              value={next}
-              onChangeText={setNext}
-            />
+            <Field label="New passphrase" secureTextEntry value={next} onChangeText={setNext} />
             <Field label="New passphrase again" secureTextEntry value={again} onChangeText={setAgain} />
             <ErrorText marked text={different ? "The two are not the same." : error} />
             <T size={14} muted>
@@ -444,17 +488,14 @@ function Passkeys() {
   };
   const add = () => void run(() => addPasskey(name.trim())).then((ok) => ok && close());
   return (
-    <Section
-      title="Passkeys"
-      note="They open Tutti and the hidden chats. Your device keeps your face and your finger."
-    >
+    <Section title="Passkeys" note="They open Tutti and the hidden chats.">
       <Card>
         {passkeys.map((p) => (
           <ListRow
             key={p.id}
             icon={Key}
             title={p.name}
-            subtitle={`Added ${dayOnly(p.createdAt)}. ${p.usedAt ? `Used ${dayOnly(p.usedAt)}` : "Not used yet"}`}
+            subtitle={`Added ${dayOnly(p.createdAt)}${p.usedAt ? `. Used ${dayOnly(p.usedAt)}` : ""}`}
             right={
               <Button
                 kind="quiet"
@@ -507,11 +548,9 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
   const { keepDays } = props.settings;
   const { data } = useLive("storage", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.getStorage({}));
   const [freed, setFreed] = useState("");
-  const [copies, setCopies] = useState(keepsData);
   const speech = speechPacks.useKept() ?? [];
   const translation = translationPacks.useKept() ?? [];
   const { run, error, busy } = useAction();
-  const files = data ? `${data.files} ${data.files === 1n ? "file" : "files"}` : "";
   const cleanUp = async () => {
     const { bytes } = await api.cleanUpFiles({});
     setFreed(`${sizeText(bytes)} are free again.`);
@@ -524,15 +563,6 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
             your Tutti server
           </T>
         </OptionRow>
-        <SwitchRow
-          title="Keep a copy on this device"
-          subtitle="Chats open faster, and you can read and write without a connection"
-          on={copies}
-          onChange={(on) => {
-            setCopies(on);
-            void setKeepsData(on);
-          }}
-        />
         <OptionRow below title="Keep messages" subtitle={keepDays > 0 ? "Pinned messages stay" : undefined}>
           <KeepSelect
             open
@@ -553,10 +583,7 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
           on={props.settings.keepDeleted}
           onChange={(keepDeleted) => props.set({ keepDeleted })}
         />
-        <OptionRow
-          title="Space used"
-          subtitle={data && `${sizeText(data.fileBytes)} in ${files}, ${data.messages} messages`}
-        >
+        <OptionRow title="Space used" subtitle={data && `${sizeText(data.fileBytes)} of files`}>
           <Button
             label="Clean up"
             disabled={busy || !data || data.freeBytes === 0n}
@@ -580,10 +607,13 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
           />
         )}
       </Card>
-      <T size={14} muted>
-        {freed ||
-          "A clean-up removes the files that your networks still have. Tutti gets a file again when you open it."}
-      </T>
+      {freed && (
+        <View role="status">
+          <T size={14} muted>
+            {freed}
+          </T>
+        </View>
+      )}
       <ErrorText text={error} />
     </Section>
   );
@@ -608,11 +638,7 @@ function YourData(props: { locked: boolean }) {
       <Card>
         <OptionRow
           title="Export everything"
-          subtitle={
-            props.locked
-              ? "JSON and files, without the hidden chats. Unlock them first to include them."
-              : "JSON and files, without protection"
-          }
+          subtitle={props.locked ? "JSON and files, without the hidden chats" : "JSON and files"}
         >
           <Button
             label={busy ? "Please wait" : "Export"}
@@ -652,8 +678,7 @@ function DeleteSheet(props: { onClose: () => void }) {
   return (
     <Sheet title="Delete everything in Tutti?" onClose={props.onClose}>
       <T>
-        This deletes your messages, files, rules and settings from your Tutti server, on all your devices. It
-        also disconnects your networks. Your account stays.
+        This deletes your messages, files, rules and settings from your Tutti server, on all your devices.
       </T>
       <T>The networks keep their copy. Other people on this server keep their messages.</T>
       <Proof label="Account password" account={account} value={password} onChange={setPassword} />

@@ -140,6 +140,12 @@ export function onDay(ts: Timestamp | undefined): string {
   return nearDay(d)?.toLowerCase() ?? `on ${dateText(d, { ...dateOf(d), month: "long" })}`;
 }
 
+/** After "until": "today", "Friday", or "12 January". */
+export function lastDay(ts: Timestamp): string {
+  const d = timestampDate(ts);
+  return isSoon(d) && !nearDay(d) ? weekday(d) : onDay(ts).replace(/^on /, "");
+}
+
 /** After "Last message": "at 09:42", "yesterday", or "on Sunday". */
 export function lastSaid(ts: Timestamp): string {
   const name = day(ts);

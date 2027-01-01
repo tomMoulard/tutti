@@ -143,6 +143,8 @@ type Hooks = {
   tuttiSharedPart?: (part: SharedPart) => void;
   tuttiServer?: (problem: string) => void;
   tuttiGlobalKey?: (id: string) => void;
+  /** The name of the space in the Focus that is on, or an empty text. */
+  tuttiFocus?: (space: string) => void;
   /** The commands whose keys the Mac did not give, with a comma between them. */
   tuttiKeysRefused?: (ids: string) => void;
 };
@@ -155,6 +157,8 @@ type MacApp = {
   tuttiCloseLogin?: () => void;
   /** Only in the iPhone app. */
   tuttiApplePush?: { start: () => Promise<PushAnswer>; stop: () => void };
+  /** Only in the iPhone app: asks for the space of its Focus. The answer arrives in tuttiFocus. */
+  tuttiAskFocus?: () => void;
   /** Only in the Mac app: takes these keys from all the apps of the computer. */
   tuttiGlobalKeys?: (keys: Record<string, string>) => void;
   webkit?: { messageHandlers?: { tutti?: object } };
@@ -188,6 +192,16 @@ export function useShell(back: () => boolean, open: (target: string) => void) {
     hooks.tuttiOpen(); // The notification can start the app.
   }, []);
 }
+
+/** The Focus of the iPhone, whose filter names a space. */
+export const focusSpace = {
+  get ask() {
+    return hooks.tuttiAskFocus;
+  },
+  set onChange(act: ((space: string) => void) | undefined) {
+    hooks.tuttiFocus = act;
+  },
+};
 
 /** True in the Mac app, whose keys also work while a different app is in front. */
 export const hasGlobalKeys = () => hooks.tuttiGlobalKeys !== undefined;

@@ -193,6 +193,54 @@ func (c keyConnector) Forget(context.Context) error {
 	return c.d.fail
 }
 
+// codeDriver is a network that sends a code to the user.
+type codeDriver struct{ scanDriver }
+
+func (*codeDriver) Form() connector.Form {
+	return connector.Form{Fields: []connector.Field{{Key: "email"}, {Key: connector.RequestKey, Optional: true}}}
+}
+
+func (*codeDriver) Start(_ context.Context, values map[string]string) (*connector.Pending, error) {
+	if values[connector.RequestKey] != "" {
+		return connector.Done("browser", "ada")
+	}
+	return connector.BeginAsking(func(ctx context.Context, ask connector.Ask) (connector.Step, error) {
+		for {
+			code, err := ask(ctx, connector.Step{Kind: connector.StepCode, Help: "look in your mail"})
+			if err != nil || code == "1234" {
+				return connector.Step{Kind: connector.StepDone, Login: json.RawMessage(`"password"`), Address: "ada"}, err
+			}
+		}
+	}), nil
+}
+
+func TestLoginWithACode(t *testing.T) {
+	d := &codeDriver{}
+	e := StartReal(t, d)
+	do := func(f *v1.FormLogin) (*v1.ConnectAccountResponse, error) {
+		f.Network = "slack"
+		return e.ConnectAccount(t.Context(), &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: f}})
+	}
+	if _, err := do(&v1.FormLogin{Code: "1234"}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("a code without a login = %v", err)
+	}
+	step := Must(do(&v1.FormLogin{Values: map[string]string{"email": "ada@example.com"}}))(t)
+	for _, code := range []string{"wrong", " 1234 "} {
+		if step.Next != v1.LoginStep_LOGIN_STEP_CODE || step.Help != "look in your mail" {
+			t.Fatalf("step = %v", step)
+		}
+		step = Must(do(&v1.FormLogin{Code: code}))(t)
+	}
+	if step.Next != v1.LoginStep_LOGIN_STEP_UNSPECIFIED || !strings.HasSuffix(d.all(), `"password"`) {
+		t.Fatalf("last step = %v, logins = %s", step, d.all())
+	}
+	// A copied request needs no other value.
+	Must(do(&v1.FormLogin{Values: map[string]string{connector.RequestKey: "curl"}}))(t)
+	if !strings.HasSuffix(d.all(), `"browser"`) {
+		t.Errorf("logins = %s", d.all())
+	}
+}
+
 func TestLoginAgainRemovesTheOldKeys(t *testing.T) {
 	d := &keyDriver{}
 	e := StartReal(t, d)
