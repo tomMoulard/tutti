@@ -52,12 +52,14 @@ test.describe("the gallery of the parts", () => {
     const retry = (name: string) => state(page, "Button", name).getByRole("button", { name: "Retry" });
     const color = (name: string) => style(retry(name), "background-color");
     const rest = retry("soft, rest");
-    const [hover, pressed] = [await color("soft, hover"), await color("soft, pressed")];
-    // A gray button answers only to a press.
-    expect(hover).toBe(await color("soft, rest"));
-    expect(pressed).not.toBe(hover);
+    const pressed = await color("soft, pressed");
+    // A soft button changes only while it is down.
+    expect(await color("soft, hover")).toBe(await color("soft, rest"));
+    expect(pressed).not.toBe(await color("soft, rest"));
+    await retry("solid, rest").hover();
+    await expect(retry("solid, rest")).toHaveCSS("background-color", await color("solid, hover"));
     await rest.hover();
-    await expect(rest).toHaveCSS("background-color", hover);
+    await expect(rest).toHaveCSS("background-color", await color("soft, rest"));
     await page.mouse.down();
     await expect(rest).toHaveCSS("background-color", pressed);
     await page.mouse.up();

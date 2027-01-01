@@ -162,9 +162,10 @@ test("the title of an email opens the list of its people", async ({ page, hub })
 test("the user changes who gets a reply", async ({ page, hub }) => {
   await openLease(page, hub);
   await line(page).click();
-  // The line stays soft while its panel is open.
   await expect(line(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(line(page)).toHaveCSS("background-color", "rgb(239, 239, 237)");
+  // The line is gray only below the mouse, also while its panel is open.
+  await people(page).getByText("Who gets this reply").hover();
+  await expect(line(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const of = (name: string) => people(page).getByRole("group", { name });
   await expect(of("Camille Roy").getByRole("button", { name: "Copy" })).toHaveAttribute(
     "aria-pressed",
@@ -245,7 +246,7 @@ test("a person who joins an email later does not change the private replies of b
   await receive(hub, camille, { subject: "Lease", body: "I add Paul.", replyTo, to: [ines], copy: [paul] });
   await expect(messages(page)).toContainText("Camille added Paul Girard");
   const after = await sendToInes("After Paul");
-  await expect(after).toContainText(". Camille and Paul do not see it. Also");
+  await expect(after).toContainText(". The others do not see it. Also");
   await expect(before).toContainText(". Camille does not see it. Also");
 });
 
@@ -408,6 +409,65 @@ test("Tutti asks one time before a new person outside the company gets a reply",
   await expect.poll(async () => (await lastSent(hub))?.[0]).toBe("Hello again");
 });
 
+test("a reply to only the new person leaves without a question, and a later one to everyone asks", async ({
+  page,
+  hub,
+}) => {
+  const replyTo = await openLease(page, hub);
+  await receive(hub, paul, { subject: "Lease", body: "I am new.", replyTo, to: [ines], copy: [camille] });
+  await button(page, "Reply to only Paul").click();
+  await text(page).fill("Hello Paul");
+  await text(page).press("Enter");
+  await expect.poll(() => lastSent(hub)).toEqual(["Hello Paul", paul.address, ""]);
+  await expect(dialog(page)).toHaveCount(0);
+  await text(page).fill("Hello all");
+  await text(page).press("Enter");
+  await expect(dialog(page)).toHaveAccessibleName("Paul Girard is outside Northlight");
+});
+
+test("a private reply says only Sending until it left", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await hub.call("SetBehavior", { network: "email:me@northlight.example", sendDelay: "3s" });
+  await button(page, "Reply to only Inès").click();
+  await text(page).fill("Between us");
+  await text(page).press("Enter");
+  const sent = messages(page).getByRole("article").filter({ hasText: "Between us" });
+  await expect(sent.getByText("Sending", { exact: true })).toBeVisible();
+  await expect(sent).not.toContainText("does not see it");
+  await expect(sent).toContainText("Camille does not see it. Also in your chat with Inès");
+});
+
+test("the folded list tells the people and the subject of an email", async ({ page, hub }) => {
+  const crowd = ["Priya Raman", "Theo Okafor", "Jonas Weber"].map((name) => ({
+    name,
+    address: `${name.split(" ")[0]?.toLowerCase()}@northlight.example`,
+  }));
+  await openLease(page, hub);
+  await receive(hub, ines, { subject: "Moving day", body: "Friday?", to: crowd });
+  await button(page, "Fold the chat list").click();
+  const names = [
+    "Inès Carrel, Camille Roy: Lease for rue Oberkampf",
+    "Inès Carrel, Priya Raman and 2 more: Moving day, 1 new",
+  ];
+  for (const name of names) await expect(button(page, name)).toHaveAttribute("title", name);
+});
+
+test("the messages of an email stand 16 above its send bar, and its parts have the sizes of the mockups", async ({
+  page,
+  hub,
+}, info) => {
+  await openLease(page, hub);
+  await expect(messages(page).locator("..")).toHaveCSS("padding-bottom", "16px");
+  const only = button(page, "Reply to only Inès");
+  await only.hover();
+  await expect(only).toHaveCSS("background-color", "rgb(239, 239, 237)");
+  const initials = (place: Locator) => place.getByText("IC", { exact: true }).first();
+  await expect(initials(messages(page))).toHaveCSS("font-size", "12px");
+  await line(page).click();
+  await expect(initials(people(page))).toHaveCSS("font-size", "11px");
+  await page.screenshot({ path: info.outputPath("email.png") });
+});
+
 test("Tutti asks before a reply to many people", async ({ page, hub }) => {
   const crowd = Array.from({ length: 12 }, (_, i) => ({
     name: `Guest${i} Martin`,
@@ -445,7 +505,10 @@ test("the options say who gets a reply, and when Tutti asks", async ({ page, hub
   await expect(line(page)).toHaveAccessibleName("Who gets this? Change people");
   await text(page).fill("Not yet");
   await expect(button(page, "Send")).toBeDisabled();
-  await expect(button(page, "Send")).toHaveCSS("background-color", "rgb(239, 239, 237)");
+  await expect(button(page, "Send")).toHaveCSS("background-color", "rgb(196, 197, 194)");
+  await expect(button(page, "Send").locator("svg")).toHaveAttribute("stroke", "#FFFFFF");
+  for (const name of ["Reply to everyone", "Reply to only Inès"])
+    await expect(button(page, name)).toHaveCSS("padding-left", "12px");
   await button(page, "Reply to everyone").click();
   await button(page, "Send by email to Inès and Camille").click();
   await expect.poll(async () => (await lastSent(hub))?.[0]).toBe("Not yet");
