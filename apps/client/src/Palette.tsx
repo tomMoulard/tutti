@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ScrollView, type TextInputKeyPressEvent, View } from "react-native";
-import { type ActionInfo, findAction, keyLabels, keysOf } from "./actions";
+import { type ActionInfo, findAction, type Key, keyLabels, keysOf, keysOfEvent } from "./actions";
 import { useLive } from "./api";
 import { mainCall } from "./CallSheet";
 import { type Chat, ChatAction, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
@@ -65,6 +65,8 @@ type Item = {
   detail?: string;
   /** The action whose keys the row shows. */
   action?: string;
+  /** The keys that the row has only here. */
+  keys?: string;
   icon?: Icon;
   network?: string;
   /** The next message goes to this network. */
@@ -122,11 +124,11 @@ function usePersonItems(chat: Chat | undefined, networks: Network[], does: Does)
   });
   const call = mainCall(data.callOptions);
   return [
-    ...targets.map((x) => ({
+    ...targets.map((x, i) => ({
       id: `person/${x.id}`,
       label: `Send by ${inWords(x.label)}`,
       detail: [x.detail, x.from && `from ${x.from}`].filter(Boolean).join(", "),
-      action: `send:${x.network}`,
+      keys: i < 9 ? `mod+${i + 1}` : "",
       network: x.network,
       next: x.id === usual,
       run: () => does.onChat(chat, x.id),
@@ -219,9 +221,9 @@ export function Palette(
     items.findIndex((item) => item.id === at),
     0,
   );
-  const keysFor = (id?: string) => {
-    const info = actions.find((a) => a.id === id);
-    return info ? keysOf(info, shortcuts) : "";
+  const keysFor = (item: Item) => {
+    const info = actions.find((a) => a.id === item.action);
+    return item.keys ?? (info ? keysOf(info, shortcuts) : "");
   };
 
   useEffect(() => {
@@ -237,6 +239,13 @@ export function Palette(
   };
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const { key } = e.nativeEvent;
+    const keys = keysOfEvent(e.nativeEvent as unknown as Key);
+    // The keys of a row work here too. Without Ctrl or Command, a key is a part of the name.
+    const pressed = keys.startsWith("mod+") && items.find((item) => keysFor(item) === keys);
+    if (pressed) {
+      e.preventDefault();
+      return choose(pressed);
+    }
     const move = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
     if (move) {
       e.preventDefault();
@@ -295,7 +304,7 @@ export function Palette(
                       key={item.id}
                       id={`palette-${i}`}
                       item={item}
-                      keys={i === selected ? "enter" : keysFor(item.action)}
+                      keys={i === selected ? "enter" : keysFor(item)}
                       selected={i === selected}
                       onPress={() => choose(item)}
                     />

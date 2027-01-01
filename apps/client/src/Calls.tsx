@@ -1,10 +1,10 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { startCall } from "./CallSheet";
 import { type Call, CallState, ChangeKind, type PastCall } from "./gen/tutti/v1/tutti_pb";
-import { Incoming, Outgoing, Phone, Video } from "./icons";
+import { Calls, Incoming, Outgoing, Video } from "./icons";
 import { Avatar, Card, ErrorText, Header, IconButton, Net, Page, Section, Segments, T, Tap } from "./kit";
 import { isNumber } from "./NewChat";
 import { whenLooking } from "./read";
@@ -25,6 +25,24 @@ function textOf({ call: c, missed }: Past): string {
   return `${who} ${c.incoming ? "You declined" : "No answer"}`;
 }
 
+/** The missed calls that the user saw are not new after the visit. Their number stays during it. */
+function useSeen(missed: string[]) {
+  const seen = useRef<string[]>([]);
+  useEffect(
+    () =>
+      whenLooking(() => {
+        seen.current = missed;
+      }),
+    [missed.join()],
+  );
+  useEffect(
+    () => () => {
+      if (seen.current.length > 0) void api.markActivityRead({ ids: seen.current }).catch(() => undefined);
+    },
+    [],
+  );
+}
+
 /** The calls in Tutti, the newest first. */
 export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: () => void }) {
   const phone = useWindowDimensions().width < 600;
@@ -36,15 +54,7 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
   );
   const { run, error: callError, busy } = useAction();
   const calls = (data?.calls ?? []).filter((p): p is Past => p.call !== undefined);
-  // The user sees the missed calls here, so they are not new after a look at the page.
-  const seen = calls
-    .map((p) => p.activityId)
-    .filter(Boolean)
-    .join();
-  useEffect(() => {
-    if (!seen) return;
-    return whenLooking(() => void api.markActivityRead({ ids: seen.split(",") }).catch(() => undefined));
-  }, [seen]);
+  useSeen(calls.map((p) => p.activityId).filter(Boolean));
   const days = new Map<string, Past[]>();
   for (const p of calls) {
     const title = day(p.call.startedAt);
@@ -135,7 +145,7 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
           alignItems: "center",
           gap: 12,
           paddingLeft: 16,
-          paddingRight: 8,
+          paddingRight: 12,
           paddingVertical: 10,
         }}
       >
@@ -161,7 +171,7 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
       {back && (
         <IconButton
           label={`Call ${c.personName} by ${inWords(back.label)}`}
-          icon={c.video && back.canVideo ? Video : Phone}
+          icon={c.video && back.canVideo ? Video : Calls}
           disabled={props.busy}
           onPress={props.onCall}
         />

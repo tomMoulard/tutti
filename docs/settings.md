@@ -30,7 +30,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. Each network can start with smaller photos. |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
-| Starred messages | Done. The list is a command of the command palette. On a phone, it is a button in the activity. |
+| Starred messages | Done. The list is a command of the command palette. On a phone, the search finds it by its name. |
 | Edit and delete a sent message | Done, on each network that permits it and during its time. Each message can go away only in Tutti. A deletion waits 6 seconds in Tutti, so you can undo it. When a network refuses, the message stays with the reason. |
 | Language of the app | Not planned yet |
 
@@ -42,9 +42,10 @@ The options of a chat have no such bar, because each of them shows its old value
 
 | Option | Default |
 |---|---|
-| Command palette: open a chat, select the network of the next message to a person, or start an action or a workflow from the keyboard | `mod+k` |
+| Command palette: open a chat, select the network of the next message to a person (`mod+1` to `mod+9` while it is open), or start an action or a workflow from the keyboard. A phone finds it by its name in the search | `mod+k` |
 | Search in people, messages, and files. The filters are `from:`, `network:`, `has:file`, and `since:` | `alt+shift+f` |
-| A shortcut for each action, which the user can change. The page tells when two actions have the same keys | See the Shortcuts page |
+| A shortcut for each action, which the user can change, or remove with Backspace. The page tells when two actions have the same keys. With the mouse on a message, `e` is for a reaction, and else it archives the chat | See the Shortcuts page |
+| Keys that do the same, because a browser, the system, or the keyboard can keep the first ones away: threads, merge, emoji, and fold the chat list. They stop when the user selects different keys | `alt+d`, `alt+shift+m`, `alt+shift+e`, `alt+b` |
 | Key set: the keys to start from, of Tutti, Slack, or Gmail, or none | Tutti keys |
 | Keys that work while a different app is in front, in the Mac app only: open Tutti, and a quick message | `alt+space`, `alt+shift+space` |
 | Filters of the chat list, such as `unread or asks:me` and `has:file since:1st`. They show while the search is open | None |

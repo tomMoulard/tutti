@@ -11,6 +11,8 @@ export type Action = {
   run: (what?: string) => void;
   /** Works only when one part of the screen has it, because the user must see what it does. */
   alone?: boolean;
+  /** True while it wins over a different command with the same keys. */
+  first?: () => boolean;
 };
 
 /** The name and the default keys of an action. */
@@ -18,6 +20,8 @@ export type ActionInfo = {
   id: string;
   label: string;
   keys: string;
+  /** More default keys, where a browser, the system, or the keyboard can keep the first ones away. */
+  also?: string;
   group: Group;
   /** The page of the shortcuts shows it only with all the commands. */
   rare?: boolean;
@@ -27,40 +31,43 @@ export type ActionInfo = {
 export type Group =
   "Move around" | "Chats" | "Write and send" | "Assistant" | "Everywhere on this computer" | "Networks";
 
-type Line = [id: string, label: string, keys: string];
+type Line = [id: string, label: string, keys: string, also?: string];
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 const main: Partial<Record<Group, Line[]>> = {
   "Move around": [
     ["palette", "Command palette", "mod+k"],
-    ["threads", "Threads", "alt+d"],
-    ["activity", "Activity", "alt+a"],
+    ["threads", "Threads", "mod+shift+t", "alt+d"],
+    ["activity", "Activity", "mod+shift+a"],
     ["space", "Change space", "mod+shift+s"],
-    ["fold", "Fold the chat list", "alt+b"],
-    ["next-chat", "Next chat", "alt+arrowdown"],
-    ["previous-chat", "Previous chat", "alt+arrowup"],
-    ["next-unread", "Next unread", "alt+shift+arrowdown"],
+    ["fold", "Fold the chat list", "mod+\\", "alt+b"],
+    ["next-chat", "Next chat", "j"],
+    ["previous-chat", "Previous chat", "k"],
+    ["next-unread", "Next unread", "alt+arrowdown"],
     ["filter", "Go to filter 1 to 9", "mod+1-9"],
     ["search-chat", "Search in this chat", "mod+f"],
-    ["person", "Person page", "alt+i"],
+    ["person", "Person page", "mod+i"],
   ],
   Chats: [
-    ["archive", "Archive", "alt+e"],
-    ["pin", "Pin", "alt+p"],
-    ["merge", "Merge with another chat", "alt+shift+m"],
+    ["archive", "Archive", "e"],
+    ["pin", "Pin", "p"],
+    ["merge", "Merge with another chat", "mod+m", "alt+shift+m"],
     ["remind", "Remind me", "h"],
-    ["unlock", "Show or lock hidden chats", "alt+u"],
+    ["unlock", "Show or lock hidden chats", "mod+shift+h"],
   ],
   "Write and send": [
     ["send", "Send", "enter"],
-    ["send-later", "Send later", "alt+l"],
+    ["send-later", "Send later", "mod+shift+enter"],
     ["next-target", "Next network", "alt+n"],
-    ["attach", "Attach a file", "alt+f"],
+    ["attach", "Attach a file", "mod+u"],
     ["forward", "Forward", "mod+shift+f"],
-    ["emoji", "Emoji", "alt+shift+e"],
+    // Only a Mac has a key for Control and a key for Command.
+    isMac ? ["emoji", "Emoji", "ctrl+mod+space", "alt+shift+e"] : ["emoji", "Emoji", "alt+shift+e"],
     ["react", "React", "e"],
   ],
   Assistant: [
-    ["draft", "Draft a reply", "alt+r"],
+    ["draft", "Draft a reply", "mod+j"],
     ["redraft", "Another draft", "mod+shift+j"],
     ["approve", "Approve and send", "mod+enter"],
     ["stop-assistant", "Stop the assistant", "mod+."],
@@ -84,7 +91,7 @@ const rare: Partial<Record<Group, Line[]>> = {
     ["lock-app", "Lock Tutti now", "alt+shift+k"],
   ],
   Chats: [
-    ["call", "Call", "alt+c"],
+    ["call", "Call", "mod+shift+c"],
     ["more", "Chat options", "alt+o"],
     ["mute", "Mute or unmute the chat", "alt+s"],
     ["hide", "Hide or show the chat", "alt+h"],
@@ -114,15 +121,11 @@ const keySets: Partial<Record<KeySet, Record<string, string>>> = {
     space: "",
     fold: "mod+shift+d",
     starred: "mod+shift+s",
-    attach: "mod+u",
     react: "r",
     forward: "f",
     remind: "m",
   },
   [KeySet.GMAIL]: {
-    "next-chat": "j",
-    "previous-chat": "k",
-    archive: "e",
     mute: "m",
     remind: "b",
     write: "r",
@@ -142,10 +145,11 @@ export function actionList(
     keySet === KeySet.NONE ? "" : (keySets[keySet]?.[id] ?? keys);
   const lines = (from: typeof main, isRare?: boolean) =>
     Object.entries(from).flatMap(([group, list]) =>
-      list.map(([id, label, keys]) => ({
+      list.map(([id, label, keys, also]) => ({
         id,
         label,
         keys: id === "send" ? (enterIsSend ? "enter" : "mod+enter") : keysIn(id, keys),
+        also: keysIn(id, keys) === keys ? also : undefined,
         group: group as Group,
         rare: isRare,
       })),
@@ -173,6 +177,10 @@ export const isGlobal = (a: ActionInfo) => a.group === "Everywhere on this compu
 export function keysOf(action: ActionInfo, changed: Record<string, string>): string {
   return changed[action.id] ?? action.keys;
 }
+
+/** The keys that also start the command, until the user selects different ones. */
+export const moreKeysOf = (action: ActionInfo, changed: Record<string, string>) =>
+  (changed[action.id] === undefined && action.also) || "";
 
 /** The keys of the message field. They do nothing outside it, so another command can have them too. */
 export const isFieldKey = (id: string, keys: string) => id === "send" && /^(mod\+)?enter$/.test(keys);
@@ -269,13 +277,12 @@ export function keysOfEvent(e: Key): string {
   }
   // Shift is a part of a character such as "?", so only a letter shows it.
   const shift = e.shiftKey && (named || /^\p{L}$/u.test(key));
-  return [e.metaKey || e.ctrlKey ? "mod" : "", e.altKey ? "alt" : "", shift ? "shift" : "", key]
-    .filter(Boolean)
-    .join("+");
+  const mod = e.metaKey && e.ctrlKey ? "ctrl+mod" : e.metaKey || e.ctrlKey ? "mod" : "";
+  return [mod, e.altKey ? "alt" : "", shift ? "shift" : "", key].filter(Boolean).join("+");
 }
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 const symbols: Record<string, string> = {
+  ctrl: "⌃",
   mod: isMac ? "⌘" : "Ctrl",
   alt: isMac ? "⌥" : "Alt",
   shift: isMac ? "⇧" : "Shift",
@@ -316,20 +323,24 @@ export function useShortcuts(list: ActionInfo[], changed: Record<string, string>
       const keys = keysOfEvent(e);
       const typing = (e.target as HTMLElement | null)?.matches?.("input, textarea");
       // Without Ctrl, Command, or Alt, the key is a part of the text.
-      if (!keys || (typing && !/^(mod|alt)\+/.test(keys))) return;
+      if (!keys || (typing && !/^(ctrl|mod|alt)\+/.test(keys))) return;
       // On a Mac, Alt and a key write a character such as "@" or an accent.
       if (typing && isMac && keys.startsWith("alt+") && writesText(e, keys)) return;
       // In a text, these keys send the text and nothing else.
       if (typing && keys === "mod+enter") return;
       const { list, changed } = ref.current;
-      // Two commands can have the same keys. The first one that works now wins.
-      for (const a of list) {
-        const own = keysOf(a, changed);
-        const action = !isFieldKey(a.id, own) && starts(own, keys) && findAction(a.id);
-        if (!action) continue;
-        e.preventDefault();
-        return action.run(own === keys ? undefined : keys.slice(-1));
-      }
+      const startedBy = (ownKeys: typeof keysOf) =>
+        list.flatMap((a) => {
+          const own = ownKeys(a, changed);
+          const action = !isFieldKey(a.id, own) && starts(own, keys) ? findAction(a.id) : undefined;
+          return action ? [{ action, what: own === keys ? undefined : keys.slice(-1) }] : [];
+        });
+      // Two commands can have the same keys. The keys that the page shows win over the others.
+      const found = [...startedBy(keysOf), ...startedBy(moreKeysOf)];
+      const best = found.find((x) => x.action.first?.()) ?? found[0];
+      if (!best) return;
+      e.preventDefault();
+      best.action.run(best.what);
     };
     // Listen first, because a text field stops the event.
     document.addEventListener("keydown", onKey, true);

@@ -90,7 +90,6 @@ import {
   T,
   Tap,
   useAnchor,
-  useTip,
 } from "./kit";
 import { giveMyPosition } from "./live";
 import { Written } from "./look";
@@ -714,8 +713,8 @@ export function Composer(props: {
     const key = e.nativeEvent as typeof e.nativeEvent &
       Partial<Record<"shiftKey" | "metaKey" | "ctrlKey" | "isComposing", boolean>>;
     if (key.isComposing || naming.onKey(e) || key.key !== "Enter") return;
-    // Command and Enter always sends.
-    if (key.metaKey || key.ctrlKey || (enterIsSend && !key.shiftKey)) {
+    // Command and Enter always sends. With Shift, the keys are for "Send later", or for a new line.
+    if (!key.shiftKey && (key.metaKey || key.ctrlKey || enterIsSend)) {
       e.preventDefault();
       void send();
     }
@@ -906,7 +905,6 @@ export function Composer(props: {
   // A pointer on the icon tells the address or the discussion, which the menu also shows.
   const tip =
     shownTarget && !noNetwork ? [shownTarget.label, whereOf(shownTarget, to)].filter(Boolean).join(". ") : "";
-  useTip(menu.ref, tip);
   /** The icon of the place where the message goes. It opens the list of the networks. */
   const targetButton = () =>
     target &&
@@ -914,6 +912,7 @@ export function Composer(props: {
       <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
         <Tap
           ref={menu.ref}
+          tip={tip}
           corner="control"
           aria-haspopup="menu"
           label={placeLabel}
@@ -944,6 +943,7 @@ export function Composer(props: {
   const networkMark = (x: Target) => (
     <Tap
       ref={menu.ref}
+      tip={tip}
       corner="control"
       aria-haspopup="menu"
       label={noNetwork ? selectPlace : `Goes by ${x.label}. Change`}
@@ -1311,7 +1311,6 @@ export function Composer(props: {
                   {onDraft && drafted && (
                     <IconButton
                       label="Change the draft"
-                      tip="Change the draft"
                       icon={Pencil}
                       width={draftWidth}
                       active={change !== undefined}
@@ -1322,7 +1321,6 @@ export function Composer(props: {
                   {drafted && (
                     <IconButton
                       label="Clear the draft"
-                      tip="Clear the draft"
                       icon={Close}
                       width={draftWidth}
                       onPress={removeDraft}
@@ -1343,7 +1341,6 @@ export function Composer(props: {
               {canRecord() && !voice && !(phone && drafted) && target && (target.files || voiceText) && (
                 <IconButton
                   label="Record a voice message"
-                  tip="Record a voice message"
                   icon={Mic}
                   width={width}
                   onPress={() => setRecords(true)}

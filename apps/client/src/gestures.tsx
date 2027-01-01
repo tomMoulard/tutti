@@ -51,11 +51,10 @@ export const messageEvent = "messageaction";
 const tellMessage = (message: Element, action?: MessageAction) =>
   message.dispatchEvent(new CustomEvent(messageEvent, { detail: action }));
 
-/** The message below the pointer or with the focus. Without one, the newest message of the chat. */
-function chosenMessage() {
-  const all = [...document.querySelectorAll('[role="log"] [role="article"]')];
-  return all.find((m) => m.matches(":hover, :focus-within")) ?? all.at(-1);
-}
+const shownMessages = () => [...document.querySelectorAll('[role="log"] [role="article"]')];
+
+/** The message below the pointer or with the focus. */
+const pointedMessage = () => shownMessages().find((m) => m.matches(":hover, :focus-within"));
 
 /** What the keyboard does with a message of the open chat. */
 export const messageActions: Action[] = Object.entries({
@@ -64,8 +63,10 @@ export const messageActions: Action[] = Object.entries({
   remind: MessageAction.REMIND,
 }).map(([id, action]) => ({
   id,
+  // The same key can also be for the chat.
+  first: () => pointedMessage() !== undefined,
   run: () => {
-    const message = chosenMessage();
+    const message = pointedMessage() ?? shownMessages().at(-1);
     if (message) tellMessage(message, action);
   },
 }));

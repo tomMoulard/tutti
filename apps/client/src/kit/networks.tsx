@@ -1,7 +1,9 @@
+import { type ComponentRef, createContext, useContext, useRef } from "react";
 import { View } from "react-native";
 import * as I from "../icons";
 import { useTheme } from "../theme";
 import { Touch } from "./press";
+import { useTip } from "./tip";
 
 const signs: Record<string, I.Icon> = {
   whatsapp: I.WhatsApp,
@@ -25,6 +27,9 @@ const signs: Record<string, I.Icon> = {
   phone: I.Phone,
 };
 
+/** The names of the networks, for the mouse on a sign. */
+export const NetworkNames = createContext<Record<string, string>>({});
+
 /**
  * A sign on a small tile. "next" tells that the next message goes there: with a
  * line around the color of a network, or with the complete tile when it has none.
@@ -33,9 +38,12 @@ function Tile(props: { icon?: I.Icon; network?: string; next?: boolean; full?: b
   const t = useTheme();
   const { icon: Sign, network = "", next, full, size = 21 } = props;
   const color = t.networks[network];
+  const tile = useRef<ComponentRef<typeof View>>(null);
+  useTip(tile, useContext(NetworkNames)[network]);
   const line = full ? `0 0 0 1px ${t.signalEdge}` : `0 0 0 3px ${t.signal}, 0 0 0 4px ${t.signalEdge}`;
   return (
     <View
+      ref={tile}
       {...{ dataSet: { network } }}
       style={{
         width: size,

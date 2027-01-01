@@ -123,7 +123,10 @@ export const Bot = icon(
   </>,
 );
 export const Archive = path("M3 5h14v3H3zM4.5 8v7.5h11V8M8 11h4");
+export const Account = path("M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M4 16.5c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5");
 export const Back = path("M12 4l-6 6 6 6");
+/** Beside a field, where the large one is too strong. */
+export const BackSmall = path("M12 5l-5 5 5 5");
 export const Chats = path(
   "M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 3v-3A1.5 1.5 0 0 1 3 12.5z",
 );
@@ -199,6 +202,8 @@ export const Emoji = icon(
 export const Enter = path("M16 4.5v5H4.5M8 6L4.5 9.5 8 13");
 export const File = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
 export const Forward = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
+/** The star of the page "Everyday settings". */
+export const Everyday = path("M10 3.5l2 4.2 4.5.6-3.3 3.2.8 4.5-4-2.2-4 2.2.8-4.5L3.5 8.3 8 7.7z");
 export const Fold = icon(
   <>
     <Rect x={3} y={4} width={14} height={12} rx={2} />
@@ -227,14 +232,7 @@ export const Lock = icon(
     <Path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
   </>,
 );
-export const Grid = icon(
-  <>
-    <Rect x={3} y={4} width={5.6} height={5} rx={1} />
-    <Rect x={11.4} y={4} width={5.6} height={5} rx={1} />
-    <Rect x={3} y={11.5} width={5.6} height={5} rx={1} />
-    <Rect x={11.4} y={11.5} width={5.6} height={5} rx={1} />
-  </>,
-);
+export const Grid = path("M3.5 4.5h5.5v5H3.5zM11 4.5h5.5v5H11zM3.5 11.5h5.5v4.5H3.5zM11 11.5h5.5v4.5H11z");
 export const Look = icon(
   <>
     <Rect x={3} y={4} width={14} height={12} rx={2} />

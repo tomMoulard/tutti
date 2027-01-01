@@ -1,11 +1,9 @@
-import { type ComponentRef, useRef } from "react";
-import type { View, ViewStyle } from "react-native";
+import type { ViewStyle } from "react-native";
 import { Emoji, type Icon, Next } from "../icons";
 import { corners, sizes, spaces, type Theme, useTheme } from "../theme";
 import { Net } from "./networks";
 import { Tap, Touch } from "./press";
 import { T } from "./text";
-import { useTip } from "./tip";
 
 export function Button(props: {
   label: string;
@@ -207,6 +205,10 @@ export function IconButton(props: {
   onPress: () => void;
   disabled?: boolean;
   size?: number;
+  /** Without it, the corner of a usual button. */
+  corner?: keyof typeof corners;
+  /** The size of the icon. */
+  mark?: number;
   /** Less than its height, where many buttons share a row. */
   width?: number;
   solid?: boolean;
@@ -228,12 +230,10 @@ export function IconButton(props: {
   expanded?: boolean;
   /** Runs after a long press. */
   onHold?: () => void;
-  /** Shown below the pointer of a mouse. */
+  /** Shown below the pointer of a mouse in place of the label. */
   tip?: string;
 }) {
   const t = useTheme();
-  const ref = useRef<ComponentRef<typeof View>>(null);
-  useTip(ref, props.tip);
   const size = props.size ?? sizes.touch;
   const Mark = props.icon;
   const { raised, disabled, strong } = props;
@@ -243,9 +243,9 @@ export function IconButton(props: {
   const iconColor = disabled && !strong && !props.waits ? pale : rest;
   return (
     <Touch
-      ref={ref}
       role="button"
       aria-label={props.label}
+      tip={props.tip ?? props.label}
       aria-expanded={props.expanded}
       disabled={disabled}
       onPress={props.onPress}
@@ -253,7 +253,7 @@ export function IconButton(props: {
       style={({ pressed, hovered }) => ({
         width: props.width ?? size,
         height: size,
-        borderRadius: props.round ? size / 2 : props.quiet ? corners.inner : corners.control,
+        borderRadius: props.round ? size / 2 : corners[props.corner ?? (props.quiet ? "inner" : "control")],
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: solid
@@ -273,7 +273,7 @@ export function IconButton(props: {
               : "transparent",
       })}
     >
-      <Mark size={props.quiet ? 18 : undefined} color={iconColor} />
+      <Mark size={props.mark ?? (props.quiet ? 18 : undefined)} color={iconColor} />
     </Touch>
   );
 }

@@ -46,6 +46,8 @@ import { targetOfWindow, useChatGestures } from "./gestures";
 import { HasGifs } from "./gifs";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { ImportPage, useImports } from "./Import";
+import { More, Star } from "./icons";
+import { NetworkNames } from "./kit";
 import { Gate, Welcome } from "./Login";
 import { isStopped, withLevel } from "./levels";
 import { LiveBar, LiveShares } from "./live";
@@ -255,6 +257,10 @@ function Main(props: {
   if (first && !hasNoNetwork && place !== "chats") setFirst(undefined);
 
   const nets = networks?.networks ?? [];
+  const names = useMemo(
+    () => Object.fromEntries((networks?.networks ?? []).map((n) => [n.id, n.label])),
+    [networks],
+  );
   const options = settings.settings ?? noSettings;
   const [looks, setLooks] = useState(false);
   const chats = loaded?.chats ?? [];
@@ -452,6 +458,7 @@ function Main(props: {
     groups,
     sections,
     news,
+    newLines: activity?.unread ?? 0,
     newCalls: activity?.unreadCalls ?? 0,
     newThreads: activity?.unreadThreads ?? 0,
     onSearch: openSearch,
@@ -487,6 +494,10 @@ function Main(props: {
       .join(),
     onLook: setLooks,
   };
+  const phoneCommands = [
+    { label: "Command palette", icon: More, run: list.onPalette },
+    { label: "Starred messages", icon: Star, run: () => setSheet("starred") },
+  ];
   const common = {
     networks: nets,
     chat,
@@ -626,7 +637,7 @@ function Main(props: {
             go("assistant");
             setQuestion(words);
           }}
-          onPalette={list.onPalette}
+          commands={wide ? undefined : phoneCommands}
           onClose={() => go("chats")}
         />
       )}
@@ -661,7 +672,6 @@ function Main(props: {
             thread={thread}
             onBack={backToChats}
             onAssistant={() => go("assistant")}
-            onStarred={wide ? undefined : () => setSheet("starred")}
             onSettings={() => {
               go("settings");
               setTab("notifications");
@@ -786,5 +796,9 @@ function Main(props: {
       )}
     </View>
   );
-  return <LiveShares onChat={openChat}>{screen}</LiveShares>;
+  return (
+    <NetworkNames value={names}>
+      <LiveShares onChat={openChat}>{screen}</LiveShares>
+    </NetworkNames>
+  );
 }

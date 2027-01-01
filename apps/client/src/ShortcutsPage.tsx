@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { useWindowDimensions, View, type ViewStyle } from "react-native";
 import {
   type ActionInfo,
   type Group,
@@ -9,11 +9,12 @@ import {
   keyLabels,
   keysOf,
   keysOfEvent,
+  moreKeysOf,
   pauseShortcuts,
   sharesKeys,
 } from "./actions";
 import { KeySet, type Settings } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, Column, ErrorText, Net, Row, Section, Select, T, Tap } from "./kit";
+import { Button, Card, Column, ErrorText, Net, Row, Section, Select, T, Tap, useTip } from "./kit";
 import { Keys } from "./Palette";
 import type { SetOptions } from "./Settings";
 import { useGlobalKeyChoice } from "./shell";
@@ -65,6 +66,9 @@ function canHave(a: ActionInfo, e: KeyboardEvent, keys: string) {
   return !isGlobal(a) || canBeGlobal(e, keys);
 }
 
+/** The space between two parts of the page on a phone. */
+export const phoneGap = 24;
+
 /** The page "Shortcuts". */
 export function ShortcutsPage(props: {
   settings: Settings;
@@ -75,6 +79,7 @@ export function ShortcutsPage(props: {
   error: string;
 }) {
   const phone = useWindowDimensions().width < 600;
+  const gap = phone ? phoneGap : undefined;
   const { actions, set } = props;
   const { shortcuts } = props.settings;
   const [waiting, setWaiting] = useState<ActionInfo>();
@@ -118,6 +123,7 @@ export function ShortcutsPage(props: {
                 key={a.id}
                 action={a}
                 keys={keysOf(a, shortcuts)}
+                more={moreKeysOf(a, shortcuts)}
                 shares={sharesKeys(a, actions, shortcuts)}
                 refused={refused.includes(a.id)}
                 waits={waiting?.id === a.id}
@@ -142,11 +148,11 @@ export function ShortcutsPage(props: {
           <ErrorText text={props.error} />
         </View>
       )}
-      <Column width={400}>
+      <Column width={400} gap={gap}>
         {card("Move around")}
         {card("Chats")}
       </Column>
-      <Column width={400}>
+      <Column width={400} gap={gap}>
         {card("Write and send")}
         {card("Assistant")}
         {card("Everywhere on this computer")}
@@ -159,6 +165,8 @@ export function ShortcutsPage(props: {
 function Line(props: {
   action: ActionInfo;
   keys: string;
+  /** The keys that do the same. */
+  more: string;
   /** The other command with the same keys. */
   shares?: ActionInfo;
   /** The Mac does not give the keys to the app. */
@@ -166,66 +174,90 @@ function Line(props: {
   waits: boolean;
   onPress: () => void;
 }) {
-  const t = useTheme();
   const phone = useWindowDimensions().width < 600;
-  const { action: a, keys, shares, waits } = props;
-  const note = waits
-    ? "Backspace removes them."
-    : shares
-      ? `${keyLabels(keys).join(" ")} is also ${shares.label}. Pick another key.`
-      : props.refused && "This Mac does not give these keys to Tutti. Pick another key.";
-  return (
-    <Tap
-      label={`Change the keys of ${a.label}`}
-      aria-pressed={waits}
-      onPress={props.onPress}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        minHeight: sizes.row,
-        paddingLeft: spaces.side,
-        paddingRight: phone ? spaces.side : 26,
-        paddingVertical: spaces.gap,
-      }}
-    >
+  const { action: a, keys, more, shares, waits, onPress } = props;
+  const note = shares
+    ? `${keyLabels(keys).join(" ")} is also ${shares.label}. Pick another key.`
+    : props.refused && "This Mac does not give these keys to Tutti. Pick another key.";
+  const row: ViewStyle = {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spaces.near,
+    minHeight: sizes.row,
+    paddingHorizontal: spaces.side,
+    paddingVertical: spaces.gap,
+  };
+  const content = (
+    <>
       {a.network && <Net network={a.network} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T weight="medium" lines={waits ? 1 : 2}>
           {a.label}
         </T>
-        {note && (
+        {note && !waits && (
           <T size={sizes.text.second} muted>
             {note}
           </T>
         )}
       </View>
-      {waits ? (
-        <View
-          style={{
-            minHeight: 40,
-            justifyContent: "center",
-            paddingHorizontal: 12,
-            borderRadius: corners.control,
-            borderWidth: 2,
-            borderColor: t.ink,
-            backgroundColor: t.surface,
-          }}
-        >
-          <T size={14}>Press the new keys</T>
-        </View>
-      ) : keys ? (
-        <Keys keys={keys} />
-      ) : (
-        <T size={13} muted>
-          None
-        </T>
-      )}
-      {(waits || !phone) && (
-        <T weight="medium" style={{ paddingLeft: phone ? 0 : 10 }}>
-          {waits ? "Cancel" : "Change"}
-        </T>
-      )}
-    </Tap>
+      {waits ? <NewKeys /> : <OwnKeys keys={keys} more={more} />}
+    </>
+  );
+  const change = `Change the keys of ${a.label}`;
+  if (phone)
+    return (
+      <Tap label={change} aria-pressed={waits} onPress={onPress} style={row}>
+        {content}
+        {waits && <T weight="medium">Cancel</T>}
+      </Tap>
+    );
+  return (
+    <View role="group" aria-label={a.label} style={row}>
+      {content}
+      <Button
+        kind="quiet"
+        space="tight"
+        label={waits ? "Cancel" : "Change"}
+        hint={waits ? `Cancel the new keys of ${a.label}` : change}
+        onPress={onPress}
+      />
+    </View>
+  );
+}
+
+/** The place of the keys while the page waits for new ones. */
+function NewKeys() {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        minHeight: 40,
+        justifyContent: "center",
+        paddingHorizontal: 12,
+        borderRadius: corners.control,
+        borderWidth: 2,
+        borderColor: t.ink,
+        backgroundColor: t.surface,
+      }}
+    >
+      <T size={14}>Press the new keys</T>
+    </View>
+  );
+}
+
+/** The keys of a command. The mouse tells the ones that do the same. */
+function OwnKeys(props: { keys: string; more: string }) {
+  const box = useRef<ComponentRef<typeof View>>(null);
+  useTip(box, props.more && `${keyLabels(props.more).join(" ")} does the same.`);
+  if (!props.keys)
+    return (
+      <T size={13} muted>
+        None
+      </T>
+    );
+  return (
+    <View ref={box}>
+      <Keys keys={props.keys} />
+    </View>
   );
 }

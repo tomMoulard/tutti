@@ -530,6 +530,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Open">
             <IconButton icon={More} label="More" quiet expanded onPress={nothing} />
           </Shown>
+          <Shown name="Inside a field">
+            <IconButton icon={Close} label="Clear" size={40} corner="inner" mark={18} onPress={nothing} />
+          </Shown>
         </>
       ),
       TileButton: () => (

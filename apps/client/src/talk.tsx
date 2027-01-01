@@ -86,13 +86,7 @@ export function AssistantBar(props: {
             <ToAssistant />
           )}
           {picture && (
-            <IconButton
-              label="Add a picture"
-              tip="Add a picture"
-              icon={PictureLine}
-              disabled={busy}
-              onPress={picture.onSelect}
-            />
+            <IconButton label="Add a picture" icon={PictureLine} disabled={busy} onPress={picture.onSelect} />
           )}
           <IconButton
             solid

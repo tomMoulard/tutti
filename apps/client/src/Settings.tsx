@@ -44,10 +44,12 @@ import {
   WeekStart,
 } from "./gen/tutti/v1/tutti_pb";
 import {
+  Account as AccountIcon,
   Again,
   Bell,
   Chats,
   Draft,
+  Everyday,
   Gesture,
   Grid,
   Group,
@@ -55,11 +57,9 @@ import {
   type Icon,
   Join,
   Look as LookIcon,
-  Person,
   Refresh,
   Search,
   Settings as SettingsIcon,
-  Star,
   Workflow,
 } from "./icons";
 import { KeepQuestion } from "./Keep";
@@ -96,7 +96,7 @@ import {
   rulesWidth,
 } from "./Rules";
 import { allGroups, useSections } from "./Sections";
-import { KeyControls, ShortcutsPage } from "./ShortcutsPage";
+import { KeyControls, phoneGap, ShortcutsPage } from "./ShortcutsPage";
 import { useSpaces } from "./Spaces";
 import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
@@ -133,7 +133,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         text: "The 20 that most people change",
         head: "",
         words: "",
-        icon: Star,
+        icon: Everyday,
       },
       {
         id: "networks",
@@ -157,7 +157,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         text: "Password, users, log out",
         head: "",
         words: "login logout sign out up session user add remove family name join server lost phone",
-        icon: Person,
+        icon: AccountIcon,
       },
     ],
   },
@@ -808,7 +808,7 @@ export function SettingsPage(props: {
                 ? 720
                 : 960
         }
-        gap={tab === "assistant" ? assistantGap(phone) : 28}
+        gap={tab === "assistant" ? assistantGap(phone) : phone && tab === "keys" ? phoneGap : 28}
       >
         {tab === "everyday" ? (
           <EverydayPage

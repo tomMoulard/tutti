@@ -44,7 +44,7 @@ export function Field(
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
-    /** The main field of a page. */
+    /** The main field of a page. It always has the focus, so it does not show it. */
     large?: boolean;
     /** What is wrong with the text. */
     error?: string;
@@ -56,6 +56,7 @@ export function Field(
   const [active, setActive] = useState(false);
   const focus = useContext(ShownState) === "focus" || active;
   const { hideLabel, style, icon: Mark, pale, right, low, large, error, note, ...rest } = props;
+  const ring = focus && !large;
   const disabled = props.editable === false;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
@@ -68,14 +69,14 @@ export function Field(
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: right ? 8 : 10,
+          gap: right && !large ? 8 : 10,
           minHeight: large ? 48 : low ? sizes.touch : 46,
           paddingLeft: 14,
           paddingRight: right ? (large ? 3 : 8) : 14,
           borderRadius: large ? corners.bar : corners.control,
           borderWidth: 1,
-          borderColor: error ? t.danger : focus ? t.ink : pale ? t.line : t.edge,
-          boxShadow: focus ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
+          borderColor: error ? t.danger : ring ? t.ink : pale ? t.line : t.edge,
+          boxShadow: ring ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
           backgroundColor: disabled ? t.soft : t.surface,
         }}
       >

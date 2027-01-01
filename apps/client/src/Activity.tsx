@@ -26,7 +26,6 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  Star,
   Thread,
 } from "./icons";
 import {
@@ -123,8 +122,6 @@ export function ActivityPage(props: {
   onOpen: (chat: Chat["target"], threadId: string) => void;
   onAssistant: () => void;
   onSettings: () => void;
-  /** A phone has no command palette, which opens this list on a large screen. */
-  onStarred?: () => void;
   onBack?: () => void;
 }) {
   const t = useTheme();
@@ -136,6 +133,8 @@ export function ActivityPage(props: {
   const [at, setAt] = useState(0);
   const [edit, setEdit] = useState<number>();
   const [onlyUnread, setOnlyUnread] = useState(false);
+  // A thread can have many lines, and the user opened one of them.
+  const [opened, setOpened] = useState<string>();
   const [networks, setNetworks] = useState<string[]>([]);
   const [search, setSearch] = useState<string>();
   const [text, setText] = useState("");
@@ -201,7 +200,6 @@ export function ActivityPage(props: {
           disabled={!data?.unread}
           onPress={() => void run(() => api.markActivityRead({}))}
         />
-        {props.onStarred && <IconButton label="Starred messages" icon={Star} onPress={props.onStarred} />}
         <IconButton label="Activity settings" icon={SettingsIcon} onPress={props.onSettings} />
       </Header>
       <ScrollView
@@ -311,11 +309,12 @@ export function ActivityPage(props: {
                 item={x}
                 wide={wide}
                 stacked={stacked}
-                open={x.threadId !== "" && x.threadId === props.thread}
+                open={x.id === opened && x.threadId === props.thread}
                 picked={ids.includes(x.id)}
                 picks={ids.length > 0}
                 onPick={() => setPicked(flip(ids, x.id))}
                 onPress={() => {
+                  setOpened(x.id);
                   if (x.unread) void run(() => api.markActivityRead({ ids: [x.id] }));
                   props.onOpen(x.chat as Chat["target"], x.threadId);
                 }}

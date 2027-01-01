@@ -19,7 +19,7 @@ import {
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { Back, Close, File, More, Plus, Search } from "./icons";
+import { BackSmall, Close, File, type Icon, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
 import { ChatAvatar } from "./mail";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
@@ -62,11 +62,12 @@ export function SearchPage(props: {
   onNumber?: (phone: string) => void;
   /** Opens the assistant with the words in its field. Nothing leaves. */
   onAssistant?: (words: string) => void;
-  onPalette?: () => void;
+  /** What a phone finds by its name, because it has no other place for it. */
+  commands?: { label: string; icon: Icon; run: () => void }[];
   onClose: () => void;
 }) {
   const t = useTheme();
-  const { wide, only, chats: onScreen = noChats, onNumber, onAssistant, onPalette } = props;
+  const { wide, only, chats: onScreen = noChats, onNumber, onAssistant, commands = [] } = props;
   const { findHidden, views } = usePrefs();
   const [view, setView] = useView();
   const query = props.query.trim();
@@ -121,6 +122,7 @@ export function SearchPage(props: {
   // The hub gives no file of a closed space, so the viewer cannot show it.
   const filesHere = files.filter((f) => f.found && isHere(f.found));
   const byNumber = onNumber && isNumber(query) && props.networks.some((n) => n.canFindNumbers);
+  const foundCommands = commands.filter((c) => query && hasWords(c.label, words));
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const change = (to: string) => {
     setLimit(step);
@@ -174,7 +176,8 @@ export function SearchPage(props: {
     { id: "files", label: "Files", count: totals.files },
   ] as const;
   const title = only ? "Search in this chat" : "Search everything";
-  const none = query !== "" && found && asked === query && all === 0 && !byNumber;
+  const none =
+    query !== "" && found && asked === query && all === 0 && !byNumber && foundCommands.length === 0;
   return (
     <View style={{ flex: 1, backgroundColor: t.surface }}>
       <View
@@ -189,7 +192,7 @@ export function SearchPage(props: {
       >
         <View style={{ width: "100%", maxWidth: 760, alignSelf: "center", gap: wide ? 12 : 10 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: wide ? 8 : 2 }}>
-            {!wide && <IconButton label="Back" icon={Back} onPress={props.onClose} />}
+            {!wide && <IconButton label="Back" icon={BackSmall} onPress={props.onClose} />}
             <Field
               ref={field}
               large
@@ -204,10 +207,18 @@ export function SearchPage(props: {
               onChangeText={change}
               onKeyPress={(e) => e.nativeEvent.key === "Escape" && props.onClose()}
               right={
-                props.query !== "" && <IconButton label="Clear" icon={Close} size={40} onPress={clear} />
+                <IconButton label="Clear" icon={Close} size={40} corner="inner" mark={18} onPress={clear} />
               }
             />
-            {wide && <IconButton label="Close the search" icon={Close} size={48} onPress={props.onClose} />}
+            {wide && (
+              <IconButton
+                label="Close the search"
+                icon={Close}
+                size={48}
+                corner="bar"
+                onPress={props.onClose}
+              />
+            )}
           </View>
           <View
             style={{
@@ -225,6 +236,7 @@ export function SearchPage(props: {
                   <Button
                     key={x.id}
                     small
+                    space="narrow"
                     kind={tab === x.id ? "solid" : "soft"}
                     label={`${x.label} ${x.count}`}
                     open={tab === x.id}
@@ -268,7 +280,7 @@ export function SearchPage(props: {
             </View>
           )}
           {query === "" && (
-            <View style={{ gap: 4 }}>
+            <View style={{ gap: 4, paddingVertical: 8 }}>
               <T size={13} weight="medium" muted style={{ paddingHorizontal: 14, paddingBottom: 6 }}>
                 You can also write
               </T>
@@ -285,16 +297,6 @@ export function SearchPage(props: {
                   </T>
                 </View>
               ))}
-              {/* On a computer, it is in the field of the chat list. */}
-              {!wide && onPalette && (
-                <Result
-                  label="Command palette"
-                  left={<More color={t.ink} />}
-                  title={<T weight="medium">Command palette</T>}
-                  text="Find a person or an action"
-                  onPress={onPalette}
-                />
-              )}
             </View>
           )}
           {byNumber && (
@@ -305,6 +307,9 @@ export function SearchPage(props: {
               onPress={() => onNumber(query)}
             />
           )}
+          {foundCommands.map(({ label, icon: Mark, run }) => (
+            <Result key={label} label={label} left={<Mark color={t.ink} />} title={label} onPress={run} />
+          ))}
           {group(
             "people",
             "People",

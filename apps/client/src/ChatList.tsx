@@ -111,7 +111,7 @@ type Nav = {
   place: Place;
   /** The messages that wait for an approval. */
   waiting: number;
-  /** The new lines in the activity. */
+  /** The new lines since the last visit of the activity. */
   news: number;
   onPlace: (p: Place) => void;
 };
@@ -170,6 +170,8 @@ type ListProps = Nav & {
   sections: Sections;
   /** The threads with new replies. */
   newThreads: number;
+  /** All the new lines of the activity. */
+  newLines: number;
   /** The missed calls that are new. */
   newCalls: number;
   /** Opens the page that searches in the messages and the files. */
@@ -214,6 +216,7 @@ export function ChatRail(props: ListProps) {
       kind="list"
       corner="bar"
       label={name}
+      tip={name}
       aria-current={on ? "true" : undefined}
       onPress={onPress}
       style={{ minWidth: 52, height, alignItems: "center", justifyContent: "center" }}
@@ -275,12 +278,12 @@ export function ChatRail(props: ListProps) {
           44,
         )}
         {item(
-          `Activity${more(props.news)}`,
+          `Activity${more(props.newLines)}`,
           props.place === "activity",
           () => props.onPlace("activity"),
           <>
             <Bell color={t.ink} />
-            <RailBadge value={props.news} />
+            <RailBadge value={props.newLines} />
           </>,
           44,
         )}
@@ -371,6 +374,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const text = props.wide ? search.trim().toLowerCase() : "";
   const byNumber = isNumber(text) && props.networks.some((n) => n.canFindNumbers);
   const add = useAnchor();
+  /** The page has the words, so the list shows all its chats again. */
+  const openSearch = () => {
+    props.onSearch(search.trim());
+    setSearch("");
+  };
   const startNew = (to: Place) => {
     add.close();
     props.onPlace(to);
@@ -633,7 +641,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             placeholder="Search people and messages"
             value={search}
             onChangeText={setSearch}
-            onSubmitEditing={() => text && props.onSearch(search.trim())}
+            onSubmitEditing={() => text && openSearch()}
             right={
               // The user can remove the shortcut.
               keys &&
@@ -686,7 +694,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
                 label="Activity"
                 icon={Bell}
                 on={props.place === "activity"}
-                count={props.news}
+                count={props.newLines}
                 onPress={() => props.onPlace("activity")}
               />
               <PlaceRow
@@ -709,13 +717,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
               />
             </>
           )}
-          {text !== "" && (
-            <PlaceRow
-              label="Search messages and files"
-              icon={Search}
-              onPress={() => props.onSearch(search.trim())}
-            />
-          )}
+          {text !== "" && <PlaceRow label="Search messages and files" icon={Search} onPress={openSearch} />}
           <NearList scroll={scroll}>
             <View role="list" aria-label="Chats" style={{ gap: props.wide ? 2 : 0 }}>
               {text ? (

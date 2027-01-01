@@ -67,8 +67,8 @@ export function Header(props: {
   const tight = phone && props.onBack !== undefined;
   // A photo there is nearer to the arrow than to the title.
   const photo = tight && Boolean(props.left);
-  // Above the tabs of a page, a large title is less high.
-  const low = tight && props.large;
+  // Above the tabs of a page or with a line below it, a large title is less high.
+  const low = props.large && (tight || Boolean(props.subtitle));
   // The line below the title needs the title nearer.
   const near = Boolean(props.foot);
   const start = props.start ?? (tight ? 4 : props.onBack ? 16 : props.large || props.narrow ? 20 : 28);

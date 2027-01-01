@@ -1,6 +1,15 @@
-import { type ComponentRef, createContext, type ReactNode, type Ref, useContext } from "react";
+import {
+  type ComponentRef,
+  createContext,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useImperativeHandle,
+  useRef,
+} from "react";
 import { Pressable, type PressableProps, type View, type ViewStyle } from "react-native";
 import { corners, type Theme, useTheme } from "../theme";
+import { useTip } from "./tip";
 
 /** React Native for the web adds `hovered`. The phone apps do not have it. */
 export type Press = { pressed: boolean; hovered?: boolean };
@@ -8,18 +17,26 @@ export type Press = { pressed: boolean; hovered?: boolean };
 /** The gallery shows a part in one state. Everywhere else, the pointer and the keyboard give it. */
 export const ShownState = createContext<"hover" | "pressed" | "focus" | undefined>(undefined);
 
+type ViewRef = ComponentRef<typeof View>;
+
 type TouchProps = Omit<PressableProps, "style"> & {
-  ref?: Ref<ComponentRef<typeof View>>;
+  ref?: Ref<ViewRef>;
+  /** The mouse shows it after a moment, for a button without a text. */
+  tip?: string;
   style: (now: Press) => ViewStyle;
 };
 
 /** The base of each part of the kit that reacts to a press. */
-export function Touch({ style, ...rest }: TouchProps) {
+export function Touch({ style, tip, ref, ...rest }: TouchProps) {
   const t = useTheme();
+  const own = useRef<ViewRef>(null);
+  useImperativeHandle(ref, () => own.current as ViewRef);
+  useTip(own, tip);
   const shown = useContext(ShownState);
   return (
     <Pressable
       {...rest}
+      ref={own}
       style={({ pressed, hovered }: Press) => ({
         ...(shown === "focus" && {
           outlineWidth: 2,
@@ -109,6 +126,8 @@ export function Tap({
   ref?: Ref<ComponentRef<typeof View>>;
   /** Read by a screen reader. */
   label: string;
+  /** The mouse shows it after a moment. */
+  tip?: string;
   kind?: keyof ReturnType<typeof looks>;
   /** "card" is the corner of a card, and "frame" is its inner side. */
   corner?: keyof typeof corners | "card" | "frame";
