@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openActions, openSettings, test } from "./hub.ts";
 
 // The speed of the client: what the page asks the hub for, what it draws again,
 // and what it keeps in memory. Each test also shows that the screen is right.
@@ -165,9 +165,7 @@ test("an event draws only the row and the message that changed", async ({ page, 
   await expect(line(page, "Line 31.")).toBeVisible();
   await page.waitForTimeout(1000);
   expect((await runs(page, "Messages.tsx", "Bubble")) - bubbles).toBeLessThanOrEqual(8);
-  await bubble(page, "Line 31.").hover();
-  await bubble(page, "Line 31.").getByRole("button", { name: "More actions" }).click();
-  await button(page, "More").click();
+  await openActions(bubble(page, "Line 31."));
   await button(page, "Select").click();
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected");
   await page.getByRole("checkbox", { name: "Select Line 30." }).click();

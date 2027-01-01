@@ -1,6 +1,16 @@
 import { readFile } from "node:fs/promises";
 import type { Locator } from "@playwright/test";
-import { button, dialog, expect, messages, openMerged, openSettings, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  messages,
+  openActions,
+  openMerged,
+  openMore,
+  openSettings,
+  test,
+} from "./hub.ts";
 
 const field = "Message";
 const chats = "Chats";
@@ -64,6 +74,7 @@ test("a link shows its page, and the option turns it off", async ({ page, hub })
   const card = page.getByRole("link", { name: "Two rooms, 14 rue Oberkampf, 127.0.0.1" });
   await expect(card).toBeVisible();
   await expect(card).toBeInViewport();
+  expect((await card.boundingBox())?.height).toBeCloseTo(179, 0);
   // The page comes before the text.
   const top = async (at: Locator) => (await at.boundingBox())?.y ?? 0;
   expect(await top(card)).toBeLessThan(await top(messages(page).getByText("Look:")));
@@ -117,9 +128,7 @@ test("a reminder waits on the message, and a translation stays on the screen", a
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   const train = messages(page).getByRole("article").filter({ hasText: /train/ });
   const act = async (name: string) => {
-    await train.hover();
-    await train.getByRole("button", { name: "More actions" }).click();
-    const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+    const sheet = await openActions(train);
     await sheet.getByRole("button", { name, exact: true }).click();
   };
   await act("Translate into English");
@@ -220,8 +229,7 @@ test("the messages in a different language have a translation", async ({ page, h
   await expect(last).toContainText("Translation of: Bonjour Tom");
   // A copy has the text that the user sees.
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await last.hover();
-  await last.getByRole("button", { name: "More actions" }).click();
+  await openMore(last);
   await button(page, "Copy the text").click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -332,9 +340,7 @@ test.describe("with the free translation", () => {
     await page.unroute("**/TranslateMessage");
     await wait();
     const train = messages(page).getByRole("article").filter({ hasText: "train" });
-    await train.hover();
-    await train.getByRole("button", { name: "More actions" }).click();
-    await button(page, "More").click();
+    await openActions(train);
     await button(page, "Translate into English").click();
     await expect(pulses).toHaveCount(1);
     answer();

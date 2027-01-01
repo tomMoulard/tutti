@@ -384,3 +384,31 @@ test("a forward says which account sends the copy", async ({ page, hub }, info) 
   await expect.poll(hub.sent).toHaveLength(1);
   await expect(dialog(page)).toHaveCount(0);
 });
+
+test("the menu of the networks has only the networks and a later time, above the composer", async ({
+  page,
+}, info) => {
+  await openMerged(page, "Sam Rivera");
+  await place(page).click();
+  const menu = page.getByRole("menu", { name: "Send with" });
+  await expect(menu.getByRole("button").last()).toHaveText("Send later");
+  await expect(menu.getByRole("button", { name: /^Send with/ })).not.toHaveCount(0);
+  await expect(menu.getByRole("switch")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("networks.png") });
+  const [list, field] = [await menu.boundingBox(), await text(page).boundingBox()];
+  if (!list || !field) throw new Error("no menu or no field");
+  // The composer has a line of 1 around its field.
+  expect(list.x).toBeCloseTo(field.x - 1, 0);
+  expect(field.y - 1 - list.y - list.height).toBeCloseTo(8, 0);
+});
+
+test("the emojis end above the composer, and their search takes no key before a click", async ({ page }) => {
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Emoji").click();
+  const menu = page.getByRole("menu", { name: "Emoji" });
+  await expect(menu.getByLabel("Search emojis")).not.toBeFocused();
+  const [list, field] = [await menu.boundingBox(), await text(page).boundingBox()];
+  if (!list || !field) throw new Error("no emojis or no field");
+  expect(list.x + list.width).toBeCloseTo(field.x + field.width + 1, 0);
+  expect(field.y - 1 - list.y - list.height).toBeCloseTo(8, 0);
+});

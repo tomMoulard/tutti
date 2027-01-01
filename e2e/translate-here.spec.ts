@@ -5,6 +5,7 @@ import {
   expect,
   type Hub,
   messages,
+  openActions,
   openSettings,
   recording,
   setPassphrase,
@@ -138,9 +139,7 @@ test("the menu of a message translates also without the option for all messages"
   await receive(hub, french);
   await openBob(page);
   const translate = async (language: string, text = french) => {
-    await message(page, text).hover();
-    await message(page, text).getByRole("button", { name: "More actions" }).click();
-    await button(page, "More").click();
+    await openActions(message(page, text));
     await button(page, `Translate into ${language}`).click();
   };
   await translate("English");

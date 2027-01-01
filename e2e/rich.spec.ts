@@ -9,8 +9,10 @@ import {
   type Json,
   messages,
   nextMessage,
+  openActions,
   openMerged,
   sendWith,
+  stopWaiting,
   test,
   user,
 } from "./hub.ts";
@@ -325,8 +327,8 @@ test("a poll that answers a message leaves Signal as text, and the pane says it 
   await expect(dialog(page)).toContainText("To Inès");
   await expect(dialog(page)).not.toContainText("as a numbered list");
   await dialog(page).getByRole("button", { name: "Close" }).click();
-  await messages(page).getByText("What do we eat?").hover();
-  await button(page, "Reply in a thread").last().click();
+  const question = messages(page).getByRole("article").filter({ hasText: "What do we eat?" });
+  await (await openActions(question)).getByRole("button", { name: "Reply in a thread" }).click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await thread.getByRole("button", { name: "Attach" }).click();
   await dialog(page).getByRole("button", { name: "Poll" }).click();
@@ -382,8 +384,7 @@ test("a poll that waits for the connection comes back in the pane", async ({ pag
   await page.keyboard.press("Alt+Shift+p");
   await writePoll(page, "Chess or go?", ["Chess", "Go"]);
   await button(page, "Send the poll by Telegram").click();
-  await expect(messages(page)).toContainText("Poll: Chess or go?");
-  await button(page, "Do not send").click();
+  await stopWaiting(messages(page).getByRole("article").last(), "Poll: Chess or go?");
   await expect(dialog(page).getByLabel("Question")).toHaveValue("Chess or go?");
   await expect(dialog(page).getByLabel("Answer 2", { exact: true })).toHaveValue("Go");
   await context.setOffline(false);
@@ -475,8 +476,7 @@ test.describe("a server on the internet", () => {
     await page.screenshot({ path: info.outputPath("failed.png") });
     // The third way is in the menu of the message.
     const failed = messages(page).getByRole("article").last();
-    await failed.hover();
-    await failed.getByRole("button", { name: "More actions" }).click();
+    await openActions(failed);
     await expect(button(page, "Send as a link by WhatsApp")).toContainText("The link works for 7 days.");
     await button(page, "Close").click();
     expect(await hub.sent()).toEqual([]);

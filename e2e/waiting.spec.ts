@@ -5,10 +5,12 @@ import {
   expect,
   messages,
   openMerged,
+  openMore,
   openNetwork,
   openSettings,
   select,
   sendWith,
+  stopWaiting,
   test,
 } from "./hub.ts";
 
@@ -50,11 +52,16 @@ test("messages wait on the device, and leave by themselves in their order", asyn
     await expect(field(page)).toHaveValue("");
   }
   await expect(waiting(page)).toHaveCount(3);
-  await expect(waiting(page).first()).toContainText("Waits on this computer. Goes by SMS.");
+  await expect(waiting(page).first()).toContainText("Waits for a connection");
   await page.screenshot({ path: info.outputPath("waiting.png") });
 
   // The text goes back to the field, and the other messages still wait after a new start.
-  await waiting(page).filter({ hasText: "Second" }).getByRole("button", { name: "Do not send" }).click();
+  await expect(
+    waiting(page)
+      .first()
+      .getByRole("button", { name: /send|Retry/ }),
+  ).toHaveCount(0);
+  await stopWaiting(waiting(page).filter({ hasText: "Second" }), "Second");
   await expect(field(page)).toHaveValue("Second");
   await field(page).fill("");
   await page.reload();
@@ -119,9 +126,15 @@ test("a file whose answer did not arrive leaves one time only", async ({ page, h
 });
 
 test("a stopped message that possibly left is a new one after each change", async ({ page, hub }) => {
-  const possibly = waiting(page).filter({ hasText: "Your server possibly has it" });
-  const stop = async () => {
-    await possibly.getByRole("button", { name: "Do not send" }).click();
+  const stop = async (text: string) => {
+    const mine = waiting(page);
+    await expect(mine).toContainText("Waits for a connection");
+    await mine.getByText(text).click();
+    const stops = page
+      .getByRole("menu", { name: "This message" })
+      .getByRole("button", { name: /^Do not send/ });
+    await expect(stops).toContainText("Your server possibly has it");
+    await stops.click();
     await expect(waiting(page)).toHaveCount(0);
   };
   await openMerged(page, "Sam Rivera");
@@ -129,7 +142,7 @@ test("a stopped message that possibly left is a new one after each change", asyn
   await loseAnswer(page, 100);
   await field(page).fill("Meet at 5");
   await button(page, "Send by WhatsApp").click();
-  await stop();
+  await stop("Meet at 5");
   // The draft knows it too, after the user looked at a different chat.
   await row(page, "Carol Diaz").click();
   await expect(field(page)).toHaveValue("");
@@ -143,7 +156,7 @@ test("a stopped message that possibly left is a new one after each change", asyn
   await loseAnswer(page, 100);
   await field(page).fill("I am late");
   await button(page, "Send by WhatsApp").click();
-  await stop();
+  await stop("I am late");
   await sendWith(page, "SMS");
   await page.unroute("**/SendMessage");
   await button(page, "Send by SMS").click();
@@ -154,7 +167,7 @@ test("a stopped message that possibly left is a new one after each change", asyn
   await dialog(page).getByLabel("Message", { exact: true }).fill("Look");
   await loseAnswer(page, 100);
   await button(page, "Send 1 file by WhatsApp").click();
-  await stop();
+  await stop("Look");
   await button(page, "Remove plan.txt").click();
   await page.unroute("**/SendMessage");
   await button(page, "Send by WhatsApp").click();
@@ -235,8 +248,7 @@ test("a team and a thread also keep their messages", async ({ page, hub, context
   await thread.getByLabel("Reply in this thread").fill("In the thread");
   await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const mine = thread.getByRole("article", { name: /^You, waiting/ });
-  await expect(mine).toContainText("In the thread");
-  await mine.getByRole("button", { name: "Do not send" }).click();
+  await stopWaiting(mine, "In the thread");
   await expect(thread.getByLabel("Reply in this thread")).toHaveValue("In the thread");
   await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   await expect(mine).toHaveCount(1);
@@ -314,7 +326,7 @@ test("a network that does not answer has a bar, and its messages wait", async ({
   }
   await page.screenshot({ path: info.outputPath("network.png") });
   const first = messages(page).getByRole("article").filter({ hasText: "Do not go" });
-  await first.getByRole("button", { name: "Do not send" }).click();
+  await (await openMore(first)).getByRole("button", { name: "Do not send" }).click();
   await expect(first).toHaveCount(0);
   await expect(field(page)).toHaveValue("Do not go");
 
@@ -335,7 +347,7 @@ test("a reply that waits for its network goes back to the field of its thread", 
   const mine = thread.getByRole("article").filter({ hasText: "A long reply" });
   await expect(mine).toContainText("Waits for a connection");
   await expect(reply).toHaveValue("");
-  await mine.getByRole("button", { name: "Do not send" }).click();
+  await (await openMore(mine)).getByRole("button", { name: "Do not send" }).click();
   await expect(mine).toHaveCount(0);
   await expect(reply).toHaveValue("A long reply");
   expect(await hub.sent()).toEqual([]);
@@ -360,7 +372,8 @@ test("Tutti tries again by itself when the user wants it", async ({ page, hub })
   await say("Again", "WhatsApp");
   const mine = messages(page).getByRole("article").filter({ hasText: "Again" });
   await expect(mine).toContainText(/Not sent yet\. Tries again at \d\d:\d\d/);
-  await expect(mine.getByRole("button", { name: "Do not send" })).toBeVisible();
+  await expect((await openMore(mine)).getByRole("button", { name: "Do not send" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await say("Asks", "SMS");
   await expect(messages(page).getByRole("alert")).toContainText("Not sent. Busy.");
 });

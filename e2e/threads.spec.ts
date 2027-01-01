@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openActions, openSettings, test } from "./hub.ts";
 
 const ines = { fromAddress: "+33600000071", fromName: "Inès Carrel" };
 const noor = { fromAddress: "@noor", fromName: "Noor Haddad" };
@@ -54,8 +54,7 @@ test("a reply to a message of WhatsApp starts a thread", async ({ page, hub }) =
   await receive(hub, "whatsapp", { ...ines, body: "Do you have the door code?" });
   await openInes(page);
   const question = messages(page).getByRole("article").filter({ hasText: "door code" });
-  await question.hover();
-  await question.getByRole("button", { name: "Reply in a thread" }).click();
+  await (await openActions(question)).getByRole("button", { name: "Reply in a thread" }).click();
   await field(page).fill("It is 4412");
   await field(page).press("Enter");
   await expect(messages(page).getByRole("button", { name: /^1 reply/ })).toBeVisible();

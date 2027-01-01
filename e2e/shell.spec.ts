@@ -6,6 +6,7 @@ import {
   type Json,
   messages,
   nextMessage,
+  openActions,
   openHidden,
   openSettings,
   test,
@@ -143,9 +144,7 @@ test("the back button of the phone closes a page inside a chat before the chat",
   await expect(mockups).toBeVisible();
 
   // A selection started after the chat came back, so it is the newest thing.
-  await mockups.hover();
-  await mockups.getByRole("button", { name: "More actions" }).click();
-  await button(page, "More").click();
+  await openActions(mockups);
   await button(page, "Select").click();
   const bar = page.getByRole("region", { name: "Selection" });
   await expect(bar).toBeVisible();
@@ -154,8 +153,7 @@ test("the back button of the phone closes a page inside a chat before the chat",
   await expect(mockups).toBeVisible();
 
   // A thread is in the place of the chat too.
-  await mockups.hover();
-  await mockups.getByRole("button", { name: "Reply" }).click();
+  await (await openActions(mockups)).getByRole("button", { name: "Reply in a thread" }).click();
   await expect(thread).toBeVisible();
   expect(await back(page)).toBe(true);
   await expect(thread).toHaveCount(0);

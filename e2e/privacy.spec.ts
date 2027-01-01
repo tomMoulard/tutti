@@ -281,11 +281,9 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
   await search.fill("Bob");
   await expect(row(page, "Bob Chen").first()).toBeVisible();
   await search.fill("");
-  // This group is only there with a chat, so it has no option for an empty one.
   await button(page, "Hidden chats").hover();
   await button(page, "Menu of Hidden").click();
   await expect(page.getByRole("menu").getByText("Organise sections")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Hide when empty" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   const message = messages(page).getByRole("article").filter({ hasText: "in the train" });

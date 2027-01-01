@@ -90,8 +90,7 @@ test("the user sets the timer of a chat, and sees where a message deletes itself
   await page.screenshot({ path: info.outputPath("chat.png") });
 
   // The option of this chat keeps the copy.
-  await strip(page).click();
-  await button(page, "Delete after").click();
+  await bar(page).click();
   await sheet.getByRole("radio", { name: /^Keeps its copy/ }).click();
   await expect(sheet).toContainText("Telegram does not tell Bob that you keep them.");
   await button(page, "Done").click();
@@ -279,8 +278,7 @@ test("a group has a timer, and Instagram changes its own", async ({ page, hub })
     .click();
   await expect(bar(page)).toHaveAccessibleName(/WhatsApp: 1 week/);
   await button(page, "Done").click();
-  await strip(page).click();
-  await button(page, "Delete after").click();
+  await bar(page).click();
   await dialog(page)
     .getByRole("radio", { name: /^Deletes its copy/ })
     .click();

@@ -8,6 +8,7 @@ import {
   type Json,
   messages,
   nextMessage,
+  openActions,
   openMerged,
   openSettings,
   sendWith,
@@ -66,8 +67,7 @@ test("sends the place where the user is", async ({ page, hub, context }) => {
   await expect
     .poll(hub.sent)
     .toEqual(["sms:14 rue Oberkampf, Paris\nhttps://www.openstreetmap.org/?mlat=48.864500&mlon=2.367200"]);
-  await place.hover();
-  await button(page, "More actions").last().click();
+  await openActions(messages(page).getByRole("article").last());
   await expect(dialog(page).getByRole("button", { name: "Edit" })).toHaveCount(0);
 });
 

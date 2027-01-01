@@ -362,7 +362,10 @@ test.describe("with a finger", () => {
     await expect(button(page, "Tomorrow morning")).toBeVisible();
     await button(page, "Close").click();
     await swipe([330, 300, 240, 180, 120, 70]);
-    await expect(messages(page).getByText("copied", { exact: true })).toBeVisible();
+    const copied = page.getByRole("status").filter({ hasText: "Copied" });
+    await expect(copied).toBeVisible();
+    // The bar is above the messages for a moment.
+    await expect(copied).toHaveCount(0);
     // The message is at its place again before the next finger.
     await expect.poll(async () => (await text.boundingBox())?.x).toBe(box.x);
     await touch(cdp, [[{ x: box.x + 10, y: box.y + 8 }]], 700);

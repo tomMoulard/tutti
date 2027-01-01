@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openMore, openSettings, test } from "./hub.ts";
 
 const picture =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -26,12 +26,7 @@ async function toInes(page: Page, hub: Hub, body: string) {
 }
 
 async function startDelete(page: Page, text: string) {
-  await bubble(page, text).hover();
-  await bubble(page, text).getByRole("button", { name: "More actions" }).click();
-  await page
-    .getByRole("dialog", { name: "Message", exact: true })
-    .getByRole("button", { name: "Delete" })
-    .click();
+  await (await openMore(bubble(page, text))).getByRole("button", { name: "Delete" }).click();
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
@@ -212,7 +207,10 @@ test("a team tells who still has a message", async ({ page, hub }, info) => {
   await shot(page, info, "team");
 });
 
-test("in the style with lines, a deleted message has no empty line below it", async ({ page, hub }) => {
+test("in the style with lines, a deleted message keeps its time above and its mark below", async ({
+  page,
+  hub,
+}) => {
   await toInes(page, hub, "18:00 works.");
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, messageLines: true } });
@@ -222,7 +220,7 @@ test("in the style with lines, a deleted message has no empty line below it", as
   await ask(page).getByRole("button", { name: "Delete" }).click();
   const gone = bubble(page, "You deleted this message");
   await expect(gone).toContainText(/^You.*\d\d:\d\d/);
-  await expect(gone.locator('[dir="auto"]').filter({ hasText: /^$/ })).toHaveCount(0);
+  await expect(gone.getByRole("button", { name: /Show when$/ })).toBeVisible();
 });
 
 test("an answer to a deleted message opens its thread, without the name of the author", async ({
@@ -293,7 +291,7 @@ for (const width of [390, 1360]) {
     await shot(page, info, "kept");
     // An answer or a reaction tells Inès that the message is still here.
     await kept.hover();
-    await expect(kept.getByRole("button", { name: /^React|^Reply|^Other reaction/ })).toHaveCount(0);
+    await expect(kept.getByRole("button", { name: /^React|^Reply|^Add a reaction/ })).toHaveCount(0);
 
     await kept.getByRole("button", { name: "Forward" }).click();
     const sheet = page.getByRole("dialog", { name: "Forward" });

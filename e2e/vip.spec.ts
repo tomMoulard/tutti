@@ -81,7 +81,7 @@ test("a VIP goes to the top of its section, also when the section has its own or
   await openMenu(page);
   const menu = page.getByRole("menu", { name: "Work" });
   await expect(menu.getByRole("button", { name: "Mark all as read" })).toHaveCount(0);
-  await expect(menu.getByRole("button", { name: "As in settings" })).toHaveAttribute("aria-pressed", "true");
+  await expect(menu.getByRole("button", { name: "Newest first" })).toHaveAttribute("aria-pressed", "true");
   await menu.getByRole("button", { name: "By name" }).click();
   await expect.poll(() => names(page)).toEqual(["Bob", "Carol", "Dan", "Emma"]);
   expect((await settings(hub)).sectionOrders).toEqual({ [id]: "CHAT_ORDER_NAME" });

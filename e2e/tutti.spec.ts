@@ -8,6 +8,7 @@ import {
   leaveFirstScreen,
   messages,
   nextMessage,
+  openActions,
   openDatabase,
   openMerged,
   openNetwork,
@@ -155,9 +156,7 @@ test("topics filter by rule and by message", async ({ page }) => {
   await expectTarget(page, "WhatsApp");
   await button(page, "Show all").click();
   const beer = messages(page).getByRole("article").filter({ hasText: "beer" });
-  await beer.hover();
-  await beer.getByRole("button", { name: "More actions" }).click();
-  await button(page, "More").click();
+  await openActions(beer);
   await button(page, "Topic").click();
   // The mouse is on the next message now, and its toolbar covers the topics.
   await beer.hover();
@@ -288,9 +287,15 @@ test("a message can leave later, and can change before that", async ({ page, hub
   const scheduled = page.getByRole("region", { name: "Scheduled" });
   await expect(scheduled).toContainText("Happy birthday");
   expect(await hub.sent()).toEqual([]);
-  await scheduled.getByRole("button", { name: "Edit" }).click();
-  await scheduled.getByLabel("Scheduled text").fill("Happy birthday Bob");
-  await scheduled.getByRole("button", { name: "Save" }).click();
+  await expect(scheduled.getByRole("button")).toHaveText(["Send now", "Cancel"]);
+  // Cancel gives the text back, and the user can change it.
+  await scheduled.getByRole("button", { name: "Cancel" }).click();
+  await expect(scheduled).toHaveCount(0);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Happy birthday");
+  await page.getByLabel("Message", { exact: true }).fill("Happy birthday Bob");
+  await nextMessage(page, "SMS").click();
+  await button(page, "Send later").click();
+  await button(page, /^Send by SMS, /).click();
   await expect(scheduled).toContainText("Happy birthday Bob");
   await scheduled.getByRole("button", { name: "Send now" }).click();
   await expect(messages(page)).toContainText("Happy birthday Bob");
@@ -811,6 +816,7 @@ test("the list folds, and a draft stays when a different page opens", async ({ p
   await field.fill("See you");
   await button(page, "Emoji").click();
   await button(page, "🎉").click();
+  await page.keyboard.press("Escape");
   await expect(field).toHaveValue("See you🎉");
   await button(page, "Workflows").click();
   await expect(field).toHaveCount(0);

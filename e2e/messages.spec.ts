@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, messages, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openActions, openMore, test } from "./hub.ts";
 
 const row = (name: string) => new RegExp(`^${name}`);
 
@@ -13,11 +13,7 @@ const place = async (hub: Hub, name: string) => ({
 
 /** Opens the actions of a message with the mouse. */
 async function actions(page: Page, text: string) {
-  await bubble(page, text).hover();
-  await bubble(page, text).getByRole("button", { name: "More actions" }).click();
-  const sheet = page.getByRole("dialog", { name: "Message", exact: true });
-  await expect(sheet).toBeVisible();
-  return sheet;
+  return openActions(bubble(page, text));
 }
 
 test("the toolbar of a message has the actions of the design", async ({ page }) => {
@@ -32,8 +28,7 @@ test("the toolbar of a message has the actions of the design", async ({ page }) 
     "React with 👌",
     "React with ❤️",
     "React with 👀",
-    "Other reaction",
-    "Reply in a thread",
+    "Add a reaction",
     "Forward",
     "Remind me",
     "More actions",
@@ -42,7 +37,8 @@ test("the toolbar of a message has the actions of the design", async ({ page }) 
   const bar = await box(mockups.getByRole("toolbar"));
   const text = await box(mockups.getByText("I pushed the new mockups"));
   expect(bar.y + bar.height).toBeLessThanOrEqual(text.y);
-  await mockups.getByRole("button", { name: "Reply in a thread" }).click();
+  const all = await actions(page, "I pushed the new mockups");
+  await all.getByRole("button", { name: "Reply in a thread" }).click();
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toBeVisible();
   await button(page, "Close the thread").click();
   const sheet = await actions(page, "I pushed the new mockups");
@@ -53,8 +49,7 @@ test("the toolbar of a message has the actions of the design", async ({ page }) 
 
 test("a search finds each emoji, and the list keeps the frequent ones", async ({ page }) => {
   await open(page, "Dan Okafor");
-  await bubble(page, "Chess").hover();
-  await bubble(page, "Chess").getByRole("button", { name: "Other reaction" }).click();
+  await (await actions(page, "Chess")).getByRole("button", { name: "Add a reaction" }).click();
   const menu = page.getByRole("menu", { name: "Emoji" });
   await expect(menu.getByRole("group", { name: "You use these often" })).toHaveCount(0);
   const search = menu.getByLabel("Search emojis");
@@ -65,60 +60,58 @@ test("a search finds each emoji, and the list keeps the frequent ones", async ({
   await expect(button(page, "🦒, You. See who reacted")).toBeVisible();
   await button(page, "Emoji").click();
   await menu.getByRole("group", { name: "You use these often" }).getByRole("button", { name: "🦒" }).click();
-  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("🦒");
+  // A message can have many emojis, so the list stays.
+  await menu.getByRole("group", { name: "You use these often" }).getByRole("button", { name: "🦒" }).click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("🦒🦒");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 });
 
-test("a pinned message stays at the top of its chat", async ({ page, hub }) => {
+/** Opens the page about the chat, which has the pinned messages. */
+async function openPinned(page: Page) {
+  await button(page, "Chat options").click();
+  await button(page, "Person and topics").click();
+  await expect(page.getByText("Pinned messages", { exact: true })).toBeVisible();
+}
+
+test("the page about a chat has its pinned messages", async ({ page, hub }, info) => {
   for (let i = 1; i <= 30; i++) {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: `Line ${i}.` });
   }
   // The messages arrive one after the other, and an open chat follows them to its end.
   await expect(page.getByRole("button", { name: row("Bob Chen") })).toContainText("Line 30.");
   await open(page, "Bob Chen");
-  await (await actions(page, "I am in the train")).getByRole("button", { name: "Pin", exact: true }).click();
-  await expect(bubble(page, "I am in the train")).toContainText("pinned");
-  await button(page, "Go to the last message").click();
-  await expect(bubble(page, "I am in the train")).not.toBeInViewport();
-  await button(page, "Pinned message").click();
-  await expect(bubble(page, "I am in the train")).toBeInViewport();
-  // The same click works a second time.
-  await button(page, "Go to the last message").click();
-  await expect(bubble(page, "Line 30.")).toBeInViewport();
-  await button(page, "Pinned message").click();
-  await expect(bubble(page, "I am in the train")).toBeInViewport();
-
-  await button(page, "Go to the last message").click();
-  await (await actions(page, "Line 29.")).getByRole("button", { name: "Pin", exact: true }).click();
-  await button(page, "2 pinned messages").click();
-  const list = page.getByRole("dialog", { name: "Pinned messages" });
-  await list.getByRole("button", { name: "Unpin Line 29." }).click();
-  // The list moves up.
-  await expect(list).not.toContainText("Line 29.");
-  await list
-    .getByRole("button", { name: /I am in the train/ })
-    .first()
+  for (const text of ["I am in the train", "Line 29."]) {
+    await (await openMore(bubble(page, text))).getByRole("button", { name: "Pin", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Pinned in this chat" })).toBeVisible();
+    await expect(bubble(page, text)).toContainText("pinned");
+  }
+  await openPinned(page);
+  await page.screenshot({ path: info.outputPath("pinned.png") });
+  await button(page, "Unpin Line 29.").click();
+  await expect(button(page, /^(Unpin )?Line 29\./)).toHaveCount(0);
+  await button(page, /^I am in the train/)
+    .last()
     .click();
-  await expect(list).toHaveCount(0);
   await expect(bubble(page, "I am in the train")).toBeInViewport();
-  await (await actions(page, "I am in the train"))
+  await (await openMore(bubble(page, "I am in the train")))
     .getByRole("button", { name: "Unpin", exact: true })
     .click();
-  await expect(button(page, "Pinned message")).toHaveCount(0);
+  await expect(bubble(page, "I am in the train")).not.toContainText("pinned");
 });
 
 test("a pinned reply opens its thread", async ({ page, hub }) => {
   await open(page, "Carol Diaz");
-  await bubble(page, "I pushed the new mockups").hover();
-  await bubble(page, "I pushed the new mockups").getByRole("button", { name: "Reply in a thread" }).click();
+  const sheet = await actions(page, "I pushed the new mockups");
+  await sheet.getByRole("button", { name: "Reply in a thread" }).click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await thread.getByLabel("Reply in this thread").fill("Very good");
   await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const answer = thread.getByRole("article").filter({ hasText: "Very good" });
-  await answer.hover();
-  await answer.getByRole("button", { name: "More actions" }).click();
-  await dialog(page).getByRole("button", { name: "Pin", exact: true }).click();
+  await (await openMore(answer)).getByRole("button", { name: "Pin", exact: true }).click();
   await button(page, "Close the thread").click();
-  await button(page, "Pinned message").click();
+  await openPinned(page);
+  await button(page, /^Very good/).click();
   await expect(answer).toBeVisible();
 
   // An unread reply closes the thread, and it stays unread.
@@ -132,9 +125,7 @@ test("a pinned reply opens its thread", async ({ page, hub }) => {
     replyTo: list[0].replyTo,
   });
   const thanks = thread.getByRole("article").filter({ hasText: "Thank you" });
-  await thanks.hover();
-  await thanks.getByRole("button", { name: "More actions" }).click();
-  await dialog(page).getByRole("button", { name: "Mark as unread" }).click();
+  await (await openMore(thanks)).getByRole("button", { name: "Mark as unread" }).click();
   await expect(thread).toHaveCount(0);
   await expect(button(page, "4 replies, 1 new")).toBeVisible();
 });
@@ -342,7 +333,7 @@ test("you change your message, and then delete it for everyone", async ({ page, 
   await expect(messages(page)).toContainText("You deleted this message");
   await expect(
     bubble(page, "You deleted this message").getByRole("button", { name: /Show when$/ }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await expect(messages(page)).not.toContainText("See you at nine");
   const list = page.getByRole("list", { name: "Chats" });
   await expect(list.getByRole("button", { name: row("Carol Diaz") })).toContainText("You: Deleted message");
@@ -494,8 +485,8 @@ test("a login code has a button, and its sender takes no answer", async ({ page,
 
 test("a thread tells that a reply did not leave", async ({ page, hub }) => {
   await open(page, "Carol Diaz");
-  await bubble(page, "I pushed the new mockups").hover();
-  await bubble(page, "I pushed the new mockups").getByRole("button", { name: "Reply in a thread" }).click();
+  const sheet = await actions(page, "I pushed the new mockups");
+  await sheet.getByRole("button", { name: "Reply in a thread" }).click();
   const thread = page.getByRole("region", { name: "Thread", exact: true });
   await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
   await thread.getByLabel("Reply in this thread").fill("Nice work");
@@ -642,7 +633,7 @@ test("a message that one person did not get stays solid, and one that nobody got
   await expect(reason).toHaveCSS("text-align", "left");
 });
 
-test("each message that a part of a team missed tells why, one time", async ({ page, hub }) => {
+test("each message that a part of a team missed has one quiet button", async ({ page, hub }) => {
   await hub.call("Receive", { network: "slack", fromAddress: "U0NOOR", fromName: "Noor Haddad", body: "Hi" });
   await expect(page.getByRole("list", { name: "Chats" })).toContainText("Noor Haddad");
   const { chats } = await hub.call("ListChats");
@@ -656,26 +647,22 @@ test("each message that a part of a team missed tells why, one time", async ({ p
       { personId: id("Noor Haddad"), network: "slack" },
     ],
   });
-  const send = async (body: string, broken?: string) => {
+  const send = async (body: string, broken: string, got: number) => {
     for (const network of ["sms", "slack"])
       await hub.call("SetBehavior", { network, sendError: network === broken ? "no signal" : "" });
     await hub.call("SendTeamMessage", { teamId: team.id, body });
-    await expect(bubble(page, body)).toContainText(broken ? "1 of 2 people" : /\d\d:\d\d/);
+    await expect(bubble(page, body)).toContainText(`${got} of 3 people`);
   };
   await open(page, "Climbers");
-  await send("I bring the van.", "sms");
+  await send("I bring the van.", "sms", 2);
   await expect(bubble(page, "the van").getByRole("alert")).toHaveCount(0);
   // Bob gets the next message, so the end of the chat is not about him any more.
-  await send("I bring the food.", "slack");
-  await expect(bubble(page, "the van").getByRole("alert")).toHaveText(
-    "Bob did not get this. Your phone has no signal.",
-  );
-  await expect(
-    bubble(page, "the van").getByRole("button", { name: "Retry for Bob Chen by SMS", exact: true }),
-  ).toHaveText("Retry for Bob");
-  // A group has no name for the end of the chat.
-  await expect(bubble(page, "the food").getByRole("alert")).toContainText("Not sent.");
-  await expect(page.getByRole("alert")).toHaveCount(2);
+  await send("I bring the food.", "slack", 1);
+  await expect(bubble(page, "the van").getByRole("alert")).toHaveCount(0);
+  const retry = bubble(page, "the van").getByRole("button", { name: /^Retry for Bob Chen by SMS\./ });
+  await expect(retry).toHaveText("Retry for Bob");
+  await expect(retry).toHaveAccessibleName(/Your phone has no signal\.$/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 for (const [name, width, height] of [
@@ -819,4 +806,98 @@ test("the emojis open above the message field", async ({ page }) => {
   const window = await box(menu);
   const field = await box(page.getByLabel("Message", { exact: true }));
   expect(window.y + window.height).toBeLessThanOrEqual(field.y);
+});
+
+/** The right edge and the lower edge of a part of the page. */
+const ends = async (part: Locator) => {
+  const { x, y, width, height } = await box(part);
+  return { right: x + width, bottom: y + height };
+};
+
+test("the menu and the reactions of the toolbar open at the message", async ({ page }, info) => {
+  await open(page, "Carol Diaz");
+  const mockups = bubble(page, "I pushed the new mockups");
+  const menu = await openMore(mockups);
+  await expect(menu.getByRole("button")).toHaveText([
+    "Pin",
+    "Copy the text",
+    "Mark as unread",
+    "All actions",
+    "Delete",
+  ]);
+  expect((await box(menu)).width).toBe(200);
+  expect((await box(menu.getByRole("button", { name: "Pin" }))).height).toBe(44);
+  await expect(mockups.getByRole("toolbar")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("more.png") });
+  await page.keyboard.press("Escape");
+
+  await mockups.hover();
+  await mockups.getByRole("button", { name: "Add a reaction" }).click();
+  const strip = page.getByRole("menu", { name: "Add a reaction" });
+  await expect(strip.getByRole("button")).toHaveText(["👍", "❤️", "😂", "🎉", "🙏", "😮"]);
+  expect((await box(strip.getByRole("button", { name: "🎉" }))).width).toBe(44);
+  await expect(mockups.getByRole("toolbar")).toBeVisible();
+  await strip.getByRole("button", { name: "🎉" }).click();
+  await expect(strip).toHaveCount(0);
+  await expect(button(page, "🎉, You. See who reacted")).toBeVisible();
+});
+
+test("one press reminds you tomorrow at 08:00, and the next one changes it", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  const train = bubble(page, "I am in the train");
+  await train.hover();
+  await train.getByRole("button", { name: "Remind me" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Tutti reminds you tomorrow at 0?8:00/ }),
+  ).toBeVisible();
+  await expect(train).toContainText(", reminder");
+  const { messages: all } = await hub.call("GetPersonChat", await place(hub, "Bob Chen"));
+  expect(new Date(all.at(-1).remindAt).getHours()).toBe(8);
+  await train.hover();
+  await train.getByRole("button", { name: "Remind me" }).click();
+  await expect(page.getByRole("button", { name: /^Remove the reminder of/ })).toBeVisible();
+});
+
+test("a double click with the mouse reacts with the most used emoji", async ({ page }) => {
+  await open(page, "Carol Diaz");
+  await bubble(page, "I pushed the new mockups").getByText("I pushed the new mockups").dblclick();
+  await expect(button(page, /, You\. See who reacted$/)).toBeVisible();
+});
+
+test("the toolbar of a message that did not leave has no answer", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  await hub.call("SetBehavior", { network: "sms", sendError: "no signal" });
+  await page.getByLabel("Message", { exact: true }).fill("On my way");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  const mine = bubble(page, "On my way");
+  await expect(mine).toContainText("Not sent.");
+  await mine.hover();
+  const tools = mine.getByRole("toolbar");
+  await expect(tools.getByRole("button", { name: "Remind me" })).toBeVisible();
+  await expect(tools.getByRole("button", { name: /^(Reply|Forward)/ })).toHaveCount(0);
+});
+
+test("the cards of a reaction and of the mark open at their line", async ({ page }) => {
+  await open(page, "Carol Diaz");
+  const mockups = bubble(page, "I pushed the new mockups");
+  await mockups.hover();
+  await mockups.getByRole("button", { name: "React with 👌" }).click();
+  const chip = button(page, "👌, You. See who reacted");
+  await chip.click();
+  const who = await box(page.getByRole("dialog", { name: "Who reacted" }));
+  expect(who.x).toBeCloseTo((await box(chip)).x, 0);
+  expect(who.y).toBeCloseTo((await ends(chip)).bottom + 6, 0);
+  await page.keyboard.press("Escape");
+
+  await write(page, "Good");
+  const mark = bubble(page, "Good").getByRole("button", { name: /Show when$/ });
+  await mark.click();
+  const card = page.getByRole("dialog", { name: "This message" });
+  expect((await box(card)).width).toBeGreaterThanOrEqual(250);
+  const bubbleEnd = await ends(
+    bubble(page, "Good")
+      .getByText("Good")
+      .locator("xpath=ancestor::*[contains(@style, 'background-color')][1]"),
+  );
+  expect((await ends(card)).right).toBeCloseTo(bubbleEnd.right, 0);
 });

@@ -934,8 +934,6 @@ test("files come from the clipboard and from a drag, and one can fail", async ({
   await later.getByRole("button", { name: /^Send by WhatsApp, / }).click();
   const scheduled = page.getByRole("region", { name: "Scheduled" });
   await expect(scheduled).toContainText("dropped.txt");
-  await scheduled.getByRole("button", { name: "Edit" }).click();
-  await scheduled.getByRole("button", { name: "Cancel the change" }).click();
   await scheduled.getByRole("button", { name: "Cancel the message" }).click();
   await expect(scheduled).toHaveCount(0);
   expect(await hub.sent()).toEqual([]);

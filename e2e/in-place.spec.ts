@@ -1,13 +1,14 @@
 import type { Page } from "@playwright/test";
 import {
   button,
+  dialog,
   expect,
   type Hub,
   type Json,
   messages,
-  nextMessage,
-  openMerged,
-  sendWith,
+  openActions,
+  openMore,
+  openSettings,
   test,
 } from "./hub.ts";
 
@@ -28,25 +29,10 @@ const option = (page: Page, name: string) =>
 /** Opens the menu of a message. */
 async function actions(page: Page, text: string) {
   const bubble = messages(page).getByRole("article").filter({ hasText: text }).first();
-  await bubble.hover();
-  await bubble.getByRole("button", { name: "More actions" }).click();
+  await openActions(bubble);
 }
 const bobWrites = (hub: Hub, body: string) =>
   hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
-
-test("the menu of the networks fixes one for the person", async ({ page, hub }, info) => {
-  await openMerged(page, "Sam Rivera");
-  const replyBy = async () => (await chat(hub, "Sam Rivera")).options?.replyBy ?? "";
-  await sendWith(page, "WhatsApp");
-  await nextMessage(page).click();
-  await expect(page.getByRole("menu")).toContainText("Now: the network of the last message");
-  await page.screenshot({ path: info.outputPath("networks.png") });
-  await option(page, "Always use WhatsApp for Sam").click();
-  await expect(bar(page, "WhatsApp is now fixed for Sam")).toBeVisible();
-  await expect.poll(replyBy).toBe("whatsapp");
-  await undo(page, "WhatsApp is now fixed for Sam");
-  await expect.poll(replyBy).toBe("");
-});
 
 test("the menu of a translation changes the languages", async ({ page, hub }, info) => {
   await hub.call("SaveModel", {
@@ -190,20 +176,22 @@ test("a message that did not leave has the choice for its network", async ({ pag
   await hub.call("SetBehavior", { network: "sms" });
 });
 
-test("a section shows without a chat when the user wants it", async ({ page, hub }, info) => {
+test("a section shows without a chat when the user wants it", async ({ page, hub }) => {
   const { section } = await hub.call("SaveSection", { section: { name: "Work" } });
   const { personId } = await chat(hub, "Bob Chen");
   await hub.call("SetChatSection", { personId, sectionId: section.id });
-  await button(page, "Work chats").hover();
-  await button(page, "Menu of Work").click();
-  await page.screenshot({ path: info.outputPath("section.png") });
-  await option(page, "Hide when empty").click();
-  await expect(bar(page, "Work always shows")).toBeVisible();
+  await openSettings(page, "Chats and messages");
+  await button(page, "Organise the sections").click();
+  await button(page, "Change Work").click();
+  const empty = page.getByRole("switch", { name: "Hide when empty" });
+  await expect(empty).toBeChecked();
+  await empty.click();
+  await expect(empty).not.toBeChecked();
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await button(page, "Chats").click();
   await hub.call("SetChatSection", { personId });
   await expect(row(page, "Bob Chen")).toBeVisible();
   await expect(button(page, "Work chats")).toBeVisible();
-  await undo(page, "Work always shows");
-  await expect(button(page, "Work chats")).toHaveCount(0);
 });
 
 test("a change in the options of a chat has a way back", async ({ page, hub }, info) => {
@@ -291,10 +279,7 @@ test("on a phone, the bar is above the field of a thread that opens from the act
   await field.fill("Thanks");
   await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
   const mine = thread.getByRole("article").filter({ hasText: "Thanks" });
-  await mine.hover();
-  await mine.getByRole("button", { name: "More actions" }).click();
-  const sheet = page.getByRole("dialog", { name: "Message", exact: true });
-  await sheet.getByRole("button", { name: "Delete" }).click();
+  await (await openMore(mine)).getByRole("button", { name: "Delete" }).click();
   const question = page.getByRole("dialog", { name: "Delete this message?" });
   await question.getByRole("button", { name: "Delete" }).click();
   const deleted = bar(page, "Deleted for everyone");

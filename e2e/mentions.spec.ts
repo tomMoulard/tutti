@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openActions, openSettings, test } from "./hub.ts";
 
 const group = async (hub: Hub, network = "whatsapp") =>
   (
@@ -233,9 +233,7 @@ test("a name in the sheet of a message opens the person", async ({ page, hub }, 
   ]);
   await open(page, "Bouldering");
   const message = messages(page).getByRole("article").filter({ hasText: "Ask @" });
-  await message.hover();
-  await message.getByRole("button", { name: "More actions" }).click();
-  const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+  const sheet = await openActions(message);
   await expect(sheet.getByText("@Tom", { exact: true })).toHaveCSS("text-decoration-line", "underline");
   await page.screenshot({ path: info.outputPath("sheet.png") });
   await sheet.getByRole("link", { name: "@Zoé Martin" }).click();
@@ -254,11 +252,8 @@ test("a name in a thread opens the person, and the own name opens the members", 
   ];
   await say(hub, groupId, "Ask @1111 or @999", names, "slack");
   await open(page, "Bouldering");
-  const openSheet = async () => {
-    await page.getByRole("region", { name: "Thread", exact: true }).getByRole("article").first().hover();
-    await button(page, "More actions").last().click();
-    return page.getByRole("dialog", { name: "Message", exact: true });
-  };
+  const openSheet = () =>
+    openActions(page.getByRole("region", { name: "Thread", exact: true }).getByRole("article").first());
   const message = messages(page).getByRole("article").filter({ hasText: "Ask @" });
   await message.hover();
   await message.getByRole("button", { name: "Reply in a thread" }).click();
@@ -271,4 +266,126 @@ test("a name in a thread opens the person, and the own name opens the members", 
   await sheet.getByRole("link", { name: "@Zoé Martin" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^Zoé Martin/ })).toBeVisible();
+});
+
+/** A channel of Slack whose last message names a person, a stranger, a group, everyone, and the user. */
+async function channel(hub: Hub) {
+  const create = async (title: string, members: object[]) =>
+    (await hub.call("CreateGroup", { network: "slack", title, members })).groupId as string;
+  const noor = { address: "U0NOOR", name: "Noor Haddad" };
+  const theo = { address: "U0THEO", name: "Theo Okafor" };
+  const jonas = { address: "U0JONAS", name: "Jonas Weber" };
+  const movers = await create("movers", [noor, theo, { address: "U0SAM", name: "Sam Reed" }]);
+  const groupId = await create("#studio", [noor, theo, jonas]);
+  await hub.call("Receive", { network: "slack", fromAddress: "U0THEO", fromName: "Theo Okafor", body: "Hi" });
+  const body = "@Theo @Jonas @movers @channel @Tom the van comes";
+  const at = (word: string, who: object) => ({ start: body.indexOf(word), length: word.length, ...who });
+  await hub.call("Receive", {
+    network: "slack",
+    groupId,
+    fromAddress: "U0NOOR",
+    fromName: "Noor Haddad",
+    body,
+    mentions: [
+      at("@Theo", { address: "U0THEO" }),
+      at("@Jonas", { address: "U0JONAS" }),
+      at("@movers", { groupId: movers }),
+      at("@channel", { everyone: true }),
+      at("@Tom", { owner: true }),
+    ],
+  });
+  return movers;
+}
+const press = (page: Page, name: string) => messages(page).getByText(name, { exact: true }).first().click();
+const card = (page: Page, title: string) => page.getByRole("dialog", { name: title, exact: true });
+
+test("a press on a name opens the card of the person, and its first message makes the chat", async ({
+  page,
+  hub,
+}) => {
+  await channel(hub);
+  await open(page, "#studio");
+  await press(page, "@Theo Okafor");
+  const person = card(page, "Person");
+  await expect(person).toContainText("You have a chat");
+  expect((await person.boundingBox())?.width).toBe(300);
+  await person.getByRole("button", { name: "Send a message from here" }).click();
+  await expect(card(page, "New message")).toContainText("Goes into the chat you already have.");
+  await card(page, "New message").getByRole("button", { name: "Back" }).click();
+  await person.getByRole("button", { name: "Close" }).click();
+
+  await press(page, "@Jonas Weber");
+  await expect(person).toContainText("Not in your contacts");
+  await person.getByRole("button", { name: "Add to contacts" }).click();
+  await expect(person.getByRole("button", { name: "Added to contacts" })).toBeDisabled();
+  await person.getByRole("button", { name: "Send a message" }).click();
+  const write = card(page, "New message");
+  await expect(write).toContainText("Creates a new chat in Slack when you send. Not before.");
+  await expect(write.getByRole("button", { name: "Send by Slack" })).toBeDisabled();
+  expect(await hub.sent()).toEqual([]);
+  await write.getByLabel("Message").fill("Can you help?");
+  await write.getByRole("button", { name: "Send by Slack" }).click();
+  await expect(write).toContainText("Sent to Jonas Weber");
+  expect(await hub.sent()).toEqual(["slack:Can you help?"]);
+  await write.getByRole("button", { name: "Close" }).click();
+
+  // Your own name has no button.
+  await press(page, "@Tom");
+  await expect(person).toContainText("You");
+  await expect(person.getByRole("button")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  await press(page, "@Theo Okafor");
+  await person.getByRole("button", { name: "Open your chat" }).click();
+  await expect(messages(page)).toContainText("Hi");
+});
+
+test("the card of a group shows its people, and writes to them or names them", async ({ page, hub }) => {
+  const movers = await channel(hub);
+  await open(page, "#studio");
+  await press(page, "@movers");
+  const named = card(page, "Group");
+  await expect(named).toContainText("Slack, 3 people");
+  await expect(named.getByRole("button", { name: /^Sam Reed/ })).toContainText("Not a contact");
+  await named.getByRole("button", { name: /^Sam Reed/ }).click();
+  await expect(card(page, "Person")).toContainText("Sam Reed");
+  await card(page, "Person").getByRole("button", { name: "Back" }).click();
+  await named.getByRole("button", { name: "New chat with these 3" }).click();
+  const write = card(page, "New message");
+  await write.getByLabel("Message").fill("At 08:00");
+  const teams = async () => (await hub.call("ListChats")).chats.filter((c: Json) => c.teamId).length;
+  const before = await teams();
+  await write.getByRole("button", { name: "Send by Slack" }).click();
+  await expect(write).toContainText("Sent to 3 people");
+  expect(await teams()).toBe(before + 1);
+  await write.getByRole("button", { name: "Close" }).click();
+
+  await press(page, "@movers");
+  await field(page).fill("Thanks");
+  await named.getByRole("button", { name: "Write @movers here" }).click();
+  await expect(field(page)).toHaveValue("Thanks @movers ");
+  await field(page).press("Enter");
+  await expect
+    .poll(async () => (await last(hub, "slack")).mentions)
+    .toEqual([{ groupId: movers, start: 7, length: 7 }]);
+
+  await press(page, "@channel");
+  const all = card(page, "Everyone here");
+  await expect(all).toContainText("#studio, 4 people");
+  await expect(all).toContainText("2 more people");
+  await expect(all.getByRole("button", { name: /chat|here/ })).toHaveCount(0);
+});
+
+test("on a phone, the card of a name comes from the bottom", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await channel(hub);
+  await open(page, "#studio");
+  await press(page, "@movers");
+  // It moves up from below the screen.
+  await expect
+    .poll(async () => {
+      const box = await card(page, "Group").boundingBox();
+      return box && [box.x, box.width, box.y + box.height];
+    })
+    .toEqual([0, 390, 844]);
 });

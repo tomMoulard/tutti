@@ -8,6 +8,7 @@ import {
   type Hub,
   type Json,
   messages,
+  openActions,
   openHidden,
   openMerged,
   openSettings,
@@ -313,8 +314,7 @@ test("a failed message has two buttons, and its menu has the other networks", as
     .toBe(0);
   await page.screenshot({ path: info.outputPath("failed.png") });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await failed.hover();
-  await failed.getByRole("button", { name: "More actions" }).click();
+  await openActions(failed);
   await button(page, "Send by WhatsApp instead").click();
   await expect.poll(hub.sent).toEqual(["whatsapp:on my way"]);
 });

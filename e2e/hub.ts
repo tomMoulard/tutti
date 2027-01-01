@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { type BrowserContext, test as base, expect, type Locator, type Page } from "@playwright/test";
 import { startAppleLogin } from "./apple.ts";
 import { goCoverage, record } from "./coverage.ts";
 import { startOllama } from "./ollama.ts";
@@ -427,6 +427,33 @@ export async function leaveFirstScreen(page: Page) {
     page.getByRole("heading", { name: /^(Connect your first network|Add another, or start)$/ }),
   ).toBeVisible();
   await page.keyboard.press("ControlOrMeta+,");
+}
+
+/** Opens the small menu of a message with the mouse. */
+export async function openMore(message: Locator) {
+  // The toolbar of a different message can cover this one.
+  await message.page().mouse.move(0, 0);
+  await message.hover();
+  await message.getByRole("button", { name: "More actions" }).click();
+  return message.page().getByRole("menu", { name: "More actions" });
+}
+
+/** Opens the sheet with all the actions of a message. */
+export async function openActions(message: Locator) {
+  await (await openMore(message)).getByRole("button", { name: "All actions" }).click();
+  const sheet = message.page().getByRole("dialog", { name: "Message", exact: true });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Stops a message that waits on the device. */
+export async function stopWaiting(message: Locator, text: string) {
+  await message.getByText(text, { exact: true }).click();
+  await message
+    .page()
+    .getByRole("menu", { name: "This message" })
+    .getByRole("button", { name: /^Do not send/ })
+    .click();
 }
 
 /** The button that tells where the next message goes, for one network or for each one. */
