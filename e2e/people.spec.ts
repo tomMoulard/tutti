@@ -340,8 +340,8 @@ test("the group of a network changes its name and its members", async ({ page, h
   await expect(chat(page, "Kitchen")).toBeVisible();
   // Only the people of the same network can join.
   await button(page, "Add a person").click();
-  await expect(box(page, "Member Bob Chen, SMS")).toHaveCount(0);
-  await box(page, "Member Alice Martin, Slack").click();
+  await expect(button(page, "Member Bob Chen, SMS")).toHaveCount(0);
+  await button(page, "Member Alice Martin, Slack").click();
   await expect(button(page, "Remove Alice Martin")).toBeVisible();
   await button(page, "Remove Erin").click();
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
