@@ -115,14 +115,14 @@ test("on a phone, the sheet comes from the bottom", async ({ page, context }) =>
   await expect(here).toHaveCSS("min-height", "56px");
   // The spaces of the mockup: 14 between the parts, and 30 below the footer.
   const box = async (what: Locator) => (await what.boundingBox()) ?? { y: 0, height: 0 };
+  const send = button(page, "Send the place by Telegram");
+  // The sheet comes up first, and then its parts keep their places.
+  await expect.poll(async () => 844 - (await box(send)).y - (await box(send)).height).toBe(30);
   const tabs = await box(dialog(page).getByRole("tablist"));
   const streets = await box(map);
   expect(streets.y - 1 - tabs.y - tabs.height).toBe(14);
   const list = await box(dialog(page).getByRole("group", { name: "Places" }));
   expect(list.y - streets.y - streets.height - 1).toBe(14 + 46 + 14);
-  const send = button(page, "Send the place by Telegram");
-  // The sheet comes up first.
-  await expect.poll(async () => 844 - (await box(send)).y - (await box(send)).height).toBe(30);
   await dialog(page).getByRole("tab", { name: "Live" }).click();
   await expect(dialog(page)).not.toContainText("keep Tutti open");
   // The message field does not take the focus after the start.
