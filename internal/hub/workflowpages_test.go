@@ -50,13 +50,18 @@ func TestARunThatWaitsTellsItsAddress(t *testing.T) {
 		t.Errorf("steps = %v", run.Steps)
 	}
 	if said := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages; len(said) != 1 ||
-		!strings.HasPrefix(said[0].Body, "A message came at ") || strings.Contains(said[0].Body, "Bob") || !said[0].HasTimes || said[0].WorkflowName != "Check in" {
+		!strings.HasPrefix(said[0].Body, "Bob wrote at ") || !said[0].HasTimes || said[0].WorkflowName != "Check in" {
 		t.Errorf("the assistant said %v", said)
 	}
 	Must(e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: run.Id}))(t)
 	run = onlyRun(t, e, v1.RunStatus_RUN_STATUS_SENT)
 	if log := titles(run); !strings.HasSuffix(log, "Asked you You approved it > Send by SMS") {
 		t.Errorf("log = %s", log)
+	}
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: bob}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	if said := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages; !strings.HasPrefix(said[0].Body, "A message came at ") {
+		t.Errorf("a notice about a hidden chat = %v", said)
 	}
 }
 

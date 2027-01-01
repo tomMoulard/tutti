@@ -451,8 +451,7 @@ func TestAskAssistant(t *testing.T) {
 	var prompts atomic.Value
 	prompts.Store("")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data := make([]byte, r.ContentLength)
-		_, _ = r.Body.Read(data)
+		data, _ := io.ReadAll(r.Body)
 		prompts.Store(string(data))
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Alice wrote."}}]}`))
 	}))

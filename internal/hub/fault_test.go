@@ -155,6 +155,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		return left(t, w.Env, Must(w.SendMessage(t.Context(), &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60}))(t).MessageId).Id
 	}
 	inSMS := w.id("SELECT m.id FROM message m JOIN conversation c ON c.id = m.conversation_id JOIN identity i ON i.id = m.sender_identity_id WHERE i.person_id = $1 AND c.network = 'sms' LIMIT 1", w.sam)
+	askFor(t, w.Env, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
 	reads := map[string]func(context.Context) error{
 		"ListLive":                       run1(h.ListLive, &v1.ListLiveRequest{}),
 		"ListAccounts":                   run1(h.ListAccounts, &v1.ListAccountsRequest{}),
@@ -383,6 +384,22 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 				w.t.Fatal(err)
 			}
 			return run1(h.DropWaiting, &v1.DropWaitingRequest{MessageId: id})
+		},
+		"DecideBatch": func() func(context.Context) error {
+			m := askFor(t, w.Env, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
+			return run1(h.DecideBatch, &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_KEPT, Messages: m.Batch.Messages})
+		},
+		"RetryBatchMessage": func() func(context.Context) error {
+			Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "no network"}))(t)
+			defer func() { Must(w.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp"}))(t) }()
+			m := askFor(t, w.Env, &v1.AskAssistantRequest{Body: "Tell Alice I am late"})
+			Must(w.DecideBatch(ctx, &v1.DecideBatchRequest{AssistantMessageId: m.Id, State: v1.BatchState_BATCH_STATE_SENT, Messages: m.Batch.Messages}))(t)
+			failed := false
+			w.Eventually("a failed message", func() bool {
+				return w.Pool.QueryRow(ctx, "SELECT d.status = 'failed' FROM delivery d JOIN message m ON m.id = d.message_id WHERE m.client_id = $1",
+					"batch-"+m.Id+"-"+w.alice).Scan(&failed) == nil && failed
+			})
+			return run1(h.RetryBatchMessage, &v1.RetryBatchMessageRequest{AssistantMessageId: m.Id, ChatId: w.alice})
 		},
 		"RetryDelivery": func() func(context.Context) error {
 			return run1(h.RetryDelivery, &v1.RetryDeliveryRequest{DeliveryId: w.failed(false)})

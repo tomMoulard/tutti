@@ -200,7 +200,7 @@ func TestModels(t *testing.T) {
 	}))
 	defer other.Close()
 	_, err := e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: other.URL, ModelId: a.Id})
-	wantCode(t, err, connect.CodeUnavailable)
+	wantCode(t, err, connect.CodeUnimplemented)
 	if got == nil || got.Get("Authorization") != "" {
 		t.Errorf("headers = %v", got)
 	}
@@ -208,6 +208,17 @@ func TestModels(t *testing.T) {
 	wantCode(t, err, connect.CodeInvalidArgument)
 	_, err = e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: url, ModelId: "unknown"})
 	wantCode(t, err, connect.CodeFailedPrecondition)
+	for status, want := range map[int]connect.Code{
+		http.StatusUnauthorized: connect.CodeFailedPrecondition, http.StatusForbidden: connect.CodeFailedPrecondition,
+		http.StatusNotFound: connect.CodeUnimplemented, http.StatusBadGateway: connect.CodeUnavailable,
+	} {
+		refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		_, err = e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: refuses.URL})
+		wantCode(t, err, want)
+		refuses.Close()
+		_, err = e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: refuses.URL})
+		wantCode(t, err, connect.CodeUnavailable)
+	}
 	sam := mergedFriend(t, e)
 	analyze := func() (string, error) {
 		r, err := e.AnalyzeChat(ctx, &v1.AnalyzeChatRequest{Target: &v1.AnalyzeChatRequest_PersonId{PersonId: sam}})

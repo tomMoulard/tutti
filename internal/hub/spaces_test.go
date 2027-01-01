@@ -100,6 +100,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 	work, private := newSpaces(t, e)
 	openSpace(ctx, t, e, private.Id)
 	Must(e.AskAssistant(ctx, &v1.AskAssistantRequest{Body: "plum?"}))(t)
+	Must(e.AskAssistant(ctx, &v1.AskAssistantRequest{Body: "What did I miss?"}))(t)
 	Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "plum section"}}))(t)
 	x := workflow(person, false, "say plum")
 	x.Name, x.Network, x.WindowStartMinute, x.WindowEndMinute = "plum flow", "whatsapp", 0, 24*60
