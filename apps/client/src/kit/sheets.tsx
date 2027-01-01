@@ -241,7 +241,12 @@ export function Sheet(props: {
         </View>
         {props.beside}
         {!bare && (
-          <IconButton label="Close" icon={Close} mark={card ? cardCross : undefined} onPress={props.onClose} />
+          <IconButton
+            label="Close"
+            icon={Close}
+            mark={card ? cardCross : undefined}
+            onPress={props.onClose}
+          />
         )}
       </View>
       {text && <T style={{ paddingHorizontal: 20, paddingBottom: 12 }}>{text}</T>}

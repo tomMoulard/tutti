@@ -26,7 +26,7 @@ import {
 import { firstName, firstNames } from "./names";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
-import { accountName, fileNotes, placeName, readable, takesFiles } from "./targets";
+import { accountName, fileNotes, placeAtWork, placeName, readable, takesFiles } from "./targets";
 import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
@@ -76,8 +76,10 @@ function placeOf(c: Chat, network: Network | undefined, accountId: string): stri
   if (!network) return "";
   // With two addresses on a network, the hub selects the one of the last message.
   const [there, other] = c.identities.filter((i) => i.network === network.id);
-  const place = [network.label, !other && placeName(there)].filter(Boolean).join(", ");
   const account = senderAccount(network, accountId);
+  // Your account tells the workspace already.
+  const atWork = !account && placeAtWork(there, network);
+  const place = [network.label, !other && (atWork || placeName(there))].filter(Boolean).join(", ");
   if (!account) return place;
   return readable(account) ? `${place}, from ${account}` : `${place} in ${account}`;
 }

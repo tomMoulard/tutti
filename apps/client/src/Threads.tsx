@@ -41,7 +41,7 @@ import {
 import { Bubble, threadFailed } from "./Messages";
 import { useDrafts } from "./Models";
 import { PeopleAvatar, senderOf, useMailReply } from "./mail";
-import { choicesOf } from "./mentions";
+import { choicesOf, groupsIn } from "./mentions";
 import { firstName, firstNames, names } from "./names";
 import { sendOrWait, useOutbox } from "./outbox";
 import { spaced } from "./phone";
@@ -192,6 +192,7 @@ function useReply(thread: GetThreadResponse, networks: Network[], inCard = false
   // A network without threads shows the first words of a message above the reply.
   const quoted = (team?.members ?? []).filter((m) => quotes(m.network)).map((m) => firstName(m.name));
   const relay = team?.mode === TeamMode.RELAY;
+  const named = [...choicesOf(team, networks), ...groupsIn(thread.messages, teamId)];
   const fromQuotes = relay ? quoted.length === team.members.length : quotes(id);
   const target: Target = relay
     ? {
@@ -205,7 +206,7 @@ function useReply(thread: GetThreadResponse, networks: Network[], inCard = false
           networks.filter((n) => team.members.some((m) => m.network === n.id)),
           true,
         ),
-        names: choicesOf(team, networks),
+        names: named,
       }
     : {
         id: teamId || id,
@@ -217,7 +218,7 @@ function useReply(thread: GetThreadResponse, networks: Network[], inCard = false
         ...wayOf(network ? [network] : []),
         signature: network?.signature,
         mail: team?.mail && team,
-        names: choicesOf(team, networks),
+        names: named,
       };
   const theirs = thread.messages.findLast((m) => !m.fromMe);
   // An email answers the last mail of the other person, and a quote shows the last message that

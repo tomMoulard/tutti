@@ -90,13 +90,7 @@ export function MentionCard(
           chat={chats.find((c) => c.target.value === m.teamId)?.title ?? "This chat"}
           onPerson={(p) => open({ case: "person", person: p })}
           onWrite={write}
-          onWriteName={
-            props.onWriteName &&
-            (() => {
-              onClose();
-              props.onWriteName?.(text);
-            })
-          }
+          onWriteName={props.onWriteName && (() => props.onWriteName?.(text))}
         />
       );
     if (mention.me || !one) return <NoPerson name={text.slice(1)} me={mention.me} />;
@@ -323,11 +317,10 @@ function GroupCard(props: {
   );
 }
 
-/** The workspace of an account such as "tom in Acme", or nothing. */
+/** The workspace of your account that has the message, or nothing. */
 function workspaceOf(networks: Network[], m: Message): string {
   const accounts = networks.find((n) => n.id === m.network)?.accounts ?? [];
-  const address = (accounts.find((a) => a.id === m.accountId) ?? accounts[0])?.address ?? "";
-  return / in (.+)$/.exec(address)?.[1] ?? "";
+  return (accounts.find((a) => a.id === m.accountId) ?? accounts[0])?.workspace ?? "";
 }
 
 /** The first message to the people of a card. Its send makes the chat, and nothing before it. */

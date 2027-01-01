@@ -179,6 +179,14 @@ test("a mention has a name, and it tells the user in a muted chat", async ({ pag
   const me = messages(page).getByText("@Tom", { exact: true });
   await expect(me).toBeVisible();
   await expect(messages(page)).not.toContainText("@111");
+  // The name of the user is stronger, and no name has the color of the next message.
+  const back = (text: string) =>
+    messages(page)
+      .getByText(text, { exact: true })
+      .first()
+      .evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await back("@Tom")).not.toBe(await back("@Zoé Martin"));
+  for (const text of ["@Tom", "@Zoé Martin"]) expect(await back(text)).not.toContain("255, 221, 51");
   await page.screenshot({ path: info.outputPath("received.png") });
   await button(page, "Chats").click();
   await openSettings(page, "Notifications");
@@ -296,7 +304,7 @@ test("the card of a group shows its people, and writes to them or names them", a
   await open(page, "#studio");
   await press(page, "@movers");
   const named = card(page, "Group");
-  await expect(named).toContainText("Slack, 3 people");
+  await expect(named).toContainText("Northlight, 3 people");
   await expect(named.getByRole("button", { name: /^Sam Reed/ })).toContainText("Not a contact");
   await named.getByRole("button", { name: /^Sam Reed/ }).click();
   await expect(card(page, "Person")).toContainText("Sam Reed");
@@ -357,7 +365,7 @@ test("a name in the sheet of a message opens its card above the sheet", async ({
   const name = sheet.getByRole("link", { name: "@movers" });
   await expect(name).toHaveCSS("text-decoration-line", "underline");
   await name.click();
-  await expect(card(page, "Group")).toContainText("Slack, 3 people");
+  await expect(card(page, "Group")).toContainText("Northlight, 3 people");
   await page.screenshot({ path: info.outputPath("above.png") });
   // Escape closes the card only.
   await page.keyboard.press("Escape");
@@ -388,17 +396,14 @@ test("a name in the chat of one person opens the same card", async ({ page, hub 
   await open(page, "Noor Haddad");
   const sheet = await openActions(messages(page).getByRole("article").filter({ hasText: "The van" }));
   await sheet.getByRole("link", { name: "@movers" }).click();
-  await expect(card(page, "Group")).toContainText("Slack, 2 people");
+  await expect(card(page, "Group")).toContainText("Northlight, 2 people");
   await card(page, "Group").getByRole("button", { name: "Write @movers here" }).click();
   await expect(field(page)).toHaveValue("@movers ");
   expect(await hub.sent()).toEqual([]);
 });
 
-test("a name in a thread opens its card, and the name of a group goes in its field", async ({
-  page,
-  hub,
-}) => {
-  await channel(hub);
+test("a name in a thread opens its card, and a reply names the group", async ({ page, hub }) => {
+  const movers = await channel(hub);
   await open(page, "#studio");
   const message = messages(page).getByRole("article").filter({ hasText: "the van comes" });
   await message.hover();
@@ -407,8 +412,47 @@ test("a name in a thread opens its card, and the name of a group goes in its fie
   await thread.getByText("@movers", { exact: true }).click();
   await card(page, "Group").getByRole("button", { name: "Write @movers here" }).click();
   await expect(thread.getByLabel("Reply in this thread")).toHaveValue("@movers ");
+  await thread.getByRole("button", { name: "Reply by Slack", exact: true }).click();
+  await expect
+    .poll(async () => (await last(hub, "slack")).mentions)
+    .toEqual([{ groupId: movers, start: 0, length: 7 }]);
   await thread.getByText("@Theo Okafor", { exact: true }).click();
   await card(page, "Person").getByRole("button", { name: "Open your chat" }).click();
+  await expect(messages(page)).toContainText("Hi");
+});
+
+test("a name in the chat of one person opens a chat, from the sheet and from a thread", async ({
+  page,
+  hub,
+}) => {
+  const theo = { fromAddress: "U0THEO", fromName: "Theo Okafor" };
+  const noor = { fromAddress: "U0NOOR", fromName: "Noor Haddad" };
+  await hub.call("Receive", { network: "slack", ...theo, body: "Hi" });
+  await hub.call("Receive", {
+    network: "slack",
+    ...noor,
+    body: "@Noor and @Theo carry it",
+    mentions: [
+      { address: "U0NOOR", start: 0, length: 5 },
+      { address: "U0THEO", start: 10, length: 5 },
+    ],
+  });
+  await open(page, "Noor Haddad");
+  const message = messages(page).getByRole("article").filter({ hasText: "carry it" });
+  const openChat = () => card(page, "Person").getByRole("button", { name: "Open your chat" }).click();
+  // The chat of Noor is open, so only the card and the sheet close.
+  const sheet = await openActions(message);
+  await sheet.getByRole("link", { name: "@Noor Haddad" }).click();
+  await openChat();
+  await expect(card(page, "Person")).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
+  await expect(message).toBeVisible();
+
+  await message.hover();
+  await message.getByRole("button", { name: "Reply in a thread" }).click();
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  await thread.getByText("@Theo Okafor", { exact: true }).click();
+  await openChat();
   await expect(messages(page)).toContainText("Hi");
 });
 

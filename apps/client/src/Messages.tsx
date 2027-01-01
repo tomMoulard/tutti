@@ -1091,6 +1091,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         ))}
     </Card>
   );
+  /** Closes the card of a name, and the sheet below it, before an action of the card. */
+  const closing = <V,>(act?: (value: V) => void) =>
+    act &&
+    ((value: V) => {
+      setName(undefined);
+      setSheet(false);
+      act(value);
+    });
   const explain = m.authorDeleted && props.onKept ? () => props.onKept?.(m) : undefined;
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
@@ -1638,14 +1646,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             {...name}
             message={m}
             networks={props.networks}
-            onChat={props.onChat}
-            onWriteName={
-              props.onWriteName &&
-              ((text) => {
-                setSheet(false);
-                props.onWriteName?.(text);
-              })
-            }
+            onChat={closing(props.onChat)}
+            onWriteName={closing(props.onWriteName)}
             onClose={() => setName(undefined)}
           />
         )}

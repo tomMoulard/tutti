@@ -213,6 +213,11 @@ test("the hub refuses a message that waited, and the user decides", async ({ pag
   await context.setOffline(false);
   await expect(waiting(page).getByRole("alert")).toHaveText("Not sent. SMS is not connected.");
   await page.unroute("**/SendMessage");
+  // The way back does not try again.
+  await stop(page, "Hello");
+  await expect(waiting(page)).toHaveCount(0);
+  await button(page, "Undo, the message comes back").click();
+  await expect(waiting(page).getByRole("alert")).toHaveText("Not sent. SMS is not connected.");
   expect(await hub.sent()).toEqual([]);
   await waiting(page).getByRole("button", { name: "Retry" }).click();
   await expect.poll(hub.sent).toEqual(["sms:Hello"]);

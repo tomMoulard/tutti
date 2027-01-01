@@ -539,6 +539,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             messageId={thread}
             networks={props.networks}
             put={threadPut}
+            onChat={props.onChat}
             onClose={() => setThread(undefined)}
           />
         )

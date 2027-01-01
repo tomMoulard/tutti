@@ -76,7 +76,7 @@ function OnDevice(props: { message: Kept }) {
     const waitAgain = stopKept(x);
     offerUndo({
       text: "Not sent",
-      label: "Undo, the message waits again",
+      label: `Undo, the message ${x.error ? "comes back" : "waits again"}`,
       always: true,
       run: async () => waitAgain(),
     });

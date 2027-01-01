@@ -773,7 +773,8 @@ test("a forward shows few chats without the open one, and a search finds each ch
   await expect(chats).toHaveCount(5);
   await expect(sheet.getByRole("checkbox", { name: /^Carol Diaz/ })).toHaveCount(0);
   await sheet.getByLabel("Find a person or a team").fill("carol");
-  await expect(sheet.getByRole("checkbox", { name: /^Carol Diaz/ })).toBeVisible();
+  await sheet.getByRole("checkbox", { name: /^Carol Diaz/ }).click();
+  await expect(sheet.getByText("Slack, @Carol Diaz in Northlight")).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await forward();
