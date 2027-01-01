@@ -52,14 +52,30 @@ export function Card(props: { children: ReactNode; padded?: boolean; style?: Vie
   return (
     <View style={[box, props.style]}>
       {Children.toArray(props.children).map((child, i) => (
-        <View
-          key={isValidElement(child) ? child.key : i}
-          style={{ borderTopWidth: i > 0 ? 1 : 0, borderColor: t.line }}
-        >
+        <View key={isValidElement(child) ? child.key : i}>
           {child}
+          {i > 0 && <RowLine />}
         </View>
       ))}
     </View>
+  );
+}
+
+/** The line above a row. It takes no space, so each row keeps its height. */
+function RowLine() {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 1,
+        pointerEvents: "none",
+        backgroundColor: t.line,
+      }}
+    />
   );
 }
 

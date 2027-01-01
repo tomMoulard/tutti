@@ -60,12 +60,8 @@ export const useUndo = () =>
     () => last,
   );
 
-/** Above the navigation, or above the message field on a phone. The field grows with its text. */
-function placeOfBar(phone: boolean) {
-  const field = phone && document.querySelector("[data-composer]");
-  if (!field) return { bottom: 76, maxWidth: 336 };
-  return { right: 12, bottom: window.innerHeight - field.getBoundingClientRect().top + 8 };
-}
+/** The top of the message field on a phone. It grows with its text. */
+const topOfField = () => document.querySelector("[data-composer]")?.getBoundingClientRect().top;
 
 /** The bar at the bottom of the list, or above the message field on a phone. No sheet covers it. */
 export function UndoBar(props: { error?: string }) {
@@ -83,19 +79,27 @@ export function UndoBar(props: { error?: string }) {
   }, [undo, gestureUndo]);
   const problem = props.error || error;
   if ((!undo && !problem) || typeof document === "undefined") return null;
+  const top = phone ? topOfField() : undefined;
+  const aboveField = top !== undefined;
   return createPortal(
     <View
       style={{
         position: "absolute",
         zIndex: 10_000,
-        left: 12,
-        ...placeOfBar(phone),
-        borderRadius: undo ? corners.bar : t.radius,
-        boxShadow: `0 8px 24px ${t.shadow}`,
+        ...(aboveField
+          ? { left: 16, right: 16, bottom: window.innerHeight - top + 24 }
+          : {
+              left: 12,
+              bottom: 76,
+              maxWidth: 336,
+              borderRadius: undo ? corners.bar : t.radius,
+              boxShadow: `0 8px 24px ${t.shadow}`,
+            }),
       }}
     >
       {undo ? (
         <ActionBar
+          large={aboveField}
           text={undo.text}
           action={back && "Undo"}
           hint={undo.label}

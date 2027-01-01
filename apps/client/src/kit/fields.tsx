@@ -75,7 +75,7 @@ export function Field(
           backgroundColor: disabled ? t.soft : t.surface,
         }}
       >
-        {Mark && <Mark color={pale ? t.muted : t.ink} />}
+        {Mark && <Mark size={pale ? 18 : undefined} color={pale ? t.muted : t.ink} />}
         <Input
           onFocus={() => setActive(true)}
           onBlur={() => setActive(false)}
@@ -241,6 +241,7 @@ export function Switch(props: {
       style={() => ({
         width: 48,
         height: 28,
+        marginHorizontal: 2,
         borderRadius: 14,
         padding: 3,
         alignItems: on ? "flex-end" : "flex-start",
@@ -281,9 +282,9 @@ export function CheckBox(props: { on: boolean }) {
   return (
     <View
       style={{
-        width: 20,
-        height: 20,
-        borderRadius: 3,
+        width: 24,
+        height: 24,
+        borderRadius: 8,
         borderWidth: 1.5,
         borderColor: props.on ? t.ink : t.strong,
         backgroundColor: props.on ? t.ink : t.surface,
@@ -291,7 +292,7 @@ export function CheckBox(props: { on: boolean }) {
         justifyContent: "center",
       }}
     >
-      {props.on && <Check size={14} color={t.onInk} strokeWidth={3} />}
+      {props.on && <Check size={16} color={t.onInk} />}
     </View>
   );
 }

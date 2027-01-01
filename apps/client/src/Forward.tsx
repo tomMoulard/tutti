@@ -33,24 +33,30 @@ import { useTheme } from "./theme";
 export const carriers = (c: Chat, networks: Network[], files: boolean) =>
   c.networks.filter((id) => networks.some((n) => n.id === id && (!files || takesFiles(n))));
 
-/** The search of a sheet that asks for a chat. Without a search, it offers the last chats, but not the open one. */
-export function useChatSearch(chats: Chat[], most = 8, openChat = "") {
+/**
+ * The search of a sheet that asks for a chat. The chosen chats stay first. Without a search, it
+ * offers the last chats, but not the open one, until the list has `most` rows.
+ */
+export function useChatSearch(chats: Chat[], most = 8, openChat = "", chosen: Chat[] = []) {
   const [search, setSearch] = useState("");
   const words = search.trim().toLowerCase();
-  const shown = chats
+  const offered = chats
+    .filter((c) => !chosen.includes(c))
     .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt && c.target.value !== openChat))
-    .slice(0, words ? 20 : most);
+    .slice(0, words ? 20 : Math.max(most - chosen.length, 0));
   const field = (
     <Field
       label="Find a person or a team"
       hideLabel
+      pale
+      low
       icon={Search}
       placeholder="Search people and teams"
       value={search}
       onChangeText={setSearch}
     />
   );
-  return { shown, field };
+  return { shown: [...chosen, ...offered], field };
 }
 
 /** For example "The photo is", or "The 3 messages are". */
@@ -62,13 +68,17 @@ function whatIs(messages: Message[]): string {
   return files[0]?.mediaType.startsWith("image/") ? "The photo is" : "The file is";
 }
 
+/** Your account that sends the copy, when you have many on its network. */
+const senderAccount = (network: Network | undefined, accountId: string) =>
+  accountId && accountName(network, accountId);
+
 /** For example "Slack, @theo in Northlight". Empty for a person who gets nothing. */
 function placeOf(c: Chat, network: Network | undefined, accountId: string): string {
   if (!network) return "";
   // With two addresses on a network, the hub selects the one of the last message.
   const [there, other] = c.identities.filter((i) => i.network === network.id);
   const place = [network.label, !other && placeName(there)].filter(Boolean).join(", ");
-  const account = accountId && accountName(network, accountId);
+  const account = senderAccount(network, accountId);
   if (!account) return place;
   return readable(account) ? `${place}, from ${account}` : `${place} in ${account}`;
 }
@@ -132,8 +142,6 @@ const questions: { asks: RegExp; text: string; consent: Consent }[] = [
 /** Tells who gets the copy, and sends it. */
 function ForwardFooter(props: {
   receivers: string[];
-  /** What a network gets in a different form. */
-  notes: string;
   many: boolean;
   needsAuthor: boolean;
   busy: boolean;
@@ -155,21 +163,16 @@ function ForwardFooter(props: {
       ) : (
         <ErrorText text={error} />
       )}
-      {props.notes !== "" && (
-        <T size={13} muted>
-          {props.notes}
-        </T>
-      )}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={14} weight="medium">
+          <T tight size={14} weight="medium">
             {receivers.length === 0
               ? "Select one chat or more"
               : props.needsAuthor
                 ? "Answer the question about the author"
                 : `Forward to ${count}`}
           </T>
-          <T size={13} muted lines={2}>
+          <T tight size={13} muted lines={2}>
             {receivers.join(", ")}
           </T>
         </View>
@@ -222,21 +225,23 @@ export function ForwardSheet(props: {
   const usable = (c: Chat) => carriers(c, networks, files);
   // With more chats, the options below them are not visible.
   const most = useWindowDimensions().width < 600 ? 3 : 5;
-  const { shown, field } = useChatSearch(chats, most, props.from);
-  const chosen = chats.filter((c) => to[chatKey(c)] !== undefined);
-  // A chat that the user selected stays visible during a search.
-  const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
+  // In the order of the selection.
+  const chosen = Object.keys(to).flatMap((key) => chats.find((c) => chatKey(c) === key) ?? []);
+  const { shown, field } = useChatSearch(chats, most, props.from, chosen);
   const place = (c: Chat) => {
     const network = to[chatKey(c)];
     return network ? `${firstName(c.title)} by ${label(network)}` : c.title;
   };
-  const goesTo = networks.filter((n) =>
-    chosen.some((c) => (c.target.case === "teamId" ? c.networks.includes(n.id) : to[chatKey(c)] === n.id)),
-  );
   const cards = all.flatMap((m) => m.card ?? []);
-  const notes = [files && fileNotes(goesTo), cardNotes(goesTo, cards, { author: sayAuthor })]
-    .filter(Boolean)
-    .join(" ");
+  /** What the networks of a selected chat get in a different form. */
+  const changesFor = (c: Chat) => {
+    const goesTo = networks.filter((n) =>
+      c.target.case === "teamId" ? c.networks.includes(n.id) : to[chatKey(c)] === n.id,
+    );
+    const changes = [files && fileNotes(goesTo), cardNotes(goesTo, cards, { author: sayAuthor })];
+    const account = changes.some(Boolean) && senderAccount(goesTo[0], accountOf(c));
+    return [...changes, account && `From ${account}.`].filter(Boolean).join(" ");
+  };
   const findAccounts = (c: Chat) =>
     void run(async () => {
       const personId = c.target.value;
@@ -306,7 +311,6 @@ export function ForwardSheet(props: {
         ) : (
           <ForwardFooter
             receivers={chosen.map(place)}
-            notes={notes}
             many={all.length > 1}
             needsAuthor={sayAuthor === undefined}
             busy={busy}
@@ -358,13 +362,14 @@ export function ForwardSheet(props: {
       )}
       {field}
       <Card>
-        {rows.map((c) => {
+        {shown.map((c) => {
           const key = chatKey(c);
           const on = to[key] !== undefined;
           const person = c.target.case === "personId";
           const can = usable(c);
           const off = person && can.length === 0;
           const network = networks.find((n) => n.id === to[key]);
+          const place = person ? placeOf(c, network, accountOf(c)) : `${c.members} people`;
           return (
             <CheckRow
               key={key}
@@ -372,9 +377,7 @@ export function ForwardSheet(props: {
               subtitle={
                 off
                   ? `${c.networks.map(label).join(" and ")} cannot carry files`
-                  : person
-                    ? placeOf(c, network, accountOf(c))
-                    : `${c.members} people`
+                  : (on && changesFor(c)) || place
               }
               hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}
               left={<Avatar name={c.title} of={c.target} group={!person} size={40} />}

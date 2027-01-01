@@ -16,7 +16,7 @@ import {
 import { GifSearch, gifFile, HasGifs } from "./gifs";
 import { Close, Plus } from "./icons";
 import { Button, Card, Field, IconButton, MomentField, Segments, SwitchRow, T } from "./kit";
-import { fileNotes, takesFiles } from "./targets";
+import { fileNotesWithTime, takesFiles } from "./targets";
 
 /** What leaves alone, without the text of the field. */
 export type Extra = "gif" | "poll" | "event";
@@ -100,7 +100,7 @@ async function gifParts(gif: Gif) {
 function readyGif(gif: Gif | undefined, target: Target): Ready {
   if (!gif) return { needs: "Pick a GIF first" };
   if (!target.networks.some(takesFiles)) return { needs: `${target.label} cannot carry files` };
-  const notes = fileNotes(target.networks);
+  const notes = fileNotesWithTime(target.networks);
   return {
     send: { key: gif.id, subject: "GIF", parts: () => gifParts(gif) },
     way: notes && `. ${notes}`,

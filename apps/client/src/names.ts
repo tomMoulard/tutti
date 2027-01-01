@@ -9,6 +9,10 @@ export const firstName = (name: string) =>
 export const senderOf = (m: Pick<Message, "fromMe" | "senderName">) =>
   m.fromMe ? "You" : spaced(m.senderName);
 
+/** The same, with the first name only. */
+export const writerOf = (m: Pick<Message, "fromMe" | "senderName">) =>
+  m.fromMe ? "You" : firstName(m.senderName);
+
 /** The first name of each person. A person can be in the list more than once. */
 export const firstNames = (all: string[]) => [...new Set(all)].map(firstName);
 

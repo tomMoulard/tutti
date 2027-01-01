@@ -10,8 +10,8 @@ export function Button(props: {
   onPress: () => void;
   /** Read by a screen reader in place of the label. */
   hint?: string;
-  /** "inside" is on the gray of a message, on the line of its text. */
-  kind?: "solid" | "soft" | "quiet" | "light" | "danger" | "inside";
+  /** "inside" is on the gray of a message, on the line of its text. "raised" is white on a gray bar. */
+  kind?: "solid" | "soft" | "quiet" | "light" | "danger" | "inside" | "raised";
   icon?: Icon;
   /** Shows the icon of a network. */
   network?: string;
@@ -30,6 +30,8 @@ export function Button(props: {
   small?: boolean;
   /** Always easy to see, also while it is disabled. */
   strong?: boolean;
+  /** Less or more space at its sides than the usual 14. */
+  space?: "tight" | "roomy";
   height?: number;
 }) {
   const t = useTheme();
@@ -47,6 +49,7 @@ export function Button(props: {
       edge: props.danger ? t.danger : t.edge,
       color: t.ink,
     },
+    raised: { rest: t.surface, over: t.soft, down: t.pressed, edge: t.soft, color: t.ink },
     inside: { rest: "transparent", over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
     danger: {
       rest: t.danger,
@@ -58,6 +61,8 @@ export function Button(props: {
   }[kind];
   const color = pale ? t.muted : props.danger ? t.danger : look.color;
   const Mark = props.icon;
+  const height = props.height ?? sizes.touch;
+  const side = { tight: 9, usual: props.small && props.wide ? 8 : 14, roomy: 16 }[props.space ?? "usual"];
   return (
     <Touch
       role="button"
@@ -66,16 +71,16 @@ export function Button(props: {
       disabled={disabled}
       onPress={props.onPress}
       style={({ pressed, hovered }) => ({
-        minHeight: props.height ?? sizes.touch,
+        minHeight: height,
         width: props.wide ? "100%" : "auto",
         flexDirection: "row",
         gap: spaces.gap,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: props.small && props.wide ? 8 : 14,
+        paddingHorizontal: side,
         // A deletion stays red until it can start.
         opacity: disabled && red ? 0.4 : 1,
-        borderRadius: corners.control,
+        borderRadius: height > sizes.touch ? corners.bar : corners.control,
         borderWidth: kind === "inside" ? 0 : 1,
         borderColor: props.open ? t.ink : !pale ? look.edge : kind === "light" ? t.line : "transparent",
         backgroundColor: pale
@@ -187,6 +192,8 @@ export function IconButton(props: {
   active?: boolean;
   /** A small button beside a title. Its icon is as strong as the title. */
   quiet?: boolean;
+  /** Its icon is gray, because few people need it. */
+  muted?: boolean;
   /** For a button that opens something below it. */
   expanded?: boolean;
   /** Runs after a long press. */
@@ -228,7 +235,9 @@ export function IconButton(props: {
     >
       <Mark
         size={props.quiet ? 18 : undefined}
-        color={disabled && !strong ? t.strong : solid ? t.onMain : props.quiet ? t.muted : t.ink}
+        color={
+          disabled && !strong ? t.strong : solid ? t.onMain : props.quiet || props.muted ? t.muted : t.ink
+        }
       />
     </Touch>
   );

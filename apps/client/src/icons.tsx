@@ -352,7 +352,7 @@ export const Tag = icon(
     <Circle cx={7} cy={8} r={0.6} />
   </>,
 );
-export const Trash = path("M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11");
+export const Trash = path("M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5M11.5 8.5v5");
 export const Unlock = icon(
   <>
     <Rect x={4.5} y={9} width={11} height={8} rx={2} />

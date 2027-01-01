@@ -57,6 +57,11 @@ export function LateCard(props: {
   );
 }
 
+/** Takes a message back that did not leave yet. */
+export const StopButton = (props: { onPress: () => void }) => (
+  <Button kind="quiet" small space="tight" label="Do not send" onPress={props.onPress} />
+);
+
 /** What the message field gets back. */
 export type Stopped = { message: Message; target: string; clientId?: string };
 
@@ -104,8 +109,16 @@ function OnDevice(props: { message: Kept; onStop: (x: Stopped) => void }) {
         )}
         {!leaves && (
           <Row end>
-            {x.error && <Button kind="solid" network={x.network} label="Retry" onPress={() => sendKept(x)} />}
-            <Button kind="quiet" label="Do not send" onPress={stop} />
+            {x.error && (
+              <Button
+                kind="solid"
+                space="roomy"
+                network={x.network}
+                label="Retry"
+                onPress={() => sendKept(x)}
+              />
+            )}
+            <StopButton onPress={stop} />
           </Row>
         )}
       </Beside>

@@ -54,6 +54,8 @@ export function Backdrop(props: { dark?: boolean; onPress: () => void }) {
 const looks = (t: Theme) => ({
   /** On a page or a card. */
   plain: { rest: "transparent", over: t.soft, down: t.pressed, on: t.selected },
+  /** In a card. The selected row is as gray as the one below the mouse. */
+  row: { rest: "transparent", over: t.soft, down: t.pressed, on: t.soft },
   /** In a list on the color of the panel. */
   list: { rest: "transparent", over: t.hover, down: t.pressed, on: t.selected },
   /** A gray box, for example a large button with an icon above its name. */
@@ -69,8 +71,12 @@ const looks = (t: Theme) => ({
 /** The colors, the borders, and the corners come from `kind` and `corner`. */
 type Layout = Omit<ViewStyle, "backgroundColor" | "borderColor" | "borderWidth" | "borderRadius">;
 
+/** "dashed" waits for something, "faint" is one of many cards near each other, and "thin" has one line at all times. */
+type Edge = "dashed" | "faint" | "thin";
+
 /** The border of a card. It becomes thicker while the card is selected, and the text does not move. */
-function borderOf(t: Theme, on: boolean, edge?: "dashed" | "faint", style?: Layout): ViewStyle {
+function borderOf(t: Theme, on: boolean, edge?: Edge, style?: Layout): ViewStyle {
+  if (edge === "thin") return { borderWidth: 1.5, borderColor: on ? t.ink : t.edge };
   const dashed = edge === "dashed";
   const padding = Number(style?.paddingHorizontal ?? style?.padding ?? 0);
   return {
@@ -103,10 +109,10 @@ export function Tap({
   /** Read by a screen reader. */
   label: string;
   kind?: keyof ReturnType<typeof looks>;
-  /** "frame" is the inner side of a card with a border. */
-  corner?: keyof typeof corners | "frame";
-  /** For a card: "dashed" waits for something, and "faint" is one of many cards near each other. */
-  edge?: "dashed" | "faint";
+  /** "card" is the corner of a card, and "frame" is its inner side. */
+  corner?: keyof typeof corners | "card" | "frame";
+  /** For a card. */
+  edge?: Edge;
   selected?: boolean;
   "aria-current"?: "page" | "true";
   style?: Layout;
@@ -123,7 +129,7 @@ export function Tap({
       {...rest}
       style={({ pressed, hovered }) => ({
         ...style,
-        borderRadius: corner === "frame" ? Math.max(t.radius - 1, 0) : corner && corners[corner],
+        borderRadius: corner && { ...corners, card: t.radius, frame: Math.max(t.radius - 1, 0) }[corner],
         ...(kind === "card" && borderOf(t, on, edge, style)),
         opacity: rest.disabled ? 0.5 : kind === "bare" && (pressed || hovered) ? 0.8 : 1,
         backgroundColor: pressed ? look.down : on ? look.on : hovered ? look.over : look.rest,

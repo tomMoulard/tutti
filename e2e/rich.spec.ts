@@ -438,7 +438,7 @@ test.describe("a server on the internet", () => {
     const sheet = page.getByRole("dialog", { name: "Forward" });
     await sheet.getByLabel("Find a person or a team").fill("bob");
     await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
-    await expect(sheet).toContainText("SMS cannot carry files. It sends a link for 7 days.");
+    await expect(sheet).toContainText("SMS cannot carry files. It sends a link.");
     await button(page, "Forward the message").click();
     await expect.poll(async () => (await hub.sent())[0]).toMatch(/^sms:.*\/shared\//s);
   });
@@ -452,7 +452,7 @@ test.describe("a server on the internet", () => {
     await button(page, "Forward").last().click();
     const sheet = page.getByRole("dialog", { name: "Forward" });
     await sheet.getByRole("checkbox", { name: /^Board games/ }).click();
-    await expect(sheet).toContainText("SMS cannot carry files. It sends a link for 7 days.");
+    await expect(sheet).toContainText("SMS cannot carry files. It sends a link.");
     await sheet.getByRole("button", { name: "Close" }).click();
 
     await chat(page, "Board games").click();

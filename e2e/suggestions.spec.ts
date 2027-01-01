@@ -88,9 +88,16 @@ test("a message offers what its text asks for", async ({ page, hub }, info) => {
   await dinner.getByRole("button", { name: /^Add to calendar, / }).click();
   expect((await file).suggestedFilename()).toBe("event.ics");
   await expect(dinner.getByRole("status")).toContainText("Calendar file saved, ");
+  await button(page, "Show the calendar button again").click();
+  const again = page.waitForEvent("download");
+  await dinner.getByRole("button", { name: /^Add to calendar, / }).click();
+  await again;
+  await expect(dinner.getByRole("status")).toContainText("Calendar file saved, ");
 
   await call.getByRole("button", { name: /^Set alarm for / }).click();
   await expect(call.getByRole("status")).toContainText("Alarm set for ");
+  // The line below does not tell the same time again.
+  await expect(call).not.toContainText("reminder");
   await page.screenshot({ path: info.outputPath("done.png") });
   await button(page, "Undo the alarm").click();
   await expect(call.getByRole("button", { name: /^Set alarm for / })).toBeVisible();

@@ -18,6 +18,8 @@ export function T(props: {
   danger?: boolean;
   color?: string;
   lines?: number;
+  /** Its lines are near each other, in a card with a choice. */
+  tight?: boolean;
   /** The text is as wide as the longest of these. */
   texts?: string[];
   heading?: boolean;
@@ -38,7 +40,7 @@ export function T(props: {
         {
           color,
           fontSize: size,
-          lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.45)),
+          lineHeight: Math.round(size * (size > 18 ? 1.25 : props.tight ? 1.3 : 1.45)),
           letterSpacing: size > 18 ? size * -0.02 : 0,
           ...fontStyle(
             props.code ? t.codeFont : t.font,

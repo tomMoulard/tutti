@@ -58,7 +58,7 @@ function Silent(props: { phone: boolean }) {
       text={`${last ? `Last contact ${dayTime(timestampFromDate(last))}. ` : ""}You can read what this ${thisDevice()} has kept.`}
     >
       {change && <Button kind="quiet" label="Change the address" onPress={() => shell()?.changeServer?.()} />}
-      <Button kind="light" label="Try now" onPress={callNow} />
+      <Button kind="raised" label="Try now" onPress={callNow} />
     </Notice>
   );
 }
@@ -76,7 +76,7 @@ function NoNetwork({ network: n }: { network: Network }) {
       title={`${n.label} does not answer`}
       text={error || `The other networks work. Your ${n.label} messages wait.`}
     >
-      <Button kind="light" label="Try now" disabled={busy} onPress={again} />
+      <Button kind="raised" label="Try now" disabled={busy} onPress={again} />
     </Notice>
   );
 }

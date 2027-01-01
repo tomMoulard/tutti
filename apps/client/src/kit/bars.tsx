@@ -294,12 +294,13 @@ function InkButton(props: {
   label: string;
   hint?: string;
   soft?: boolean;
+  large?: boolean;
   /** The color of the letters behind it, for the one thing that the user wants. */
   strong?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
-  const { strong } = props;
+  const { strong, large } = props;
   return (
     <Touch
       role="button"
@@ -309,7 +310,7 @@ function InkButton(props: {
         minHeight: sizes.touch,
         justifyContent: "center",
         paddingHorizontal: props.soft ? 14 : spaces.near,
-        borderRadius: props.soft ? corners.control : corners.inner,
+        borderRadius: props.soft || large ? corners.control : corners.inner,
         // The usual color of the focus is the color of the bar.
         outlineColor: t.onInk,
         backgroundColor: mix(
@@ -319,7 +320,11 @@ function InkButton(props: {
         ),
       })}
     >
-      <T size={sizes.text.second} weight="medium" color={strong ? t.ink : t.onInk}>
+      <T
+        size={large ? sizes.text.normal : sizes.text.second}
+        weight="medium"
+        color={strong ? t.ink : t.onInk}
+      >
         {props.label}
       </T>
     </Touch>
@@ -333,9 +338,14 @@ export function ActionBar(props: {
   /** Read by a screen reader in place of the action. */
   hint?: string;
   strong?: boolean;
+  /** Above the message field of a phone. */
+  large?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
+  const { large } = props;
+  const edge = large ? 8 : 6;
+  const start = large ? 18 : spaces.side;
   return (
     <View
       role="status"
@@ -343,19 +353,29 @@ export function ActionBar(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: spaces.gap,
-        minHeight: sizes.touch + 12,
-        padding: 6,
-        paddingLeft: spaces.side,
-        paddingRight: props.action ? 6 : spaces.side,
-        borderRadius: corners.bar,
+        minHeight: sizes.touch + 2 * edge,
+        padding: edge,
+        paddingLeft: start,
+        paddingRight: props.action ? edge : start,
+        borderRadius: large ? t.radius : corners.bar,
         backgroundColor: t.ink,
       }}
     >
-      <T size={sizes.text.second} color={t.onInk} style={{ flexGrow: 1, flexShrink: 1 }}>
+      <T
+        size={large ? sizes.text.normal : sizes.text.second}
+        color={t.onInk}
+        style={{ flexGrow: 1, flexShrink: 1 }}
+      >
         {props.text}
       </T>
       {props.action && (
-        <InkButton label={props.action} hint={props.hint} strong={props.strong} onPress={props.onPress} />
+        <InkButton
+          label={props.action}
+          hint={props.hint}
+          strong={props.strong}
+          large={large}
+          onPress={props.onPress}
+        />
       )}
     </View>
   );

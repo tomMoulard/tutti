@@ -89,7 +89,7 @@ export function DeleteSheet(props: { message: Message; networks: Network[]; onCl
   const [forEveryone, setForEveryone] = useState(m.canDeleteForEveryone);
   const kept = keepers(m);
   return (
-    <Sheet title="Delete this message?" width={440} onClose={props.onClose}>
+    <Sheet bare="question" title="Delete this message?" width={440} onClose={props.onClose}>
       <View
         style={{
           flexDirection: "row",
@@ -178,8 +178,13 @@ export const keepTitle = (chat: Chat) =>
 export function KeptSheet(props: { message: Message; chat?: Chat; onClose: () => void }) {
   const { message: m, chat } = props;
   return (
-    <Sheet title={goneText(m)} width={440} onClose={props.onClose}>
-      <T>Tutti kept its copy. Only you see it, and {firstName(m.senderName)} is not told.</T>
+    <Sheet
+      bare="question"
+      title={goneText(m)}
+      text={`Tutti kept its copy. Only you see it, and ${firstName(m.senderName)} is not told.`}
+      width={440}
+      onClose={props.onClose}
+    >
       {chat && <KeepSwitch chat={chat} />}
       <DeleteButtons
         close="Close"
@@ -274,26 +279,32 @@ function Places(props: { message: Message; networks: Network[] }) {
   const t = useTheme();
   const { networks } = props;
   const copies = props.message.copies.toSorted((a, b) => Number(b.deleted) - Number(a.deleted));
-  const state = (c: MessageCopy) => {
+  const state = (c: MessageCopy, people: string) => {
     if (c.deleted) return "Deleted";
     if (c.error) return refusal(c);
-    return `${c.limitSeconds > 0 ? "Too late. " : ""}${whyStays(c, networks)}`;
+    if (c.limitSeconds > 0) return `Too late. ${whyStays(c, networks)}`;
+    return c.notConnected ? whyStays(c, networks) : `${labelsOf([c], networks)} stays with ${people}`;
   };
   // The people of one network with the same answer share a row.
-  const keyOf = (c: MessageCopy) => `${c.network} ${state(c)}`;
+  const keyOf = (c: MessageCopy) => `${c.network} ${state(c, "")}`;
+  const rows = [...new Set(copies.map(keyOf))].map((key) => copies.filter((c) => keyOf(c) === key));
   return (
     <Card>
-      {copies
-        .filter((c, i) => copies.findIndex((x) => keyOf(x) === keyOf(c)) === i)
-        .map((c) => (
-          <ListRow
-            key={keyOf(c)}
-            left={<Net network={c.network} />}
-            title={capital(peopleOf(copies.filter((x) => keyOf(x) === keyOf(c))))}
-            subtitle={state(c)}
-            right={c.deleted && <Check color={t.ink} />}
-          />
-        ))}
+      {rows.map((row) => {
+        const [c] = row;
+        const people = peopleOf(row);
+        return (
+          c && (
+            <ListRow
+              key={`${c.network} ${people}`}
+              left={<Net network={c.network} />}
+              title={capital(people)}
+              subtitle={state(c, people)}
+              right={c.deleted && <Check color={t.ink} />}
+            />
+          )
+        );
+      })}
     </Card>
   );
 }

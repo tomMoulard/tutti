@@ -1,5 +1,5 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
 import {
@@ -120,20 +120,21 @@ export function StatusLine(props: {
   things: Thing[];
   many: boolean;
   right: boolean;
+  /** The details are on the screen. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const { message: m, many, right } = props;
+  const { message: m, many, right, open, onOpen } = props;
   const phone = useWindowDimensions().width < 600;
   const place = useAnchor();
-  const [open, setOpen] = useState(false);
   const step = stepOf(m);
   const flip = () => {
     if (!open) place.open();
-    setOpen(!open);
+    onOpen(!open);
   };
-  const close = () => setOpen(false);
   const steps = step && <Steps message={m} networks={props.networks} large={phone && many} />;
-  const things = many && props.things.map((x) => <Line key={x.title} {...x} large={phone} onUndo={close} />);
+  const things = many && props.things.map((x) => <Line key={x.title} {...x} large={phone} />);
   return (
     <View style={{ maxWidth: "100%", gap: 5, alignItems: right ? "flex-end" : "flex-start" }}>
       <View
@@ -159,7 +160,7 @@ export function StatusLine(props: {
         {many && <LineButton icon={More} label="More about this message" open={open} onPress={flip} />}
       </View>
       {open && (
-        <Details phone={phone} many={many} right={right} anchor={place.anchor} onClose={close}>
+        <Details phone={phone} many={many} right={right} anchor={place.anchor} onClose={() => onOpen(false)}>
           {steps}
           {phone && steps && things && <Rule />}
           {things}
@@ -197,7 +198,7 @@ function Details(props: {
   const { anchor, onClose, children } = props;
   if (props.phone && props.many)
     return (
-      <Sheet title="This message" onClose={onClose}>
+      <Sheet bare="list" title="This message" onClose={onClose}>
         <View>{children}</View>
       </Sheet>
     );
@@ -225,17 +226,11 @@ function Details(props: {
 
 function Rule() {
   const t = useTheme();
-  return <View style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: t.line }} />;
+  return <View style={{ height: 1, marginVertical: 4, marginHorizontal: 6, backgroundColor: t.line }} />;
 }
 
 /** One line of the details, for example "Read 10:04". A phone shows it large in a sheet. */
-function Line(props: {
-  title: string;
-  value?: string;
-  undo?: Thing["undo"];
-  large?: boolean;
-  onUndo?: () => void;
-}) {
+function Line(props: { title: string; value?: string; undo?: Thing["undo"]; large?: boolean }) {
   const { large, undo } = props;
   return (
     <View
@@ -244,7 +239,7 @@ function Line(props: {
         alignItems: "center",
         gap: 12,
         minHeight: large ? 48 : undo ? 36 : 28,
-        paddingHorizontal: large ? 4 : 0,
+        paddingHorizontal: large ? 6 : 0,
       }}
     >
       <T size={large ? 15 : 14} weight={large ? "medium" : undefined} style={{ flex: 1 }}>
@@ -256,15 +251,8 @@ function Line(props: {
         </T>
       )}
       {undo && (
-        <View style={{ marginVertical: -6, marginRight: -12 }}>
-          <Button
-            kind="quiet"
-            label={undo.label}
-            onPress={() => {
-              undo.run();
-              props.onUndo?.();
-            }}
-          />
+        <View style={{ marginVertical: -6, marginRight: -8 }}>
+          <Button kind="quiet" space="tight" label={undo.label} onPress={undo.run} />
         </View>
       )}
     </View>

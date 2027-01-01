@@ -104,7 +104,13 @@ export function ListRow(props: {
     paddingVertical: inner ? spaces.tight : spaces.gap,
   } as const;
   const row = props.onPress ? (
-    <Tap label={props.hint ?? props.title} selected={props.selected} onPress={props.onPress} style={style}>
+    <Tap
+      kind="row"
+      label={props.hint ?? props.title}
+      selected={props.selected}
+      onPress={props.onPress}
+      style={style}
+    >
       {content}
     </Tap>
   ) : (
@@ -224,7 +230,7 @@ export function CheckRow(props: {
             {props.title}
           </T>
           {props.subtitle && (
-            <T size={sizes.text.small} muted lines={2}>
+            <T size={sizes.text.small} muted>
               {props.subtitle}
             </T>
           )}
@@ -254,7 +260,8 @@ export function ChoiceCards<V>(props: Choices<V>) {
             key={o.title}
             role="radio"
             kind="card"
-            corner="bar"
+            corner="card"
+            edge="thin"
             label={`${o.title}. ${o.text}`}
             selected={on}
             onPress={() => props.onChange(o.value)}
@@ -266,10 +273,12 @@ export function ChoiceCards<V>(props: Choices<V>) {
               paddingHorizontal: 14,
             }}
           >
-            <Radio on={on} />
+            <DotRadio on={on} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <T bold>{o.title}</T>
-              <T size={sizes.text.second} muted>
+              <T bold tight size={sizes.text.small}>
+                {o.title}
+              </T>
+              <T tight size={sizes.text.second} muted>
                 {o.text}
               </T>
             </View>
@@ -314,6 +323,27 @@ export function ChoiceRows<V>(props: Choices<V>) {
           );
         })}
       </Card>
+    </View>
+  );
+}
+
+/** A thin ring with a dot, beside the first line of a card. */
+function DotRadio(props: { on: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 20,
+        height: 20,
+        marginTop: 1,
+        borderRadius: 10,
+        borderWidth: 1.5,
+        borderColor: props.on ? t.ink : t.edge,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {props.on && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.ink }} />}
     </View>
   );
 }

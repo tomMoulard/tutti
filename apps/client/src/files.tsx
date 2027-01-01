@@ -31,7 +31,7 @@ import {
   T,
 } from "./kit";
 import { languageName } from "./languages";
-import { firstName } from "./names";
+import { firstName, writerOf } from "./names";
 import { OnceCard } from "./Once";
 import { MissingLanguage } from "./onDevice";
 import { closePdf, drawPage, openPdf } from "./pdf";
@@ -234,7 +234,7 @@ export type ViewerActions = {
 
 /** What the viewer tells about a message: who sent it, when, and where. */
 export const aboutMessage = (m: Message) => ({
-  from: `${m.fromMe ? "You" : firstName(m.senderName)}, ${dayAt(m.sentAt)}`,
+  from: `${writerOf(m)}, ${dayAt(m.sentAt)}`,
   network: m.network,
   to: m.fromMe || m.teamId ? undefined : firstName(m.senderName),
 });

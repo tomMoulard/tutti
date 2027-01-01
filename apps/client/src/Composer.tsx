@@ -103,7 +103,7 @@ import { PlaceSheet, type Spot } from "./PlaceSheet";
 import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useVoiceText, wordsOf } from "./speech";
-import { fileNotes, findTarget, lostDiscussion, readMail, sendsLink } from "./targets";
+import { fileNotesWithTime, findTarget, lostDiscussion, readMail, sendsLink } from "./targets";
 import { useTheme } from "./theme";
 import { sendLaterChoices, whenFull, whenLater } from "./time";
 import type { Stopped } from "./Waiting";
@@ -861,7 +861,8 @@ export function Composer(props: {
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
   // It tells before the send that a link leaves, and when it ends.
-  const filesText = leaves.length > 0 && target && !noNetwork && !noFiles ? fileNotes(target.networks) : "";
+  const filesText =
+    leaves.length > 0 && target && !noNetwork && !noFiles ? fileNotesWithTime(target.networks) : "";
   const linkDays = target?.networks.find(sendsLink)?.fileLinkDays;
   const usualLine = (x: Target): Line | undefined => {
     if (noNetwork) return { title: selectPlace };

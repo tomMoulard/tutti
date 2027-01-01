@@ -117,10 +117,13 @@ test("three things at a message go behind the dots, and each has its way back", 
   await expect(mine.getByText("pinned", { exact: false })).toHaveCount(0);
   await expect(dialog(page)).toContainText("SMS does not say when it is read");
   await button(page, "Unpin").click();
-  await expect(dialog(page)).toHaveCount(0);
-  await mine.getByRole("button", { name: "More about this message" }).click();
   await expect(dialog(page)).not.toContainText("Pinned");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
+  // The details stay, also when they are few.
+  await expect(dialog(page)).not.toContainText("Starred");
+  await expect(dialog(page)).toContainText("Reminder");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
   // Two things have space beside the time again.
   await expect(mine.getByText(/^\d\d:\d\d.*, reminder tomorrow, /)).toBeVisible();
   await expect(mine.getByRole("button", { name: "More about this message" })).toHaveCount(0);
@@ -146,7 +149,11 @@ test.describe("on a phone", () => {
     await button(page, "More about this message").tap();
     const sheet = page.getByRole("dialog", { name: "This message" });
     await expect(sheet).toContainText("Starred");
+    await expect(sheet.getByRole("button", { name: "Close" })).toHaveCount(0);
     await sheet.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await expect(sheet).not.toContainText("Reminder");
+    await expect(sheet).toContainText("Starred");
+    await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     await expect(mine).toHaveAccessibleName(/, pinned, starred, sent$/);
   });

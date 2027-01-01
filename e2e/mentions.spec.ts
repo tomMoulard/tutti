@@ -225,3 +225,20 @@ test("each name keeps the member that the user selected, also in a draft", async
     { address: "U1", start: 17, length: 8 },
   ]);
 });
+
+test("a name in the sheet of a message opens the person", async ({ page, hub }, info) => {
+  await say(hub, await group(hub), "Ask @1111 or @999", [
+    { address: "+33611111111", start: 4, length: 5 },
+    { owner: true, start: 13, length: 4 },
+  ]);
+  await open(page, "Bouldering");
+  const message = messages(page).getByRole("article").filter({ hasText: "Ask @" });
+  await message.hover();
+  await message.getByRole("button", { name: "More actions" }).click();
+  const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+  await expect(sheet.getByText("@Tom", { exact: true })).toHaveCSS("text-decoration-line", "underline");
+  await page.screenshot({ path: info.outputPath("sheet.png") });
+  await sheet.getByRole("link", { name: "@Zoé Martin" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Zoé Martin/ })).toBeVisible();
+});

@@ -90,16 +90,19 @@ export const networksOf = (networks: Network[], person?: Person) =>
 /** True when a file leaves as a link, because the network cannot carry it. */
 export const sendsLink = (n: Network) => !n.canSendFiles && n.fileLinkDays > 0;
 export const takesFiles = (n: Network) => n.canSendFiles || sendsLink(n);
-/** Tells before the message leaves what these networks get in place of a file, and when a link ends. */
-export const fileNotes = (networks: Network[]) =>
+/** What these networks get in place of a file. */
+export const fileNotes = (networks: Network[], linkTime = (_: Network) => "") =>
   networks
     .filter((n) => !n.canSendFiles)
     .map((n) =>
       sendsLink(n)
-        ? `${n.label} cannot carry files. It sends a link for ${n.fileLinkDays} days.`
+        ? `${n.label} cannot carry files. It sends a link${linkTime(n)}.`
         : `${n.label} gets only the name of a file.`,
     )
     .join(" ");
+/** The same, with the time that a link works. */
+export const fileNotesWithTime = (networks: Network[]) =>
+  fileNotes(networks, (n) => ` for ${n.fileLinkDays} days`);
 
 /** The network where the other person wrote last. */
 export const lastNetworkOf = (messages: Message[]) => messages.findLast((m) => !m.fromMe)?.network;

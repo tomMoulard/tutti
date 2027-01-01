@@ -18,16 +18,19 @@ import { spaces, useTheme } from "./theme";
 // The messages that delete themselves: the network gives the time, and Tutti
 // deletes its copy at the end, or keeps it when the user wants that.
 
+const day = 86400;
 const units: [number, string][] = [
-  [7 * 86400, "week"],
-  [86400, "day"],
+  [7 * day, "week"],
+  [day, "day"],
   [3600, "hour"],
   [60, "minute"],
   [1, "second"],
 ];
 
-/** "1 day", "90 days", or "4 weeks". */
+/** "1 day", "90 days", "4 weeks", or "2 days and 12 hours". */
 export function timerText(seconds: number): string {
+  const rest = seconds % day;
+  if (seconds > day && rest > 0) return `${timerText(seconds - rest)} and ${timerText(rest)}`;
   const [size, name] = units.find(([n]) => seconds >= n && seconds % n === 0) ?? [1, "second"];
   const count = seconds / size;
   return `${count} ${name}${count === 1 ? "" : "s"}`;

@@ -746,12 +746,22 @@ test("the field of a thread fills its card on the page of the threads", async ({
   expect(Math.round(whole.y + whole.height - own.y - own.height)).toBe(19);
 });
 
-test("the actions of a message are short, and the rare ones are behind one more step", async ({ page }) => {
+test("the actions of a message are short, and the rare ones are behind the dots of the sheet", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "Bob Chen");
   const sheet = await actions(page, "I am in the train");
   await expect(sheet.getByRole("button", { name: "Delete" })).toBeInViewport({ ratio: 1 });
   await expect(sheet.getByRole("button", { name: "Star" })).toHaveCount(0);
+  const rows = [/^Reply/, "Forward", "Remind me", "Pin", "Copy the text", "Mark as unread", "Delete"];
+  const tops = await Promise.all(
+    rows.map(async (name) => (await box(sheet.getByRole("button", { name, exact: true }))).y),
+  );
+  // Each row has the same height, with its line inside.
+  for (const [i, y] of tops.entries()) expect(y - (tops[0] ?? 0)).toBe(i * 60);
+  // A message of today has only its time.
+  await expect(sheet.getByText(/^Bob, \d\d:\d\d/)).toBeVisible();
   await sheet.getByRole("button", { name: "More", exact: true }).click();
   for (const name of ["Star", "Select", "Topic"])
     await expect(sheet.getByRole("button", { name, exact: true })).toBeVisible();
@@ -776,6 +786,31 @@ test("a forward shows few chats without the open one, and a search finds each ch
   await forward();
   await expect(chats).toHaveCount(3);
 });
+
+for (const [width, height, count] of [
+  [390, 844, 3],
+  [1360, 960, 5],
+] as const)
+  test(`the chats of a forward keep the order of the selection, at ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "Carol Diaz");
+    await bubble(page, "I pushed the new mockups").hover();
+    await bubble(page, "I pushed the new mockups").getByRole("button", { name: "Forward" }).click();
+    const sheet = page.getByRole("dialog", { name: "Forward" });
+    const chats = sheet.getByRole("checkbox");
+    const second = (await chats.nth(1).getAttribute("aria-label")) ?? "";
+    const first = (await chats.nth(0).getAttribute("aria-label")) ?? "";
+    await sheet.getByRole("checkbox", { name: second }).click();
+    await sheet.getByRole("checkbox", { name: first }).click();
+    await expect(chats).toHaveCount(count);
+    await expect(chats.nth(0)).toHaveAccessibleName(second);
+    await expect(chats.nth(1)).toHaveAccessibleName(first);
+    const name = (label: string) => label.split(/[ ,]/)[0];
+    await expect(sheet.getByText(new RegExp(`^${name(second)}.*, ${name(first)}`))).toBeVisible();
+    await expect(sheet.getByLabel("Add a message")).toBeInViewport({ ratio: 1 });
+    await expect(sheet.getByRole("switch")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("forward.png") });
+  });
 
 test("the emojis open above the message field", async ({ page }) => {
   await open(page, "Carol Diaz");

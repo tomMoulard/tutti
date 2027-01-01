@@ -1059,6 +1059,11 @@ function TeamView(props: Common & { teamId: string }) {
             placeOf={places.length > 1 ? placeOf : undefined}
             mail={mail}
             onChat={props.onChat}
+            onName={(identityId) => {
+              const member = teams.flatMap((x) => x.members).find((x) => x.identityId === identityId);
+              if (member) props.onChat?.({ case: "personId", value: member.personId });
+              else openPage("about");
+            }}
             showSender
             jump={jump}
             onSeen={filterKey === "" ? reading.seen : undefined}

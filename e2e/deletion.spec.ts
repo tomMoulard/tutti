@@ -57,17 +57,24 @@ for (const width of [390, 1360]) {
     const everyone = ask(page).getByRole("radio", { name: /^For everyone/ });
     await expect(everyone).toBeChecked();
     await expect(everyone).toContainText(
-      "It goes from WhatsApp for Inès too. Possible for 2 days after you send it.",
+      "It goes from WhatsApp for Inès too. Possible for 2 days and 12 hours after you send it.",
     );
     await expect(ask(page).getByRole("radio", { name: /^For me/ })).toContainText(
       "It goes from Tutti on all your devices. Inès keeps it.",
     );
     await shot(page, info, "dialog");
+    // A phone has no cross: the question has its own way out.
+    const phone = width < 600;
+    await expect(ask(page).getByRole("button", { name: "Close" })).toHaveCount(phone ? 0 : 1);
     await ask(page).getByRole("button", { name: "Delete" }).click();
     await expect(ask(page)).toHaveCount(0);
     await expect(bubble(page, "You deleted this message")).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Deleted for everyone" })).toBeVisible();
     await shot(page, info, "undo");
+    if (phone) {
+      const bar = page.getByRole("status").filter({ hasText: "Deleted for everyone" });
+      expect(await bar.boundingBox()).toMatchObject({ x: 16, y: 614, width: 358, height: 60 });
+    }
     await button(page, "Undo the deletion").click();
     await expect(bubble(page, "18:00 works.")).toBeVisible();
     expect(await deletions(hub)).toEqual([]);
@@ -113,7 +120,7 @@ test("a message stays with the reason when the network refuses", async ({ page, 
 
 test("the dialog tells why a message can only go from Tutti", async ({ page, hub }, info) => {
   await toInes(page, hub, "18:00 works.");
-  await hub.sql("UPDATE message SET sent_at = now() - interval '49 hours' WHERE body = '18:00 works.'");
+  await hub.sql("UPDATE message SET sent_at = now() - interval '61 hours' WHERE body = '18:00 works.'");
   await hub.call("Receive", { ...ines, body: "See you!" });
   await expect(bubble(page, "See you!")).toBeVisible();
   const reason = async (text: string, expected: string) => {
@@ -125,7 +132,7 @@ test("the dialog tells why a message can only go from Tutti", async ({ page, hub
   await ask(page).getByRole("button", { name: "Cancel" }).click();
   await reason(
     "18:00 works.",
-    "WhatsApp allows this for 2 days. This takes it out of Tutti, and Inès keeps it.",
+    "WhatsApp allows this for 2 days and 12 hours. This takes it out of Tutti, and Inès keeps it.",
   );
   await shot(page, info, "late");
   await ask(page).getByRole("button", { name: "Cancel" }).click();
@@ -186,7 +193,7 @@ test("a team tells who still has a message", async ({ page, hub }, info) => {
   await open(page, "Climbers");
   await expect(bubble(page, "the van").getByRole("button", { name: /Show when$/ })).toBeVisible();
   // Slack has no limit, and the limit of WhatsApp is over.
-  await hub.sql("UPDATE message SET sent_at = now() - interval '49 hours' WHERE body = 'I bring the van.'");
+  await hub.sql("UPDATE message SET sent_at = now() - interval '61 hours' WHERE body = 'I bring the van.'");
   await page.reload();
   await open(page, "Climbers");
   await startDelete(page, "the van");
@@ -200,8 +207,8 @@ test("a team tells who still has a message", async ({ page, hub }, info) => {
   const list = page.getByRole("dialog", { name: "Who still has it" });
   await expect(list).toContainText("Carol");
   await expect(list).toContainText("Deleted");
-  await expect(list).toContainText("Too late. WhatsApp allows this for 2 days.");
-  await expect(list).toContainText("Email cannot take a message back.");
+  await expect(list).toContainText("Too late. WhatsApp allows this for 2 days and 12 hours.");
+  await expect(list).toContainText("Email stays with Priya");
   await shot(page, info, "team");
 });
 
@@ -309,6 +316,7 @@ for (const width of [390, 1360]) {
     await shot(page, info, "why");
     await chosen.click();
     await expect(chosen).not.toBeChecked();
+    await expect(why.getByRole("button", { name: "Close" })).toHaveCount(width < 600 ? 1 : 2);
     await why.getByRole("button", { name: "Close" }).last().click();
     await expect(why).toHaveCount(0);
 

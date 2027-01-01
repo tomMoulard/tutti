@@ -118,6 +118,8 @@ export function LineLink(props: {
   plain?: boolean;
   /** As quiet as the text around it. */
   muted?: boolean;
+  /** In a line with the height of a button. */
+  large?: boolean;
   onPress: () => void;
 }) {
   return (
@@ -126,10 +128,15 @@ export function LineLink(props: {
       aria-label={props.hint}
       onPress={props.onPress}
       // The finger gets a large target, and the line keeps its height.
-      style={() => ({ height: sizes.touch, marginVertical: -13, justifyContent: "center" })}
+      style={() => ({
+        height: sizes.touch,
+        marginVertical: -13,
+        paddingHorizontal: props.large ? 6 : 0,
+        justifyContent: "center",
+      })}
     >
       <T
-        size={13}
+        size={props.large ? sizes.text.second : sizes.text.small}
         weight={props.muted ? "regular" : "medium"}
         muted={props.muted}
         style={{ textDecorationLine: props.plain ? "none" : "underline" }}

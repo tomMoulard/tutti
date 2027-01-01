@@ -9,7 +9,7 @@ import { Button, Card, ErrorText, fullSentence, ListRow, Net, Row, T } from "./k
 import { giveMyPosition } from "./live";
 import { firstName } from "./names";
 import { networkLabel } from "./Sender";
-import { fileNotes, sendsLink } from "./targets";
+import { fileNotesWithTime, sendsLink } from "./targets";
 
 type FailedProps = {
   message: Message;
@@ -33,7 +33,7 @@ type Way = {
 /** What a different network makes of the message. */
 const changesOn = (network: Network, m: Message) =>
   [
-    m.attachments.length > 0 && fileNotes([network]),
+    m.attachments.length > 0 && fileNotesWithTime([network]),
     m.card && cardNotes([network], [m.card], { author: m.forwardedFrom !== "" }),
   ]
     .filter(Boolean)
@@ -113,6 +113,7 @@ export function Failed(
             key={w.hint}
             // Soft when the other people got the message.
             kind={i === 0 && nobody(m) ? "solid" : "soft"}
+            space="roomy"
             network={w.network}
             label={w.label}
             hint={w.hint}

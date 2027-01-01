@@ -101,7 +101,7 @@ import { Backdrop, Written } from "./look";
 import { AddedLine, whoGot } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
-import { firstName, names, senderOf } from "./names";
+import { firstName, names, senderOf, writerOf } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
 import type { Kept } from "./outbox";
@@ -120,7 +120,7 @@ import {
   sharedFirstNames,
   useHasPhotos,
 } from "./Sender";
-import { Suggestions } from "./Suggestions";
+import { Suggestions, tellsAlarm } from "./Suggestions";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
@@ -128,7 +128,7 @@ import { useTheme } from "./theme";
 import { day, dayKey, dayTime, onDate, time, timeInside, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import { translateHere } from "./translateHere";
-import { LateCard, Outbox, type Stopped } from "./Waiting";
+import { LateCard, Outbox, StopButton, type Stopped } from "./Waiting";
 
 export type Common = {
   networks: Network[];
@@ -167,6 +167,8 @@ export type Common = {
   onShareLive?: (m: Message) => void;
   /** Opens a different chat. */
   onChat?: (target: Chat["target"]) => void;
+  /** Opens the member that a message names, by the ID of the identity, or all of them without an ID. */
+  onName?: (identityId: string) => void;
 };
 
 // What the user does with a message. A bubble calls them, and never shows them.
@@ -180,6 +182,7 @@ const handlers = [
   "onThread",
   "onUndo",
   "onChat",
+  "onName",
   "onShareLive",
 ] as const;
 type Handler = (typeof handlers)[number];
@@ -705,7 +708,7 @@ function thingsOf(m: Message, run: (action: () => Promise<unknown>) => unknown):
     });
   if (m.remindAt) {
     things.push({
-      word: `reminder ${timeInside(m.remindAt)}`,
+      word: tellsAlarm(m) ? undefined : `reminder ${timeInside(m.remindAt)}`,
       title: "Reminder",
       value: dayTime(m.remindAt),
       undo: { label: "Cancel", run: () => run(() => api.setReminder({ messageId: m.id })) },
@@ -744,6 +747,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const [open, setOpen] = useState(false);
   // The actions of the message. The ones that the user rarely needs come after a press on "More".
   const [sheet, setSheet] = useState<"" | "first" | "all">("");
+  // The look of the details stays until they close, also when they lose a line.
+  const [told, setTold] = useState<"few" | "many">();
   const [copied, setCopied] = useState(false);
   const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
   const [emoji, setEmoji] = useState("");
@@ -889,7 +894,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const step = stepOf(m);
   const note = mine ? progress(m) : "";
   // The mark of the step is one more thing beside the time.
-  const many = !m.deleted && !moves(m) && !nobody(m) && things.length + (step ? 1 : 0) > 2;
+  const many =
+    told === "many" || (!m.deleted && !moves(m) && !nobody(m) && things.length + (step ? 1 : 0) > 2);
   // A message on its way tells only this, unless there is more to tell than its time.
   const plain = moves(m) && context.length === 1 && words.length === 0 && failed.length === 0;
   const timeBelow = timeAbove ? "" : at;
@@ -1012,6 +1018,12 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       ),
     ),
   ];
+  const openName =
+    props.onName &&
+    ((who: string) => {
+      setSheet("");
+      props.onName?.(who);
+    });
   const explain = m.authorDeleted && props.onKept ? () => props.onKept?.(m) : undefined;
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
@@ -1268,7 +1280,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             </View>
           )}
           {thread && !props.mail && <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />}
-          {(translation ||
+          {(told ||
+            translation ||
             automatic.offer ||
             (!noLine &&
               (last ||
@@ -1279,7 +1292,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 m.pinned ||
                 m.reactions.length > 0 ||
                 failed.length > 0))) && (
-            <StatusLine message={m} networks={props.networks} things={things} many={many} right={right}>
+            <StatusLine
+              message={m}
+              networks={props.networks}
+              things={things}
+              many={many}
+              right={right}
+              open={told !== undefined}
+              onOpen={(open) => setTold(open ? (many ? "many" : "few") : undefined)}
+            >
               <T size={13} muted style={{ flexShrink: 1 }}>
                 {copied ? "copied" : details.join(", ")}
                 {m.authorDeleted && (
@@ -1352,7 +1373,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               }
             />
           )}
-          {waiting.length > late.length && <Button kind="quiet" label="Do not send" onPress={stop} />}
+          {waiting.length > late.length && <StopButton onPress={stop} />}
           {late[0]?.waitsSince && (
             <LateCard
               text={summary(m)}
@@ -1379,7 +1400,13 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           <ErrorText text={error} />
         </View>
         {sheet !== "" && (
-          <Sheet title="Message" onClose={() => setSheet("")}>
+          <Sheet
+            title="Message"
+            beside={
+              sheet === "first" && <IconButton label="More" icon={More} onPress={() => setSheet("all")} />
+            }
+            onClose={() => setSheet("")}
+          >
             <View
               style={{
                 backgroundColor: t.panel,
@@ -1392,10 +1419,16 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               <Row gap={7}>
                 <Mark places={placesOf(m)} networks={props.networks} />
                 <T size={13} muted>
-                  {aboutMessage(m).from}
+                  {writerOf(m)}, {timeInside(m.sentAt)}
                 </T>
               </Row>
-              <T lines={4}>{summary(m)}</T>
+              <T lines={4}>
+                {m.body ? (
+                  <ShowNames {...takeNames(m.body, m.mentions)} color={t.ink} quoted onName={openName} />
+                ) : (
+                  summary(m)
+                )}
+              </T>
             </View>
             {canPick && (
               <View style={{ flexDirection: "row", gap: 8 }}>
@@ -1433,11 +1466,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {props.onUnread && !mine && (
                 <ListRow icon={Hide} title="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
               )}
-              {sheet === "first" ? (
-                <ListRow icon={More} title="More" onPress={() => setSheet("all")} />
-              ) : (
-                rareActions()
-              )}
+              {sheet === "all" && rareActions()}
               <ListRow deletes icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
             </Card>
           </Sheet>

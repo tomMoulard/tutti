@@ -54,7 +54,7 @@ func TestDeleteForEveryone(t *testing.T) {
 	file, _ := upload(t, e, "a.txt", "a")
 	m := say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "at nine", ReplyTo: id, AttachmentIds: []string{file}})
 	answer := say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "or ten", ReplyTo: m.Id})
-	if c := m.Copies; len(c) != 1 || !c[0].CanDelete || c[0].LimitSeconds != 48*3600 || strings.Join(c[0].People, "") != "Alice" {
+	if c := m.Copies; len(c) != 1 || !c[0].CanDelete || c[0].LimitSeconds != 60*3600 || strings.Join(c[0].People, "") != "Alice" {
 		t.Errorf("copies = %v", c)
 	}
 
@@ -184,19 +184,19 @@ func TestDeleteInATeamOfManyNetworks(t *testing.T) {
 		slices.Sort(out)
 		return strings.Join(out, "\n")
 	}
-	if got := state(); got != "email Ann 0 deleted=false can=false \nslack Carol -1 deleted=false can=true \nwhatsapp Alice 172800 deleted=false can=true " {
+	if got := state(); got != "email Ann 0 deleted=false can=false \nslack Carol -1 deleted=false can=true \nwhatsapp Alice 216000 deleted=false can=true " {
 		t.Errorf("before:\n%s", got)
 	}
 	breaks(t, e, "slack", "no network")
 	deleteMessage(t, e, m.Id, true)
 	ended(t, e, m.Id)
-	if got := state(); byID(t, e, m.Id).Body != "at nine" || got != "email Ann 0 deleted=false can=false \nslack Carol -1 deleted=false can=true Slack refused: no network\nwhatsapp Alice 172800 deleted=true can=false " {
+	if got := state(); byID(t, e, m.Id).Body != "at nine" || got != "email Ann 0 deleted=false can=false \nslack Carol -1 deleted=false can=true Slack refused: no network\nwhatsapp Alice 216000 deleted=true can=false " {
 		t.Errorf("after the refusal:\n%s", got)
 	}
 	breaks(t, e, "slack", "")
 	deleteMessage(t, e, m.Id, true)
 	ended(t, e, m.Id)
-	if got := state(); !byID(t, e, m.Id).Deleted || got != "email Ann 0 deleted=false can=false \nslack Carol -1 deleted=true can=false \nwhatsapp Alice 172800 deleted=true can=false " {
+	if got := state(); !byID(t, e, m.Id).Deleted || got != "email Ann 0 deleted=false can=false \nslack Carol -1 deleted=true can=false \nwhatsapp Alice 216000 deleted=true can=false " {
 		t.Errorf("after the second try:\n%s", got)
 	}
 	if got := slices.Sorted(slices.Values(signals(t, e))); len(got) != 2 || !strings.HasPrefix(got[0], "slack delete") || !strings.HasPrefix(got[1], "whatsapp delete") {
@@ -253,7 +253,7 @@ func TestDeleteTooLateForTheNetwork(t *testing.T) {
 	e := Start(t)
 	person := e.Receive("whatsapp", "+33600000002", "Alice", "when?")
 	m := say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "at nine"})
-	if _, err := e.Pool.Exec(t.Context(), "UPDATE message SET sent_at = now() - interval '49 hours' WHERE id = $1", m.Id); err != nil {
+	if _, err := e.Pool.Exec(t.Context(), "UPDATE message SET sent_at = now() - interval '61 hours' WHERE id = $1", m.Id); err != nil {
 		t.Fatal(err)
 	}
 	_, err := e.DeleteMessage(t.Context(), &v1.DeleteMessageRequest{MessageId: m.Id, ForEveryone: true})

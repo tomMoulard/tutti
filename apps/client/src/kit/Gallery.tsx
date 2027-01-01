@@ -380,7 +380,7 @@ function PopoverExample() {
   );
 }
 
-const kinds = ["solid", "soft", "quiet", "light", "danger", "inside"] as const;
+const kinds = ["solid", "soft", "quiet", "light", "danger", "inside", "raised"] as const;
 const networks =
   "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky gvoice x googlechat discord phone";
 const text = "I will be there at 18:00.";
@@ -468,6 +468,15 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Small">
             <Button small label="Add" onPress={nothing} />
           </Shown>
+          <Shown name="Less space at its sides">
+            <Button small space="tight" kind="quiet" label="Do not send" onPress={nothing} />
+          </Shown>
+          <Shown name="More space at its sides">
+            <Button space="roomy" kind="solid" network="sms" label="Retry" onPress={nothing} />
+          </Shown>
+          <Shown name="High, at the end of a sheet">
+            <Button height={48} kind="danger" label="Delete" onPress={nothing} />
+          </Shown>
           <Shown name="Opens something">
             <Button small opens kind="quiet" label="1 more reply" onPress={nothing} />
           </Shown>
@@ -495,6 +504,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Quiet">
             <IconButton icon={Pencil} label="Edit" quiet onPress={nothing} />
+          </Shown>
+          <Shown name="Muted">
+            <IconButton icon={Close} label="Hide" muted onPress={nothing} />
           </Shown>
           <Shown name="Open">
             <IconButton icon={More} label="More" quiet expanded onPress={nothing} />
@@ -1249,19 +1261,35 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
     title: "Sheets",
     parts: {
       Sheet: () => (
-        <Shown name="A dialog, and a sheet from the bottom on a phone">
-          <Opens name="sheet">
-            {(close) => (
-              <Sheet
-                title="Merge these two chats?"
-                footer={<Button kind="solid" wide label="Merge" onPress={close} />}
-                onClose={close}
-              >
-                <T>You can split them again.</T>
-              </Sheet>
-            )}
-          </Opens>
-        </Shown>
+        <>
+          <Shown name="Without a grabber and a cross on a phone">
+            <Opens name="question">
+              {(close) => (
+                <Sheet
+                  bare="question"
+                  title="Inès deleted this message"
+                  text="Tutti kept its copy."
+                  onClose={close}
+                >
+                  <Button label="Close" onPress={close} />
+                </Sheet>
+              )}
+            </Opens>
+          </Shown>
+          <Shown name="A dialog, and a sheet from the bottom on a phone">
+            <Opens name="sheet">
+              {(close) => (
+                <Sheet
+                  title="Merge these two chats?"
+                  footer={<Button kind="solid" wide label="Merge" onPress={close} />}
+                  onClose={close}
+                >
+                  <T>You can split them again.</T>
+                </Sheet>
+              )}
+            </Opens>
+          </Shown>
+        </>
       ),
       SheetButtons: () => (
         <Shown name="The last buttons of a sheet" wide>
@@ -1397,6 +1425,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               action="Go to the first"
               onPress={nothing}
             />
+          </Shown>
+          <Shown name="Above the message field of a phone" wide>
+            <ActionBar large text="Deleted for you" action="Undo" onPress={nothing} />
           </Shown>
           <Shown name="Without an action" wide>
             <ActionBar text="Work: 3 messages marked as read" />
@@ -1584,6 +1615,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Alone">
             <LineLink plain label="1.5x" hint="Speed: 1.5x" onPress={nothing} />
+          </Shown>
+          <Shown name="Large">
+            <LineLink large label="Undo" onPress={nothing} />
           </Shown>
           <Focus>
             <LineLink label="Show original" onPress={nothing} />
