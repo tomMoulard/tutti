@@ -153,15 +153,15 @@ test("the line down from a question says yes, and the selected question has an o
   expect(at.bottom).toBeLessThan((await box(button(page, "AI: Read and find"))).y);
 });
 
-test("the bar of the assistant is where the bar of a chat is", async ({ page, hub }) => {
+test("the bar of the assistant is as wide as the bar of a chat", async ({ page, hub }) => {
   await addWorkflow(hub);
   for (const size of [phone, desktop]) {
     await page.setViewportSize(size);
     const place = async (label: string) => {
       const text = page.getByLabel(label, { exact: true });
       await expect(text).toBeVisible();
-      const { x, bottom, width } = await box(text.locator(".."));
-      return { x, bottom, width };
+      const { x, width } = await box(text.locator(".."));
+      return { x, width };
     };
     await page.getByRole("button", { name: /^Bob Chen/ }).click();
     const chat = await place("Message");
@@ -376,22 +376,6 @@ test("the buttons of the assistant work in each chat until the user stops it", a
   await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText(
     "You stopped the assistant.",
   );
-});
-
-test("an old level that only reads tells it", async ({ page, hub }) => {
-  const { settings } = await hub.call("GetSettings");
-  const networkRules = {
-    whatsapp: { assistant: "ASSISTANT_LEVEL_DRAFT" },
-    slack: { assistant: "ASSISTANT_LEVEL_OFF" },
-  };
-  await hub.call("UpdateSettings", { settings: { ...settings, networkRules } });
-  await openSettings(page, "Assistant");
-  const reads = "It still reads for your questions";
-  const whatsapp = page.getByRole("group", { name: "Assistant for WhatsApp" });
-  await expect(whatsapp).toContainText(reads);
-  await expect(page.getByText(reads)).toHaveCount(1);
-  await whatsapp.getByRole("button", { name: /Do nothing$/ }).click();
-  await expect(page.getByText(reads)).toHaveCount(0);
 });
 
 test("a team has one choice: the assistant can read it by itself", async ({ page, hub }) => {

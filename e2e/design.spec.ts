@@ -593,7 +593,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
   test("the assistant answers, drafts, and stops", async ({ page, hub }) => {
     await button(page, "Assistant").click();
     await button(page, "Open the settings").click();
-    await expect(button(page, "Add a key for Claude")).toBeVisible();
+    await expect(button(page, "Claude: Add a key")).toBeVisible();
     await useLlm(hub);
     // useLlm sets the level of an older version. It wrote nothing by itself.
     await expect(button(page, "Assistant everywhere: Do nothing")).toHaveAttribute("aria-pressed", "true");

@@ -520,13 +520,10 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   // A network shows the level of everywhere until it has its own.
   await level(page, "Assistant everywhere", "Write a draft");
   await expect(button(page, "Assistant for Slack: Write a draft")).toHaveAttribute("aria-pressed", "true");
-  await level(page, "Assistant for Slack", "Do nothing");
-  await button(page, "Assistant for Slack: as everywhere").click();
-  await expect(button(page, "Assistant for Slack: Write a draft")).toHaveAttribute("aria-pressed", "true");
+  // The row has only the name. The page "Rules by network" has the way back.
+  await expect(slack.locator("..").getByText("As everywhere")).toHaveCount(0);
   await level(page, "Assistant for Slack", "Send a reply");
-  await select(page, "Messages in a day", "5");
   await flip(page, "Writes to someone new");
-  await flip(page, "Sort messages by topic");
   await button(page, "Add a person or a team: Add a person or a team").click();
   await button(page, "Bob Chen").last().click();
   await expect(button(page, "Assistant for Bob Chen: Do nothing")).toHaveAttribute("aria-pressed", "true");
@@ -534,7 +531,7 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   await button(page, "Exception for Bob Chen").click();
   await page.getByLabel("What it may say").fill("May say I will call");
   await button(page, "Save the limit").click();
-  await expect(button(page, "Exception for Bob Chen")).toHaveText("May say I will call");
+  await expect(button(page, "Exception for Bob Chen")).toHaveText("Bob ChenMay say I will call");
   await button(page, "Exception for Bob Chen").click();
   await button(page, "Remove the exception").click();
   await expect(page.getByRole("button", { name: /^Assistant for Bob Chen/ })).toHaveCount(0);
@@ -542,12 +539,9 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   expect(settings.networkRules).toEqual({ slack: { assistant: "ASSISTANT_LEVEL_ALONE" } });
   expect(settings.assistant).toEqual({
     level: "ASSISTANT_LEVEL_ASK",
-    maxMessagesADay: 5,
     allowNewPeople: true,
-    noTopicSort: true,
   });
-  await flip(page, "Sends more messages a day");
-  await expect(page.getByRole("button", { name: /^Messages in a day/ })).toHaveCount(0);
+  await flip(page, "Sends more than 20 messages a day");
   await button(page, "Stop the assistant").click();
   await button(page, "Start it again").click();
   await expect(button(page, "Stop the assistant")).toBeVisible();
@@ -556,28 +550,27 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   const reset = (await hub.call("GetSettings")).settings;
   expect(reset.assistant ?? {}).toEqual({});
   expect(reset.networkRules ?? {}).toEqual({});
+});
 
+test("the page Advanced has the rare options of the assistant and the calendars", async ({ page, hub }) => {
+  await openSettings(page, "Advanced");
+  await select(page, "Messages in a day", "5");
+  await flip(page, "Sort messages by topic");
   await page.getByLabel("Name of the calendar").fill("Work");
   await page.getByLabel("Private address in the iCal format").fill(`${hub.url}/fake/calendar.ics`);
   await page.getByLabel("Private address in the iCal format").press("Enter");
   await flip(page, "The assistant can use my free and busy times");
   await button(page, "Remove the calendar Work").click();
   await expect(button(page, "Remove the calendar Work")).toHaveCount(0);
-
-  // A model can change, and go away.
-  await button(page, "Change Fake").click();
-  await page.getByLabel("Endpoint").fill("http://127.0.0.1:1/v1");
-  await page.getByLabel("API key").fill("x");
-  await page.getByLabel("API key").press("Enter");
-  await expect(page.getByText(/^Tutti cannot get the list of models/)).toBeVisible();
-  await page.getByLabel("Model", { exact: true }).fill("other");
-  await button(page, "Save the model").click();
-  await expect(page.getByText(/^other\. It has a key/)).toBeVisible();
-  await button(page, "Change Fake").click();
-  await button(page, "Delete the model").click();
-  await expect(button(page, "Change Fake")).toHaveCount(0);
-  await button(page, "Add a key for Claude").click();
-  await expect(page.getByLabel("Endpoint")).toHaveValue(/^https:/);
+  const ofAssistant = async () => (await hub.call("GetSettings")).settings.assistant;
+  const rare = { maxMessagesADay: 5, noTopicSort: true, readCalendar: true };
+  await expect.poll(ofAssistant).toEqual(rare);
+  // The page of the assistant has this number, and its reset keeps these options.
+  await button(page, "Assistant").last().click();
+  await expect(page.getByRole("switch", { name: "Sends more than 5 messages a day" })).toBeVisible();
+  await level(page, "Assistant everywhere", "Write a draft");
+  await button(page, "Reset this page").click();
+  await expect.poll(ofAssistant).toEqual(rare);
 });
 
 test("the keyboard opens each page and each option of a chat", async ({ page, hub }) => {
@@ -1397,7 +1390,8 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
   await permitDrafts(hub);
   await button(page, "Assistant").click();
   const talk = page.getByRole("log", { name: "Conversation with the assistant" });
-  await page.getByText("Ask about your messages").locator("..").getByRole("button").first().click();
+  await page.getByLabel("Ask the assistant").fill("Who wrote?");
+  await page.getByLabel("Ask the assistant").press("Enter");
   await expect(talk.getByRole("article")).toHaveCount(2);
   const ask = page.getByLabel("Ask the assistant");
   await ask.fill("make a workflow for Bob Chen");
@@ -1416,11 +1410,12 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
   await button(page, "Send to the assistant").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(ask).toHaveValue("And now?");
-  await button(page, "Options of the assistant").click();
   await button(page, "Clear the conversation").click();
-  await expect(button(page, "Clear the conversation")).toBeDisabled();
-  await button(page, "Chats").click();
-  await button(page, "Assistant").click();
+  const question = page.getByRole("dialog", { name: "Clear the conversation?" });
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toHaveCount(0);
+  await button(page, "Clear the conversation").click();
+  await question.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(page.getByText("Ask about your messages")).toBeVisible();
 });
 

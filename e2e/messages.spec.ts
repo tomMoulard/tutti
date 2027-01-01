@@ -467,8 +467,11 @@ test("a login code has a button, and its sender takes no answer", async ({ page,
   await button(page, "Copy 482 913").click();
   await expect(button(page, "Copied. Copy 482 913 again")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("482913");
+  await expect(button(page, "Copied. Copy 482 913 again")).toHaveText("Copied");
   await expect(messages(page)).toContainText("Valid until");
-  await expect(page.getByText("You cannot reply to this sender.")).toBeVisible();
+  const noReply = page.getByText("You cannot reply to this sender.");
+  await expect(noReply).toHaveCSS("font-size", "14px");
+  await expect(noReply.locator("..")).toHaveCSS("padding", /^14px \d+px 34px$/);
   await expect(page.getByLabel("Message", { exact: true })).toBeHidden();
   await expect(button(page, "Call")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("code.png") });

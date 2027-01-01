@@ -304,24 +304,18 @@ test("a message can leave later, and can change before that", async ({ page, hub
 
 test("the LLM analyzes a chat and writes a message that waits for approval", async ({ page, hub }) => {
   await openSettings(page, "Assistant");
-  await button(page, "Add a different model").click();
-  await page.getByLabel("Name", { exact: true }).fill("Fake");
-  await page.getByLabel("Endpoint").fill(`${hub.url}/fake/llm/v1`);
-  // The endpoint refuses a wrong key, so the name of the model is a text.
-  await page.getByLabel("API key").fill("wrong");
-  await page.getByLabel("API key").press("Enter");
-  await expect(page.getByText("cannot get the list of models")).toBeVisible();
-  await expect(page.getByLabel("Model", { exact: true })).toBeVisible();
-  await page.getByLabel("API key").fill("sk-0123456789-7Q2A");
-  await page.getByLabel("API key").press("Enter");
-  await button(page, "Model: Select a model").click();
-  await expect(page.getByRole("menu", { name: "Model" })).toContainText("named-large");
-  await button(page, "fake").click();
-  await page.getByRole("switch", { name: "Write a draft when a message arrives" }).click();
-  await button(page, "Save and test").click();
-  await expect(page.getByText(/^Saved\. The model answers: Fake/)).toBeVisible();
-  await button(page, "Save the model").click();
-  await expect(page.getByText("fake. Your key ends in 7Q2A.")).toBeVisible();
+  await button(page, "Local model: Set up").click();
+  const connect = dialog(page);
+  await connect.getByLabel("API address").fill(`${hub.url}/fake/llm/v1`);
+  await connect.getByLabel("API key").fill("wrong");
+  await connect.getByLabel("API key").press("Enter");
+  await expect(connect.getByRole("alert")).toContainText("does not accept this key");
+  await connect.getByLabel("API key").fill("sk-0123456789-7Q2A");
+  await connect.getByLabel("API key").press("Enter");
+  await expect(connect.getByRole("group", { name: "Models" })).toContainText("named-large");
+  await connect.getByRole("switch", { name: "Write a draft when a message arrives" }).click();
+  await button(page, "Use fake").click();
+  await expect(page.getByText(/^fake, at 127\.0\.0\.1/)).toBeVisible();
   await button(page, "Chats").click();
 
   await page.getByRole("button", { name: /^Bob Chen/ }).click();

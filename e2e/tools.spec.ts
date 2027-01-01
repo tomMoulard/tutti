@@ -95,8 +95,10 @@ test("a calendar gives its busy times to a workflow with its own model", async (
     await hub.call("SaveModel", { model: { name, baseUrl: `${hub.url}/fake/llm/v1`, model: name } });
   }
   await openSettings(page, "Assistant");
+  await button(page, "named-two: Use").click();
   await button(page, "Use named-two").click();
-  await expect(button(page, "Use named-one")).toBeVisible();
+  await expect(button(page, "named-one: Use")).toBeVisible();
+  await openSettings(page, "Advanced");
   await page.getByLabel("Name of the calendar").fill("Work");
   await page.getByLabel("Private address in the iCal format").fill(`${hub.url}/fake/page`);
   await button(page, "Add the calendar").click();
