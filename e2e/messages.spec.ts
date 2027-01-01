@@ -870,7 +870,7 @@ test("the toolbar of a message that did not leave has no answer", async ({ page,
   await open(page, "Bob Chen");
   await hub.call("SetBehavior", { network: "sms", sendError: "no signal" });
   await page.getByLabel("Message", { exact: true }).fill("On my way");
-  await page.getByLabel("Message", { exact: true }).press("Enter");
+  await button(page, "Send by SMS").click();
   const mine = bubble(page, "On my way");
   await expect(mine).toContainText("Not sent.");
   await mine.hover();
