@@ -12,7 +12,7 @@ export type Marker = Point & { live?: boolean; person?: { id: string; name: stri
 type Size = { width: number; height: number };
 type Look = { center: Point; zoom: number };
 
-/** The line around a map, because its streets have the color of the page. */
+/** The line around a map, because its streets have the color of the page. It adds 2 pixels to the height. */
 export function MapFrame(props: { children: ReactNode }) {
   const t = useTheme();
   return (
@@ -35,6 +35,20 @@ function viewOf(markers: Marker[], size: Size): Look {
   }
 }
 
+/** The place of the map at the top left, on the map of the world. */
+function cornerOf({ center, zoom }: Look, size: Size): Pixel {
+  const { x, y } = pixelOf(center, zoom);
+  return { x: x - size.width / 2, y: y - size.height / 2 };
+}
+
+/** True when the map shows the complete pin of a place. */
+function shows(look: Look, size: Size, place: Point): boolean {
+  const at = pixelOf(place, look.zoom);
+  const corner = cornerOf(look, size);
+  const [x, y] = [at.x - corner.x, at.y - corner.y];
+  return x >= pinSide / 2 && x <= size.width - pinSide / 2 && y >= pinSide && y <= size.height;
+}
+
 /** The map of OpenStreetMap, through the hub. With `moves`, the user moves it. */
 export function WorldMap(props: {
   label: string;
@@ -53,19 +67,19 @@ export function WorldMap(props: {
   const [moved, setMoved] = useState<Partial<Look>>({});
   const drag = useRef<{ from: Pixel; center: Pixel; far: boolean }>(undefined);
   const pinch = useRef<{ gap: number; zoom: number }>(undefined);
-  const pressed = useRef("");
   const size = { width, height: props.height };
+  const [known, setKnown] = useState(props.markers);
+  if (namesOf(known) !== namesOf(props.markers)) {
+    setKnown(props.markers);
+    const before = { ...viewOf(known, size), ...moved };
+    const stays = props.onPick && known.length > 0 && props.markers.every((m) => shows(before, size, m));
+    // A place outside the map comes to the middle. The scale of the user stays.
+    setMoved(stays ? before : moved.zoom ? { zoom: moved.zoom } : {});
+  }
   const view = { ...viewOf(props.markers, size), ...moved };
   const { zoom } = view;
   const center = pixelOf(view.center, zoom);
-  const corner = { x: center.x - width / 2, y: center.y - props.height / 2 };
-  const at = props.markers.map(nameOf).join();
-  // A new place comes to the middle, but not the point that the user pressed. The scale of the user stays.
-  useEffect(() => {
-    const isPressed = at === pressed.current;
-    pressed.current = "";
-    if (!isPressed) setMoved(({ zoom }) => (zoom ? { zoom } : {}));
-  }, [at]);
+  const corner = cornerOf(view, size);
 
   const zoomTo = (to: number) => setMoved({ ...moved, zoom: Math.max(1, Math.min(maxZoom, to)) });
   const surface = useWheel((by) => zoomTo(zoom + by), props.moves);
@@ -91,7 +105,8 @@ export function WorldMap(props: {
   const onLift = ({ nativeEvent: e }: GestureResponderEvent) => {
     if (drag.current?.far === false && !pinch.current && props.onPick) {
       const point = pointOf({ x: corner.x + e.locationX, y: corner.y + e.locationY }, zoom);
-      pressed.current = nameOf(point);
+      // The map stays below the finger, also when it had no place before.
+      setKnown([point]);
       setMoved(view);
       props.onPick(point);
     }
@@ -161,7 +176,7 @@ export function WorldMap(props: {
   );
 }
 
-const nameOf = (p: Point) => `${p.latitude},${p.longitude}`;
+const namesOf = (points: Point[]) => points.map((p) => `${p.latitude},${p.longitude}`).join();
 
 /** The turn of a wheel for one step. A touchpad gives many small turns. */
 const wheelStep = 60;
@@ -238,6 +253,8 @@ function Tile(props: { path: string; left: number; top: number }) {
 
 /** The map is light in each theme, so the pin is dark in each one. */
 const pin = { fill: "#18191B", line: "#FFFFFF" };
+/** The side of the pin, on a map that the user moves. */
+const pinSide = 34;
 
 function Sign(props: { marker: Marker; at: Pixel; large?: boolean }) {
   const t = useTheme();
@@ -272,7 +289,7 @@ function Sign(props: { marker: Marker; at: Pixel; large?: boolean }) {
       </View>
     );
   }
-  const side = props.large ? 34 : 30;
+  const side = props.large ? pinSide : 30;
   return (
     <View {...{ dataSet: { pin: true } }} style={box(side, side, side)}>
       <Svg width={side} height={side} viewBox="0 0 34 34">

@@ -158,6 +158,8 @@ export function PlaceRow(props: {
   count?: number;
   /** In place of the number, in gray. */
   note?: string;
+  /** Strong without a number, for what happens now. */
+  bold?: boolean;
   /** For a row that opens something below it. */
   expanded?: boolean;
   onPress: () => void;
@@ -186,7 +188,7 @@ export function PlaceRow(props: {
       }}
     >
       <Mark color={t.ink} />
-      <T weight={props.count ? "semibold" : "regular"} lines={1} style={{ flex: 1 }}>
+      <T weight={props.count || props.bold ? "semibold" : "regular"} lines={1} style={{ flex: 1 }}>
         {props.label}
       </T>
       {news && (

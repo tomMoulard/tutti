@@ -224,6 +224,11 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   await expect(pane).toContainText("Pick a GIF first");
   await pane.getByLabel("Search GIFs").fill("nothing like this");
   await expect(pane).toContainText("No GIF for these words.");
+  // The empty grid keeps its space between the field and the words.
+  const field = await pane.getByLabel("Search GIFs").locator("..").boundingBox();
+  const words = await pane.getByText("No GIF for these words.", { exact: true }).boundingBox();
+  expect(field?.height).toBe(46);
+  expect((words?.y ?? 0) - (field?.y ?? 0) - 46).toBe(32);
   await pane.getByLabel("Search GIFs").fill("train");
   await expect(found).toHaveCount(1);
   await expect(found.locator("canvas")).toBeVisible();

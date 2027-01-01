@@ -147,10 +147,11 @@ export function LiveBar() {
   const opens = onOpen && (many ? sharing.onAll : first.title ? () => onOpen(first) : undefined);
   return (
     <View role="region" aria-label="Your live location" style={{ backgroundColor: t.soft }}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 4, paddingRight: spaces.near }}>
+      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 8, paddingRight: spaces.near }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <ListRow
             bold
+            inner
             height={56}
             icon={MapPin}
             title={`${many ? `${shares.length} chats see` : `${who} sees`} where you are`}
@@ -172,6 +173,7 @@ export function LiveRow() {
   if (!sharing?.shares.length) return null;
   return (
     <PlaceRow
+      bold
       label="You share your location"
       icon={MapPin}
       note={plural(sharing.shares.length, "chat")}

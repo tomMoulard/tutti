@@ -127,6 +127,7 @@ export function MenuRow(props: {
   /** In place of the usual ones of the menu. */
   height?: number;
   size?: number;
+  detailSize?: number;
   weight?: Weight;
   left?: ReactNode;
   right?: ReactNode;
@@ -174,7 +175,7 @@ export function MenuRow(props: {
           {props.label}
         </T>
         {props.detail && (
-          <T size={props.size ? sizes.text.small : sizes.text.second} muted>
+          <T size={props.detailSize ?? (props.size ? sizes.text.small : sizes.text.second)} muted>
             {props.detail}
           </T>
         )}

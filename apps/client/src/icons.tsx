@@ -297,8 +297,8 @@ export const MapPin = icon(
 );
 export const Locate = icon(
   <>
-    <Circle cx={10} cy={10} r={4.5} />
-    <Path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3" />
+    <Circle cx={10} cy={10} r={4} />
+    <Path d="M10 3v2M10 15v2M3 10h2M15 10h2" />
   </>,
 );
 export const Play = path("M7 4.5l8 5.5-8 5.5z");

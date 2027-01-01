@@ -52,6 +52,7 @@ export function AsideOrSheet({
   paneWidth,
   openFooter,
   tight,
+  gap,
   ...rest
 }: Omit<ComponentProps<typeof Sheet>, "width"> &
   Pick<ComponentProps<typeof SidePane>, "footer" | "tight"> & { paneWidth: number }) {
@@ -59,7 +60,7 @@ export function AsideOrSheet({
   return usePane() ? (
     <Pane width={paneWidth} tight={tight} {...rest} />
   ) : (
-    <Sheet openFooter={openFooter && phone} {...rest} />
+    <Sheet openFooter={openFooter && phone} tight={tight} gap={gap} {...rest} />
   );
 }
 

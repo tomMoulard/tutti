@@ -954,6 +954,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="A question" wide>
             <PlaceRow label="Same person?" icon={Merge} note="3 to check" onPress={nothing} />
           </Shown>
+          <Shown name="It happens now" wide>
+            <PlaceRow bold label="You share your location" icon={MapPin} note="1 chat" onPress={nothing} />
+          </Shown>
         </>
       ),
       CheckRow: () => (
@@ -1310,6 +1313,7 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
               onPage
               height={56}
               size={sizes.text.small}
+              detailSize={sizes.text.second}
               onPress={nothing}
             />
           </Shown>

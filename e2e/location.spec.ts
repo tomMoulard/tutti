@@ -80,12 +80,16 @@ test("on a computer, the sheet is a pane beside the chat", async ({ page, contex
   const here = sheet.getByRole("button", { name: "Where I am now" });
   await expect(here).toBeVisible();
   expect(await sheet.boundingBox()).toEqual({ x: 920, y: 0, width: 440, height: 960 });
-  expect((await map.boundingBox())?.height).toBe(250);
+  // The line around the map makes it 250 high.
+  expect((await map.boundingBox())?.height).toBe(248);
   expect((await here.boundingBox())?.height).toBe(56);
+  await expect(here.locator("circle")).toHaveAttribute("r", "4");
+  await expect(here.getByText(/within 10 m/)).toHaveCSS("font-size", "14px");
   // The spaces of the mockup. The footer is in line with the list.
   const top = async (what: Locator) => (await what.boundingBox())?.y;
   expect(await top(sheet.getByRole("tab", { name: "A place" }))).toBe(91);
   expect(await top(map)).toBe(149);
+  expect(await top(sheet.getByRole("group", { name: "Places" }))).toBe(476);
   const left = async (text: string) => (await sheet.getByText(text, { exact: true }).last().boundingBox())?.x;
   expect(await left("To Dan by Telegram")).toBe(await left("Square Gardette"));
   // The map is light in the dark theme too, so its pin stays dark.
@@ -105,10 +109,20 @@ test("on a phone, the sheet comes from the bottom", async ({ page, context }) =>
   await page.setViewportSize({ width: 390, height: 844 });
   await locate(page, "Dan Okafor");
   const map = dialog(page).getByRole("group", { name: /^Map/ });
-  await expect(map).toHaveCSS("height", "220px");
+  await expect(map).toHaveCSS("height", "218px");
   await expect(dialog(page)).toHaveCSS("width", "390px");
   const here = dialog(page).getByRole("button", { name: "Where I am now" });
   await expect(here).toHaveCSS("min-height", "56px");
+  // The spaces of the mockup: 14 between the parts, and 30 below the footer.
+  const box = async (what: Locator) => (await what.boundingBox()) ?? { y: 0, height: 0 };
+  const tabs = await box(dialog(page).getByRole("tablist"));
+  const streets = await box(map);
+  expect(streets.y - 1 - tabs.y - tabs.height).toBe(14);
+  const list = await box(dialog(page).getByRole("group", { name: "Places" }));
+  expect(list.y - streets.y - streets.height - 1).toBe(14 + 46 + 14);
+  const send = button(page, "Send the place by Telegram");
+  // The sheet comes up first.
+  await expect.poll(async () => 844 - (await box(send)).y - (await box(send)).height).toBe(30);
   await dialog(page).getByRole("tab", { name: "Live" }).click();
   await expect(dialog(page)).not.toContainText("keep Tutti open");
   // The message field does not take the focus after the start.
@@ -158,6 +172,36 @@ test("selects a place by its name, near the user, and on the map", async ({ page
   await expect
     .poll(async () => (await places(hub))[0]?.place)
     .toMatchObject({ ...agency, address: "3 rue Oberkampf, Paris" });
+});
+
+test("the map stays for a place that it shows, and moves to one that it does not", async ({
+  page,
+  context,
+}) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  const map = sheet.getByRole("group", { name: /^Map/ });
+  const streets = map.locator("img").first();
+  const pin = async () => {
+    const [at, edge] = [await map.locator("[data-pin]").boundingBox(), await map.boundingBox()];
+    return { x: (at?.x ?? 0) + 17 - (edge?.x ?? 0), y: (at?.y ?? 0) + 34 - (edge?.y ?? 0) };
+  };
+  const search = sheet.getByLabel("Search a place or an address");
+  await expect(streets).toBeVisible();
+  const middle = await pin();
+  const before = await streets.boundingBox();
+  await search.fill("agence");
+  await search.press("Enter");
+  await sheet.getByRole("button", { name: "Agence Roy" }).click();
+  // The agency is to the left of the user, and a little higher.
+  await expect.poll(async () => (await pin()).x).toBeLessThan(middle.x - 40);
+  expect((await pin()).y).toBeLessThan(middle.y - 5);
+  expect(await streets.boundingBox()).toEqual(before);
+  await search.fill("");
+  await sheet.getByRole("button", { name: "Square Gardette" }).click();
+  await expect.poll(async () => Math.round((await pin()).x - middle.x)).toBe(0);
+  expect((await pin()).y).toBeCloseTo(middle.y, 0);
 });
 
 test("a late position does not take the place that the user selected", async ({ page, hub }) => {
@@ -270,11 +314,13 @@ test("shares the live location until the user stops it", async ({ page, hub, con
   // It is below the header of the chat, and the chat list has a line for it.
   const header = await button(page, "Chat options").boundingBox();
   expect((await bar(page).boundingBox())?.y).toBeGreaterThan((header?.y ?? 0) + 40);
+  expect((await bar(page).boundingBox())?.height).toBe(56);
   await expect(bar(page).getByRole("button", { name: "Stop sharing" })).toHaveCSS(
     "border-color",
     "rgb(168, 35, 27)",
   );
   const line = button(page, "You share your location");
+  await expect(line.getByText("You share your location")).toHaveCSS("font-family", /semibold/);
   await expect(line).toHaveAccessibleDescription("1 chat");
   await line.click();
   await expect(dialog(page)).toHaveAccessibleName("You share your location");
@@ -640,6 +686,8 @@ test("everyone in a group sees the live location", async ({ page, context }) => 
   await locate(page, "Climbing");
   await dialog(page).getByRole("tab", { name: "Live" }).click();
   await expect(dialog(page)).toContainText("Send a location to the group");
+  // The name of the group stands there one time.
+  await expect(dialog(page).getByText(/^To .* by /)).toHaveText("To Climbing by WhatsApp");
 });
 
 test.describe("on the internet", () => {

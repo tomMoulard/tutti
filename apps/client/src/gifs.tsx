@@ -131,21 +131,20 @@ export function GifSearch({ picked, onPick }: { picked?: Gif; onPick: (g?: Gif) 
         onChangeText={setText}
       />
       <ErrorText text={error} />
-      {found?.length === 0 ? (
+      <View role="group" aria-label="GIFs" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {found?.map((g) => {
+          const on = g.id === picked?.id;
+          return (
+            <View key={g.id} style={{ width: "calc(50% - 4px)" as DimensionValue }}>
+              <Choice gif={g} on={on} onPress={() => onPick(on ? undefined : g)} />
+            </View>
+          );
+        })}
+      </View>
+      {found?.length === 0 && (
         <T size={14} muted>
           No GIF for these words.
         </T>
-      ) : (
-        <View role="group" aria-label="GIFs" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {found?.map((g) => {
-            const on = g.id === picked?.id;
-            return (
-              <View key={g.id} style={{ width: "calc(50% - 4px)" as DimensionValue }}>
-                <Choice gif={g} on={on} onPress={() => onPick(on ? undefined : g)} />
-              </View>
-            );
-          })}
-        </View>
       )}
       <T size={14} muted>
         Tap one to play it. Nothing is sent yet.

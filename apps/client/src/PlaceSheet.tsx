@@ -110,6 +110,7 @@ export function PlaceSheet(props: {
   return (
     <AsideOrSheet
       tight
+      gap={phone ? 14 : undefined}
       paneWidth={440}
       title={`Send a location to ${to}`}
       onClose={props.onClose}
@@ -125,7 +126,7 @@ export function PlaceSheet(props: {
             {live ? howLong(minutes) : place ? titleOf(place, me, point) : "No place yet"}
           </T>
           <T size={13} muted lines={2}>
-            To {target.people ? `${target.people} people` : to} by {by}
+            To {target.people ? `${target.people} people` : target.name || to} by {networkOf(target)}
             {exactPlace(target)}
             {live ? target.live === LiveWay.LINK && ", as a link" : target.placeLink && ", as a map link"}
           </T>
@@ -146,7 +147,7 @@ export function PlaceSheet(props: {
         <WorldMap
           moves
           label={live ? "Map. It shows where you are" : "Map. Select a point to move the pin"}
-          height={phone ? 220 : 250}
+          height={phone ? 218 : 248}
           markers={place ? [{ ...place, live }] : []}
           onPick={live ? undefined : places.pick}
         />
@@ -167,14 +168,12 @@ export function PlaceSheet(props: {
   );
 }
 
-/** Your account, the discussion, or the group, when the network alone does not tell it. */
-const exactPlace = ({ from, discussion, name, people }: Target) =>
-  [
-    from && `, from ${from}`,
-    discussion && `, in ${discussion}`,
-    discussion === "" && ", as a new email",
-    name && !people && `, in ${name}`,
-  ]
+/** The name of the network alone. The label of a group also has the name of the group. */
+const networkOf = ({ networks, label }: Target) => (networks.length === 1 && networks[0]?.label) || label;
+
+/** Your account and the discussion, when the network alone does not tell them. */
+const exactPlace = ({ from, discussion }: Target) =>
+  [from && `, from ${from}`, discussion && `, in ${discussion}`, discussion === "" && ", as a new email"]
     .filter(Boolean)
     .join("");
 
@@ -217,6 +216,7 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
       onPage
       height={56}
       size={sizes.text.small}
+      detailSize={sizes.text.second}
       left={<Mark color={t.ink} />}
       label={label}
       detail={detail}
@@ -275,7 +275,8 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
 
 /** What the other person gets, and when it ends. */
 function liveText(who: string, target: Target, minutes: number, now: number): string {
-  const { label, live, people } = target;
+  const { live, people } = target;
+  const label = networkOf(target);
   const end = time(timestampFromMs(now + minutes * 60_000));
   const moves = `${who} sees you move on a map`;
   // WhatsApp has a live location, but it gives the key of its positions to no linked device.

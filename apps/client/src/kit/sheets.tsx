@@ -187,6 +187,10 @@ export function Sheet(props: {
   footer?: ReactNode;
   /** Without a line above the footer. */
   openFooter?: boolean;
+  /** Less space below the footer, on a phone. */
+  tight?: boolean;
+  /** The space between the children. */
+  gap?: number;
   /** The largest width on a large screen. */
   width?: number;
   /** More space between its parts on a large screen. */
@@ -195,7 +199,7 @@ export function Sheet(props: {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const roomy = props.roomy && !phone;
-  const { text, more, footer, openFooter } = props;
+  const { text, more, footer, openFooter, gap = roomy ? 18 : 16 } = props;
   const bare = phone ? props.bare : undefined;
   const device = phone ? "phone" : "dialog";
   const card = phone && props.card;
@@ -265,10 +269,10 @@ export function Sheet(props: {
           paddingTop: card ? 0 : lineRoom,
           paddingHorizontal: side,
           paddingBottom: end.last,
-          gap: 16,
+          gap,
         }}
       >
-        <View style={{ gap: roomy ? 18 : 16 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+        <View style={{ gap }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
           {props.children}
         </View>
         {more}
@@ -278,7 +282,7 @@ export function Sheet(props: {
           style={{
             paddingTop: end.top,
             paddingHorizontal: side,
-            paddingBottom: end.bottom,
+            paddingBottom: phone && props.tight ? 30 : end.bottom,
             borderTopWidth: openFooter ? 0 : 1,
             borderColor: t.line,
           }}
